@@ -43,6 +43,11 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "pnpm schemas leaves nothing uncommitted; schema show prints the new field.",
 	},
 	{
+		id: "worktree",
+		paths: ["scripts/dev-sandbox.sh", "scripts/worktree-hook.sh", "bin/"],
+		walk: "In a linked worktree: bin/shorts-studio doctor shows the .sandbox folders and a dead port per provider, and SHORTS_SANDBOX=0 from the agent's shell stops with exit 2; worktree-hook.sh session-start and mcp-guard, fed sample hook JSON, print the worktree's line and deny the call.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",

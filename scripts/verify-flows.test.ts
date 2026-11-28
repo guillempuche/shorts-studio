@@ -16,6 +16,28 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["cli", "mcp"]);
 	});
 
+	it("should need the worktree flow for a change to the sandbox or the session hook", () => {
+		// GIVEN a change to what keeps a worktree's runs off the user's posts and keys
+		const paths = ["scripts/dev-sandbox.sh", "scripts/worktree-hook.sh"];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN the sandbox and the hook are tried in a worktree
+		expect(flows).toEqual(["worktree"]);
+	});
+
+	it("should need the cli and worktree flows for a change to bin/shorts-studio", () => {
+		// GIVEN a change to the CLI's entry point, which also decides on the sandbox
+		const paths = ["bin/shorts-studio"];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN the command is run, and the sandbox is tried in a worktree
+		expect(flows).toEqual(["cli", "worktree"]);
+	});
+
 	it("should need the provider and render flows for a change to the ffmpeg renderer", () => {
 		// GIVEN a change to the renderer, which is a provider that draws the video
 		const paths = ["packages/providers/src/ffmpeg-render.ts"];

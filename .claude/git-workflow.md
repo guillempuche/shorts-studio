@@ -22,6 +22,11 @@ gates:
 ci:
   checked-bases: [main]
 
+worktrees:
+  supported: true
+  create: git worktree add -b <branch> .claude/worktrees/<branch> origin/main
+  provision: sh scripts/worktree-hook.sh session-start
+
 roles:
   verify: verify
   code-review: code-review
@@ -34,9 +39,12 @@ blast-radius:
   - Keys and the Keychain - say whether a key could now be printed, logged, or read when it was unset.
   - Releases and dependencies (.github/, bin/, flake.nix, the lockfile, the CLI version) - say what changes for someone who installs the next release.
   - Agent rules and verification (AGENTS.md, .agents/, .claude/, scripts/verify-flows.ts, scripts/check-verification.ts) - say what agents now do differently, or what verification no longer catches.
+  - The worktree sandbox (scripts/dev-sandbox.sh, scripts/worktree-hook.sh, the hooks in .claude/settings.json) - say whether branch code in a worktree could now reach real posts, keys or paid providers.
 ---
 
 Settings for the `commit` and `pr` skills. Formatting runs in the lefthook pre-commit hook, so no formatter is listed. Changes under `openspec/` are `docs` with the scope `openspec`.
+
+`worktrees` points `plan-ship` at the same layout as [docs/worktrees.md](../docs/worktrees.md): a worktree under `.claude/worktrees/`, then the session-start hook installs its packages. Without it, `plan-ship` would take `scripts/worktree-hook.sh` for a command that makes worktrees.
 
 Run every gate inside `nix develop`. There is no build gate: the release binary is compiled with Bun in CI and smoke-tested there.
 
