@@ -10,6 +10,7 @@ context: |
 rules:
   proposal:
     - State what is out of scope
+    - "Under the title, add one line `Builds on: <change>, <change>` naming the open changes that must be archived before this one starts, or `Builds on: nothing`; the worktree session hook reads it"
   specs:
     - Keep each requirement under 500 characters
 
