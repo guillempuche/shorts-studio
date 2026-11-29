@@ -72,6 +72,16 @@ A reservation is freed only when nothing was billed: the provider refused the re
 
 Costs are estimates from the prices in `models list`, because providers don't report what each call actually cost.
 
+## Requests at once
+
+Each provider gets at most 3 requests in flight at once on this machine, counted across every post, terminal and agent session: new image requests, fetching saved ones, and transcriptions all count. Set another limit per provider in `config.json`, for example when a plan allows more:
+
+```json
+{ "providers": { "fal": { "parallel": 5 } } }
+```
+
+A request waiting for its turn says which posts hold the others. Inside one post, `image generate` still sends at most 3 beats at once. Once one beat fails, it starts no other beat of that post: the ones already sent finish and their images are saved, then the run fails with that first error. During an outage, every new request would reserve money with an unknown outcome.
+
 ## Testing without spending
 
 `SHORTS_FAL_URL` and `SHORTS_TOGETHER_URL` point the CLI at fake services. `node packages/providers/src/test/fal-server.ts` starts a local fake of FAL's queue that returns colour cards.

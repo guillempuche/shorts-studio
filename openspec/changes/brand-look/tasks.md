@@ -8,6 +8,7 @@
 - [ ] 1.4 Takumi falls back through the brand's fonts, then the shipped ones; `doctor` warns about letters none can draw
 - [ ] 1.5 ASS captions use the same files through ffmpeg's `fontsdir`; test whether libass still falls back to system fonts
 - [ ] 1.6 Every drawing command fails with `missing-tool` when a named family has no file
+- [ ] 1.7 Font files shared by several posts are written to a temporary file and renamed, under a lock in the data folder, so posts rendering at once never read half a file (moved from parallel-stories)
 
 ## 2. Look
 
