@@ -24,6 +24,10 @@ console.log(JSON.stringify({
 const checkoutFiles = (): Record<string, string> => ({
 	"bin/shorts-studio": readFileSync(join(ROOT, "bin/shorts-studio"), "utf8"),
 	"scripts/dev-sandbox.sh": readFileSync(join(ROOT, "scripts/dev-sandbox.sh"), "utf8"),
+	".agents/skills/verify/scripts/sandbox.sh": readFileSync(
+		join(ROOT, ".agents/skills/verify/scripts/sandbox.sh"),
+		"utf8",
+	),
 	"apps/cli/src/main.ts": STUB_CLI,
 	".gitignore": "/.sandbox/\n",
 	"packages/providers/src/alpha.ts": [
@@ -356,6 +360,64 @@ describe("bin/shorts-studio elsewhere", () => {
 		expect(run.status).toBe(2);
 		expect(run.stdout).toBe("");
 		expect(run.stderr).toContain("SHORTS_SANDBOX");
+	});
+});
+
+describe("the verify skill's sandbox.sh", () => {
+	/**
+	 * Sources sandbox.sh in a shell in `dir`, as the verify skill does, then runs bin there and
+	 * prints the shell's own folder variables after it.
+	 */
+	const runAfterSandbox = (dir: string, env: NodeJS.ProcessEnv = {}) => {
+		const scratch = join(tempFolder(), "verify run");
+		const result = spawnSync(
+			"sh",
+			[
+				"-c",
+				'. .agents/skills/verify/scripts/sandbox.sh >/dev/null && bin/shorts-studio post list --json && echo "shell: ${SHORTS_DATA_DIR-unset} ${SHORTS_POSTS_DIR-unset}"',
+			],
+			{ cwd: dir, env: userEnv({ SANDBOX: scratch, ...env }), encoding: "utf8" },
+		);
+		const [json = "", shell = ""] = result.stdout.trim().split("\n");
+		return {
+			status: result.status,
+			stderr: result.stderr,
+			scratch,
+			seen: () => JSON.parse(json),
+			shell,
+		};
+	};
+
+	it("should let bin run in the shell it set up, on the sandbox's folders", () => {
+		// GIVEN a worktree and the main checkout
+		const { main, worktree } = repoWithWorktree();
+
+		for (const dir of [worktree, main]) {
+			// WHEN the verify skill sources sandbox.sh there and then runs bin
+			const run = runAfterSandbox(dir);
+
+			// THEN bin runs, with posts and data in the scratch folder
+			expect(run.stderr, dir).toBe("");
+			expect(run.status, dir).toBe(0);
+			expect(run.seen(), dir).toMatchObject({
+				data: join(run.scratch, "data"),
+				posts: join(run.scratch, "posts"),
+				user: "shorts-sandbox",
+			});
+		}
+	});
+
+	it("should leave the shell's own folder settings as they were", () => {
+		// GIVEN a shell whose user names their real data folder, and sets no posts folder
+		const { worktree } = repoWithWorktree();
+
+		// WHEN sandbox.sh is sourced there
+		const run = runAfterSandbox(worktree, { SHORTS_DATA_DIR: "/real/data" });
+
+		// THEN bin still uses the sandbox, and the shell keeps the user's values, so each bin run
+		// checks the sandbox against the real data again
+		expect(run.seen().data).toBe(join(run.scratch, "data"));
+		expect(run.shell).toBe("shell: /real/data unset");
 	});
 });
 
