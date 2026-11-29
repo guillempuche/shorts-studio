@@ -1,4 +1,5 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -103,6 +104,31 @@ describe("updatePost", () => {
 		);
 
 		// THEN the left-over lock is taken over, as before host names were recorded
+		expect(post.revision).toBeGreaterThan(1);
+	});
+
+	it("should judge a lock with this machine's name by its process, even when its machine id is another", async () => {
+		// GIVEN a post whose lock this machine took before its cache folder was emptied (a new
+		// machine id since), by a process that ended
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		writeFileSync(
+			join(postDir(ctx, SLUG), "post.json.lock"),
+			JSON.stringify({
+				pid: 2 ** 22 + 7,
+				command: "reserve",
+				since: new Date().toISOString(),
+				host: hostname(),
+				machine: "id-before-the-cache-was-emptied",
+			}),
+		);
+
+		// WHEN a command updates the post
+		const post = await Effect.runPromise(
+			updatePost(ctx, SLUG, "beat set", (p) => Effect.succeed(p)),
+		);
+
+		// THEN the left-over lock is taken over
 		expect(post.revision).toBeGreaterThan(1);
 	});
 

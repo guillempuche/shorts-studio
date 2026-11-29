@@ -19,7 +19,7 @@ import { draftInputHash, freshnessOf } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
-import { withRender } from "../slots.ts";
+import { type InRenderSlot, withRender } from "../slots.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 const FOLDER = "capcut";
@@ -37,10 +37,14 @@ const instructions = (clips: number, muted: boolean): string =>
 		"",
 	].join("\n");
 
-/** The run itself, under the post's render lock and a render slot: it reads the post again there. */
+/**
+ * The run itself, under the post's render lock: it reads the post again there, and holds a render
+ * slot only while ffmpeg runs.
+ */
 const runCapcutExport = Effect.fnUntraced(function* (
 	input: { readonly post: string; readonly mute: boolean },
 	ctx: Context,
+	inSlot: InRenderSlot,
 ) {
 	const post = yield* readPost(ctx, input.post);
 	yield* refuseArchived(post, "capcut export");
@@ -94,8 +98,8 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	}));
 	ctx.log(`Exporting ${beats.length} clips…`);
 	// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
-	// laid end to end match the draft frame for frame.
-	yield* Effect.forEach(
+	// laid end to end match the draft frame for frame. One slot covers every ffmpeg run, never two.
+	const clips = Effect.forEach(
 		renderBeats,
 		(beat, i) =>
 			media.renderVideo({
@@ -111,14 +115,17 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			}),
 		{ discard: true },
 	);
-	yield* media.renderVideo({
+	const clean = media.renderVideo({
 		cwd: dir,
 		beats: renderBeats,
 		audio: muted ? undefined : post.audio.file,
 		captions: undefined,
 		output: join(FOLDER, "draft-clean.mp4"),
 	});
-	if (!muted) yield* media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
+	const audio = muted
+		? Effect.void
+		: media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
+	yield* inSlot(Effect.andThen(clips, clean).pipe(Effect.andThen(audio)));
 	// Copy the captions from the last render, so the SRT matches what was approved.
 	yield* Effect.try({
 		try: () => copyFileSync(join(dir, "captions.srt"), join(out, "captions.srt")),
@@ -158,7 +165,9 @@ export const capcutExport = defineOperation({
 	run: Effect.fn("capcut_export")(function* (input, ctx, mode: RunMode) {
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* readPost(ctx, input.post);
-		return yield* withRender(ctx, input.post, "capcut export", mode, runCapcutExport(input, ctx));
+		return yield* withRender(ctx, input.post, "capcut export", mode, (inSlot) =>
+			runCapcutExport(input, ctx, inSlot),
+		);
 	}),
 	render: (o) =>
 		`Exported ${o.clips} clips${o.muted ? " (no audio: use the platform's sound)" : ""} to ${o.dir}\nSee README.txt there for the CapCut steps.\nNext: ${o.next}`,

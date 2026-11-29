@@ -20,7 +20,7 @@ import { captionStyle, draftInputHash, freshnessOf } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { withRender } from "../slots.ts";
+import { type InRenderSlot, withRender } from "../slots.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { NextFields, nextOf, nextStep } from "./post.ts";
 
@@ -76,10 +76,14 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 		}
 	});
 
-/** The run itself, under the post's render lock and a render slot: it reads the post again there. */
+/**
+ * The run itself, under the post's render lock: it reads the post again there, and holds a render
+ * slot only while ffmpeg runs.
+ */
 const runDraftRender = Effect.fnUntraced(function* (
 	input: { readonly post: string; readonly force: boolean },
 	ctx: Context,
+	inSlot: InRenderSlot,
 ) {
 	const post = yield* readPost(ctx, input.post);
 	yield* refuseArchived(post, "draft render");
@@ -121,25 +125,27 @@ const runDraftRender = Effect.fnUntraced(function* (
 
 	const tmp = "draft.rendering.mp4";
 	ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
-	const durationSec = yield* Effect.gen(function* () {
-		yield* media.renderVideo({
-			cwd: dir,
-			beats: beats.map((b) => ({
-				start: b.start,
-				end: b.end,
-				image: b.image?.file ?? "",
-				motion: motionOf(b.moment, b.motion),
-			})),
-			audio: post.audio?.file,
-			captions: "captions.ass",
-			output: tmp,
-		});
-		yield* fileStep(
-			() => renameSync(join(dir, tmp), join(dir, DRAFT_FILE)),
-			`Check that ${dir} is writable, then run it again.`,
-		);
-		return yield* media.duration(join(dir, DRAFT_FILE));
-	}).pipe(Effect.ensuring(Effect.sync(() => rmSync(join(dir, tmp), { force: true }))));
+	const durationSec = yield* inSlot(
+		Effect.gen(function* () {
+			yield* media.renderVideo({
+				cwd: dir,
+				beats: beats.map((b) => ({
+					start: b.start,
+					end: b.end,
+					image: b.image?.file ?? "",
+					motion: motionOf(b.moment, b.motion),
+				})),
+				audio: post.audio?.file,
+				captions: "captions.ass",
+				output: tmp,
+			});
+			yield* fileStep(
+				() => renameSync(join(dir, tmp), join(dir, DRAFT_FILE)),
+				`Check that ${dir} is writable, then run it again.`,
+			);
+			return yield* media.duration(join(dir, DRAFT_FILE));
+		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(join(dir, tmp), { force: true })))),
+	);
 
 	const hash = yield* fileHash(join(dir, DRAFT_FILE));
 	const updated = yield* updatePost(ctx, input.post, "draft render", (current) =>
@@ -182,7 +188,9 @@ export const draftRender = defineOperation({
 	run: Effect.fn("draft_render")(function* (input, ctx, mode: RunMode) {
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* readPost(ctx, input.post);
-		return yield* withRender(ctx, input.post, "draft render", mode, runDraftRender(input, ctx));
+		return yield* withRender(ctx, input.post, "draft render", mode, (inSlot) =>
+			runDraftRender(input, ctx, inSlot),
+		);
 	}),
 	render: (o) =>
 		`${o.skipped ? "Draft is up to date" : "Rendered"}: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`,

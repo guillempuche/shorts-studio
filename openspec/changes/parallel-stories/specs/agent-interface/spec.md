@@ -136,7 +136,7 @@ A key in `config.json` or `brand.json`, or a `SHORTS_*` variable, that names no 
 
 ### Requirement: A busy lock SHALL name its holder and its file
 
-When a post's or the ledger's lock stays busy, the error SHALL name the holding process, its host, its command, since when, and the lock file, and say the file is left over if that process isn't shorts-studio. A lock whose process started after the lock was taken, so that its number now belongs to another program, SHALL be taken over. A lock taken on another host SHALL NOT be judged by a process on this one.
+When a post's or the ledger's lock stays busy, the error SHALL name the holding process, its command, since when, and the lock file, and say the file is left over if that process isn't shorts-studio. A process number used again SHALL free the lock. A lock whose machine id and host name both differ from this machine's SHALL NOT be judged by a process here, and its error SHALL name that machine.
 
 #### Scenario: The ledger is busy
 

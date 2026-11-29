@@ -127,8 +127,6 @@ export const fakeImageMaker = (
 			Effect.suspend(() => {
 				maker.submits.push({ endpoint: model.endpoint, prompt, seed });
 				if (maker.refuse.has(maker.submits.length)) return Effect.fail(paidCallFailure("refused"));
-				maker.inFlight++;
-				maker.maxInFlight = Math.max(maker.maxInFlight, maker.inFlight);
 				if (
 					maker.answer === "refused" ||
 					maker.answer === "dropped" ||
@@ -136,6 +134,9 @@ export const fakeImageMaker = (
 				) {
 					return Effect.fail(paidCallFailure(maker.answer));
 				}
+				// Counted only once the provider has taken it: a refused or lost request is never collected.
+				maker.inFlight++;
+				maker.maxInFlight = Math.max(maker.maxInFlight, maker.inFlight);
 				const requestId = `req-${maker.submits.length}`;
 				const request: ImageRequest = {
 					requestId,

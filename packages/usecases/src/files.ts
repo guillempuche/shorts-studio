@@ -214,10 +214,16 @@ const pidReused = (holder: LockHolder, startedAt: Date | undefined): boolean =>
 
 /**
  * Taken on another machine than `machine` (this one's id): its process number says nothing about
- * this one. A lock that names no machine, or a caller that knows none, counts as this machine's.
+ * this one. Both the id and the host name must differ. The id lives in the cache folder, which
+ * macOS may empty, and the host name can change with the network: one alone would make this
+ * machine's own lock, left by a crash, look like another machine's and never be taken over. A lock
+ * that names no machine, or a caller that knows none, counts as this machine's.
  */
 export const fromOtherMachine = (holder: LockHolder, machine: string | undefined): boolean =>
-	machine !== undefined && holder.machine !== undefined && holder.machine !== machine;
+	machine !== undefined &&
+	holder.machine !== undefined &&
+	holder.machine !== machine &&
+	holder.host !== hostname();
 
 /**
  * What a lock taken on another machine means. A post's or the ledger's lock may sit in a synced
