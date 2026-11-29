@@ -30,7 +30,7 @@ Slots live in the machine's cache folder:
 
 ### 3. A per-post render lock, and the lock order
 
-`draft render` and `capcut export` take a new `render.lock` in the post folder. `post.json.lock` can't do the job: `updatePost` takes it at the end of a render, and locks aren't re-entrant.
+`draft render` and `capcut export` take a new `render.lock` in the post folder for the whole run, and a render slot only around their ffmpeg work, so their checks and an up-to-date draft never wait for other posts' renders. `post.json.lock` can't do the job: `updatePost` takes it at the end of a render, and locks aren't re-entrant.
 
 The order is always the post's render or images lock, then a slot, then `post.json.lock` or the ledger's lock. Nothing that holds `post.json.lock` or the ledger's lock ever waits for a slot, and no command uses both slot pools, so the locks can't deadlock. After taking the render lock, the command reads the post again: if a run it waited for has just rendered the draft, it skips the work.
 
@@ -46,7 +46,7 @@ While waiting, a command logs who holds the lock or slots, once at the start and
 
 ### 5. Machines
 
-Lock files now record `host` (`os.hostname()`, for people to read) and `machine`, a random id made once in the machine's cache folder (`<cache>/machine-id`). Machines are compared by `machine`, never by name: on macOS the host name can change with the network, which would make this machine's own crashed lock look like another machine's. Old files without `machine` still parse, and count as this machine's.
+Lock files now record `host` (`os.hostname()`, for people to read) and `machine`, a random id made once in the machine's cache folder (`<cache>/machine-id`). A lock counts as another machine's only when both its `machine` and its `host` differ from this machine's. Either alone can change on the same machine: on macOS the host name follows the network, and the system may empty the cache folder, which holds the id. Judged by one alone, this machine's own crashed lock could look like another machine's and never be taken over. Old files without `machine` still parse, and count as this machine's.
 
 - **A slot naming another machine** is stale, because the cache folder belongs to this machine.
 - **A post's or the ledger's lock naming another machine** isn't judged by a pid on this machine. That number means nothing here, yet today it decides whether the lock is stale. The command waits out its bound, then fails `conflict`, naming the host and the file to delete if nothing runs there.

@@ -196,6 +196,56 @@ describe("withRender", () => {
 	});
 });
 
+describe("a render that needs no ffmpeg", () => {
+	it("should return a draft that's up to date at once, while other posts hold every render slot", async () => {
+		// GIVEN one render slot, and post b's draft already rendered
+		const ctx = testContext({ config: { render: { slots: 1 } } });
+		await seedPosts(ctx, ["2026-11-04-a", "2026-11-04-b"]);
+		await runWith(render(ctx, "2026-11-04-b"), fakePorts({ mediaTools: fakeMediaTools() }));
+		const held = gate();
+		const slow = fakeMediaTools({ until: held.until });
+
+		// WHEN post a's render holds the slot, and post b is rendered again over MCP
+		const result = await runWith(
+			Effect.gen(function* () {
+				const first = yield* Effect.forkChild(render(ctx, "2026-11-04-a"));
+				yield* settle();
+				const again = yield* render(ctx, "2026-11-04-b", "mcp").pipe(
+					Effect.provide(fakePorts({ mediaTools: fakeMediaTools() })),
+				);
+				held.open();
+				yield* Fiber.join(first);
+				return again;
+			}),
+			fakePorts({ mediaTools: slow }),
+		);
+
+		// THEN post b says its draft is up to date without waiting for the slot
+		expect(result.skipped).toBe(true);
+	});
+
+	it("should name SHORTS_CACHE_DIR when the slots' folder can't be made", async () => {
+		// GIVEN a cache folder where a file stands in the way
+		const root = testContext().paths.data;
+		mkdirSync(root, { recursive: true });
+		const blocker = join(root, "not-a-folder");
+		writeFileSync(blocker, "");
+		const ctx = testContext({ paths: { ...testContext().paths, cache: blocker } });
+		await seedPosts(ctx, ["2026-11-04-a"]);
+
+		// WHEN a post is rendered
+		const error = await Effect.runPromise(
+			Effect.flip(render(ctx, "2026-11-04-a")).pipe(
+				Effect.provide(fakePorts({ mediaTools: fakeMediaTools() })),
+			),
+		);
+
+		// THEN it fails, saying which variable moves the cache folder
+		expect(error.code).toBe("failed");
+		expect(error.fix).toContain("SHORTS_CACHE_DIR");
+	});
+});
+
 describe("withRequestSlot", () => {
 	it("should keep a provider's requests in flight within its parallel limit, across posts", async () => {
 		// GIVEN a provider limited to 2 requests at once
@@ -232,13 +282,11 @@ describe("withRender's wait message", () => {
 		const ctx = testContext({ config: { render: { slots: 1 } }, log: (line) => lines.push(line) });
 		await seedPosts(ctx, ["2026-11-04-a", "2026-11-04-b"]);
 		const held = gate();
-		const waiting = withRender(ctx, "2026-11-04-b", "draft render", {}, Effect.void);
-		const holding = withRender(
-			ctx,
-			"2026-11-04-a",
-			"draft render",
-			{},
-			Effect.promise(() => held.until),
+		const waiting = withRender(ctx, "2026-11-04-b", "draft render", {}, (inSlot) =>
+			inSlot(Effect.void),
+		);
+		const holding = withRender(ctx, "2026-11-04-a", "draft render", {}, (inSlot) =>
+			inSlot(Effect.promise(() => held.until)),
 		);
 
 		// WHEN another post's render waits for it

@@ -22,21 +22,40 @@ export const renderWaitMs = (mode: Pick<RunMode, "via">): number =>
 
 const slotsDir = (ctx: Context): string => join(ctx.paths.cache, "slots");
 
+/** The slots' folder, made if needed. It's in the machine's cache folder, which `SHORTS_CACHE_DIR` moves. */
+const ensureSlotsDir = (ctx: Context) =>
+	ensureDir(slotsDir(ctx)).pipe(
+		Effect.mapError((error) =>
+			fail(
+				"failed",
+				error.message,
+				`Render and request slots live in the machine's cache folder, ${ctx.paths.cache}. Set SHORTS_CACHE_DIR to a folder you can write, then run this again.`,
+			),
+		),
+	);
+
 const holdersText = (holders: ReadonlyArray<LockHolder | undefined>): string =>
 	holders
 		.map((holder) => (holder === undefined ? "a command starting" : holderText(holder)))
 		.join(", ");
 
+/** Wraps an effect so it runs holding one render slot. */
+export type InRenderSlot = <B, E2, R2>(
+	effect: Effect.Effect<B, E2, R2>,
+) => Effect.Effect<B, E2 | ShortsError, R2>;
+
 /**
- * Runs `use` holding the post's render lock, then one render slot, for the whole run. A second
- * render of the same post waits for the first instead of writing the same files.
+ * Runs `use` holding the post's render lock for the whole run, so a second render of the same post
+ * waits for the first instead of writing the same files. `use` wraps only its ffmpeg work in
+ * `inSlot`: the checks before it, and a draft that's already up to date, never wait for a slot
+ * that other posts' renders hold.
  */
 export const withRender = <A, E, R>(
 	ctx: Context,
 	slug: string,
 	command: string,
 	mode: Pick<RunMode, "via">,
-	use: Effect.Effect<A, E, R>,
+	use: (inSlot: InRenderSlot) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ShortsError, R> => {
 	const waitMs = renderWaitMs(mode);
 	const slots = renderSlots(ctx);
@@ -44,55 +63,51 @@ export const withRender = <A, E, R>(
 		mode.via === "mcp"
 			? `Wait for it to finish, then call it again; post_show says where ${slug} stands.`
 			: "Wait for it to finish, then run this again.";
-	// One deadline for both waits: the slot gets what the post's render lock left of it.
-	const slot = (slotWaitMs: number) =>
-		Effect.andThen(
-			ensureDir(slotsDir(ctx)),
-			withSlot(
-				slotsDir(ctx),
-				"render",
-				slots,
-				command,
-				(holders) =>
-					fail(
-						"conflict",
-						`Every render slot (${slots}) is still busy after ${waitMs / 1000} s: ${holdersText(holders)}.`,
-						`${again} With memory to spare, a higher render.slots allows more at once.`,
-					),
-				use,
-				{
-					waitMs: slotWaitMs,
-					processStartedAt: ctx.processStartedAt,
-					machine: ctx.machineId(),
-					post: slug,
-					onWait: (holders) =>
-						Effect.sync(() =>
-							ctx.log(
-								`Waiting for a render slot (${slots} on this machine): ${holdersText(holders)}`,
+	return Effect.flatMap(Clock.currentTimeMillis, (startedAt) => {
+		// One deadline for both waits: the slot gets what the post's render lock left of it.
+		const inSlot: InRenderSlot = (effect) =>
+			Effect.flatMap(Clock.currentTimeMillis, (now) =>
+				Effect.andThen(
+					ensureSlotsDir(ctx),
+					withSlot(
+						slotsDir(ctx),
+						"render",
+						slots,
+						command,
+						(holders) =>
+							fail(
+								"conflict",
+								`Every render slot (${slots}) is still busy after ${waitMs / 1000} s: ${holdersText(holders)}.`,
+								`${again} With memory to spare, a higher render.slots allows more at once.`,
 							),
-						),
-				},
-			),
-		);
-	return Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
-		withLock(
-			join(postDir(ctx, slug), "render.lock"),
-			command,
-			busyPost(slug),
-			Effect.flatMap(Clock.currentTimeMillis, (now) => slot(Math.max(0, startedAt + waitMs - now))),
-			{
-				waitMs,
-				processStartedAt: ctx.processStartedAt,
-				machine: ctx.machineId(),
-				onWait: ([holder]) =>
-					Effect.sync(() =>
-						ctx.log(
-							`Waiting for ${slug}'s other render to finish: ${holder === undefined ? "a command starting" : holderText(holder)}`,
-						),
+						effect,
+						{
+							waitMs: Math.max(0, startedAt + waitMs - now),
+							processStartedAt: ctx.processStartedAt,
+							machine: ctx.machineId(),
+							post: slug,
+							onWait: (holders) =>
+								Effect.sync(() =>
+									ctx.log(
+										`Waiting for a render slot (${slots} on this machine): ${holdersText(holders)}`,
+									),
+								),
+						},
 					),
-			},
-		),
-	);
+				),
+			);
+		return withLock(join(postDir(ctx, slug), "render.lock"), command, busyPost(slug), use(inSlot), {
+			waitMs,
+			processStartedAt: ctx.processStartedAt,
+			machine: ctx.machineId(),
+			onWait: ([holder]) =>
+				Effect.sync(() =>
+					ctx.log(
+						`Waiting for ${slug}'s other render to finish: ${holder === undefined ? "a command starting" : holderText(holder)}`,
+					),
+				),
+		});
+	});
 };
 
 /**
@@ -108,7 +123,7 @@ export const withRequestSlot = <A, E, R>(
 ): Effect.Effect<A, E | ShortsError, R> => {
 	const parallel = providerParallel(ctx, provider);
 	return Effect.andThen(
-		ensureDir(slotsDir(ctx)),
+		ensureSlotsDir(ctx),
 		withSlot(
 			slotsDir(ctx),
 			`provider-${provider}`,
