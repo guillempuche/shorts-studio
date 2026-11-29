@@ -125,6 +125,11 @@
           "minimum": 1,
           "maximum": 9007199254740991,
           "description": "How many drafts and CapCut exports render at once on this machine. Default: one per 8 GB of memory (the container's limit when there is one), at least one."
+        },
+        "text": {
+          "type": "string",
+          "enum": ["ass", "takumi"],
+          "description": "What draws a draft's captions and hook: \"ass\" (libass, inside ffmpeg) or \"takumi\". Default \"ass\"."
         }
       },
       "additionalProperties": true,

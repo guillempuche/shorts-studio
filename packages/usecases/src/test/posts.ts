@@ -5,10 +5,11 @@ import { dirname, join } from "node:path";
 import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
-import { draftInputHash, planInputHash } from "../freshness.ts";
+import { draftInputHash, draftLook, planInputHash } from "../freshness.ts";
+import { Renderer } from "../ports.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
 import { NOW } from "./context.ts";
-import { fakeMediaTools } from "./fakes.ts";
+import { fakeRenderer } from "./renderer.ts";
 
 export type PostFields = Partial<Omit<Post, "slug" | "manifestVersion" | "revision">>;
 
@@ -121,7 +122,7 @@ export const seedUpToDate = async (
 ): Promise<Post> => {
 	await seedPost(ctx, slug, fields);
 	return Effect.runPromise(
-		updatePost(ctx, slug, "test", (post) => {
+		updatePost(ctx, slug, "test", (post): Effect.Effect<Post> => {
 			const transcript =
 				post.transcript === undefined || post.audio === undefined
 					? post.transcript
@@ -151,10 +152,18 @@ export const seedUpToDate = async (
 				if (beat.image !== undefined) placeFile(ctx, slug, beat.image.file);
 			}
 
-			if (planned.draft === undefined) return Effect.succeed(planned);
-			placeFile(ctx, slug, planned.draft.file);
-			const inputHash = draftInputHash(ctx, planned, fakeMediaTools().rendererVersion);
-			return Effect.succeed({ ...planned, draft: { ...planned.draft, inputHash } });
+			const draft = planned.draft;
+			if (draft === undefined) return Effect.succeed(planned);
+			placeFile(ctx, slug, draft.file);
+			const renderer = fakeRenderer();
+			const inputHash = draftInputHash(planned, renderer.videoVersion);
+			return draftLook(ctx).pipe(
+				Effect.provideService(Renderer, renderer),
+				Effect.map((look) => ({
+					...planned,
+					draft: { ...draft, inputHash, rendererVersion: renderer.videoVersion, look },
+				})),
+			);
 		}),
 	);
 };

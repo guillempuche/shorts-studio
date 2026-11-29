@@ -1,7 +1,12 @@
-import { MediaTools } from "@shorts-studio/usecases/ports";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_MOTION } from "@shorts-studio/domain/direction";
+import { type DraftText, MediaTools, Renderer } from "@shorts-studio/usecases/ports";
+import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { ffmpegLayer, peakOf } from "./ffmpeg.ts";
+import { withEnv } from "./env.ts";
+import { ffmpegLayer, ffmpegRendererLayer, peakOf } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
 import { providerContext, providerOf } from "./test/context.ts";
 
@@ -108,5 +113,82 @@ describe("ffmpeg peakDb", () => {
 		// THEN it fails as a bad file
 		expect(error.code).toBe("failed");
 		expect(error.message).toContain("Invalid data");
+	});
+});
+
+describe("ffmpeg renderer", () => {
+	const captions = {
+		groups: [{ start: 0, end: 1, text: "Hello", words: [{ text: "Hello", start: 0, end: 0.5 }] }],
+		style: { font: "Arial", fontSize: 80, highlight: false },
+		hook: undefined,
+	};
+	const job = (text: DraftText | undefined) => ({
+		cwd: tempDir(),
+		beats: [{ start: 0, end: 1, image: "a.jpg", motion: DEFAULT_MOTION }],
+		audio: undefined,
+		text,
+		output: "out.mp4",
+	});
+
+	/** The renderer for `render.text`, with an ffmpeg that records its arguments and succeeds. */
+	const rendererWith = (text: "ass" | "takumi") => {
+		const calls: Array<ReadonlyArray<string>> = [];
+		const ctx = providerContext({
+			config: { render: { text } },
+			run: async (_tool, args) => {
+				calls.push(args);
+				return { code: 0, stdout: "", stderr: "" };
+			},
+		});
+		const renderer = Effect.runSync(
+			Effect.gen(function* () {
+				return yield* Renderer;
+			}).pipe(Effect.provide(withEnv(ffmpegRendererLayer, ctx))),
+		);
+		return { renderer, calls };
+	};
+
+	it("should burn in captions from a captions.ass written beside the post", async () => {
+		// GIVEN the ass renderer and a job with a caption
+		const { renderer, calls } = rendererWith("ass");
+		const draft = job(captions);
+
+		// WHEN it renders
+		await Effect.runPromise(renderer.render(draft));
+
+		// THEN captions.ass is written in the post folder and ffmpeg burns it in
+		expect(readFileSync(join(draft.cwd, "captions.ass"), "utf8")).toContain(",Caption,");
+		expect(calls[0]?.join(" ")).toContain("subtitles=filename=captions.ass");
+	});
+
+	it("should draw nothing over the beats when there are no captions and no hook", async () => {
+		// GIVEN a job whose text is empty, as for music with no hook
+		const { renderer, calls } = rendererWith("ass");
+		const draft = job({ ...captions, groups: [], hook: "  " });
+
+		// WHEN it renders
+		await Effect.runPromise(renderer.render(draft));
+
+		// THEN no captions file is written and no subtitles filter runs
+		expect(existsSync(join(draft.cwd, "captions.ass"))).toBe(false);
+		expect(calls[0]?.join(" ")).not.toContain("subtitles");
+	});
+
+	it("should fail with the fix for text with takumi, and still render jobs without text", async () => {
+		// GIVEN render.text set to takumi, which this build doesn't have
+		const { renderer, calls } = rendererWith("takumi");
+
+		// WHEN a job with captions and a job without text render
+		const error = await Effect.runPromise(Effect.flip(renderer.render(job(captions))));
+		await Effect.runPromise(renderer.render(job(undefined)));
+
+		// THEN the one with captions fails as a missing tool, saying to use ass
+		expect(error.code).toBe("missing-tool");
+		expect(error.fix).toContain('"ass"');
+		// AND the one without text renders, as CapCut clips do
+		expect(calls).toHaveLength(1);
+		// AND doctor shows the same problem
+		const checks = await Effect.runPromise(renderer.checks);
+		expect(checks).toMatchObject([{ name: "takumi", status: "fail", code: "missing-tool" }]);
 	});
 });

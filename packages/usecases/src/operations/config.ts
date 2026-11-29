@@ -25,6 +25,7 @@ import {
 	ImageMaker,
 	MediaTools,
 	type ProviderInfo,
+	Renderer,
 	Transcriber,
 } from "../ports.ts";
 import { agentStep } from "../steps.ts";
@@ -186,6 +187,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const offers = yield* jobOffers;
 	const providers: ReadonlyArray<ProviderInfo> = [
 		yield* MediaTools,
+		yield* Renderer,
 		yield* Downloader,
 		...offers.map(({ offer }) => offer),
 	];

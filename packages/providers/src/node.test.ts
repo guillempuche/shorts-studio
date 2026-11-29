@@ -230,6 +230,22 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toEqual([]);
 	});
 
+	it("should choose the text renderer from SHORTS_RENDER_TEXT, and refuse one it doesn't know", () => {
+		// GIVEN an empty data folder, with the variable set to takumi and to an unknown renderer
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+
+		// WHEN the settings are loaded
+		const takumi = makeContext({ SHORTS_DATA_DIR: data, SHORTS_RENDER_TEXT: "takumi" });
+		const unknown = makeContext({ SHORTS_DATA_DIR: data, SHORTS_RENDER_TEXT: "html" });
+
+		// THEN takumi is chosen, and the unknown one is reported and left out, so ass stays
+		expect(takumi.config).toEqual({ render: { text: "takumi" } });
+		expect(takumi.settingsIssues).toEqual([]);
+		expect(unknown.config).toEqual({});
+		expect(unknown.settingsIssues[0]?.source).toBe("SHORTS_RENDER_TEXT");
+	});
+
 	it("should still apply valid SHORTS_* variables when config.json isn't valid", () => {
 		// GIVEN a config.json that isn't JSON
 		const data = join(tempDir(), "data");

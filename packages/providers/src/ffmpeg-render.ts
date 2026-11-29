@@ -7,70 +7,56 @@
 import {
 	FRAME,
 	framesOf,
-	MAX_ZOOM,
 	type Motion,
-	PUNCH,
+	motionCurve,
 	type RenderBeat,
-	TRAVEL_ZOOM,
+	type Travel,
 } from "@shorts-studio/domain/direction";
 
-/** Part of every draft's input hash: a change to how drafts look makes old drafts out of date. */
+/** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
 export const RENDERER_VERSION = 2;
+
+/** Bump when the ASS template in captions.ts or its timing changes; "ass-1" snaps to frames. */
+export const ASS_VERSION = "ass-1";
 
 /** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
 const UPSCALE = { width: 2496, height: 4448 } as const;
 
 const fixed = (n: number): string => n.toFixed(6);
-const CENTRE = { x: "iw/2-(iw/zoom/2)", y: "ih/2-(ih/zoom/2)" } as const;
+/** A zoom written the way earlier versions did, so their drafts' commands stay the same. */
+const zoomLiteral = (zoom: number): string => (zoom === 1 ? "1" : fixed(zoom));
+
+/** One axis of the view: the room left by the zoom, times where the curve puts the view in it. */
+const position = (axis: "iw" | "ih", travel: Travel, t: string): string =>
+	travel.from === 0.5 && travel.to === 0.5
+		? `${axis}/2-(${axis}/zoom/2)`
+		: `(${axis}-${axis}/zoom)*(${travel.from}+${fixed(travel.to - travel.from)}*${t})`;
 
 /**
- * zoompan expressions for one beat. `on` counts output frames from 0; x and y always stay
- * within [0, size − size/zoom], so the view never leaves the image.
+ * zoompan expressions for one beat, from the same numbers as `motionAt`. `on` counts output
+ * frames from 0; x and y always stay within [0, size − size/zoom], so the view never leaves the
+ * image.
  */
 export const motionExpressions = (
 	motion: Motion,
 	frames: number,
 ): { readonly z: string; readonly x: string; readonly y: string } => {
-	const seconds = frames / FRAME.fps;
+	const curve = motionCurve(motion, frames);
 	const t = `(on/${Math.max(1, frames - 1)})`;
-	const travel = Math.min(MAX_ZOOM, (motion.ratePctPerSec / 100) * seconds);
-	switch (motion.type) {
-		case "hold":
-			return { z: "1", ...CENTRE };
-		case "push-slow":
-			return { z: `1+${fixed(travel)}*${t}`, ...CENTRE };
-		case "pull-back":
-			return { z: `${fixed(1 + travel)}-${fixed(travel)}*${t}`, ...CENTRE };
-		case "push-punch": {
-			const punchFrames = Math.max(1, Math.round(PUNCH.seconds * FRAME.fps));
-			return { z: `1+${fixed(PUNCH.zoom)}*min(on/${punchFrames},1)`, ...CENTRE };
-		}
-		case "pan-right":
-		case "pan-left": {
-			const from = motion.type === "pan-right" ? 0.15 : 0.85;
-			const to = motion.type === "pan-right" ? 0.85 : 0.15;
-			return {
-				z: fixed(1 + TRAVEL_ZOOM.pan),
-				x: `(iw-iw/zoom)*(${from}+${fixed(to - from)}*${t})`,
-				y: CENTRE.y,
-			};
-		}
-		case "drift-up":
-		case "drift-down": {
-			const from = motion.type === "drift-up" ? 0.85 : 0.15;
-			const to = motion.type === "drift-up" ? 0.15 : 0.85;
-			return {
-				z: fixed(1 + TRAVEL_ZOOM.drift),
-				x: CENTRE.x,
-				y: `(ih-ih/zoom)*(${from}+${fixed(to - from)}*${t})`,
-			};
-		}
-	}
+	const { from, to, ease } = curve.zoom;
+	const change = to - from;
+	const z =
+		ease === "none"
+			? zoomLiteral(from)
+			: `${zoomLiteral(from)}${change < 0 ? "-" : "+"}${fixed(Math.abs(change))}*${
+					ease === "punch" ? `min(on/${curve.punchFrames},1)` : t
+				}`;
+	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
 };
 
 /**
  * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent; without
- * `captionsAss` nothing is burned in (the CapCut hand-off adds captions from SRT instead).
+ * `captionsAss` (an ASS file) nothing is burned in, as for CapCut clips and a draft with no text.
  */
 export const renderArgs = (
 	beats: ReadonlyArray<RenderBeat>,

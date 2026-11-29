@@ -3,22 +3,30 @@
  * image, which moves the way its story moment calls for. Captions timed to the words are burned
  * in, over the post's audio.
  *
- * It also writes `captions.srt` for CapCut desktop, beside the ASS file that ffmpeg burns in.
- * It skips the work when the draft is up to date with its audio, beats, images and captions.
+ * It also writes `captions.srt` for CapCut desktop. It skips the work when the draft is up to
+ * date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
+ * alone changed, since rendering again would need a new review.
  */
 
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { groupCaptions, toAss, toSrt } from "@shorts-studio/domain/captions";
+import { groupCaptions, toSrt } from "@shorts-studio/domain/captions";
 import { motionOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Post, Word } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
-import { captionStyle, draftInputHash, freshnessOf } from "../freshness.ts";
+import {
+	captionStyle,
+	draftInputHash,
+	draftLook,
+	freshnessOf,
+	keepsReviewedDraft,
+	ownInputsMatch,
+} from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
+import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
@@ -97,19 +105,28 @@ const runDraftRender = Effect.fnUntraced(function* (
 		);
 	}
 	yield* checkUpToDate(ctx, post);
+	const renderer = yield* Renderer;
 	const media = yield* MediaTools;
-	const inputHash = draftInputHash(ctx, post, media.rendererVersion);
+	const inputHash = draftInputHash(post, renderer.videoVersion);
+	const look = yield* draftLook(ctx);
+	const existing = post.draft;
 	if (
 		!input.force &&
-		post.draft?.inputHash === inputHash &&
-		existsSync(join(dir, post.draft.file))
+		existing !== undefined &&
+		existsSync(join(dir, existing.file)) &&
+		ownInputsMatch(ctx, post, renderer.videoVersion)
 	) {
-		return {
-			file: join(dir, post.draft.file),
-			durationSec: post.draft.durationSec,
-			skipped: true,
-			...(yield* nextOf(ctx, post)),
-		};
+		// Rendering again would clear the user's review, which a new look alone shouldn't do.
+		const lookChanged = existing.look?.hash !== look.hash;
+		if (!lookChanged || keepsReviewedDraft(post)) {
+			return {
+				file: join(dir, existing.file),
+				durationSec: existing.durationSec,
+				skipped: true,
+				...(lookChanged ? { lookChanged } : {}),
+				...(yield* nextOf(ctx, post)),
+			};
+		}
 	}
 
 	const words: ReadonlyArray<Word> =
@@ -117,17 +134,14 @@ const runDraftRender = Effect.fnUntraced(function* (
 			? (yield* readTranscript(ctx, input.post)).words
 			: [];
 	const groups = groupCaptions(words);
-	yield* writeFileAtomic(
-		join(dir, "captions.ass"),
-		toAss(groups, captionStyle(ctx), post.script?.hook),
-	);
 	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(groups));
 
 	const tmp = "draft.rendering.mp4";
 	ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
+	// The renderer writes captions.ass beside the post, so it runs under the post's lock too.
 	const durationSec = yield* inSlot(
 		Effect.gen(function* () {
-			yield* media.renderVideo({
+			yield* renderer.render({
 				cwd: dir,
 				beats: beats.map((b) => ({
 					start: b.start,
@@ -136,7 +150,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 					motion: motionOf(b.moment, b.motion),
 				})),
 				audio: post.audio?.file,
-				captions: "captions.ass",
+				text: { groups, style: captionStyle(ctx), hook: post.script?.hook },
 				output: tmp,
 			});
 			yield* fileStep(
@@ -155,8 +169,9 @@ const runDraftRender = Effect.fnUntraced(function* (
 				file: DRAFT_FILE,
 				hash,
 				inputHash,
-				rendererVersion: media.rendererVersion,
+				rendererVersion: renderer.videoVersion,
 				durationSec,
+				look,
 			},
 		}),
 	);
@@ -180,6 +195,11 @@ export const draftRender = defineOperation({
 		file: Schema.String,
 		durationSec: Schema.Finite,
 		skipped: Schema.Boolean,
+		/**
+		 * Skipped although the look changed since the render, because the user already reviewed
+		 * this draft; `--force` renders it with the new look, and the user reviews it again.
+		 */
+		lookChanged: Schema.optionalKey(Schema.Boolean),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -192,6 +212,12 @@ export const draftRender = defineOperation({
 			runDraftRender(input, ctx, inSlot),
 		);
 	}),
-	render: (o) =>
-		`${o.skipped ? "Draft is up to date" : "Rendered"}: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`,
+	render: (o) => {
+		const head = o.lookChanged
+			? `Kept the reviewed draft, though the caption look changed since (draft render --force renders it again, and it needs a new review)`
+			: o.skipped
+				? "Draft is up to date"
+				: "Rendered";
+		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`;
+	},
 });

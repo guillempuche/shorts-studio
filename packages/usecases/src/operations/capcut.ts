@@ -15,9 +15,9 @@ import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
-import { draftInputHash, freshnessOf } from "../freshness.ts";
+import { freshnessOf, ownInputsMatch } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
+import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
@@ -64,11 +64,13 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	yield* refuseUnapproved(ctx, post, "capcut export");
 	// The clips are rebuilt from the beats as they are now, so they must still be the ones
 	// the approved draft was rendered from, with every image file there.
+	// A new caption look doesn't count: the export has no burned-in text.
 	const media = yield* MediaTools;
-	if (post.draft.inputHash !== draftInputHash(ctx, post, media.rendererVersion)) {
+	const renderer = yield* Renderer;
+	if (!ownInputsMatch(ctx, post, renderer.videoVersion)) {
 		return yield* fail(
 			"stale",
-			`${input.post}'s beats, images or captions changed after the draft was approved, so the export wouldn't match it.`,
+			`${input.post}'s audio, transcript, beats, images or hook changed after the draft was approved, so the export wouldn't match it.`,
 			yield* nextStep(ctx, post),
 		);
 	}
@@ -102,11 +104,11 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	const clips = Effect.forEach(
 		renderBeats,
 		(beat, i) =>
-			media.renderVideo({
+			renderer.render({
 				cwd: dir,
 				beats: [{ ...beat, start: 0, end: framesOf(beat) / FRAME.fps }],
 				audio: undefined,
-				captions: undefined,
+				text: undefined,
 				output: join(
 					FOLDER,
 					"clips",
@@ -115,11 +117,11 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			}),
 		{ discard: true },
 	);
-	const clean = media.renderVideo({
+	const clean = renderer.render({
 		cwd: dir,
 		beats: renderBeats,
 		audio: muted ? undefined : post.audio.file,
-		captions: undefined,
+		text: undefined,
 		output: join(FOLDER, "draft-clean.mp4"),
 	});
 	const audio = muted

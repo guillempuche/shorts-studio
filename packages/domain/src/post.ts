@@ -145,8 +145,21 @@ export const Post = Schema.Struct({
 	draft: Schema.optionalKey(
 		Schema.Struct({
 			...Generated,
+			/** The video renderer's version, part of the post's own inputs (`inputHash`). */
 			rendererVersion: Schema.Int,
 			durationSec: Schema.Finite,
+			/**
+			 * How the draft's text was drawn. A different look renders the draft again, but never
+			 * blocks exporting an approved one. Drafts from before the split don't have it: their
+			 * `inputHash` mixes the look into the post's own inputs.
+			 */
+			look: Schema.optionalKey(
+				Schema.Struct({
+					text: Schema.Literals(["ass", "takumi"]),
+					textVersion: Schema.String,
+					hash: Schema.String,
+				}),
+			),
 		}),
 	),
 	aiGenerated: Schema.optionalKey(Schema.Boolean),

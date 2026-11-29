@@ -67,11 +67,17 @@ export const FRAME = { width: 1080, height: 1920, fps: 30 } as const;
 export const IMAGE_SIZE = { width: 1344, height: 2400 } as const;
 
 /**
+ * The frame a time falls on: round(t·fps). Beats, captions, highlighted words and the hook all
+ * start and end on frames counted this way, whichever renderer draws them.
+ */
+export const frameOf = (seconds: number): number => Math.round(seconds * FRAME.fps);
+
+/**
  * How many frames a beat gets: round(end·fps) − round(start·fps). Counting from absolute times
  * means rounding errors never add up, so the pictures stay in sync with the audio.
  */
 export const framesOf = (beat: { readonly start: number; readonly end: number }): number =>
-	Math.max(1, Math.round(beat.end * FRAME.fps) - Math.round(beat.start * FRAME.fps));
+	Math.max(1, frameOf(beat.end) - frameOf(beat.start));
 
 // --- Motion (docs/research/motion.md) ------------------------------------------------------
 
@@ -110,6 +116,89 @@ export const MAX_ZOOM = 0.15;
 export const PUNCH = { zoom: 0.12, seconds: 0.45 } as const;
 /** Zoom while panning or drifting, which sets how far the view can travel. */
 export const TRAVEL_ZOOM = { pan: 0.08, drift: 0.06 } as const;
+
+/** A value that goes from `from` to `to` over a beat. */
+export interface Travel {
+	readonly from: number;
+	readonly to: number;
+}
+
+/**
+ * The numbers behind one beat's motion. `zoom` is 1 for the whole image; x and y are where the
+ * view sits within the room the zoom leaves, 0 at the left or top edge, 0.5 centred, 1 at the
+ * right or bottom. `ease` says how the zoom moves: evenly over the beat, a punch-in that arrives
+ * after `punchFrames` and holds, or not at all.
+ */
+export interface MotionCurve {
+	readonly zoom: Travel & { readonly ease: "linear" | "punch" | "none" };
+	readonly punchFrames: number;
+	readonly x: Travel;
+	readonly y: Travel;
+}
+
+const CENTRED: Travel = { from: 0.5, to: 0.5 };
+/** Where pans and drifts start and end: never quite at the edge. */
+const NEAR = { start: 0.15, end: 0.85 } as const;
+
+/** A beat's motion as numbers. Push and pull zoom further the longer the beat, up to `MAX_ZOOM`. */
+export const motionCurve = (motion: Motion, frames: number): MotionCurve => {
+	const zoomTravel = Math.min(MAX_ZOOM, (motion.ratePctPerSec / 100) * (frames / FRAME.fps));
+	const punchFrames = Math.max(1, Math.round(PUNCH.seconds * FRAME.fps));
+	const still = (zoom: number) => ({ from: zoom, to: zoom, ease: "none" as const });
+	const rightOrDown = { from: NEAR.start, to: NEAR.end };
+	const leftOrUp = { from: NEAR.end, to: NEAR.start };
+	const curve = (zoom: MotionCurve["zoom"], x = CENTRED, y = CENTRED): MotionCurve => ({
+		zoom,
+		punchFrames,
+		x,
+		y,
+	});
+	switch (motion.type) {
+		case "hold":
+			return curve(still(1));
+		case "push-slow":
+			return curve({ from: 1, to: 1 + zoomTravel, ease: "linear" });
+		case "pull-back":
+			return curve({ from: 1 + zoomTravel, to: 1, ease: "linear" });
+		case "push-punch":
+			return curve({ from: 1, to: 1 + PUNCH.zoom, ease: "punch" });
+		case "pan-right":
+			return curve(still(1 + TRAVEL_ZOOM.pan), rightOrDown);
+		case "pan-left":
+			return curve(still(1 + TRAVEL_ZOOM.pan), leftOrUp);
+		case "drift-up":
+			return curve(still(1 + TRAVEL_ZOOM.drift), CENTRED, leftOrUp);
+		case "drift-down":
+			return curve(still(1 + TRAVEL_ZOOM.drift), CENTRED, rightOrDown);
+	}
+};
+
+/** How far through a beat of `frames` frame `frame` is: 0 on the first, 1 on the last. */
+export const progressAt = (frame: number, frames: number): number =>
+	frame / Math.max(1, frames - 1);
+
+const along = (travel: Travel, progress: number): number =>
+	travel.from + (travel.to - travel.from) * progress;
+
+/**
+ * A beat's zoom and view on frame `frame` (0 = its first) of its `frames`. Every renderer moves
+ * beats this way, so changing renderer never changes the motion.
+ */
+export const motionAt = (
+	motion: Motion,
+	frame: number,
+	frames: number,
+): { readonly zoom: number; readonly x: number; readonly y: number } => {
+	const curve = motionCurve(motion, frames);
+	const progress = progressAt(frame, frames);
+	const zoomProgress =
+		curve.zoom.ease === "punch" ? Math.min(frame / curve.punchFrames, 1) : progress;
+	return {
+		zoom: along(curve.zoom, zoomProgress),
+		x: along(curve.x, progress),
+		y: along(curve.y, progress),
+	};
+};
 
 export const motionOf = (moment: Moment | undefined, override: MotionType | undefined): Motion => {
 	const base = moment === undefined ? DEFAULT_MOTION : MOTION_BY_MOMENT[moment];

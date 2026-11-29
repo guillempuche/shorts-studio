@@ -11,12 +11,17 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
-import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
-import type { Beat, Post } from "@shorts-studio/domain/post";
+import {
+	CAPTION_LAYOUT,
+	CAPTION_LIMITS,
+	HOOK_LAYOUT,
+	IMAGE_SIZE,
+} from "@shorts-studio/domain/direction";
+import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
-import { MediaTools } from "./ports.ts";
+import { Renderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 
 // 2^31 - 1: seeds stay within a signed 32-bit integer.
@@ -67,16 +72,88 @@ export const captionStyle = (ctx: Context) => ({
 	highlight: ctx.config.captions?.highlight ?? DEFAULT_CAPTION_STYLE.highlight,
 });
 
-export const draftInputHash = (ctx: Context, post: Post, rendererVersion: number): string =>
+/**
+ * The post's own inputs to its draft: audio, transcript, beats, images and hook, plus the video
+ * renderer's version. Hashed as named fields, so a later input (a clip, a caption fix) that an
+ * older post doesn't have leaves its hash as it was. What `capcut export` checks.
+ */
+export const draftInputHash = (post: Post, videoVersion: number): string =>
+	hashOf({
+		audio: post.audio?.hash,
+		audioKind: post.audio?.kind,
+		transcript: post.transcript?.hash,
+		beats: (post.beats?.items ?? []).map((b) => ({
+			start: b.start,
+			end: b.end,
+			image: b.image?.hash,
+			moment: b.moment,
+			motion: b.motion,
+		})),
+		hook: post.script?.hook,
+		videoVersion,
+	});
+
+/**
+ * The hash drafts recorded before the look was split from the post's own inputs, which mixed
+ * both. Kept so their approvals still export. The caption defaults and renderer version are
+ * those of that time, written out, so a new default font can't change it.
+ */
+export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 	hashOf(
 		post.audio?.hash,
 		post.audio?.kind,
 		post.transcript?.hash,
 		(post.beats?.items ?? []).map((b) => [b.start, b.end, b.image?.hash, b.moment, b.motion]),
 		post.script?.hook,
-		captionStyle(ctx),
-		rendererVersion,
+		{
+			font: ctx.config.captions?.font ?? "Arial",
+			fontSize: ctx.config.captions?.fontSize ?? 80,
+			highlight: ctx.config.captions?.highlight ?? false,
+		},
+		// RENDERER_VERSION at the time.
+		2,
 	);
+
+/** Whether the draft was rendered from the post's own inputs as they are now. */
+export const ownInputsMatch = (ctx: Context, post: Post, videoVersion: number): boolean => {
+	const draft = post.draft;
+	if (draft === undefined) return false;
+	return draft.look === undefined
+		? draft.inputHash === legacyDraftInputHash(ctx, post)
+		: draft.inputHash === draftInputHash(post, videoVersion);
+};
+
+/**
+ * Whether a reviewed draft keeps its review when only its look changed. A fix request can be the
+ * new look itself, so it renders, unless the draft predates the look and its notes are still open.
+ */
+export const keepsReviewedDraft = (post: Post): boolean => {
+	const review = currentReview(post);
+	return review !== undefined && (review.decision !== "fix" || post.draft?.look === undefined);
+};
+
+/** How a draft's text looks: what draws it, that renderer's version, and one hash of the look. */
+export type DraftLook = NonNullable<NonNullable<Post["draft"]>["look"]>;
+
+/** The look drafts get now; a text renderer that won't load reads as `unavailable`, never failing. */
+export const draftLook = (ctx: Context) =>
+	Effect.gen(function* () {
+		const renderer = yield* Renderer;
+		const textVersion = yield* renderer.textVersion.pipe(Effect.orElseSucceed(() => "unavailable"));
+		const look: DraftLook = {
+			text: renderer.text,
+			textVersion,
+			hash: hashOf({
+				text: renderer.text,
+				textVersion,
+				style: captionStyle(ctx),
+				captionLayout: CAPTION_LAYOUT,
+				captionLimits: CAPTION_LIMITS,
+				hookLayout: HOOK_LAYOUT,
+			}),
+		};
+		return look;
+	});
 
 /** Why a beat's image needs work: none yet, made from another prompt or seed, in flight, or lost. */
 export type ImageWhy = "none" | "changed" | "pending" | "file-gone";
@@ -93,9 +170,13 @@ export interface Freshness {
 		readonly imported: boolean;
 		readonly why: ImageWhy;
 	}>;
-	/** What `draft render` would do: nothing while `current`. */
-	readonly draft: "none" | "current" | "stale";
-	/** What `capcut export` checks: the draft was rendered from the beats as they are now. */
+	/**
+	 * What `draft render` would do: nothing while `current`; render again when `stale` (the
+	 * post's own inputs changed, or the file is gone) or `look` (only the look changed, which
+	 * matters only before the user's review).
+	 */
+	readonly draft: "none" | "current" | "look" | "stale";
+	/** What `capcut export` checks: the draft was rendered from the post's own inputs as they are now. */
 	readonly exportMatches: boolean;
 }
 
@@ -162,7 +243,8 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 /** Whether each of `post`'s outputs still matches the post's own inputs. */
 export const freshnessOf = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
-		const media = yield* MediaTools;
+		const renderer = yield* Renderer;
+		const look = yield* draftLook(ctx);
 		const images = (post.beats?.items ?? []).flatMap((beat) => {
 			const why = imageWhy(ctx, post, beat);
 			return why === undefined
@@ -170,18 +252,17 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 				: [{ beat: beat.index, imported: beat.image?.source === "imported", why }];
 		});
 		const draft = post.draft;
-		const exportMatches =
-			draft !== undefined && draft.inputHash === draftInputHash(ctx, post, media.rendererVersion);
+		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion);
+		const draftFreshness = (): Freshness["draft"] => {
+			if (draft === undefined) return "none";
+			if (!exportMatches || !existsSync(join(postDir(ctx, post.slug), draft.file))) return "stale";
+			return draft.look?.hash === look.hash ? "current" : "look";
+		};
 		const freshness: Freshness = {
 			transcript: transcriptOf(post),
 			...beatsOf(post),
 			images,
-			draft:
-				draft === undefined
-					? "none"
-					: exportMatches && existsSync(join(postDir(ctx, post.slug), draft.file))
-						? "current"
-						: "stale",
+			draft: draftFreshness(),
 			exportMatches,
 		};
 		return freshness;

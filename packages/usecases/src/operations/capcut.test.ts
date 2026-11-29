@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { postDir, updatePost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
-import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
+import { fakeRenderer } from "../test/renderer.ts";
 import { capcutExport } from "./capcut.ts";
 import { postReview } from "./lifecycle.ts";
 
@@ -127,17 +128,17 @@ describe("capcut export", () => {
 		// GIVEN an approved draft of two 2-second beats with your own audio
 		const ctx = testContext();
 		const dir = await reviewed(ctx, "approve");
-		const media = fakeMediaTools();
+		const renderer = fakeRenderer();
 
 		// WHEN it is exported
 		const result = await run(
 			capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
-			fakePorts({ mediaTools: media }),
+			fakePorts({ renderer }),
 		);
 
 		// THEN each beat becomes a silent clip from 0 with the beat's length, in order
 		const out = join(dir, "capcut");
-		const clips = media.renders.filter((job) => job.output.includes("clips"));
+		const clips = renderer.renders.filter((job) => job.output.includes("clips"));
 		expect(clips.map((job) => job.output)).toEqual([
 			join("capcut", "clips", "01-beat-00.mp4"),
 			join("capcut", "clips", "02-beat-01.mp4"),
@@ -145,12 +146,12 @@ describe("capcut export", () => {
 		for (const job of clips) {
 			expect(job.beats).toEqual([expect.objectContaining({ start: 0, end: 2 })]);
 			expect(job.audio).toBeUndefined();
-			expect(job.captions).toBeUndefined();
+			expect(job.text).toBeUndefined();
 		}
 		// AND the clean draft has the audio and no captions
-		const clean = media.renders.find((job) => job.output.endsWith("draft-clean.mp4"));
+		const clean = renderer.renders.find((job) => job.output.endsWith("draft-clean.mp4"));
 		expect(clean?.audio).toBe("audio/audio.m4a");
-		expect(clean?.captions).toBeUndefined();
+		expect(clean?.text).toBeUndefined();
 		// AND the audio, captions and steps sit beside the clips
 		expect(readFileSync(join(out, "audio.m4a"), "utf8")).toBe("voice");
 		expect(readFileSync(join(out, "captions.srt"), "utf8")).toContain("Hello");
@@ -158,21 +159,42 @@ describe("capcut export", () => {
 		expect(result).toMatchObject({ dir: out, clips: 2, muted: false });
 	});
 
+	it("should export an approved draft after the caption look changed, and with Takumi chosen", async () => {
+		// GIVEN an approved draft, then word highlighting turned on and render.text set to takumi
+		const ctx = testContext();
+		await reviewed(ctx, "approve");
+		const changed = {
+			...ctx,
+			config: { captions: { highlight: true }, render: { text: "takumi" as const } },
+		};
+		const renderer = fakeRenderer({ text: "takumi" });
+
+		// WHEN it is exported
+		const result = await run(
+			capcutExport.run({ post: SLUG, mute: false }, changed, MODE),
+			fakePorts({ renderer }),
+		);
+
+		// THEN it exports, since the clips carry no text
+		expect(result.clips).toBe(2);
+		expect(renderer.renders.length).toBeGreaterThan(0);
+	});
+
 	it("should leave out audio from someone else's reel", async () => {
 		// GIVEN an approved draft over audio from someone else's reel
 		const ctx = testContext();
 		const dir = await reviewed(ctx, "approve", "others");
-		const media = fakeMediaTools();
+		const renderer = fakeRenderer();
 
 		// WHEN it is exported
 		const result = await run(
 			capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
-			fakePorts({ mediaTools: media }),
+			fakePorts({ renderer }),
 		);
 
 		// THEN no video carries the audio and no audio file is written
 		expect(result.muted).toBe(true);
-		expect(media.renders.every((job) => job.audio === undefined)).toBe(true);
+		expect(renderer.renders.every((job) => job.audio === undefined)).toBe(true);
 		expect(existsSync(join(dir, "capcut", "audio.m4a"))).toBe(false);
 		// AND the steps say to use the platform's sound
 		expect(readFileSync(join(dir, "capcut", "README.txt"), "utf8")).toContain("in-app sound");
