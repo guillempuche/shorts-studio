@@ -327,49 +327,52 @@ export const nextStep = (ctx: Context, post: Post) => Effect.map(nextOf(ctx, pos
  * waits for the review, or after the user rejected it, the user (`needs-approval`); after they
  * asked for fixes, the agent (`conflict`), with each note. `command` is what was refused.
  */
-export const refuseUnapproved = (ctx: Context, post: Post, command: string) =>
-	Effect.gen(function* () {
-		const review = currentReview(post);
-		if (review?.decision === "approve") return;
-		const slug = post.slug;
-		if (post.draft === undefined) {
-			const { next, nextSteps } = yield* nextOf(ctx, post);
-			return yield* fail(
-				"not-found",
-				`${slug} has no draft yet, so ${command} can't run.`,
-				next,
-				nextSteps,
-			);
-		}
-		if (review === undefined) {
-			return yield* fail(
-				"needs-approval",
-				`${slug}'s draft waits for the user's review, so ${command} can't run yet.`,
-				`Ask the user to watch the draft, then decide in their terminal: post review --post ${slug} --decision <decision>`,
-				reviewSteps(post),
-			);
-		}
-		if (review.decision === "reject") {
-			return yield* fail(
-				"needs-approval",
-				`The user rejected ${slug}'s draft, so ${command} can't run.`,
-				`Ask the user whether to rework the post or archive it: post archive --post ${slug}`,
-				[
-					userStep(
-						`post archive --post ${slug}`,
-						"the user rejected the draft: ask them whether to rework the post or archive it",
-					),
-				],
-			);
-		}
-		const notes = reviewNotes(post).map((step) => step.note ?? "");
+export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
+	ctx: Context,
+	post: Post,
+	command: string,
+) {
+	const review = currentReview(post);
+	if (review?.decision === "approve") return;
+	const slug = post.slug;
+	if (post.draft === undefined) {
+		const { next, nextSteps } = yield* nextOf(ctx, post);
 		return yield* fail(
-			"conflict",
-			`The user asked for fixes to ${slug}'s draft, so ${command} can't run yet.`,
-			`${notes.length === 0 ? "Make the fixes" : `Make the fixes: ${notes.join("; ")}`}. Then draft render --post ${slug}; the user reviews the new draft.`,
-			[...reviewNotes(post), agentStep("draft_render", { post: slug })],
+			"not-found",
+			`${slug} has no draft yet, so ${command} can't run.`,
+			next,
+			nextSteps,
 		);
-	});
+	}
+	if (review === undefined) {
+		return yield* fail(
+			"needs-approval",
+			`${slug}'s draft waits for the user's review, so ${command} can't run yet.`,
+			`Ask the user to watch the draft, then decide in their terminal: post review --post ${slug} --decision <decision>`,
+			reviewSteps(post),
+		);
+	}
+	if (review.decision === "reject") {
+		return yield* fail(
+			"needs-approval",
+			`The user rejected ${slug}'s draft, so ${command} can't run.`,
+			`Ask the user whether to rework the post or archive it: post archive --post ${slug}`,
+			[
+				userStep(
+					`post archive --post ${slug}`,
+					"the user rejected the draft: ask them whether to rework the post or archive it",
+				),
+			],
+		);
+	}
+	const notes = reviewNotes(post).map((step) => step.note ?? "");
+	return yield* fail(
+		"conflict",
+		`The user asked for fixes to ${slug}'s draft, so ${command} can't run yet.`,
+		`${notes.length === 0 ? "Make the fixes" : `Make the fixes: ${notes.join("; ")}`}. Then draft render --post ${slug}; the user reviews the new draft.`,
+		[...reviewNotes(post), agentStep("draft_render", { post: slug })],
+	);
+});
 
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {

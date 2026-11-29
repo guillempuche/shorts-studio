@@ -397,48 +397,45 @@ export const budgetFor = (
  * Reserves `call.usd`, or fails before reserving: with `failed` while a setting can't be used,
  * or with `over-budget` when a cap would be passed (see `checkCaps` for which one it names).
  */
-export const reserve = (ctx: Context, call: PaidCall): Effect.Effect<string, ShortsError> =>
-	withLedgerLock(
-		ctx,
-		`reserve for ${call.post}`,
-		Effect.gen(function* () {
-			// A negative cost would lower the totals and let later calls through.
-			if (!Number.isFinite(call.usd) || call.usd < 0) {
-				return yield* fail(
-					"failed",
-					`This call was priced at ${usd(call.usd)}, which can't be right, so nothing was reserved.`,
-					"Check what it's priced from, such as the audio's length (post show), then run it again.",
-				);
-			}
+export const reserve = Effect.fn("reserve")(
+	function* (ctx: Context, call: PaidCall): Effect.fn.Return<string, ShortsError> {
+		// A negative cost would lower the totals and let later calls through.
+		if (!Number.isFinite(call.usd) || call.usd < 0) {
+			return yield* fail(
+				"failed",
+				`This call was priced at ${usd(call.usd)}, which can't be right, so nothing was reserved.`,
+				"Check what it's priced from, such as the audio's length (post show), then run it again.",
+			);
+		}
 
-			const ledger = yield* readLedgerFile(ctx);
-			// One clock reading for the day the call counts toward and the time it's written with.
-			const days = daysNow(ctx);
-			const { failure } = checkCaps(ctx, ledger.entries, call, days);
-			if (failure !== undefined) return yield* failure;
+		const ledger = yield* readLedgerFile(ctx);
+		// One clock reading for the day the call counts toward and the time it's written with.
+		const days = daysNow(ctx);
+		const { failure } = checkCaps(ctx, ledger.entries, call, days);
+		if (failure !== undefined) return yield* failure;
 
-			const id = randomUUID();
-			yield* append(ctx, ledger, { id, at: days.at, type: "reserve", ...call });
-			return id;
-		}),
-	);
+		const id = randomUUID();
+		yield* append(ctx, ledger, { id, at: days.at, type: "reserve", ...call });
+		return id;
+	},
+	// All of it runs under the ledger lock, which every process shares.
+	(body, ctx, call) => withLedgerLock(ctx, `reserve for ${call.post}`, body),
+);
 
 /** Adds a line closing reservation `id`. It repeats the reservation, so each line reads alone. */
-const close = (
-	ctx: Context,
-	id: string,
-	change: Pick<LedgerEntry, "type"> & Partial<Pick<LedgerEntry, "usd" | "requestId">>,
-) =>
-	withLedgerLock(
-		ctx,
-		change.type,
-		Effect.gen(function* () {
-			const ledger = yield* readLedgerFile(ctx);
-			const reserved = ledger.entries.find((entry) => entry.id === id && entry.type === "reserve");
-			if (reserved === undefined) return;
-			yield* append(ctx, ledger, { ...reserved, at: ctx.now().toISOString(), ...change });
-		}),
-	);
+const close = Effect.fn("close")(
+	function* (
+		ctx: Context,
+		id: string,
+		change: Pick<LedgerEntry, "type"> & Partial<Pick<LedgerEntry, "usd" | "requestId">>,
+	) {
+		const ledger = yield* readLedgerFile(ctx);
+		const reserved = ledger.entries.find((entry) => entry.id === id && entry.type === "reserve");
+		if (reserved === undefined) return;
+		yield* append(ctx, ledger, { ...reserved, at: ctx.now().toISOString(), ...change });
+	},
+	(body, ctx, _id, change) => withLedgerLock(ctx, change.type, body),
+);
 
 /**
  * Settles reservation `id` at the amount it reserved, even if the model's price changed since:

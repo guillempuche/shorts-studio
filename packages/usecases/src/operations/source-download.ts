@@ -20,7 +20,7 @@ import {
 import { audioAmount } from "@shorts-studio/domain/models";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import { Kind, Origin, Transcript } from "@shorts-studio/domain/post";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileStep, readText, writeFileAtomic, writeJsonFile } from "../files.ts";
 import { checkLanguage, inputFile, requireKey } from "../inputs.ts";
@@ -57,12 +57,12 @@ const checkCollection = (name: string): Effect.Effect<string, ShortsError> =>
 const downloadFix =
 	"Common causes: not logged in to the platform in the browser named in download.cookiesFromBrowser, a private or deleted post, a photo post with no audio, a rate limit (wait, then run it again), or an old yt-dlp (pip install -U yt-dlp).";
 
-const countDownloaded = (dir: string): Effect.Effect<number, ShortsError> => {
-	const file = join(dir, "downloaded.txt");
-	return Effect.suspend(() =>
-		existsSync(file) ? readText(file, "Run the download again.") : Effect.succeed(""),
-	).pipe(Effect.map((text) => text.split("\n").filter((line) => line.trim() !== "").length));
-};
+// No downloaded.txt yet means nothing downloaded yet.
+const countDownloaded = (dir: string): Effect.Effect<number, ShortsError> =>
+	readText(join(dir, "downloaded.txt"), "Run the download again.").pipe(
+		Effect.catchReason("ShortsError", "NotFound", () => Effect.succeed("")),
+		Effect.map((text) => text.split("\n").filter((line) => line.trim() !== "").length),
+	);
 
 export const sourceDownload = defineOperation({
 	name: "source_download",
@@ -269,21 +269,12 @@ export const sourceTranscribe = defineOperation({
 		if (mode.dryRun) {
 			// A file whose length can't be read is listed as failed; the others are still estimated.
 			// A missing ffprobe isn't one file's fault: it fails the dry run, as every file would.
-			const outcomes = yield* Effect.forEach(todo, (file) =>
-				Effect.map(Effect.result(costOfFile(file)), (outcome) => ({ file, outcome })),
+			const [costs, unread] = yield* Effect.partition(todo, (file) =>
+				costOfFile(file).pipe(Effect.mapError((error) => ({ file, error }))),
 			);
-			const missingTool = outcomes.find(
-				({ outcome }) => Result.isFailure(outcome) && outcome.failure.code === "missing-tool",
-			);
-			if (missingTool !== undefined && Result.isFailure(missingTool.outcome)) {
-				return yield* missingTool.outcome.failure;
-			}
-			const costs = outcomes.flatMap(({ outcome }) =>
-				Result.isSuccess(outcome) ? [outcome.success] : [],
-			);
-			const failures = outcomes.flatMap(({ file, outcome }) =>
-				Result.isFailure(outcome) ? [{ file, error: reportOf(outcome.failure) }] : [],
-			);
+			const missingTool = unread.find(({ error }) => error.code === "missing-tool");
+			if (missingTool !== undefined) return yield* missingTool.error;
+			const failures = unread.map(({ file, error }) => ({ file, error: reportOf(error) }));
 			const estimateUsd = roundUsd(costs.reduce((sum, cost) => sum + cost.usd, 0));
 			const budget = yield* budgetFor(
 				ctx,
@@ -343,14 +334,11 @@ export const sourceTranscribe = defineOperation({
 		let transcribedSoFar = 0;
 		const outcomes = yield* Effect.forEach(todo, (file) =>
 			transcribeOne(file).pipe(
-				Effect.map((usd) => {
-					transcribedSoFar++;
-					return { usd };
-				}),
-				Effect.catch((error) =>
-					error.code === "over-budget" || error.reason._tag === "NotSent"
-						? Effect.fail(error)
-						: Effect.succeed({ file, error }),
+				Effect.tap(() => Effect.sync(() => transcribedSoFar++)),
+				Effect.map((usd) => ({ usd })),
+				Effect.catchIf(
+					(error) => error.reason._tag !== "OverBudget" && error.reason._tag !== "NotSent",
+					(error) => Effect.succeed({ file, error }),
 				),
 			),
 		).pipe(

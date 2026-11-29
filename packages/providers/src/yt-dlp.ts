@@ -95,9 +95,4 @@ const downloader = (ctx: ProviderContext): Downloader["Service"] => {
 	};
 };
 
-export const ytDlpLayer = Layer.effect(
-	Downloader,
-	Effect.gen(function* () {
-		return Downloader.of(downloader(yield* ProviderEnv));
-	}),
-);
+export const ytDlpLayer = Layer.effect(Downloader, ProviderEnv.useSync(downloader));

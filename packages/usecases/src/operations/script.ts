@@ -23,39 +23,34 @@ const SCRIPT_FILE = "script.md";
 const BOTH_FORMS =
 	"Pass the script inline with --text <script>, or as a Markdown file with --file <script.md>.";
 
+const READ_FIX = "Write the script to a file first, or pass it inline with --text.";
+
 /** The script's text, from exactly one of `text` and `file`; never empty. */
-const scriptText = (input: {
+const scriptText = Effect.fn("scriptText")(function* (input: {
 	readonly text: string | undefined;
 	readonly file: string | undefined;
-}): Effect.Effect<string, ShortsError> =>
-	Effect.gen(function* () {
-		if (input.text !== undefined && input.file !== undefined) {
-			return yield* fail(
-				"usage",
-				"--text and --file each give the script; pass only one.",
-				BOTH_FORMS,
-			);
-		}
-		const text =
-			input.text ??
-			(input.file === undefined
-				? yield* fail("usage", "No script given.", BOTH_FORMS)
-				: yield* readText(
-						yield* inputFile(
-							input.file,
-							"Write the script to a file first, or pass it inline with --text.",
-						),
-						"Write the script to a file first, or pass it inline with --text.",
-					));
-		if (text.trim() === "") {
-			return yield* fail(
-				"usage",
-				"The script is empty.",
-				"Write the story the user approves: the hook, the beats and the call to action.",
-			);
-		}
-		return text;
-	});
+}): Effect.fn.Return<string, ShortsError> {
+	const { text: given, file } = input;
+	if (given !== undefined && file !== undefined) {
+		return yield* fail(
+			"usage",
+			"--text and --file each give the script; pass only one.",
+			BOTH_FORMS,
+		);
+	}
+	let text: string;
+	if (given !== undefined) text = given;
+	else if (file !== undefined) text = yield* readText(yield* inputFile(file, READ_FIX), READ_FIX);
+	else return yield* fail("usage", "No script given.", BOTH_FORMS);
+	if (text.trim() === "") {
+		return yield* fail(
+			"usage",
+			"The script is empty.",
+			"Write the story the user approves: the hook, the beats and the call to action.",
+		);
+	}
+	return text;
+});
 
 /** The hook to save: undefined to keep the one there, "" to remove it, else 3 to 7 words. */
 const checkHook = (hook: string | undefined): Effect.Effect<string | undefined, ShortsError> => {
@@ -129,21 +124,18 @@ export const scriptApprove = defineOperation({
 		yield* requireUser(ctx, `script approve --post ${input.post}`);
 		const approvedAt = ctx.now().toISOString();
 		const post = yield* updatePost(ctx, input.post, "script approve", (post) =>
-			post.archivedAt !== undefined
-				? refuseArchived(post, "script approve").pipe(Effect.as(post))
-				: post.script === undefined
-					? Effect.fail(
-							fail(
-								"not-found",
-								`${input.post} has no script yet.`,
-								`Save one first: script set --post ${input.post} --text <script>`,
-								[agentStep("script_set", { post: input.post, text: "<script>" })],
-							),
-						)
-					: Effect.succeed({
-							...post,
-							script: { ...post.script, ...approvalOf(post), approvedAt },
-						}),
+			Effect.gen(function* () {
+				yield* refuseArchived(post, "script approve");
+				if (post.script === undefined) {
+					return yield* fail(
+						"not-found",
+						`${input.post} has no script yet.`,
+						`Save one first: script set --post ${input.post} --text <script>`,
+						[agentStep("script_set", { post: input.post, text: "<script>" })],
+					);
+				}
+				return { ...post, script: { ...post.script, ...approvalOf(post), approvedAt } };
+			}),
 		);
 		return { approvedAt, ...(yield* nextOf(ctx, post)) };
 	}),

@@ -305,21 +305,18 @@ export const configCheck = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
-	run: (_input, ctx) =>
-		runChecks(ctx).pipe(
-			Effect.flatMap((checks) => {
-				const blocking = checks.filter((c) => c.status === "fail");
-				return blocking.length === 0
-					? Effect.succeed({ checks })
-					: Effect.fail(
-							fail(
-								"missing-tool",
-								`${blocking.length} blocking problem${blocking.length === 1 ? "" : "s"}:\n${renderChecks(blocking).join("\n")}`,
-								"Fix each problem listed, then run it again. `config show --json` lists every check with its status and fix.",
-								[agentStep("config_show", {}, { note: "every check with its status and fix" })],
-							),
-						);
-			}),
-		),
+	run: Effect.fn("config_check")(function* (_input, ctx) {
+		const checks = yield* runChecks(ctx);
+		const blocking = checks.filter((c) => c.status === "fail");
+		if (blocking.length > 0) {
+			return yield* fail(
+				"missing-tool",
+				`${blocking.length} blocking problem${blocking.length === 1 ? "" : "s"}:\n${renderChecks(blocking).join("\n")}`,
+				"Fix each problem listed, then run it again. `config show --json` lists every check with its status and fix.",
+				[agentStep("config_show", {}, { note: "every check with its status and fix" })],
+			);
+		}
+		return { checks };
+	}),
 	render: (o) => [...renderChecks(o.checks), "", "Ready."].join("\n"),
 });

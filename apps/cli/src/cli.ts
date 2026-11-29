@@ -25,7 +25,7 @@ import {
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { cliOf } from "@shorts-studio/usecases/steps";
-import { Console, Effect, Layer, Result, Schema } from "effect";
+import { Console, Effect, Layer, Predicate, Result, Schema } from "effect";
 import { CliConfig, type CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli";
 
 export const OUTPUT_VERSION = 1;
@@ -292,11 +292,11 @@ const confirmationError = (label: string) =>
 		"Check the estimate above; it fits the caps. To spend it, run the same command with --yes.",
 	);
 
+const isBudget = Schema.is(Budget);
+
 /** A spending result's budget, or undefined for one that has none. */
-const budgetOf = (result: unknown): Budget | undefined => {
-	const budget = (result as { readonly budget?: unknown } | null)?.budget;
-	return Schema.is(Budget)(budget) ? budget : undefined;
-};
+const budgetOf = (result: unknown): Budget | undefined =>
+	Predicate.hasProperty(result, "budget") && isBudget(result.budget) ? result.budget : undefined;
 
 /** The error the real run would fail with, from what stopped its dry run. */
 const refusalOf = (budget: Budget): ShortsError =>
@@ -630,10 +630,12 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 const SHOWS_SETTINGS = new Set([configCheck.name, configShow.name]);
 
 /** A spending result's estimate, or 0 for one that has none. */
-const estimateOf = (result: unknown): number => {
-	const estimate = (result as { readonly estimateUsd?: unknown } | null)?.estimateUsd;
-	return typeof estimate === "number" && Number.isFinite(estimate) ? estimate : 0;
-};
+const estimateOf = (result: unknown): number =>
+	Predicate.hasProperty(result, "estimateUsd") &&
+	Predicate.isNumber(result.estimateUsd) &&
+	Number.isFinite(result.estimateUsd)
+		? result.estimateUsd
+		: 0;
 
 /** Whether a dry run's result says its real run could go ahead; true when it has no budget. */
 const fitsOf = (result: unknown): boolean => budgetOf(result)?.fits !== false;

@@ -1,18 +1,13 @@
 import { MediaTools } from "@shorts-studio/usecases/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
 import { ffmpegLayer, peakOf } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
-import { providerContext } from "./test/context.ts";
+import { providerContext, providerOf } from "./test/context.ts";
 
 /** ffmpeg's MediaTools with a stand-in for running ffprobe and ffmpeg. */
 const mediaToolsWith = (run: ProviderContext["run"]) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			return yield* MediaTools;
-		}).pipe(Effect.provide(withEnv(ffmpegLayer, providerContext({ run })))),
-	);
+	providerOf(MediaTools, ffmpegLayer, providerContext({ run }));
 
 describe("ffmpeg duration", () => {
 	it("should say the file is the problem when ffprobe runs but can't read it", async () => {

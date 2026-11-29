@@ -10,6 +10,7 @@
  * one moment with that moment's length range (src/domain/direction.ts).
  */
 
+import { Array as Arr, Number as N } from "effect";
 import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH, type Moment } from "./direction.ts";
 import type { Word } from "./post.ts";
 
@@ -35,7 +36,7 @@ export const DEFAULT_RULES: BeatRules = { minSec: 1.5, maxSec: 3, pauseSec: 0.25
 
 const SENTENCE_END = /[.!?;:…]$/;
 
-const round = (seconds: number): number => Math.round(seconds * 1000) / 1000;
+const round = (seconds: number): number => N.round(seconds, 3);
 const EPSILON = 0.005;
 
 /** An even grid of `maxSec`-or-shorter beats, for stretches with no words. */
@@ -55,7 +56,7 @@ const beatCount = (length: number, rules: BeatRules): number => {
 	const fewest = Math.max(1, Math.ceil(length / rules.maxSec));
 	const most = Math.max(fewest, Math.floor(length / rules.minSec));
 	const middle = Math.round(length / ((rules.minSec + rules.maxSec) / 2));
-	return Math.min(most, Math.max(fewest, middle));
+	return N.clamp(middle, { minimum: fewest, maximum: most });
 };
 
 /**
@@ -92,12 +93,11 @@ const planSpan = (
 
 	// Group consecutive words into phrases. A pause long enough to be a beat ends a phrase however
 	// short it is, so the image changes when speech starts again.
-	const groups: Array<Array<Word>> = [];
-	let current: Array<Word> = [];
+	const groups: Array<Arr.NonEmptyArray<Word>> = [];
+	let current: ReadonlyArray<Word> = [];
 	words.forEach((word, i) => {
-		current.push(word);
-		const first = current[0] as Word;
-		const length = word.end - first.start;
+		const group = Arr.append(current, word);
+		const length = word.end - Arr.headNonEmpty(group).start;
 		const next = words[i + 1];
 		const pause = next === undefined ? Number.POSITIVE_INFINITY : next.start - word.end;
 		const goodCut = pause >= rules.pauseSec || SENTENCE_END.test(word.text);
@@ -107,8 +107,10 @@ const planSpan = (
 			pause >= rules.minSec ||
 			(length >= rules.minSec && goodCut)
 		) {
-			groups.push(current);
+			groups.push(group);
 			current = [];
+		} else {
+			current = group;
 		}
 	});
 
@@ -117,8 +119,8 @@ const planSpan = (
 	const last = groups.at(-1);
 	const beforeLast = groups.at(-2);
 	if (last !== undefined && beforeLast !== undefined) {
-		const lastLength = (last.at(-1) as Word).end - (last[0] as Word).start;
-		const pauseBefore = (last[0] as Word).start - (beforeLast.at(-1) as Word).end;
+		const lastLength = Arr.lastNonEmpty(last).end - Arr.headNonEmpty(last).start;
+		const pauseBefore = Arr.headNonEmpty(last).start - Arr.lastNonEmpty(beforeLast).end;
 		if (lastLength < rules.minSec / 2 && pauseBefore < rules.minSec) {
 			groups.pop();
 			beforeLast.push(...last);
@@ -127,9 +129,9 @@ const planSpan = (
 
 	// Back-to-back spans: each beat runs until the next phrase starts.
 	const spans = groups.map((group) => ({
-		start: (group[0] as Word).start,
+		start: Arr.headNonEmpty(group).start,
 		end: 0,
-		spokenEnd: (group.at(-1) as Word).end,
+		spokenEnd: Arr.lastNonEmpty(group).end,
 		text: group.map((w) => w.text).join(" "),
 	}));
 	spans.forEach((span, index) => {

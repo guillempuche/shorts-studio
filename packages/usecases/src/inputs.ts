@@ -6,7 +6,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { Effect, type Redacted } from "effect";
+import { Effect, Predicate, type Redacted } from "effect";
 import type { Context, KeySpec } from "./context.ts";
 import { userStep } from "./steps.ts";
 
@@ -16,17 +16,13 @@ export const requireKey = (
 	key: KeySpec,
 ): Effect.Effect<Redacted.Redacted<string>, ShortsError> =>
 	Effect.promise(() => ctx.secret(key)).pipe(
-		Effect.flatMap((value) =>
-			value === undefined
-				? Effect.fail(
-						fail(
-							"missing-key",
-							`${key.env} isn't set.`,
-							`Ask the user to set ${key.env}: in their environment, or on macOS in the Keychain with security add-generic-password -U -a "$USER" -s ${key.keychain} -w. A running MCP server reads a Keychain key on its next call, but needs a restart for one set in the environment.`,
-							[userStep(undefined, `the user sets ${key.env}; only the user handles API keys`)],
-						),
-					)
-				: Effect.succeed(value),
+		Effect.filterOrFail(Predicate.isNotUndefined, () =>
+			fail(
+				"missing-key",
+				`${key.env} isn't set.`,
+				`Ask the user to set ${key.env}: in their environment, or on macOS in the Keychain with security add-generic-password -U -a "$USER" -s ${key.keychain} -w. A running MCP server reads a Keychain key on its next call, but needs a restart for one set in the environment.`,
+				[userStep(undefined, `the user sets ${key.env}; only the user handles API keys`)],
+			),
 		),
 	);
 

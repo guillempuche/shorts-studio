@@ -26,6 +26,15 @@ import {
 } from "./cli.ts";
 import { platform } from "./platform.ts";
 
+/** The exit code the runtime gives `exit`, as main.ts's teardown sees it. */
+const exitCodeOf = (exit: Exit.Exit<unknown, unknown>): number => {
+	let code = -1;
+	Runtime.defaultTeardown(exit, (c) => {
+		code = c;
+	});
+	return code;
+};
+
 /**
  * Runs `shorts-studio <argv>` in this process with the given ports (in-memory fakes by default)
  * and returns what it printed and the exit code the runtime gives it, so tests check real
@@ -45,13 +54,9 @@ const runCli = (
 	Effect.runPromise(
 		Effect.gen(function* () {
 			const exit = yield* Effect.exit(cli(ctx, ops)([...argv]));
-			let exitCode = -1;
-			Runtime.defaultTeardown(exit, (code) => {
-				exitCode = code;
-			});
 			return {
 				ok: Exit.isSuccess(exit),
-				exitCode,
+				exitCode: exitCodeOf(exit),
 				out: (yield* TestConsole.logLines).join("\n"),
 				err: (yield* TestConsole.errorLines).join("\n"),
 			};
@@ -79,18 +84,15 @@ const interruptCli = (
 	argv: ReadonlyArray<string>,
 	ports: Layer.Layer<Ports>,
 	ready: () => boolean,
+	ops: ReadonlyArray<Operation> = operations,
 ): Promise<{ readonly exitCode: number; readonly out: string; readonly err: string }> =>
 	Effect.runPromise(
 		Effect.gen(function* () {
-			const running = yield* Effect.forkChild(cli(ctx, operations)([...argv]));
+			const running = yield* Effect.forkChild(cli(ctx, ops)([...argv]));
 			yield* Effect.promise(() => vi.waitUntil(ready));
 			yield* Fiber.interrupt(running);
-			let exitCode = -1;
-			Runtime.defaultTeardown(yield* Fiber.await(running), (code) => {
-				exitCode = code;
-			});
 			return {
-				exitCode,
+				exitCode: exitCodeOf(yield* Fiber.await(running)),
 				out: (yield* TestConsole.logLines).join("\n"),
 				err: (yield* TestConsole.errorLines).join("\n"),
 			};
@@ -1159,9 +1161,7 @@ describe("running a batch's posts in parallel", () => {
 					seen.started.push(input.post);
 					ctx.log("working");
 					if (input.post === options.hangOn) yield* Effect.never;
-					yield* Effect.promise(
-						() => new Promise((done) => setTimeout(done, input.post.endsWith("-1") ? 60 : 10)),
-					);
+					yield* Effect.sleep(input.post.endsWith("-1") ? 60 : 10);
 					if (input.post === options.failOn) {
 						return yield* fail("over-budget", "Over the cap.", "Ask the user.");
 					}
@@ -1295,24 +1295,12 @@ describe("running a batch's posts in parallel", () => {
 		const { op, seen } = counting({ failOn: "p-2", hangOn: "p-5" });
 
 		// WHEN the batch runs with --parallel 5 and --json, and is interrupted once only p-5 is left
-		const run = await Effect.runPromise(
-			Effect.gen(function* () {
-				const argv = ["test", "wait", "--post", FIVE, "--parallel", "5", "--json"];
-				const running = yield* Effect.forkChild(cli(testContext(), [op])(argv));
-				yield* Effect.promise(() =>
-					vi.waitUntil(() => seen.started.length === 5 && seen.inFlight === 1),
-				);
-				yield* Fiber.interrupt(running);
-				let exitCode = -1;
-				Runtime.defaultTeardown(yield* Fiber.await(running), (code) => {
-					exitCode = code;
-				});
-				return { exitCode, out: (yield* TestConsole.logLines).join("\n") };
-			}).pipe(
-				Effect.provide(
-					Layer.mergeAll(platform, TestConsole.layer, fakePorts(), cliOutput(["--json"])),
-				),
-			),
+		const run = await interruptCli(
+			testContext(),
+			["test", "wait", "--post", FIVE, "--parallel", "5", "--json"],
+			fakePorts(),
+			() => seen.started.length === 5 && seen.inFlight === 1,
+			[op],
 		);
 
 		// THEN every post is reported: the finished ones as they ended, the last as interrupted
@@ -1337,22 +1325,12 @@ describe("running a batch's posts in parallel", () => {
 		const { op, seen } = counting({ hangOn: "p-3" });
 
 		// WHEN the batch runs with --parallel 3 as text, and is interrupted once only p-3 is left
-		const run = await Effect.runPromise(
-			Effect.gen(function* () {
-				const argv = ["test", "wait", "--post", "p-1,p-2,p-3", "--parallel", "3"];
-				const running = yield* Effect.forkChild(cli(testContext(), [op])(argv));
-				yield* Effect.promise(() =>
-					vi.waitUntil(() => seen.started.length === 3 && seen.inFlight === 1),
-				);
-				yield* Fiber.interrupt(running);
-				yield* Fiber.await(running);
-				return {
-					out: (yield* TestConsole.logLines).join("\n"),
-					err: (yield* TestConsole.errorLines).join("\n"),
-				};
-			}).pipe(
-				Effect.provide(Layer.mergeAll(platform, TestConsole.layer, fakePorts(), cliOutput([]))),
-			),
+		const run = await interruptCli(
+			testContext(),
+			["test", "wait", "--post", "p-1,p-2,p-3", "--parallel", "3"],
+			fakePorts(),
+			() => seen.started.length === 3 && seen.inFlight === 1,
+			[op],
 		);
 
 		// THEN all three are listed in order, and p-3 is said to be interrupted

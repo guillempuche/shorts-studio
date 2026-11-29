@@ -11,7 +11,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { MANIFEST_VERSION, Post, SCHEMA_URL, Slug } from "@shorts-studio/domain/post";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { ensureDir, fileStep, readText, writeFileAtomic } from "./files.ts";
 import { busyPost, withLock } from "./lock.ts";
@@ -206,17 +206,13 @@ export const refuseArchived = (post: Post, command: string): Effect.Effect<void,
  * apart, with their error: one damaged post.json mustn't hide the others.
  */
 export const readPosts = Effect.fn("readPosts")(function* (ctx: Context) {
-	const outcomes = yield* Effect.forEach(yield* listSlugs(ctx), (slug) =>
-		Effect.map(Effect.result(readPost(ctx, slug)), (outcome) => ({ slug, outcome })),
+	const [posts, unreadable] = yield* Effect.partition(yield* listSlugs(ctx), (slug) =>
+		readPost(ctx, slug).pipe(
+			Effect.map((post) => ({ slug, post })),
+			Effect.mapError((error) => ({ slug, error })),
+		),
 	);
-	return {
-		posts: outcomes.flatMap(({ slug, outcome }) =>
-			Result.isSuccess(outcome) ? [{ slug, post: outcome.success }] : [],
-		),
-		unreadable: outcomes.flatMap(({ slug, outcome }) =>
-			Result.isFailure(outcome) ? [{ slug, error: outcome.failure }] : [],
-		),
-	};
+	return { posts, unreadable };
 });
 
 /** Every post folder that holds a post.json, newest first (folder names start with a date). */

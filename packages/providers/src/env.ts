@@ -27,7 +27,7 @@ export const withEnv = <A, E>(
 	layer: Layer.Layer<A, E, ProviderEnv | HttpClient.HttpClient>,
 	ctx: ProviderContext,
 ): Layer.Layer<A, E> =>
-	layer.pipe(Layer.provide(Layer.succeed(ProviderEnv, ctx)), Layer.provide(FetchHttpClient.layer));
+	Layer.provide(layer, [Layer.succeed(ProviderEnv, ctx), FetchHttpClient.layer]);
 
 /**
  * A warning row when `SHORTS_<PROVIDER>_URL` sends a paid provider's requests elsewhere: a test

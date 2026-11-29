@@ -257,30 +257,30 @@ const collectAndSave = Effect.fn("collectAndSave")(function* (
 		Effect.ignore,
 	);
 	const bytes = yield* maker.collect(request).pipe(
-		// The provider ended this request without an image, so it will never finish: forget it
-		// and free the reservation.
-		Effect.catchReason("ShortsError", "RequestEnded", (reason) =>
-			forgetRequest.pipe(
-				Effect.andThen(
-					failBecause(
-						new RequestEnded({
-							message: reason.message,
-							fix: `Run image generate --post ${slug} --yes to send a new request.`,
-						}),
+		Effect.catchReasons("ShortsError", {
+			// The provider ended this request without an image, so it will never finish: forget it
+			// and free the reservation.
+			RequestEnded: (reason) =>
+				forgetRequest.pipe(
+					Effect.andThen(
+						failBecause(
+							new RequestEnded({
+								message: reason.message,
+								fix: `Run image generate --post ${slug} --yes to send a new request.`,
+							}),
+						),
 					),
 				),
-			),
-		),
-		// The fix leaves out --reroll: running again with it would pick a new seed and pay again.
-		Effect.mapError((error) =>
-			error.reason._tag === "ProviderFailed"
-				? fail(
+			// The fix leaves out --reroll: running again with it would pick a new seed and pay again.
+			ProviderFailed: (reason) =>
+				Effect.fail(
+					fail(
 						"provider",
-						error.message,
+						reason.message,
 						`Run image generate --post ${slug} --yes (without --reroll): it resumes this request.`,
-					)
-				: error,
-		),
+					),
+				),
+		}),
 	);
 
 	const file = join("images", `beat-${String(index).padStart(2, "0")}.jpg`);
@@ -329,12 +329,18 @@ const collectAndSave = Effect.fn("collectAndSave")(function* (
  * prompt, seed, model or style becomes the beat's image as it was made, and the plan then sends
  * a new request if that one no longer fits. A beat whose image already fits keeps it.
  */
-const fetchSaved = (ctx: Context, maker: Maker, slug: string, step: Step) => {
+const fetchSaved = Effect.fn("fetchSaved")(function* (
+	ctx: Context,
+	maker: Maker,
+	slug: string,
+	step: Step,
+) {
 	const saved = step.beat.pending;
-	if (saved === undefined) return Effect.void;
+	if (saved === undefined) return;
+	// Logged when the step runs, inside its request slot, not while it still waits for one.
 	ctx.log(`beat ${step.beat.index}: resuming request ${saved.requestId}`);
 	const { inputHash, provider, model, seed } = saved;
-	return collectAndSave(
+	yield* collectAndSave(
 		ctx,
 		maker,
 		slug,
@@ -353,7 +359,7 @@ const fetchSaved = (ctx: Context, maker: Maker, slug: string, step: Step) => {
 						: {}),
 				},
 	);
-};
+});
 
 /**
  * Runs `one` for each step, `CONCURRENCY` at a time, and lets every step that started finish even
@@ -539,37 +545,32 @@ const planOf = (
  * Over a cap part-way, the error also names the beats saved before it stopped, and those whose
  * request is paid for but not fetched, with the free fetch for them. Its code stays `over-budget`.
  */
-const stoppedByCap = (
+const stoppedByCap = Effect.fnUntraced(function* (
 	ctx: Context,
 	slug: string,
 	stopped: { readonly message: string; readonly fix: string },
 	finished: ReadonlyArray<number>,
-): Effect.Effect<never, ShortsError> =>
-	readPost(ctx, slug).pipe(
+): Effect.fn.Return<never, ShortsError> {
+	const waiting = yield* readPost(ctx, slug).pipe(
 		Effect.map((post) => (post.beats?.items ?? []).filter((b) => b.pending !== undefined)),
 		// Unreadable now, it can't say more than the cap's own error.
 		Effect.orElseSucceed((): ReadonlyArray<Beat> => []),
-		Effect.flatMap((waiting) => {
-			const pending = waiting.map((b) => b.index);
-			const done = [...finished].sort((a, b) => a - b);
-			const fetch = fetchSavedFix(ctx, slug, waiting);
-			return Effect.fail(
-				fail(
-					"over-budget",
-					[
-						stopped.message,
-						done.length === 0
-							? "No image was saved before it stopped."
-							: `Saved before it stopped: ${beatsNamed(done)}.`,
-						...(pending.length === 0
-							? []
-							: [`Paid for but not fetched yet: ${beatsNamed(pending)}.`]),
-					].join(" "),
-					pending.length === 0 ? stopped.fix : `${stopped.fix} Run ${fetch.cli}: it ${fetch.what}.`,
-				),
-			);
-		}),
 	);
+	const pending = waiting.map((b) => b.index);
+	const done = [...finished].sort((a, b) => a - b);
+	const fetch = fetchSavedFix(ctx, slug, waiting);
+	return yield* fail(
+		"over-budget",
+		[
+			stopped.message,
+			done.length === 0
+				? "No image was saved before it stopped."
+				: `Saved before it stopped: ${beatsNamed(done)}.`,
+			...(pending.length === 0 ? [] : [`Paid for but not fetched yet: ${beatsNamed(pending)}.`]),
+		].join(" "),
+		pending.length === 0 ? stopped.fix : `${stopped.fix} Run ${fetch.cli}: it ${fetch.what}.`,
+	);
+});
 
 /**
  * The real run of what a dry run planned: the same call without `dryRun`. On the CLI it takes
@@ -606,30 +607,29 @@ const callsProvider = (step: Step): boolean => step.action !== "skip" || step.fe
  * that only fetches saved requests goes ahead next to a broken setting, as its dry run says.
  * Without the CLI's `--yes` it may only fetch: the post may have changed since its $0 estimate.
  */
-const checkCanRun = (
+const checkCanRun = Effect.fn("checkCanRun")(function* (
 	ctx: Context,
 	maker: Maker,
 	slug: string,
 	steps: ReadonlyArray<Step>,
 	mode: RunMode,
-): Effect.Effect<void, ShortsError> =>
-	Effect.gen(function* () {
-		const pays = steps.some((step) => step.action === "generate");
-		if (pays) {
-			const refusal = settingsRefusal(ctx);
-			if (refusal !== undefined) return yield* refusal;
-		}
-		if (steps.some(callsProvider)) {
-			yield* Effect.forEach(maker.keys, (key) => requireKey(ctx, key), { discard: true });
-		}
-		if (pays && !mode.confirmed) {
-			return yield* fail(
-				"needs-confirmation",
-				`${slug} changed since its estimate of $0 and now needs new images, which cost money; nothing was spent.`,
-				"Run the same command again to see the new estimate; if it fits, run it with --yes.",
-			);
-		}
-	});
+): Effect.fn.Return<void, ShortsError> {
+	const pays = steps.some((step) => step.action === "generate");
+	if (pays) {
+		const refusal = settingsRefusal(ctx);
+		if (refusal !== undefined) return yield* refusal;
+	}
+	if (steps.some(callsProvider)) {
+		yield* Effect.forEach(maker.keys, (key) => requireKey(ctx, key), { discard: true });
+	}
+	if (pays && !mode.confirmed) {
+		return yield* fail(
+			"needs-confirmation",
+			`${slug} changed since its estimate of $0 and now needs new images, which cost money; nothing was spent.`,
+			"Run the same command again to see the new estimate; if it fits, run it with --yes.",
+		);
+	}
+});
 
 export const imageGenerate = defineOperation({
 	name: "image_generate",
@@ -663,22 +663,22 @@ export const imageGenerate = defineOperation({
 		const model = yield* chooseModel(ctx, maker, "image", input.model);
 
 		/** Checks the post can have images made now, then plans each chosen beat. */
-		const planFor = Effect.fnUntraced(function* (post: Post) {
-			yield* checkReady(ctx, post, input.post);
+		const planFor = Effect.fnUntraced(function* (current: Post) {
+			yield* checkReady(ctx, current, input.post);
+			const items = current.beats?.items ?? [];
 			// Again on this read: under the lock the plan may have changed since the first check.
-			if (input.beat !== undefined) {
-				yield* beatsOfPost(
-					input.beat,
-					input.post,
-					(post.beats?.items ?? []).map((b) => b.index),
-				);
-			}
-			const chosen = (post.beats?.items ?? []).filter(
-				(b) => only === undefined || only.includes(b.index),
-			);
+			const only =
+				input.beat === undefined
+					? undefined
+					: yield* beatsOfPost(
+							input.beat,
+							input.post,
+							items.map((b) => b.index),
+						);
+			const chosen = items.filter((b) => only === undefined || only.includes(b.index));
 			if (input.reroll) yield* checkRerollable(ctx, chosen, input.post);
 			yield* checkFetchable(ctx, chosen, maker, input.post);
-			const steps = planOf(ctx, model, post, chosen, input.reroll);
+			const steps = planOf(ctx, model, current, chosen, input.reroll);
 			// A dry run reports these in its budget instead.
 			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, steps, mode);
 			return steps;
@@ -687,14 +687,14 @@ export const imageGenerate = defineOperation({
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		let post = yield* readPost(ctx, input.post);
 		yield* refuseArchived(post, "image generate");
-		const only =
-			input.beat === undefined
-				? undefined
-				: yield* beatsOfPost(
-						input.beat,
-						input.post,
-						(post.beats?.items ?? []).map((b) => b.index),
-					);
+		// A bad --beat fails here, before the checks of the post's readiness.
+		if (input.beat !== undefined) {
+			yield* beatsOfPost(
+				input.beat,
+				input.post,
+				(post.beats?.items ?? []).map((b) => b.index),
+			);
+		}
 		const plan = mode.dryRun
 			? yield* planFor(post)
 			: yield* withImagesLock(

@@ -5,9 +5,9 @@ import { readPost } from "@shorts-studio/usecases/post-store";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { readyForImages, seedPost } from "@shorts-studio/usecases/test/posts";
-import { Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import { McpTest } from "effect/ai";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MCP_PROTOCOLS, mcpOperations, mcpRegistrations, SERVER_INSTRUCTIONS } from "./mcp.ts";
 
 type Version = (typeof MCP_PROTOCOLS)[number]["protocolVersion"];
@@ -24,22 +24,40 @@ describe("the server's instructions", () => {
 	});
 });
 
+/** Connects an in-memory MCP client speaking `version` to the server and runs `use` with it. */
+const connect = <A, E>(
+	version: Version,
+	ctx: Context,
+	ports: Layer.Layer<Ports>,
+	use: (client: McpTest.Client) => Effect.Effect<A, E>,
+) =>
+	Effect.runPromise(
+		Effect.scoped(
+			McpTest.makeClient(mcpRegistrations(operations, ctx).pipe(Layer.provide(ports)), {
+				protocols: MCP_PROTOCOLS,
+				protocolVersion: version,
+			}).pipe(Effect.flatMap(use)),
+		),
+	);
+
+/** A refused call's text: 2025-06-18 answers with a protocol error, the newer versions with a tool error. */
+const refusalText = (call: ReturnType<McpTest.Client["callTool"]>) =>
+	call.pipe(
+		Effect.map((result) => {
+			expect(result.isError).toBe(true);
+			const [content] = result.content;
+			return content?.type === "text" ? content.text : "";
+		}),
+		Effect.catch((error) => Effect.succeed(error.message)),
+	);
+
 // Every case runs once per version the server offers, against the server's own list.
 describe.each(VERSIONS)("MCP tools on %s", (version) => {
-	/** Connects an in-memory MCP client speaking `version` to the server and runs `use` with it. */
 	const withClient = <A, E>(
 		ctx: Context,
 		ports: Layer.Layer<Ports>,
 		use: (client: McpTest.Client) => Effect.Effect<A, E>,
-	) =>
-		Effect.runPromise(
-			Effect.scoped(
-				McpTest.makeClient(mcpRegistrations(operations, ctx).pipe(Layer.provide(ports)), {
-					protocols: MCP_PROTOCOLS,
-					protocolVersion: version,
-				}).pipe(Effect.flatMap(use)),
-			),
-		);
+	) => connect(version, ctx, ports, use);
 
 	it("should answer the client in the version it speaks", async () => {
 		// GIVEN the server's list of versions
@@ -143,17 +161,12 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 
 		// WHEN a client asks for images with dryRun misspelt as dry_run
 		const text = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
-			client
-				.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp", dry_run: true } })
-				.pipe(
-					// 2025-06-18 answers with a protocol error, the newer versions with a tool error.
-					Effect.map((result) => {
-						expect(result.isError).toBe(true);
-						const [content] = result.content;
-						return content?.type === "text" ? content.text : "";
-					}),
-					Effect.catch((error) => Effect.succeed(error.message)),
-				),
+			refusalText(
+				client.callTool({
+					name: "image_generate",
+					arguments: { post: "2026-11-04-mcp", dry_run: true },
+				}),
+			),
 		);
 
 		// THEN nothing was sent to the provider
@@ -184,19 +197,12 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 
 		// WHEN a client sets a beat with prompt misspelt as promt
 		const text = await withClient(ctx, fakePorts(), (client) =>
-			client
-				.callTool({
+			refusalText(
+				client.callTool({
 					name: "beat_set",
 					arguments: { post: "2026-11-04-mcp", beats: [{ beat: 0, promt: "x" }] },
-				})
-				.pipe(
-					Effect.map((result) => {
-						expect(result.isError).toBe(true);
-						const [content] = result.content;
-						return content?.type === "text" ? content.text : "";
-					}),
-					Effect.catch((error) => Effect.succeed(error.message)),
-				),
+				}),
+			),
 		);
 
 		// THEN the error names the field
@@ -212,14 +218,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 
 		// WHEN a client calls config_show with a field it doesn't take
 		const text = await withClient(ctx, fakePorts(), (client) =>
-			client.callTool({ name: "config_show", arguments: { verbose: true } }).pipe(
-				Effect.map((result) => {
-					expect(result.isError).toBe(true);
-					const [content] = result.content;
-					return content?.type === "text" ? content.text : "";
-				}),
-				Effect.catch((error) => Effect.succeed(error.message)),
-			),
+			refusalText(client.callTool({ name: "config_show", arguments: { verbose: true } })),
 		);
 
 		// THEN the error names the field and says the tool takes nothing
@@ -258,20 +257,14 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		// GIVEN a post ready for images, and a provider that never finishes an image
 		const ctx = testContext();
 		await seedPost(ctx, "2026-11-04-mcp", readyForImages());
-		let waiting = 0;
-		let stopped = 0;
+		const started = Deferred.makeUnsafe<void>();
+		const stopped = Deferred.makeUnsafe<void>();
 		const maker = {
 			...fakeImageMaker(),
 			collect: () =>
-				Effect.sync(() => {
-					waiting += 1;
-				}).pipe(
+				Deferred.succeed(started, undefined).pipe(
 					Effect.andThen(Effect.never),
-					Effect.onInterrupt(() =>
-						Effect.sync(() => {
-							stopped += 1;
-						}),
-					),
+					Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
 				),
 		};
 
@@ -281,14 +274,13 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 				const call = yield* Effect.forkChild(
 					client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
 				);
-				yield* Effect.promise(() => vi.waitUntil(() => waiting > 0));
+				yield* Deferred.await(started).pipe(Effect.timeout("1 second"));
 				yield* Fiber.interrupt(call);
 				// THEN the tool's work is interrupted while the server still runs, which is what
-				// aborts fetches and stops child processes
-				yield* Effect.promise(() => vi.waitUntil(() => stopped > 0));
+				// aborts fetches and stops child processes; the timeout fails the test if it never is
+				yield* Deferred.await(stopped).pipe(Effect.timeout("1 second"));
 			}),
 		);
-		expect(stopped).toBeGreaterThan(0);
 	});
 
 	it("should build the providers once for all the calls a server answers", async () => {
@@ -319,23 +311,14 @@ describe("beat_set over MCP, with the beats as text", () => {
 		await seedPost(ctx, "2026-11-04-text", readyForImages());
 
 		// WHEN a client passes the beats as the JSON text the step's note shows
-		const result = await Effect.runPromise(
-			Effect.scoped(
-				McpTest.makeClient(mcpRegistrations(operations, ctx).pipe(Layer.provide(fakePorts())), {
-					protocols: MCP_PROTOCOLS,
-					protocolVersion: VERSIONS[0],
-				}).pipe(
-					Effect.flatMap((client) =>
-						client.callTool({
-							name: "beat_set",
-							arguments: {
-								post: "2026-11-04-text",
-								beats: '[{"beat": 0, "prompt": "a green door"}]',
-							},
-						}),
-					),
-				),
-			),
+		const result = await connect(MCP_PROTOCOLS[0].protocolVersion, ctx, fakePorts(), (client) =>
+			client.callTool({
+				name: "beat_set",
+				arguments: {
+					post: "2026-11-04-text",
+					beats: '[{"beat": 0, "prompt": "a green door"}]',
+				},
+			}),
 		);
 
 		// THEN beat 0 has that prompt

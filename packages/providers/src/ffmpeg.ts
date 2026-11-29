@@ -3,7 +3,7 @@
  * must be built with libass, or captions can't be burned into drafts.
  */
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { fail } from "@shorts-studio/domain/errors";
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
 import { type Check, MediaTools } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
@@ -12,37 +12,40 @@ import { RENDERER_VERSION, renderArgs } from "./ffmpeg-render.ts";
 import type { ProviderContext } from "./node.ts";
 import { firstLine, tryRun } from "./process.ts";
 
-/** The tool ran and refused the job (a bad input, a full disk), as opposed to not being installed. */
-class ToolRefused extends Error {}
+/**
+ * Runs ffmpeg or ffprobe to the end, in `cwd` when given. Only a tool that can't start fails
+ * here, as `missing-tool`; a tool that ran but refused the job is for the caller to judge.
+ */
+const runTool = (
+	ctx: ProviderContext,
+	tool: "ffmpeg" | "ffprobe",
+	args: ReadonlyArray<string>,
+	cwd?: string,
+) =>
+	attempt(
+		(signal) => ctx.run(tool, args, cwd === undefined ? { signal } : { signal, cwd }),
+		failWith("missing-tool", "Check that ffmpeg and ffprobe work: doctor"),
+	);
 
 /**
- * A failure in words a person can act on: a tool that can't start is `missing-tool`; a tool that
- * ran but refused the job is `failed`, with `fix` for that job.
+ * Runs ffmpeg, in `cwd` when given (relative paths resolve there). A refusal is `failed`, with
+ * the last lines of its stderr, where the reason is.
  */
-const failure =
-	(fix: string) =>
-	(error: unknown): ShortsError =>
-		error instanceof ToolRefused
-			? fail("failed", error.message, fix)
-			: failWith("missing-tool", "Check that ffmpeg and ffprobe work: doctor")(error);
-
-/**
- * Runs ffmpeg, in `cwd` when given (relative paths resolve there). A refusal carries the last
- * lines of its stderr, where the reason is.
- */
-const runFfmpeg = async (
+const runFfmpeg = Effect.fnUntraced(function* (
 	ctx: ProviderContext,
 	cwd: string | undefined,
 	args: ReadonlyArray<string>,
-	signal: AbortSignal,
-): Promise<void> => {
-	const result = await ctx.run("ffmpeg", args, cwd === undefined ? { signal } : { signal, cwd });
+	fix: string,
+) {
+	const result = yield* runTool(ctx, "ffmpeg", args, cwd);
 	if (result.code !== 0) {
-		throw new ToolRefused(
+		return yield* fail(
+			"failed",
 			result.stderr.trim().split("\n").slice(-5).join("\n") || `ffmpeg exited with ${result.code}`,
+			fix,
 		);
 	}
-};
+});
 
 /** The `max_volume` ffmpeg's volumedetect prints, in dBFS; -inf (pure zeros) as -Infinity. */
 export const peakOf = (stderr: string): number | undefined => {
@@ -91,108 +94,104 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 	checks: Effect.promise(() => Promise.all([ffmpegCheck(ctx), ffprobeCheck(ctx)])),
 	rendererVersion: RENDERER_VERSION,
 
-	duration: (file) =>
-		attempt(async (signal) => {
-			const result = await ctx.run(
-				"ffprobe",
-				["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file],
-				{ signal },
+	duration: Effect.fn("ffmpeg.duration")(function* (file: string) {
+		const result = yield* runTool(ctx, "ffprobe", [
+			"-v",
+			"error",
+			"-show_entries",
+			"format=duration",
+			"-of",
+			"default=nw=1:nk=1",
+			file,
+		]);
+		const seconds = Number.parseFloat(result.stdout.trim());
+		if (result.code !== 0 || !Number.isFinite(seconds)) {
+			return yield* fail(
+				"failed",
+				`ffprobe couldn't read ${file}: ${result.stderr.trim() || "no duration"}`,
+				"Check that the file is audio or video ffprobe can read.",
 			);
-			const seconds = Number.parseFloat(result.stdout.trim());
-			if (result.code !== 0 || !Number.isFinite(seconds)) {
-				throw new ToolRefused(
-					`ffprobe couldn't read ${file}: ${result.stderr.trim() || "no duration"}`,
-				);
-			}
-			return seconds;
-		}, failure("Check that the file is audio or video ffprobe can read.")),
+		}
+		return seconds;
+	}),
 
-	audioStreams: (file) =>
-		attempt(async (signal) => {
-			const result = await ctx.run(
-				"ffprobe",
-				[
-					"-v",
-					"error",
-					"-select_streams",
-					"a",
-					"-show_entries",
-					"stream=index",
-					"-of",
-					"csv=p=0",
-					file,
-				],
-				{ signal },
-			);
-			// ffprobe refusing the file means it isn't audio or video, not that ffprobe is missing.
-			if (result.code !== 0) return undefined;
-			return result.stdout.split("\n").filter((line) => line.trim() !== "").length;
-		}, failure("Check that ffprobe works: doctor")),
+	audioStreams: Effect.fn("ffmpeg.audioStreams")(function* (file: string) {
+		const result = yield* runTool(ctx, "ffprobe", [
+			"-v",
+			"error",
+			"-select_streams",
+			"a",
+			"-show_entries",
+			"stream=index",
+			"-of",
+			"csv=p=0",
+			file,
+		]);
+		// ffprobe refusing the file means it isn't audio or video, not that ffprobe is missing.
+		if (result.code !== 0) return undefined;
+		return result.stdout.split("\n").filter((line) => line.trim() !== "").length;
+	}),
 
-	peakDb: (file) =>
-		attempt(async (signal) => {
-			const result = await ctx.run(
-				"ffmpeg",
-				["-hide_banner", "-nostats", "-i", file, "-vn", "-af", "volumedetect", "-f", "null", "-"],
-				{ signal },
+	peakDb: Effect.fn("ffmpeg.peakDb")(function* (file: string) {
+		const result = yield* runTool(ctx, "ffmpeg", [
+			"-hide_banner",
+			"-nostats",
+			"-i",
+			file,
+			"-vn",
+			"-af",
+			"volumedetect",
+			"-f",
+			"null",
+			"-",
+		]);
+		const peak = peakOf(result.stderr);
+		if (result.code !== 0 || peak === undefined) {
+			return yield* fail(
+				"failed",
+				`ffmpeg couldn't measure the level of ${file}: ${result.stderr.trim().split("\n").slice(-3).join(" ") || `exit ${result.code}`}`,
+				"Check that the file is audio ffmpeg can read.",
 			);
-			const peak = peakOf(result.stderr);
-			if (result.code !== 0 || peak === undefined) {
-				throw new ToolRefused(
-					`ffmpeg couldn't measure the level of ${file}: ${result.stderr.trim().split("\n").slice(-3).join(" ") || `exit ${result.code}`}`,
-				);
-			}
-			return peak;
-		}, failure("Check that the file is audio ffmpeg can read.")),
+		}
+		return peak;
+	}),
 
 	extractAudio: (input, output) =>
-		attempt(
-			(signal) =>
-				runFfmpeg(
-					ctx,
-					undefined,
-					[
-						"-hide_banner",
-						"-loglevel",
-						"error",
-						"-y",
-						"-i",
-						input,
-						"-vn",
-						"-c:a",
-						"aac",
-						"-b:a",
-						"192k",
-						output,
-					],
-					signal,
-				),
-			failure("Check that the file is audio or video ffmpeg can read."),
+		runFfmpeg(
+			ctx,
+			undefined,
+			[
+				"-hide_banner",
+				"-loglevel",
+				"error",
+				"-y",
+				"-i",
+				input,
+				"-vn",
+				"-c:a",
+				"aac",
+				"-b:a",
+				"192k",
+				output,
+			],
+			"Check that the file is audio or video ffmpeg can read.",
 		),
 
 	renderVideo: (job) =>
-		attempt(
-			(signal) =>
-				runFfmpeg(ctx, job.cwd, renderArgs(job.beats, job.audio, job.captions, job.output), signal),
-			failure("Check ffmpeg with doctor (it needs libass), then run it again."),
+		runFfmpeg(
+			ctx,
+			job.cwd,
+			renderArgs(job.beats, job.audio, job.captions, job.output),
+			"Check ffmpeg with doctor (it needs libass), then run it again.",
 		),
 
 	copyAudio: (cwd, input, output) =>
-		attempt(
-			(signal) =>
-				runFfmpeg(
-					ctx,
-					cwd,
-					["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-c", "copy", output],
-					signal,
-				),
-			failure("Check ffmpeg with doctor, then run it again."),
+		runFfmpeg(
+			ctx,
+			cwd,
+			["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-c", "copy", output],
+			"Check ffmpeg with doctor, then run it again.",
 		),
 });
 
-export const ffmpegLayer = Layer.effect(
-	MediaTools,
-	Effect.gen(function* () {
-		return MediaTools.of(mediaTools(yield* ProviderEnv));
-	}),
-);
+export const ffmpegLayer = Layer.effect(MediaTools, ProviderEnv.useSync(mediaTools));

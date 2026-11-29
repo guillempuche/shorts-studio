@@ -6,27 +6,19 @@ import { tempDir } from "@shorts-studio/usecases/test/context";
 import { transcriberContract } from "@shorts-studio/usecases/test/transcriber.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { withEnv } from "./env.ts";
-import { closedUrl, providerContext } from "./test/context.ts";
+import { closedUrl, providerContext, providerOf } from "./test/context.ts";
 import { startFakeTogether } from "./test/together-server.ts";
 import { TOGETHER_MODELS, togetherLayer } from "./together.ts";
 
 /** Together's provider talking to `url`, with its key unless `withKey` is false. */
 const togetherAt = (url: string, withKey = true) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			return yield* Transcriber;
-		}).pipe(
-			Effect.provide(
-				withEnv(
-					togetherLayer,
-					providerContext({
-						endpoints: { together: url },
-						secrets: withKey ? { TOGETHER_API_KEY: "test-key" } : {},
-					}),
-				),
-			),
-		),
+	providerOf(
+		Transcriber,
+		togetherLayer,
+		providerContext({
+			endpoints: { together: url },
+			secrets: withKey ? { TOGETHER_API_KEY: "test-key" } : {},
+		}),
 	);
 
 /** Together's provider talking to a local fake that answers every upload with `status`. */
@@ -120,11 +112,7 @@ describe("Together transcribe", () => {
 			endpoints: { together: fake.url },
 			secrets: { TOGETHER_API_KEY: "test-key" },
 		});
-		const together = await Effect.runPromise(
-			Effect.gen(function* () {
-				return yield* Transcriber;
-			}).pipe(Effect.provide(withEnv(togetherLayer, ctx))),
-		);
+		const together = await providerOf(Transcriber, togetherLayer, ctx);
 		const file = join(tempDir(), "long.m4a");
 		writeFileSync(file, "");
 		// A sparse file: its size is set without writing 81 MB.
@@ -150,11 +138,7 @@ describe("Together transcribe", () => {
 			endpoints: { together: fake.url },
 			secrets: { TOGETHER_API_KEY: "test-key" },
 		});
-		const together = await Effect.runPromise(
-			Effect.gen(function* () {
-				return yield* Transcriber;
-			}).pipe(Effect.provide(withEnv(togetherLayer, ctx))),
-		);
+		const together = await providerOf(Transcriber, togetherLayer, ctx);
 		const added: Model = {
 			provider: "together",
 			job: "transcribe",

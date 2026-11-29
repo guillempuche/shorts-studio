@@ -1,13 +1,16 @@
 /**
- * Test helper for the providers: a `ProviderContext` in a temporary folder. Paid services point
- * at a closed local port unless a test gives their URL, so nothing reaches the real ones. Only
- * tests import this file.
+ * Test helpers for the providers: a `ProviderContext` in a temporary folder, and a provider's
+ * service built over it. Paid services point at a closed local port unless a test gives their
+ * URL, so nothing reaches the real ones. Only tests import this file.
  */
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Context } from "@shorts-studio/usecases/context";
 import { testContext } from "@shorts-studio/usecases/test/context";
+import { Effect, type Layer, type Context as Services } from "effect";
+import type { HttpClient } from "effect/http";
+import { type ProviderEnv, withEnv } from "../env.ts";
 import type { ProviderContext } from "../node.ts";
 import { runProcess } from "../process.ts";
 
@@ -24,6 +27,13 @@ export const providerContext = (
 		run: run ?? runProcess,
 	};
 };
+
+/** A provider's service, built from its layer over `ctx`. */
+export const providerOf = <I, S, E>(
+	service: Services.Key<I, S>,
+	layer: Layer.Layer<I, E, ProviderEnv | HttpClient.HttpClient>,
+	ctx: ProviderContext,
+): Promise<S> => Effect.runPromise(service.pipe(Effect.provide(withEnv(layer, ctx))));
 
 /**
  * The address of a local port that was open a moment ago, so connecting to it is refused, as a

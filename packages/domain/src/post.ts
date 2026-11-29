@@ -7,7 +7,7 @@
  * file, never stored: see `stageOf`.
  */
 
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { Moment, MotionType } from "./direction.ts";
 
 export const MANIFEST_VERSION = 1;
@@ -182,10 +182,7 @@ export const mapBeats = (post: Post, change: (beat: Beat) => Beat): Post =>
 		: { ...post, beats: { ...post.beats, items: post.beats.items.map(change) } };
 
 /** A beat without its pending image request. */
-export const withoutPending = (beat: Beat): Beat => {
-	const { pending: _, ...rest } = beat;
-	return rest;
-};
+export const withoutPending = (beat: Beat): Beat => Struct.omit(beat, ["pending"]);
 
 export const Stage = Schema.Literals([
 	"idea",

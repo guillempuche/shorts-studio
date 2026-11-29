@@ -58,33 +58,32 @@ export const makeSchemaShow = (operations: () => ReadonlyArray<Operation>) =>
 		surface: "cli-and-mcp",
 		spends: false,
 		hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
-		run: (input) =>
-			Effect.gen(function* () {
-				const ops = operations();
-				if (input.name === undefined) {
-					return {
-						names: [...Object.keys(FILE_SCHEMAS), ...ops.map((op) => op.name)],
-						cliOnly: ops.filter((op) => op.surface === "cli-only").map((op) => op.name),
-					};
-				}
-				if (isFileSchema(input.name)) return { schema: fileSchema(input.name) };
-				// A command as the CLI writes it, `image generate`, is the tool `image_generate`.
-				const name = input.name.trim().replace(/[\s-]+/g, "_");
-				const op = ops.find((candidate) => candidate.name === name);
-				if (op === undefined) {
-					return yield* fail(
-						"not-found",
-						`No schema named "${input.name}".`,
-						"List the names with: schema show",
-					);
-				}
+		run: Effect.fn("schema_show")(function* (input) {
+			const ops = operations();
+			if (input.name === undefined) {
 				return {
-					schema: {
-						input: toJsonSchemaFile(toolInputSchema(op), { closed: true }),
-						output: toJsonSchemaFile(op.output),
-					},
+					names: [...Object.keys(FILE_SCHEMAS), ...ops.map((op) => op.name)],
+					cliOnly: ops.filter((op) => op.surface === "cli-only").map((op) => op.name),
 				};
-			}),
+			}
+			if (isFileSchema(input.name)) return { schema: fileSchema(input.name) };
+			// A command as the CLI writes it, `image generate`, is the tool `image_generate`.
+			const name = input.name.trim().replace(/[\s-]+/g, "_");
+			const op = ops.find((candidate) => candidate.name === name);
+			if (op === undefined) {
+				return yield* fail(
+					"not-found",
+					`No schema named "${input.name}".`,
+					"List the names with: schema show",
+				);
+			}
+			return {
+				schema: {
+					input: toJsonSchemaFile(toolInputSchema(op), { closed: true }),
+					output: toJsonSchemaFile(op.output),
+				},
+			};
+		}),
 		render: (o) =>
 			o.names
 				? o.names

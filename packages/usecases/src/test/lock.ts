@@ -14,7 +14,7 @@ export const failurePastLockWait = <A, E>(effect: Effect.Effect<A, E>): Promise<
 			const waiting = yield* Effect.forkChild(Effect.flip(effect));
 			// Real time, so the first try and the question about the holder's start (a promise)
 			// settle before the clock jumps; every later try is quick.
-			yield* Effect.promise(() => new Promise((settled) => setTimeout(settled, 50)));
+			yield* TestClock.withLive(Effect.sleep("50 millis"));
 			yield* TestClock.adjust(LOCK_WAIT_MS + 1_000);
 			return yield* Fiber.join(waiting);
 		}).pipe(Effect.provide(TestClock.layer())),
