@@ -62,7 +62,7 @@ export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Cont
 					// The input arrives decoded through the tool's Schema, so a boolean left out is false.
 					({ dryRun, ...input }: Record<string, unknown>) =>
 						op
-							.run(input, ctx, { dryRun: dryRun === true, confirmed: true })
+							.run(input, ctx, { dryRun: dryRun === true, confirmed: true, via: "mcp" })
 							.pipe(Effect.mapError(reportOf), Effect.provide(services)),
 				]),
 			),

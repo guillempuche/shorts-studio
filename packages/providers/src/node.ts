@@ -3,8 +3,9 @@
  * environment or the macOS Keychain, and what providers need to reach the outside world.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 import { closest } from "@shorts-studio/domain/closest";
 import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
@@ -44,10 +45,73 @@ const appDataDir = (env: NodeJS.ProcessEnv): string => {
 	return env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
 };
 
+/** The OS's per-user cache folder for shorts-studio: this machine's own files, never synced. */
+const cacheDir = (env: NodeJS.ProcessEnv): string => {
+	if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "shorts-studio");
+	if (process.platform === "win32") {
+		return join(
+			env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"),
+			"shorts-studio",
+			"cache",
+		);
+	}
+	return join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "shorts-studio");
+};
+
 export const resolvePaths = (env: NodeJS.ProcessEnv): Paths => {
 	const data = env["SHORTS_DATA_DIR"] || join(appDataDir(env), "shorts-studio");
-	return { data, posts: env["SHORTS_POSTS_DIR"] || join(data, "posts") };
+	return {
+		data,
+		posts: env["SHORTS_POSTS_DIR"] || join(data, "posts"),
+		cache: env["SHORTS_CACHE_DIR"] || cacheDir(env),
+	};
 };
+
+/** `f`'s value, worked out on the first call only. */
+const once = <A>(f: () => A): (() => A) => {
+	// Boxed, so a value that is itself undefined is still worked out only once.
+	let value: { readonly a: A } | undefined;
+	return () => {
+		value ??= { a: f() };
+		return value.a;
+	};
+};
+
+/**
+ * This machine's id, made once in its cache folder. A cache folder that can't be written falls
+ * back to the host name, which is what locks would compare without it.
+ */
+export const machineIdOf = (cache: string): string => {
+	const file = join(cache, "machine-id");
+	try {
+		const saved = readFileSync(file, "utf8").trim();
+		if (saved !== "") return saved;
+	} catch {
+		// Not made yet: make it below.
+	}
+	try {
+		mkdirSync(cache, { recursive: true });
+		// "wx": two commands starting together on a new machine keep the first one's id.
+		writeFileSync(file, `${randomUUID()}\n`, { flag: "wx" });
+	} catch {
+		// Made by another command meanwhile, or the folder can't be written: read what's there.
+	}
+	try {
+		return readFileSync(file, "utf8").trim() || hostname();
+	} catch {
+		return hostname();
+	}
+};
+
+/**
+ * Memory this process may use: a container's limit when there is one and it's below the machine's
+ * memory, else the machine's. `constrainedMemory` is 0, or absent in some runtimes, without one.
+ */
+export const memoryLimit = (
+	machine: number = totalmem(),
+	constrained: number | undefined = process.constrainedMemory?.(),
+): number =>
+	constrained !== undefined && constrained > 0 && constrained < machine ? constrained : machine;
 
 type Risk = SettingsIssue["risk"];
 
@@ -264,6 +328,7 @@ const envOverrides = <S extends Schema.Codec<unknown, unknown>>(
 const NOT_SETTINGS = new Set([
 	"SHORTS_DATA_DIR",
 	"SHORTS_POSTS_DIR",
+	"SHORTS_CACHE_DIR",
 	"SHORTS_INSTALL_DIR",
 	"SHORTS_VERSION",
 	"SHORTS_SANDBOX",
@@ -293,14 +358,17 @@ const unknownVariables = (env: NodeJS.ProcessEnv): Array<SettingsIssue> => {
 	return Object.entries(env).flatMap(([name, value]): Array<SettingsIssue> => {
 		if (!name.startsWith("SHORTS_") || !value) return [];
 		if (known.has(name) || NOT_SETTINGS.has(name) || URL_VARIABLE.test(name)) return [];
-		if (name.startsWith("SHORTS_MODELS_")) {
-			return [
-				{
-					source: name,
-					risk: "setting",
-					text: "not a setting: models are set in config.json only, under models.",
-				},
-			];
+		// Records keyed by name can't be told apart in a variable's name, so they're file-only.
+		for (const record of ["models", "providers"]) {
+			if (name.startsWith(`SHORTS_${record.toUpperCase()}_`)) {
+				return [
+					{
+						source: name,
+						risk: "setting",
+						text: `not a setting: ${record} are set in config.json only, under ${record}.`,
+					},
+				];
+			}
 		}
 		const isBrand = name.startsWith("SHORTS_BRAND_");
 		const settings = isBrand ? brand : config;
@@ -519,6 +587,7 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		pathsFrom: {
 			data: env["SHORTS_DATA_DIR"] ? "SHORTS_DATA_DIR" : undefined,
 			posts: env["SHORTS_POSTS_DIR"] ? "SHORTS_POSTS_DIR" : undefined,
+			cache: env["SHORTS_CACHE_DIR"] ? "SHORTS_CACHE_DIR" : undefined,
 		},
 		endpoints: endpointsFrom(env),
 		config: config.value,
@@ -533,6 +602,8 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		now: () => new Date(),
 		processStartedAt: (pid) => processStartedAt(pid),
 		timeZone: timeZoneFrom(env, settingsWarnings),
+		memoryBytes: memoryLimit(),
+		machineId: once(() => machineIdOf(paths.cache)),
 		settingsWarnings,
 		interactive: process.stdin.isTTY === true,
 		agentShell: agentShellFrom(env),

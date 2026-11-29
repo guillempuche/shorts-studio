@@ -30,6 +30,7 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { Downloader, MediaTools, Transcriber } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { nextAfterDryRun } from "./post.ts";
 import { sourceImport } from "./source.ts";
@@ -316,10 +317,17 @@ export const sourceTranscribe = defineOperation({
 			ctx.log(`Transcribing ${file}…`);
 			const audio = join(audioDir, file);
 			const cost = yield* costOfFile(file);
-			const transcript = yield* paidCall(
+			// The reservation and the call hold one of the provider's request slots together.
+			const transcript = yield* withRequestSlot(
 				ctx,
-				{ ...cost, post: `saved/${name}`, note: file },
-				transcriber.transcribe(model, audio, input.language),
+				transcriber.provider,
+				"source transcribe",
+				`saved/${name}`,
+				paidCall(
+					ctx,
+					{ ...cost, post: `saved/${name}`, note: file },
+					transcriber.transcribe(model, audio, input.language),
+				),
 			);
 			yield* writeJsonFile(transcriptOf(file, "json"), SavedTranscript, {
 				...transcript,

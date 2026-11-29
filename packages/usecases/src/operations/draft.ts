@@ -17,9 +17,10 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
 import { captionStyle, draftInputHash, freshnessOf } from "../freshness.ts";
-import { defineOperation, p } from "../operation.ts";
+import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { withRender } from "../slots.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { NextFields, nextOf, nextStep } from "./post.ts";
 
@@ -75,6 +76,92 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 		}
 	});
 
+/** The run itself, under the post's render lock and a render slot: it reads the post again there. */
+const runDraftRender = Effect.fnUntraced(function* (
+	input: { readonly post: string; readonly force: boolean },
+	ctx: Context,
+) {
+	const post = yield* readPost(ctx, input.post);
+	yield* refuseArchived(post, "draft render");
+	const dir = postDir(ctx, input.post);
+	const beats = post.beats?.items ?? [];
+	if (post.audio === undefined || beats.length === 0) {
+		return yield* fail(
+			"not-found",
+			`${input.post} isn't ready to render: it needs audio, beats and an image for every beat.`,
+			yield* nextStep(ctx, post),
+		);
+	}
+	yield* checkUpToDate(ctx, post);
+	const media = yield* MediaTools;
+	const inputHash = draftInputHash(ctx, post, media.rendererVersion);
+	if (
+		!input.force &&
+		post.draft?.inputHash === inputHash &&
+		existsSync(join(dir, post.draft.file))
+	) {
+		return {
+			file: join(dir, post.draft.file),
+			durationSec: post.draft.durationSec,
+			skipped: true,
+			...(yield* nextOf(ctx, post)),
+		};
+	}
+
+	const words: ReadonlyArray<Word> =
+		post.audio.kind === "speech" && existsSync(join(dir, TRANSCRIPT_FILE))
+			? (yield* readTranscript(ctx, input.post)).words
+			: [];
+	const groups = groupCaptions(words);
+	yield* writeFileAtomic(
+		join(dir, "captions.ass"),
+		toAss(groups, captionStyle(ctx), post.script?.hook),
+	);
+	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(groups));
+
+	const tmp = "draft.rendering.mp4";
+	ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
+	const durationSec = yield* Effect.gen(function* () {
+		yield* media.renderVideo({
+			cwd: dir,
+			beats: beats.map((b) => ({
+				start: b.start,
+				end: b.end,
+				image: b.image?.file ?? "",
+				motion: motionOf(b.moment, b.motion),
+			})),
+			audio: post.audio?.file,
+			captions: "captions.ass",
+			output: tmp,
+		});
+		yield* fileStep(
+			() => renameSync(join(dir, tmp), join(dir, DRAFT_FILE)),
+			`Check that ${dir} is writable, then run it again.`,
+		);
+		return yield* media.duration(join(dir, DRAFT_FILE));
+	}).pipe(Effect.ensuring(Effect.sync(() => rmSync(join(dir, tmp), { force: true }))));
+
+	const hash = yield* fileHash(join(dir, DRAFT_FILE));
+	const updated = yield* updatePost(ctx, input.post, "draft render", (current) =>
+		Effect.succeed({
+			...current,
+			draft: {
+				file: DRAFT_FILE,
+				hash,
+				inputHash,
+				rendererVersion: media.rendererVersion,
+				durationSec,
+			},
+		}),
+	);
+	return {
+		file: join(dir, DRAFT_FILE),
+		durationSec,
+		skipped: false,
+		...(yield* nextOf(ctx, updated)),
+	};
+});
+
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
@@ -92,86 +179,10 @@ export const draftRender = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
-	run: Effect.fn("draft_render")(function* (input, ctx) {
-		const post = yield* readPost(ctx, input.post);
-		yield* refuseArchived(post, "draft render");
-		const dir = postDir(ctx, input.post);
-		const beats = post.beats?.items ?? [];
-		if (post.audio === undefined || beats.length === 0) {
-			return yield* fail(
-				"not-found",
-				`${input.post} isn't ready to render: it needs audio, beats and an image for every beat.`,
-				yield* nextStep(ctx, post),
-			);
-		}
-		yield* checkUpToDate(ctx, post);
-		const media = yield* MediaTools;
-		const inputHash = draftInputHash(ctx, post, media.rendererVersion);
-		if (
-			!input.force &&
-			post.draft?.inputHash === inputHash &&
-			existsSync(join(dir, post.draft.file))
-		) {
-			return {
-				file: join(dir, post.draft.file),
-				durationSec: post.draft.durationSec,
-				skipped: true,
-				...(yield* nextOf(ctx, post)),
-			};
-		}
-
-		const words: ReadonlyArray<Word> =
-			post.audio.kind === "speech" && existsSync(join(dir, TRANSCRIPT_FILE))
-				? (yield* readTranscript(ctx, input.post)).words
-				: [];
-		const groups = groupCaptions(words);
-		yield* writeFileAtomic(
-			join(dir, "captions.ass"),
-			toAss(groups, captionStyle(ctx), post.script?.hook),
-		);
-		yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(groups));
-
-		const tmp = "draft.rendering.mp4";
-		ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
-		const durationSec = yield* Effect.gen(function* () {
-			yield* media.renderVideo({
-				cwd: dir,
-				beats: beats.map((b) => ({
-					start: b.start,
-					end: b.end,
-					image: b.image?.file ?? "",
-					motion: motionOf(b.moment, b.motion),
-				})),
-				audio: post.audio?.file,
-				captions: "captions.ass",
-				output: tmp,
-			});
-			yield* fileStep(
-				() => renameSync(join(dir, tmp), join(dir, DRAFT_FILE)),
-				`Check that ${dir} is writable, then run it again.`,
-			);
-			return yield* media.duration(join(dir, DRAFT_FILE));
-		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(join(dir, tmp), { force: true }))));
-
-		const hash = yield* fileHash(join(dir, DRAFT_FILE));
-		const updated = yield* updatePost(ctx, input.post, "draft render", (current) =>
-			Effect.succeed({
-				...current,
-				draft: {
-					file: DRAFT_FILE,
-					hash,
-					inputHash,
-					rendererVersion: media.rendererVersion,
-					durationSec,
-				},
-			}),
-		);
-		return {
-			file: join(dir, DRAFT_FILE),
-			durationSec,
-			skipped: false,
-			...(yield* nextOf(ctx, updated)),
-		};
+	run: Effect.fn("draft_render")(function* (input, ctx, mode: RunMode) {
+		// Read first outside the lock: a post that isn't there has no folder to lock.
+		yield* readPost(ctx, input.post);
+		return yield* withRender(ctx, input.post, "draft render", mode, runDraftRender(input, ctx));
 	}),
 	render: (o) =>
 		`${o.skipped ? "Draft is up to date" : "Rendered"}: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`,

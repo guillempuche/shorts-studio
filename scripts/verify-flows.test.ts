@@ -16,6 +16,17 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["cli", "mcp"]);
 	});
 
+	it("should need the concurrency flow only for the locks and slots themselves", () => {
+		// GIVEN a change to the slots, and another to an operation that only uses them
+		// WHEN the flows are picked
+		const slots = ids(["packages/usecases/src/slots.ts"]);
+		const operation = ids(["packages/usecases/src/operations/draft.ts"]);
+
+		// THEN the slots need the concurrency flow, and the operation doesn't
+		expect(slots).toContain("concurrency");
+		expect(operation).not.toContain("concurrency");
+	});
+
 	it("should need the worktree flow for a change to the sandbox or the session hook", () => {
 		// GIVEN a change to what keeps a worktree's runs off the user's posts and keys
 		const paths = ["scripts/dev-sandbox.sh", "scripts/worktree-hook.sh"];

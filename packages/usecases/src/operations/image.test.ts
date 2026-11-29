@@ -1203,3 +1203,91 @@ describe("image generate, when what it pays for depends on the settings and keys
 		expect(await ledgerOf(ctx)).toHaveLength(0);
 	});
 });
+
+describe("image generate after a failure, and its provider's request limit", () => {
+	/** A post ready for images with `count` beats, each with its own prompt. */
+	const readyWithBeats = async (ctx: Context, count: number, slug = SLUG) => {
+		await seedPost(
+			ctx,
+			slug,
+			approvedAsIs({
+				script: { file: "script.md", hash: "s" },
+				beats: {
+					inputHash: "b",
+					items: Array.from({ length: count }, (_, index) => ({
+						index,
+						start: index * 2,
+						end: index * 2 + 2,
+						text: `beat ${index}`,
+						prompt: `picture ${index}`,
+					})),
+				},
+			}),
+		);
+	};
+
+	it("should send no other beat once the provider refuses one, and keep only the in-flight reservations", async () => {
+		// GIVEN a post of five beats, and a provider that refuses the first request (a 502)
+		const ctx = testContext();
+		await readyWithBeats(ctx, 5);
+		const maker = fakeImageMaker();
+		maker.refuse.add(1);
+		maker.collectDelayMs = 20;
+
+		// WHEN its images are generated
+		const error = await runFailure(generate(ctx), fakePorts({ imageMaker: maker }));
+
+		// THEN it fails with the refusal's code
+		expect(error.code).toBe("provider");
+		// AND only the beats already started were sent: never the last two
+		expect(maker.submits).toHaveLength(3);
+		// AND the two requests in flight finished and saved their images
+		const saved = (await postOf(ctx)).beats?.items.filter((beat) => beat.image !== undefined);
+		expect(saved).toHaveLength(2);
+		// AND the refused request's reservation is freed, so only theirs stay counted
+		expect(spent(await ledgerOf(ctx), { post: SLUG })).toBeCloseTo(0.02);
+	});
+
+	it("should save the images in flight when a cap stops a later beat, and send no beat after it", async () => {
+		// GIVEN a post of four beats, a per-post cap that fits two images, and slow images
+		const ctx = testContext({ config: { caps: { postUsd: 0.025 } } });
+		await readyWithBeats(ctx, 4);
+		const maker = fakeImageMaker();
+		maker.collectDelayMs = 20;
+
+		// WHEN its images are generated, and beat 2 would pass the cap while 0 and 1 are in flight
+		const error = await runFailure(generate(ctx), fakePorts({ imageMaker: maker }));
+
+		// THEN it fails over the cap
+		expect(error.code).toBe("over-budget");
+		// AND beats 0 and 1 were saved, and no request was sent for beat 2 or 3
+		expect(error.message).toContain("Saved before it stopped: beats 0, 1.");
+		expect(maker.submits.map((submit) => submit.prompt)).toEqual(["picture 0", "picture 1"]);
+		const saved = (await postOf(ctx)).beats?.items.filter((beat) => beat.image !== undefined);
+		expect(saved?.map((beat) => beat.index)).toEqual([0, 1]);
+	});
+
+	it("should keep two posts' requests within the provider's parallel limit", async () => {
+		// GIVEN two posts of four beats each, and an image provider limited to 2 requests at once
+		const ctx = testContext({ config: { providers: { "fake-images": { parallel: 2 } } } });
+		await readyWithBeats(ctx, 4, "2026-11-04-one");
+		await readyWithBeats(ctx, 4, "2026-11-04-two");
+		const maker = fakeImageMaker();
+		maker.collectDelayMs = 20;
+		const one = (slug: string) =>
+			imageGenerate.run({ post: slug, beat: undefined, reroll: false, model: undefined }, ctx, {
+				dryRun: false,
+				confirmed: true,
+			});
+
+		// WHEN both make their images at once
+		await run(
+			Effect.all([one("2026-11-04-one"), one("2026-11-04-two")], { concurrency: "unbounded" }),
+			fakePorts({ imageMaker: maker }),
+		);
+
+		// THEN all eight were made, never more than 2 in flight
+		expect(maker.submits).toHaveLength(8);
+		expect(maker.maxInFlight).toBe(2);
+	});
+});

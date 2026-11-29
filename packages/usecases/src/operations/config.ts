@@ -7,7 +7,14 @@ import { accessSync, constants, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import { DateTime, Effect, Schema } from "effect";
-import { type Context, type KeySpec, MCP_RESTART, settingsIssueLine } from "../context.ts";
+import {
+	type Context,
+	type KeySpec,
+	MCP_RESTART,
+	MEMORY_PER_RENDER_SLOT,
+	renderSlots,
+	settingsIssueLine,
+} from "../context.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
 import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
@@ -137,6 +144,34 @@ const ledgerCheck = (ctx: Context): Effect.Effect<Check> =>
 		}),
 	);
 
+/** How many renders run at once here, and where that number comes from. */
+const renderSlotsCheck = (ctx: Context): Check => {
+	const slots = renderSlots(ctx);
+	const memoryGb = (ctx.memoryBytes / 1024 ** 3).toFixed(1);
+	return {
+		name: "render slots",
+		status: "ok",
+		detail:
+			ctx.config.render?.slots === undefined
+				? `${slots} (one per ${MEMORY_PER_RENDER_SLOT / 1024 ** 3} GB of ${memoryGb} GB; render.slots in config.json changes it)`
+				: `${slots} (set by render.slots)`,
+	};
+};
+
+/**
+ * A `providers` entry for a provider no job uses limits nothing, which is often a misspelt name,
+ * so it warns, as a model no provider claims does.
+ */
+const providerSettingsChecks = (ctx: Context, inUse: ReadonlyArray<string>): ReadonlyArray<Check> =>
+	Object.keys(ctx.config.providers ?? {})
+		.filter((id) => !inUse.includes(id))
+		.map((id) => ({
+			name: "providers",
+			status: "warn" as const,
+			detail: `providers.${id} in config.json names no provider in use, so it limits nothing.`,
+			fix: `Use one of: ${[...new Set(inUse)].join(", ")}.`,
+		}));
+
 /** A row that isn't ok carries the code a command fails with because of it. */
 const withCode =
 	(code: ErrorCode) =>
@@ -172,6 +207,12 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		...settingsChecks(ctx),
 		folderCheck("data folder", ctx.paths.data, ctx.pathsFrom.data, "SHORTS_DATA_DIR"),
 		folderCheck("posts folder", ctx.paths.posts, ctx.pathsFrom.posts, "SHORTS_POSTS_DIR"),
+		folderCheck("cache folder", ctx.paths.cache, ctx.pathsFrom.cache, "SHORTS_CACHE_DIR"),
+		renderSlotsCheck(ctx),
+		...providerSettingsChecks(
+			ctx,
+			offers.map(({ offer }) => offer.provider),
+		),
 		yield* ledgerCheck(ctx),
 		...modelRows.map(withCode("failed")),
 		...toolRows.flat().map(withCode("missing-tool")),
@@ -204,7 +245,7 @@ export const configShow = defineOperation({
 		"Show the data and posts folders, spending caps, the providers in use, which of their API keys are set (never their values), whether ffmpeg, ffprobe and yt-dlp work, and every check with its status, fix and code.",
 	params: {},
 	output: Schema.Struct({
-		paths: Schema.Struct({ data: Schema.String, posts: Schema.String }),
+		paths: Schema.Struct({ data: Schema.String, posts: Schema.String, cache: Schema.String }),
 		caps: Schema.Struct({
 			dailyUsd: Schema.Finite,
 			monthlyUsd: Schema.Finite,
@@ -242,6 +283,7 @@ export const configShow = defineOperation({
 		return [
 			`data:  ${o.paths.data}`,
 			`posts: ${o.paths.posts}`,
+			`cache: ${o.paths.cache}`,
 			`caps:  ${usd(o.caps.dailyUsd)}/day, ${usd(o.caps.monthlyUsd)}/month, ${usd(o.caps.postUsd)}/post (days and months in ${o.timeZone})`,
 			`transcription: ${o.transcriber}   images: ${o.imageProvider} ${o.imageModel}`,
 			"",

@@ -95,6 +95,11 @@ export interface RunMode {
 	 * it toward the day and the month. Absent outside a batch.
 	 */
 	readonly plannedUsd?: number;
+	/**
+	 * Who asked: an MCP client gives up after a while, so a wait for a post's render or a render
+	 * slot is bounded there. Absent means the CLI.
+	 */
+	readonly via?: "cli" | "mcp";
 }
 
 export interface Operation<P extends Params = Params, O = unknown> {

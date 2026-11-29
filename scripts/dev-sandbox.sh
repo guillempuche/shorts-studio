@@ -93,8 +93,11 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 		fi
 	done
 
-	export SHORTS_DATA_DIR="$shorts_sandbox_dir/data" SHORTS_POSTS_DIR="$shorts_sandbox_dir/posts"
-	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" || return 2
+	# The cache holds the render and request slots: the sandbox's own, so branch code never takes
+	# over or holds the machine's real ones.
+	export SHORTS_DATA_DIR="$shorts_sandbox_dir/data" SHORTS_POSTS_DIR="$shorts_sandbox_dir/posts" \
+		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache"
+	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" || return 2
 
 	# Node's fetch refuses port 9 before sending anything, so no paid request leaves the machine.
 	for shorts_sandbox_id in $(shorts_sandbox_declared 'PaidService = { id: "[a-z0-9-]*"' | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
