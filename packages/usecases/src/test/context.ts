@@ -37,12 +37,16 @@ export const testContext = (
 ): Context => {
 	const root = tempDir();
 	const { secrets = {}, ...rest } = overrides;
-	const paths = rest.paths ?? { data: join(root, "data"), posts: join(root, "posts") };
+	const paths = rest.paths ?? {
+		data: join(root, "data"),
+		posts: join(root, "posts"),
+		cache: join(root, "cache"),
+	};
 	const capFrom = (cap: keyof CapsFrom) =>
 		rest.config?.caps?.[cap] === undefined ? "default" : join(paths.data, "config.json");
 	return {
 		paths,
-		pathsFrom: { data: undefined, posts: undefined },
+		pathsFrom: { data: undefined, posts: undefined, cache: undefined },
 		config: {},
 		brand: {},
 		capsFrom: {
@@ -60,6 +64,9 @@ export const testContext = (
 		// As on Windows: no process's start is known, so a lock is judged as before the probe.
 		processStartedAt: async () => undefined,
 		timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
+		// 16 GB: two render slots by default.
+		memoryBytes: 16 * 1024 ** 3,
+		machineId: () => "test-machine",
 		interactive: true,
 		agentShell: undefined,
 		log: () => {},

@@ -44,6 +44,7 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { ImageMaker, type ImageRequest } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
@@ -138,6 +139,7 @@ export const withImagesLock = <A, E, R>(
 ) =>
 	withLock(join(postDir(ctx, slug), "images.lock"), command, busyPost(slug), use, {
 		processStartedAt: ctx.processStartedAt,
+		machine: ctx.machineId(),
 	});
 
 const Planned = Schema.Struct({
@@ -352,6 +354,46 @@ const fetchSaved = (ctx: Context, maker: Maker, slug: string, step: Step) => {
 				},
 	);
 };
+
+/**
+ * Runs `one` for each step, `CONCURRENCY` at a time, and lets every step that started finish even
+ * after another fails, so images already paid for are saved. Then fails with the first failure.
+ *
+ * With `stopAfterFailure`, no step starts after a failure: during a provider outage every new
+ * request would reserve money with an unknown outcome. `one` gets `stopped` to check again just
+ * before it spends, since a step may wait for a request slot first. Fetching saved requests costs
+ * nothing, so that pass goes through every one.
+ */
+const everyBeat = <R>(
+	steps: ReadonlyArray<Step>,
+	one: (step: Step, stopped: () => boolean) => Effect.Effect<void, ShortsError, R>,
+	{ stopAfterFailure }: { readonly stopAfterFailure: boolean },
+): Effect.Effect<void, ShortsError, R> =>
+	Effect.suspend(() => {
+		// The first failure in time, not in beat order: the one that stopped the rest.
+		let first: ShortsError | undefined;
+		const stopped = () => stopAfterFailure && first !== undefined;
+		return Effect.forEach(
+			steps,
+			(step) =>
+				Effect.suspend(() =>
+					stopped()
+						? Effect.void
+						: one(step, stopped).pipe(
+								Effect.catch((error) =>
+									Effect.sync(() => {
+										first ??= error;
+									}),
+								),
+							),
+				),
+			{ concurrency: CONCURRENCY, discard: true },
+		).pipe(
+			Effect.andThen(
+				Effect.suspend(() => (first === undefined ? Effect.void : Effect.fail(first))),
+			),
+		);
+	});
 
 /** Sends a new request for one beat, then fetches its image and records it. */
 const generateOne = Effect.fn("generateOne")(function* (
@@ -669,18 +711,32 @@ export const imageGenerate = defineOperation({
 						// Every saved request first, whatever its plan, in a pass of its own: they're paid
 						// for, so neither a new request nor a cap that stops one can leave them behind.
 						// Only a resumed one finishes its beat: the others still need a new image, or keep theirs.
-						yield* Effect.forEach(
+						// Each beat holds one of the provider's request slots while its request is in flight,
+						// so posts running at once share the provider's limit.
+						const inSlot = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+							withRequestSlot(ctx, maker.provider, "image generate", current.slug, effect);
+						yield* everyBeat(
 							steps.filter((step) => step.action === "resume" || step.fetchesSaved),
 							(step) =>
-								fetchSaved(ctx, maker, current.slug, step).pipe(
-									step.action === "resume" ? markDone(step) : Effect.asVoid,
+								inSlot(
+									fetchSaved(ctx, maker, current.slug, step).pipe(
+										step.action === "resume" ? markDone(step) : Effect.asVoid,
+									),
 								),
-							{ concurrency: CONCURRENCY, discard: true },
+							{ stopAfterFailure: false },
 						);
-						yield* Effect.forEach(
+						yield* everyBeat(
 							steps.filter((step) => step.action === "generate"),
-							(step) => generateOne(ctx, maker, model, current.slug, step).pipe(markDone(step)),
-							{ concurrency: CONCURRENCY, discard: true },
+							(step, stopped) =>
+								// Checked again once the slot is free: another beat may have failed meanwhile.
+								inSlot(
+									Effect.suspend(() =>
+										stopped()
+											? Effect.void
+											: generateOne(ctx, maker, model, current.slug, step).pipe(markDone(step)),
+									),
+								),
+							{ stopAfterFailure: true },
 						).pipe(
 							Effect.catchReason("ShortsError", "OverBudget", (reason) =>
 								stoppedByCap(ctx, input.post, reason, [...done]),

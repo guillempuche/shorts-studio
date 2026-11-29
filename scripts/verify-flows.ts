@@ -48,6 +48,11 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "In a linked worktree: bin/shorts-studio doctor shows the .sandbox folders and a dead port per provider, and SHORTS_SANDBOX=0 from the agent's shell stops with exit 2; worktree-hook.sh session-start and mcp-guard, fed sample hook JSON, print the worktree's line and deny the call.",
 	},
 	{
+		id: "concurrency",
+		paths: ["packages/usecases/src/slots.ts", "packages/usecases/src/lock.ts"],
+		walk: "Two draft render on one sandbox post at once: the second waits, then skips. render.slots 1 in config.json with two posts: the second says who holds the slot. mcp serve: a second draft_render while one runs returns conflict naming the first after the wait. Ctrl-C while waiting exits 130 and leaves no file in the cache folder's slots/.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",

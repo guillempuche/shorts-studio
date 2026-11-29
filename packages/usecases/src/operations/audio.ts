@@ -19,6 +19,7 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { Transcriber } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
@@ -128,10 +129,17 @@ export const audioTranscribe = defineOperation({
 		if (refusal !== undefined) return yield* refusal;
 		yield* Effect.forEach(transcriber.keys, (key) => requireKey(ctx, key), { discard: true });
 		ctx.log(`Transcribing ${post.audio.durationSec.toFixed(0)} s of audio…`);
-		const transcript = yield* paidCall(
+		// The reservation and the call hold one of the provider's request slots together.
+		const transcript = yield* withRequestSlot(
 			ctx,
-			{ ...cost, post: input.post, note: "transcript" },
-			transcriber.transcribe(model, join(dir, post.audio.file), input.language),
+			transcriber.provider,
+			"audio transcribe",
+			input.post,
+			paidCall(
+				ctx,
+				{ ...cost, post: input.post, note: "transcript" },
+				transcriber.transcribe(model, join(dir, post.audio.file), input.language),
+			),
 		);
 
 		yield* writeJsonFile(file, Transcript, transcript);

@@ -44,6 +44,13 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 	held: number;
 	/** Lets held submits answer, as a provider does after a slow reply. */
 	letGo: () => void;
+	/** Requests, numbered from 1 in the order sent, that the provider refuses (an HTTP 4xx or 5xx). */
+	refuse: Set<number>;
+	/** How long each image takes to come back, so other beats can fail while it's in flight. */
+	collectDelayMs: number;
+	/** Requests sent and not yet collected, and the most at any one time. */
+	inFlight: number;
+	maxInFlight: number;
 };
 
 /**
@@ -112,9 +119,16 @@ export const fakeImageMaker = (
 		waits: 0,
 		held: 0,
 		letGo: () => open(),
+		refuse: new Set(),
+		collectDelayMs: 0,
+		inFlight: 0,
+		maxInFlight: 0,
 		submit: (model, prompt, seed) =>
 			Effect.suspend(() => {
 				maker.submits.push({ endpoint: model.endpoint, prompt, seed });
+				if (maker.refuse.has(maker.submits.length)) return Effect.fail(paidCallFailure("refused"));
+				maker.inFlight++;
+				maker.maxInFlight = Math.max(maker.maxInFlight, maker.inFlight);
 				if (
 					maker.answer === "refused" ||
 					maker.answer === "dropped" ||
@@ -135,37 +149,45 @@ export const fakeImageMaker = (
 				return Effect.succeed(request);
 			}),
 		collect: (request) =>
-			Effect.suspend(() => {
-				const requestNumber = Number(request.requestId.slice("req-".length));
-				const sent = maker.submits[requestNumber - 1];
-				if (sent === undefined) {
-					return Effect.fail(fail("provider", `No request ${request.requestId}.`, "Submit it."));
-				}
-
-				switch (maker.answer) {
-					case "never":
-						maker.waits++;
-						return Effect.never;
-					case "ended":
-						return Effect.fail(
-							failBecause(
-								new RequestEnded({
-									message: `Request ${request.requestId} failed.`,
-									fix: "Submit a new request.",
-								}),
-							),
-						);
-					default:
-						return Effect.succeed(fakeImageBytes(sent.prompt, sent.seed));
-				}
-			}),
+			Effect.sleep(maker.collectDelayMs).pipe(
+				Effect.andThen(collectNow(request)),
+				Effect.ensuring(Effect.sync(() => maker.inFlight--)),
+			),
 	};
+	const collectNow = (request: ImageRequest) =>
+		Effect.suspend(() => {
+			const requestNumber = Number(request.requestId.slice("req-".length));
+			const sent = maker.submits[requestNumber - 1];
+			if (sent === undefined) {
+				return Effect.fail(fail("provider", `No request ${request.requestId}.`, "Submit it."));
+			}
+
+			switch (maker.answer) {
+				case "never":
+					maker.waits++;
+					return Effect.never;
+				case "ended":
+					return Effect.fail(
+						failBecause(
+							new RequestEnded({
+								message: `Request ${request.requestId} failed.`,
+								fix: "Submit a new request.",
+							}),
+						),
+					);
+				default:
+					return Effect.succeed(fakeImageBytes(sent.prompt, sent.seed));
+			}
+		});
 	return maker;
 };
 
 export type FakeMediaTools = MediaTools["Service"] & {
 	/** Every video asked for, in order. */
 	readonly renders: Array<VideoJob>;
+	/** Videos being rendered now, and the most at any one time. */
+	inFlight: number;
+	maxInFlight: number;
 };
 
 /**
@@ -184,6 +206,8 @@ export const fakeMediaTools = (
 		readonly peakDb?: Readonly<Record<string, number>>;
 		/** Names of files whose length can't be read. */
 		readonly unreadable?: ReadonlyArray<string>;
+		/** Each render waits for this before it finishes, so tests can overlap them. */
+		readonly until?: Promise<void>;
 	} = {},
 ): FakeMediaTools => {
 	/** The value `table` gives the file's name, or `fallback`. */
@@ -205,6 +229,8 @@ export const fakeMediaTools = (
 		checks: Effect.succeed(options.checks ?? []),
 		rendererVersion: 1,
 		renders: [],
+		inFlight: 0,
+		maxInFlight: 0,
 		duration: (file) =>
 			options.unreadable?.includes(basename(file))
 				? Effect.fail(
@@ -221,17 +247,30 @@ export const fakeMediaTools = (
 		renderVideo: (job) =>
 			Effect.sync(() => {
 				media.renders.push(job);
-				const file = join(job.cwd, job.output);
-				mkdirSync(dirname(file), { recursive: true });
-				// Each image's content too, as a real render shows it: a new image makes a new video.
-				const shown = (image: string) =>
-					existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
-				writeFileSync(
-					file,
-					JSON.stringify(job.beats.map((beat) => ({ ...beat, shown: shown(beat.image) }))),
-				);
-			}),
+				media.inFlight++;
+				media.maxInFlight = Math.max(media.maxInFlight, media.inFlight);
+			}).pipe(
+				Effect.andThen(
+					options.until === undefined
+						? Effect.void
+						: Effect.promise(() => options.until as Promise<void>),
+				),
+				Effect.ensuring(Effect.sync(() => media.inFlight--)),
+				Effect.andThen(writeRender(job)),
+			),
 	};
+	const writeRender = (job: VideoJob) =>
+		Effect.sync(() => {
+			const file = join(job.cwd, job.output);
+			mkdirSync(dirname(file), { recursive: true });
+			// Each image's content too, as a real render shows it: a new image makes a new video.
+			const shown = (image: string) =>
+				existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
+			writeFileSync(
+				file,
+				JSON.stringify(job.beats.map((beat) => ({ ...beat, shown: shown(beat.image) }))),
+			);
+		});
 	return media;
 };
 

@@ -52,6 +52,60 @@ describe("updatePost", () => {
 		);
 	});
 
+	it("should keep a post's lock taken on another machine busy, naming that machine", async () => {
+		// GIVEN a post folder synced from another machine, with a lock taken there by a process
+		// number that no process on this machine has
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		const lockFile = join(postDir(ctx, SLUG), "post.json.lock");
+		writeFileSync(
+			lockFile,
+			JSON.stringify({
+				pid: 2 ** 22 + 7,
+				command: "draft render",
+				since: new Date().toISOString(),
+				host: "other-machine",
+				machine: "id-of-other-machine",
+			}),
+		);
+
+		// WHEN a command updates the post here and the wait runs out
+		const error = await failurePastLockWait(
+			updatePost(ctx, SLUG, "beat set", (p) => Effect.succeed(p)),
+		);
+
+		// THEN the lock isn't judged by a process on this machine: it's a conflict naming the host
+		expect(error.code).toBe("conflict");
+		expect(error.message).toContain("other-machine");
+		// AND the fix says to delete the file if nothing runs there any more
+		expect(error.fix).toContain(`If nothing runs on other-machine any more`);
+		expect(error.fix).toContain(lockFile);
+	});
+
+	it("should judge a lock this machine took by its process, even after the machine's name changed", async () => {
+		// GIVEN a post whose lock this machine took under an older host name, by a process that ended
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		writeFileSync(
+			join(postDir(ctx, SLUG), "post.json.lock"),
+			JSON.stringify({
+				pid: 2 ** 22 + 7,
+				command: "draft render",
+				since: new Date().toISOString(),
+				host: "old-network-name.local",
+				machine: ctx.machineId(),
+			}),
+		);
+
+		// WHEN a command updates the post
+		const post = await Effect.runPromise(
+			updatePost(ctx, SLUG, "beat set", (p) => Effect.succeed(p)),
+		);
+
+		// THEN the left-over lock is taken over, as before host names were recorded
+		expect(post.revision).toBeGreaterThan(1);
+	});
+
 	it("should take a post's lock whose process number went to a program started after it", async () => {
 		// GIVEN a post whose lock was taken ten minutes ago by a process number that a program
 		// started a minute ago now has

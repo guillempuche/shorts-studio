@@ -13,11 +13,13 @@ import { join } from "node:path";
 import { FRAME, framesOf, motionOf, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
+import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
 import { draftInputHash, freshnessOf } from "../freshness.ts";
-import { defineOperation, p } from "../operation.ts";
+import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { withRender } from "../slots.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 const FOLDER = "capcut";
@@ -34,6 +36,107 @@ const instructions = (clips: number, muted: boolean): string =>
 		"4. draft-clean.mp4 is the whole draft without captions: put it on a track below to check timing, then remove it.",
 		"",
 	].join("\n");
+
+/** The run itself, under the post's render lock and a render slot: it reads the post again there. */
+const runCapcutExport = Effect.fnUntraced(function* (
+	input: { readonly post: string; readonly mute: boolean },
+	ctx: Context,
+) {
+	const post = yield* readPost(ctx, input.post);
+	yield* refuseArchived(post, "capcut export");
+	const beats = post.beats?.items ?? [];
+	if (
+		post.audio === undefined ||
+		post.draft === undefined ||
+		beats.some((b) => b.image === undefined)
+	) {
+		return yield* fail(
+			"not-found",
+			`${input.post} has no complete draft to export.`,
+			yield* nextStep(ctx, post),
+		);
+	}
+	// Checks the review, not the stage, so a post past its final video can still export again.
+	yield* refuseUnapproved(ctx, post, "capcut export");
+	// The clips are rebuilt from the beats as they are now, so they must still be the ones
+	// the approved draft was rendered from, with every image file there.
+	const media = yield* MediaTools;
+	if (post.draft.inputHash !== draftInputHash(ctx, post, media.rendererVersion)) {
+		return yield* fail(
+			"stale",
+			`${input.post}'s beats, images or captions changed after the draft was approved, so the export wouldn't match it.`,
+			yield* nextStep(ctx, post),
+		);
+	}
+	const gone = (yield* freshnessOf(ctx, post)).images
+		.filter((image) => image.why === "file-gone")
+		.map((image) => image.beat);
+	if (gone.length > 0) {
+		return yield* fail(
+			"not-found",
+			`${input.post} has no image file for ${gone.length === 1 ? "beat" : "beats"} ${gone.join(", ")}, so nothing was exported.`,
+			yield* nextStep(ctx, post),
+		);
+	}
+	const muted = input.mute || post.audio.origin === "others";
+	const dir = postDir(ctx, input.post);
+	const out = join(dir, FOLDER);
+	yield* fileStep(() => {
+		rmSync(out, { recursive: true, force: true });
+		mkdirSync(join(out, "clips"), { recursive: true });
+	}, `Check that ${dir} is writable, then run it again.`);
+
+	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => ({
+		start: b.start,
+		end: b.end,
+		image: b.image?.file ?? "",
+		motion: motionOf(b.moment, b.motion),
+	}));
+	ctx.log(`Exporting ${beats.length} clips…`);
+	// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
+	// laid end to end match the draft frame for frame.
+	yield* Effect.forEach(
+		renderBeats,
+		(beat, i) =>
+			media.renderVideo({
+				cwd: dir,
+				beats: [{ ...beat, start: 0, end: framesOf(beat) / FRAME.fps }],
+				audio: undefined,
+				captions: undefined,
+				output: join(
+					FOLDER,
+					"clips",
+					`${String(i + 1).padStart(2, "0")}-beat-${String(i).padStart(2, "0")}.mp4`,
+				),
+			}),
+		{ discard: true },
+	);
+	yield* media.renderVideo({
+		cwd: dir,
+		beats: renderBeats,
+		audio: muted ? undefined : post.audio.file,
+		captions: undefined,
+		output: join(FOLDER, "draft-clean.mp4"),
+	});
+	if (!muted) yield* media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
+	// Copy the captions from the last render, so the SRT matches what was approved.
+	yield* Effect.try({
+		try: () => copyFileSync(join(dir, "captions.srt"), join(out, "captions.srt")),
+		catch: () =>
+			fail(
+				"not-found",
+				"captions.srt is missing.",
+				`Render the draft again: draft render --post ${input.post} --force`,
+			),
+	});
+	yield* writeFileAtomic(join(out, "README.txt"), instructions(beats.length, muted));
+	return {
+		dir: out,
+		clips: beats.length,
+		muted,
+		...(yield* nextOf(ctx, post, { exported: true })),
+	};
+});
 
 export const capcutExport = defineOperation({
 	name: "capcut_export",
@@ -52,101 +155,10 @@ export const capcutExport = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
-	run: Effect.fn("capcut_export")(function* (input, ctx) {
-		const post = yield* readPost(ctx, input.post);
-		yield* refuseArchived(post, "capcut export");
-		const beats = post.beats?.items ?? [];
-		if (
-			post.audio === undefined ||
-			post.draft === undefined ||
-			beats.some((b) => b.image === undefined)
-		) {
-			return yield* fail(
-				"not-found",
-				`${input.post} has no complete draft to export.`,
-				yield* nextStep(ctx, post),
-			);
-		}
-		// Checks the review, not the stage, so a post past its final video can still export again.
-		yield* refuseUnapproved(ctx, post, "capcut export");
-		// The clips are rebuilt from the beats as they are now, so they must still be the ones
-		// the approved draft was rendered from, with every image file there.
-		const media = yield* MediaTools;
-		if (post.draft.inputHash !== draftInputHash(ctx, post, media.rendererVersion)) {
-			return yield* fail(
-				"stale",
-				`${input.post}'s beats, images or captions changed after the draft was approved, so the export wouldn't match it.`,
-				yield* nextStep(ctx, post),
-			);
-		}
-		const gone = (yield* freshnessOf(ctx, post)).images
-			.filter((image) => image.why === "file-gone")
-			.map((image) => image.beat);
-		if (gone.length > 0) {
-			return yield* fail(
-				"not-found",
-				`${input.post} has no image file for ${gone.length === 1 ? "beat" : "beats"} ${gone.join(", ")}, so nothing was exported.`,
-				yield* nextStep(ctx, post),
-			);
-		}
-		const muted = input.mute || post.audio.origin === "others";
-		const dir = postDir(ctx, input.post);
-		const out = join(dir, FOLDER);
-		yield* fileStep(() => {
-			rmSync(out, { recursive: true, force: true });
-			mkdirSync(join(out, "clips"), { recursive: true });
-		}, `Check that ${dir} is writable, then run it again.`);
-
-		const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => ({
-			start: b.start,
-			end: b.end,
-			image: b.image?.file ?? "",
-			motion: motionOf(b.moment, b.motion),
-		}));
-		ctx.log(`Exporting ${beats.length} clips…`);
-		// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
-		// laid end to end match the draft frame for frame.
-		yield* Effect.forEach(
-			renderBeats,
-			(beat, i) =>
-				media.renderVideo({
-					cwd: dir,
-					beats: [{ ...beat, start: 0, end: framesOf(beat) / FRAME.fps }],
-					audio: undefined,
-					captions: undefined,
-					output: join(
-						FOLDER,
-						"clips",
-						`${String(i + 1).padStart(2, "0")}-beat-${String(i).padStart(2, "0")}.mp4`,
-					),
-				}),
-			{ discard: true },
-		);
-		yield* media.renderVideo({
-			cwd: dir,
-			beats: renderBeats,
-			audio: muted ? undefined : post.audio.file,
-			captions: undefined,
-			output: join(FOLDER, "draft-clean.mp4"),
-		});
-		if (!muted) yield* media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
-		// Copy the captions from the last render, so the SRT matches what was approved.
-		yield* Effect.try({
-			try: () => copyFileSync(join(dir, "captions.srt"), join(out, "captions.srt")),
-			catch: () =>
-				fail(
-					"not-found",
-					"captions.srt is missing.",
-					`Render the draft again: draft render --post ${input.post} --force`,
-				),
-		});
-		yield* writeFileAtomic(join(out, "README.txt"), instructions(beats.length, muted));
-		return {
-			dir: out,
-			clips: beats.length,
-			muted,
-			...(yield* nextOf(ctx, post, { exported: true })),
-		};
+	run: Effect.fn("capcut_export")(function* (input, ctx, mode: RunMode) {
+		// Read first outside the lock: a post that isn't there has no folder to lock.
+		yield* readPost(ctx, input.post);
+		return yield* withRender(ctx, input.post, "capcut export", mode, runCapcutExport(input, ctx));
 	}),
 	render: (o) =>
 		`Exported ${o.clips} clips${o.muted ? " (no audio: use the platform's sound)" : ""} to ${o.dir}\nSee README.txt there for the CapCut steps.\nNext: ${o.next}`,

@@ -178,6 +178,16 @@ const batchFlags = {
 	day: p.optional(p.string("Every post created that day: today or YYYY-MM-DD")).flag("day"),
 };
 
+/**
+ * How many posts a batch runs at once. Only on commands that never ask the user, so not on the
+ * user's own decisions, which are CLI-only.
+ */
+const parallelFlag = {
+	parallel: p
+		.optional(p.int("Run on up to this many posts at once (default 1, one after another)"))
+		.flag("parallel"),
+};
+
 /** A command acting on one existing post (a required `post`) can run on several. */
 const isBatchable = (op: Operation): boolean =>
 	op.params["post"] !== undefined &&
@@ -186,6 +196,7 @@ const isBatchable = (op: Operation): boolean =>
 
 interface Selection {
 	readonly post?: string | undefined;
+	readonly parallel?: number | undefined;
 	readonly inStage?: typeof Stage.Type | undefined;
 	readonly day?: string | undefined;
 }
@@ -204,10 +215,15 @@ const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, input: Sel
 		);
 	}
 	if (!byGroup) {
-		const slugs = (input.post ?? "")
-			.split(",")
-			.map((slug) => slug.trim())
-			.filter(Boolean);
+		// A post named twice runs once: two runs would only wait for each other.
+		const slugs = [
+			...new Set(
+				(input.post ?? "")
+					.split(",")
+					.map((slug) => slug.trim())
+					.filter(Boolean),
+			),
+		];
 		if (slugs.length > 0) return slugs;
 		return yield* fail(
 			"usage",
@@ -359,6 +375,74 @@ const againFor =
 		return cliOf(op.name, args, shared.yes);
 	};
 
+/** A batch as it runs: its posts, each one's outcome once it's done, and how many have printed. */
+interface BatchProgress {
+	posts: ReadonlyArray<string> | undefined;
+	readonly outcomes: Array<Result.Result<unknown, ShortsError> | undefined>;
+	printed: number;
+}
+
+/**
+ * One post's outcome: its heading and result in one write, so posts printing at once can't
+ * interleave on stdout. A failure goes to stderr after its heading; undefined is a post that
+ * Ctrl-C stopped before it finished.
+ */
+const printOutcome = (
+	post: string,
+	outcome: Result.Result<unknown, ShortsError> | undefined,
+	render: (result: unknown) => string,
+) =>
+	outcome !== undefined && Result.isSuccess(outcome)
+		? Console.log(`── ${post}\n${render(outcome.success)}`)
+		: Console.log(`── ${post}`).pipe(
+				Effect.andThen(
+					Console.error(
+						outcome === undefined
+							? "✗ Interrupted before it finished."
+							: textError(outcome.failure),
+					),
+				),
+			);
+
+/**
+ * Prints every finished post whose earlier posts have all printed, in the selection's order. Once
+ * interrupted (`all`), it prints every post left, the ones still running as interrupted.
+ */
+const printInOrder = (batch: BatchProgress, render: (result: unknown) => string, all = false) =>
+	Effect.suspend(() => {
+		const posts = batch.posts ?? [];
+		const ready: Array<number> = [];
+		// Advanced before printing, so two posts finishing together can't print one twice.
+		while (batch.printed < posts.length) {
+			if (batch.outcomes[batch.printed] === undefined && !all) break;
+			ready.push(batch.printed);
+			batch.printed++;
+		}
+		return Effect.forEach(
+			ready,
+			(i) => printOutcome(posts[i] as string, batch.outcomes[i], render),
+			{ discard: true },
+		);
+	});
+
+/** What `--json` prints for an interrupted batch: each post's result, or that it was stopped. */
+const interruptedFields = (
+	batch: BatchProgress,
+	encode: (result: unknown) => unknown,
+	interrupted: ShortsError,
+): Readonly<Record<string, unknown>> =>
+	batch.posts === undefined
+		? {}
+		: {
+				results: batch.posts.map((post, i) => {
+					const outcome = batch.outcomes[i];
+					if (outcome === undefined) return { post, ok: false, error: reportOf(interrupted) };
+					return Result.isSuccess(outcome)
+						? { post, ok: true, result: encode(outcome.success) }
+						: { post, ok: false, error: reportOf(outcome.failure) };
+				}),
+			};
+
 interface SharedFlags {
 	readonly json: boolean;
 	readonly dryRun: boolean;
@@ -372,6 +456,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 	const flags: Record<string, Flag.Flag<unknown>> = {};
 	for (const [key, param] of Object.entries(op.params)) flags[key] = param.flag(flagName(key));
 	if (batchable) Object.assign(flags, batchFlags);
+	if (batchable && op.surface === "cli-and-mcp") Object.assign(flags, parallelFlag);
 	const encode = Schema.encodeUnknownSync(Schema.toCodecJson(op.output));
 	const render = (result: unknown) =>
 		op.render ? op.render(result) : JSON.stringify(encode(result), null, 2);
@@ -383,6 +468,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 	const attempt = Effect.fnUntraced(function* (
 		input: Record<string, unknown> & Selection,
 		shared: SharedFlags,
+		batch: BatchProgress,
 	) {
 		if (shared.dryRun && !op.spends) {
 			return yield* fail(
@@ -407,6 +493,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		const afterDryRun = Effect.fnUntraced(function* (
 			postInput: Record<string, unknown>,
 			planned: unknown,
+			runCtx: Context = ctx,
 		) {
 			const outcome = (result: unknown, error?: ShortsError) => ({ result, error });
 			if (!needsConfirmation) return outcome(planned);
@@ -414,11 +501,18 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 			if (budget?.fits === false) return outcome(planned, refusalOf(budget));
 			if (estimateOf(planned) === 0) {
 				// Not confirmed: the real run refuses anything that turned out to cost money.
-				return outcome(yield* op.run(postInput, ctx, { dryRun: false, confirmed: false }));
+				return outcome(yield* op.run(postInput, runCtx, { dryRun: false, confirmed: false }));
 			}
 			return outcome(planned, confirmationError(label));
 		});
 
+		if (input.parallel !== undefined && input.parallel < 1) {
+			return yield* fail(
+				"usage",
+				`--parallel ${input.parallel} runs nothing.`,
+				"Give --parallel 1 or more, or leave it out to run one post after another.",
+			);
+		}
 		if (posts === undefined || posts.length === 1) {
 			const single = posts === undefined ? input : { ...input, post: posts[0] };
 			const { result, error } = yield* afterDryRun(single, yield* op.run(single, ctx, mode));
@@ -426,40 +520,49 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 			return { fields: () => ({ result: encode(result) }), error };
 		}
 
-		// One post after another: each prints as it finishes, and a failure doesn't stop the rest.
-		// A dry run counts what it planned for earlier posts, so their budgets add up as one run.
+		// Each post prints as soon as every post before it has, so the output keeps the selection's
+		// order, and a failure doesn't stop the rest. A dry run counts what it planned for earlier
+		// posts, so their budgets add up as one run: it goes one post after another.
+		const atOnce = mode.dryRun ? 1 : (input.parallel ?? 1);
+		if (mode.dryRun && (input.parallel ?? 1) > 1) {
+			yield* Console.error(
+				shared.dryRun
+					? "! A dry run goes one post at a time, since each post's budget counts the posts before it."
+					: `! Without --yes, ${label} runs its dry run first, one post at a time, since each post's budget counts the posts before it. With --yes, it runs ${input.parallel} posts at once.`,
+			);
+		}
+		batch.posts = posts;
 		let plannedUsd = 0;
 		let unconfirmed = 0;
-		const results = yield* Effect.forEach(posts, (post) =>
-			op.run({ ...input, post }, ctx, { ...mode, plannedUsd }).pipe(
-				Effect.tap((planned) =>
-					Effect.sync(() => {
-						// A post that can't go ahead won't spend, so it doesn't count.
-						if (mode.dryRun && fitsOf(planned)) plannedUsd += estimateOf(planned);
+		const results = yield* Effect.forEach(
+			posts,
+			(post, i) => {
+				// Every log line says which post it's about, since posts may run at once.
+				const postCtx: Context = { ...ctx, log: (line) => ctx.log(`${post}: ${line}`) };
+				return op.run({ ...input, post }, postCtx, { ...mode, plannedUsd }).pipe(
+					Effect.tap((planned) =>
+						Effect.sync(() => {
+							// A post that can't go ahead won't spend, so it doesn't count.
+							if (mode.dryRun && fitsOf(planned)) plannedUsd += estimateOf(planned);
+						}),
+					),
+					Effect.flatMap((planned) => afterDryRun({ ...input, post }, planned, postCtx)),
+					Effect.flatMap(({ result, error }) => {
+						if (error === undefined) return Effect.succeed(result);
+						if (error.code !== "needs-confirmation") return Effect.fail(error);
+						// Not this post's failure: the batch asks for --yes once, after the last post.
+						unconfirmed++;
+						return Effect.succeed(result);
 					}),
-				),
-				Effect.flatMap((planned) => afterDryRun({ ...input, post }, planned)),
-				Effect.flatMap(({ result, error }) => {
-					if (error === undefined) return Effect.succeed(result);
-					if (error.code !== "needs-confirmation") return Effect.fail(error);
-					// Not this post's failure: the batch asks for --yes once, after the last post.
-					unconfirmed++;
-					return Effect.succeed(result);
-				}),
-				Effect.result,
-				Effect.tap((outcome) =>
-					shared.json
-						? Effect.void
-						: Console.log(`── ${post}`).pipe(
-								Effect.andThen(
-									Result.isSuccess(outcome)
-										? Console.log(render(outcome.success))
-										: Console.error(textError(outcome.failure)),
-								),
-							),
-				),
-				Effect.map((outcome) => ({ post, outcome })),
-			),
+					Effect.result,
+					Effect.tap((outcome) => {
+						batch.outcomes[i] = outcome;
+						return shared.json ? Effect.void : printInOrder(batch, render);
+					}),
+					Effect.map((outcome) => ({ post, outcome })),
+				);
+			},
+			{ concurrency: atOnce },
 		);
 		const failures = results.flatMap(({ post, outcome }) =>
 			Result.isFailure(outcome) ? [{ post, code: outcome.failure.code }] : [],
@@ -499,14 +602,23 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		Effect.fn(label)(function* (raw) {
 			const shared = yield* root;
 			if (!SHOWS_SETTINGS.has(op.name)) yield* warnSettings(ctx);
+			const batch: BatchProgress = { posts: undefined, outcomes: [], printed: 0 };
 			const { fields, error } = yield* attempt(
 				raw as Record<string, unknown> & Selection,
 				shared,
+				batch,
 			).pipe(
 				Effect.catch((error) => Effect.succeed({ fields: () => ({}), error })),
-				// Ctrl-C still prints the one object `--json` promises. The run stays interrupted, so
-				// it exits 130.
-				Effect.onInterrupt(() => report(shared, () => ({}), interruptedError(op, label))),
+				// Ctrl-C still prints the one object `--json` promises, with the posts that finished.
+				// The run stays interrupted, so it exits 130, whatever the other posts did.
+				Effect.onInterrupt(() => {
+					const interrupted = interruptedError(op, label);
+					return (shared.json ? Effect.void : printInOrder(batch, render, true)).pipe(
+						Effect.andThen(
+							report(shared, () => interruptedFields(batch, encode, interrupted), interrupted),
+						),
+					);
+				}),
 			);
 			yield* report(shared, fields, error);
 			if (error !== undefined) return yield* error;

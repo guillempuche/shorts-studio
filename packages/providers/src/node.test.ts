@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { DateTime, Redacted } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { elapsedSeconds, makeContext, processStartedAt } from "./node.ts";
+import { elapsedSeconds, machineIdOf, makeContext, memoryLimit, processStartedAt } from "./node.ts";
 
 describe("makeContext", () => {
 	it("should keep the defaults when config.json is invalid, and record why", () => {
@@ -334,7 +335,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has caps, transcribe, image, models, download and captions.",
+			"limits isn't a setting; the file has caps, transcribe, image, models, render, providers, download and captions.",
 		);
 	});
 
@@ -387,12 +388,17 @@ describe("makeContext", () => {
 			SHORTS_VERSION: "0.1.0",
 			SHORTS_SANDBOX: "1",
 			SHORTS_SANDBOX_DIR: "/tmp/verify-run",
+			SHORTS_CACHE_DIR: "/tmp/cache",
 		});
 
 		// THEN nothing is reported
 		expect(ctx.settingsIssues).toEqual([]);
 		// AND the folders say which variable chose them
-		expect(ctx.pathsFrom).toEqual({ data: "SHORTS_DATA_DIR", posts: "SHORTS_POSTS_DIR" });
+		expect(ctx.pathsFrom).toEqual({
+			data: "SHORTS_DATA_DIR",
+			posts: "SHORTS_POSTS_DIR",
+			cache: "SHORTS_CACHE_DIR",
+		});
 	});
 
 	it("should read brand overrides from SHORTS_BRAND_* variables", () => {
@@ -414,8 +420,73 @@ describe("makeContext", () => {
 		const both = makeContext({ SHORTS_DATA_DIR: "/d", SHORTS_POSTS_DIR: "/p" });
 
 		// THEN posts live in the data folder unless their own folder is set
-		expect(dataOnly.paths).toEqual({ data: "/d", posts: join("/d", "posts") });
-		expect(both.paths).toEqual({ data: "/d", posts: "/p" });
+		expect(dataOnly.paths).toMatchObject({ data: "/d", posts: join("/d", "posts") });
+		expect(both.paths).toMatchObject({ data: "/d", posts: "/p" });
+		// AND the cache stays outside the data folder, which may be synced between machines
+		expect(dataOnly.paths.cache.startsWith("/d")).toBe(false);
+	});
+
+	it("should take the cache folder from SHORTS_CACHE_DIR, else from the system's cache folder", () => {
+		// GIVEN a cache folder set in the environment, and then none
+		// WHEN the context is made
+		const set = makeContext({ SHORTS_DATA_DIR: "/d", SHORTS_CACHE_DIR: "/c" });
+		const unset = makeContext({ SHORTS_DATA_DIR: "/d", XDG_CACHE_HOME: "/xdg" });
+
+		// THEN the variable wins, and the default is shorts-studio's folder in the user's cache
+		expect(set.paths.cache).toBe("/c");
+		expect(unset.paths.cache).toBe(
+			process.platform === "darwin"
+				? join(homedir(), "Library", "Caches", "shorts-studio")
+				: process.platform === "linux"
+					? join("/xdg", "shorts-studio")
+					: unset.paths.cache,
+		);
+	});
+
+	it("should refuse a SHORTS_PROVIDERS_* variable, since providers are set in config.json only", () => {
+		// GIVEN no config.json
+		// WHEN a variable that looks like a provider limit is set
+		const ctx = makeContext({
+			SHORTS_DATA_DIR: join(tempDir(), "data"),
+			SHORTS_PROVIDERS_FAL_PARALLEL: "2",
+		});
+
+		// THEN it's reported and limits nothing
+		expect(ctx.config.providers).toBeUndefined();
+		expect(ctx.settingsIssues[0]).toMatchObject({ source: "SHORTS_PROVIDERS_FAL_PARALLEL" });
+		expect(ctx.settingsIssues[0]?.text).toContain("providers are set in config.json only");
+	});
+
+	it("should read the render slots and provider limits from config.json", () => {
+		// GIVEN a config.json with both
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+		writeFileSync(
+			join(data, "config.json"),
+			'{ "render": { "slots": 2 }, "providers": { "fal": { "parallel": 5 } } }',
+		);
+
+		// WHEN the context is made
+		const ctx = makeContext({ SHORTS_DATA_DIR: data });
+
+		// THEN both apply, with nothing reported
+		expect(ctx.config.render).toEqual({ slots: 2 });
+		expect(ctx.config.providers).toEqual({ fal: { parallel: 5 } });
+		expect(ctx.settingsIssues).toEqual([]);
+	});
+
+	it("should refuse render slots below one", () => {
+		// GIVEN a config.json asking for no render slots
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+		writeFileSync(join(data, "config.json"), '{ "render": { "slots": 0 } }');
+
+		// WHEN the context is made
+		const ctx = makeContext({ SHORTS_DATA_DIR: data });
+
+		// THEN the file is reported, naming the setting, and the default applies
+		expect(ctx.config.render?.slots).toBeUndefined();
+		expect(ctx.settingsIssues[0]?.text).toContain("render.slots");
 	});
 
 	it("should point a provider at the base URL its SHORTS_<NAME>_URL gives", () => {
@@ -584,5 +655,41 @@ describe("elapsedSeconds", () => {
 		// WHEN it is read
 		// THEN there's no answer, rather than a wrong start
 		expect(elapsedSeconds(etime)).toBeUndefined();
+	});
+});
+
+describe("machineIdOf", () => {
+	it("should make an id once and give the same one every time after", () => {
+		// GIVEN an empty cache folder
+		const cache = join(tempDir(), "cache");
+
+		// WHEN the machine's id is asked for twice
+		const first = machineIdOf(cache);
+		const second = machineIdOf(cache);
+
+		// THEN it's saved in the cache folder, and doesn't change
+		expect(first).not.toBe("");
+		expect(second).toBe(first);
+		expect(readFileSync(join(cache, "machine-id"), "utf8").trim()).toBe(first);
+	});
+});
+
+describe("memoryLimit", () => {
+	const GB = 1024 ** 3;
+
+	it("should take a container's limit when it's below the machine's memory", () => {
+		// GIVEN a 64 GB machine running a container limited to 6 GB
+		// WHEN the limit is read
+		// THEN the container's limit counts
+		expect(memoryLimit(64 * GB, 6 * GB)).toBe(6 * GB);
+	});
+
+	it("should take the machine's memory when there's no limit, or one above it", () => {
+		// GIVEN no container limit (0), none known (undefined), or a limit larger than the machine
+		// WHEN the limit is read
+		// THEN the machine's memory counts
+		expect(memoryLimit(16 * GB, 0)).toBe(16 * GB);
+		expect(memoryLimit(16 * GB, undefined)).toBe(16 * GB);
+		expect(memoryLimit(16 * GB, 2 ** 62)).toBe(16 * GB);
 	});
 });

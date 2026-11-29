@@ -12,6 +12,11 @@ export interface Paths {
 	readonly data: string;
 	/** Post folders (`mine/`) and saved collections (`saved/`). */
 	readonly posts: string;
+	/**
+	 * This machine's own files, such as the render and request slots. Never in the data folder,
+	 * which may be synced between machines.
+	 */
+	readonly cache: string;
 }
 
 /** An optional setting with the description editors show (it's in the published JSON Schema). */
@@ -31,6 +36,15 @@ const SchemaLink = setting(
 );
 
 export const DEFAULT_CAPS = { dailyUsd: 5, monthlyUsd: 100, postUsd: 2 } as const;
+
+/** Requests in flight to one provider, across every post and process, unless config.json says. */
+export const DEFAULT_PROVIDER_PARALLEL = 3;
+
+/** Memory each render slot stands for by default: a draft's ffmpeg peaks at a few GB. */
+export const MEMORY_PER_RENDER_SLOT = 8 * 1024 ** 3;
+
+/** A count of 1 or more. */
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /** A spending cap: $0 or more. */
 const Cap = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -60,6 +74,27 @@ export const Config = Schema.Struct({
 	models: setting(
 		Schema.Record(Schema.String, ModelSettings),
 		"Models by name: a new one with every field, or a provider's own one with only what changes, such as its price.",
+	),
+	render: setting(
+		Schema.Struct({
+			slots: setting(
+				Count,
+				"How many drafts and CapCut exports render at once on this machine. Default: one per 8 GB of memory (the container's limit when there is one), at least one.",
+			),
+		}),
+		"Rendering drafts.",
+	),
+	providers: setting(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				parallel: setting(
+					Count,
+					`Requests in flight to this provider at once, across every post and process on this machine. Default ${DEFAULT_PROVIDER_PARALLEL}.`,
+				),
+			}),
+		),
+		'Limits by provider, e.g. { "fal": { "parallel": 2 } }. Set in config.json only.',
 	),
 	download: setting(
 		Schema.Struct({
@@ -173,6 +208,14 @@ export interface Context {
 	readonly processStartedAt: (pid: number) => Promise<Date | undefined>;
 	/** The machine's time zone, which sets where a day and a month start for the caps. */
 	readonly timeZone: DateTime.TimeZone;
+	/** Memory this process may use: the container's limit when there is one, else the machine's. */
+	readonly memoryBytes: number;
+	/**
+	 * This machine's id, kept in its cache folder: lock files record it, so a lock that came over
+	 * with a synced folder is told apart from this machine's own. Unlike the host name, it doesn't
+	 * change with the network. Made the first time a lock asks for it.
+	 */
+	readonly machineId: () => string;
 	/**
 	 * A person is at the terminal: stdin is one. An agent's shell and an MCP server have none,
 	 * so the user's own decisions check it.
@@ -186,3 +229,11 @@ export interface Context {
 	/** Progress and diagnostics: always stderr, since stdout carries results and MCP messages. */
 	readonly log: (line: string) => void;
 }
+
+/** How many renders run at once on this machine: `render.slots`, else one per 8 GB, at least one. */
+export const renderSlots = (ctx: Context): number =>
+	ctx.config.render?.slots ?? Math.max(1, Math.floor(ctx.memoryBytes / MEMORY_PER_RENDER_SLOT));
+
+/** How many requests to `provider` are in flight at once, across every post and process. */
+export const providerParallel = (ctx: Context, provider: string): number =>
+	ctx.config.providers?.[provider]?.parallel ?? DEFAULT_PROVIDER_PARALLEL;

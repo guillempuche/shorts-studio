@@ -16,7 +16,7 @@ import {
 	writeFileSync,
 	writeSync,
 } from "node:fs";
-import { uptime } from "node:os";
+import { hostname, uptime } from "node:os";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Data, Effect, Option, Schema } from "effect";
 import { failWith } from "./attempt.ts";
@@ -148,6 +148,15 @@ export const LockHolder = Schema.Struct({
 	pid: Schema.Int,
 	command: Schema.String,
 	since: Schema.String,
+	/** The machine's name when it was taken, for people to read; it can change with the network. */
+	host: Schema.optionalKey(Schema.String),
+	/**
+	 * The machine it was taken on, by the id in that machine's cache folder: unlike its name, it
+	 * never changes. Absent in lock files written before machines were recorded.
+	 */
+	machine: Schema.optionalKey(Schema.String),
+	/** The post a slot is held for, so a command waiting for one can say who holds them. */
+	post: Schema.optionalKey(Schema.String),
 });
 export type LockHolder = typeof LockHolder.Type;
 const LockFile = Schema.fromJsonString(LockHolder);
@@ -159,19 +168,21 @@ const LockFile = Schema.fromJsonString(LockHolder);
 const UNREADABLE_GRACE_MS = 1_000;
 
 /**
- * Who the lock file names; undefined while it's empty or damaged; "gone" once it's removed.
- * Any other read error (a folder in its place, no permission) is thrown: retrying won't fix it.
+ * The lock file's text, or undefined once it's removed. Any other read error (a folder in its
+ * place, no permission) is thrown: retrying won't fix it.
  */
-const readHolder = (lockFile: string): LockHolder | undefined | "gone" => {
+const readLockText = (lockFile: string): string | undefined => {
 	try {
-		return Option.getOrUndefined(
-			Schema.decodeUnknownOption(LockFile)(readFileSync(lockFile, "utf8")),
-		);
+		return readFileSync(lockFile, "utf8");
 	} catch (error) {
-		if (isMissing(error)) return "gone";
+		if (isMissing(error)) return undefined;
 		throw error;
 	}
 };
+
+/** Who the lock file's text names; undefined while it's empty or damaged. */
+const decodeHolder = (text: string): LockHolder | undefined =>
+	Option.getOrUndefined(Schema.decodeUnknownOption(LockFile)(text));
 
 const unreadableTooLong = (lockFile: string): boolean => {
 	try {
@@ -201,6 +212,30 @@ const REUSED_SLACK_MS = 60_000;
 const pidReused = (holder: LockHolder, startedAt: Date | undefined): boolean =>
 	startedAt !== undefined && startedAt.getTime() > Date.parse(holder.since) + REUSED_SLACK_MS;
 
+/**
+ * Taken on another machine than `machine` (this one's id): its process number says nothing about
+ * this one. A lock that names no machine, or a caller that knows none, counts as this machine's.
+ */
+export const fromOtherMachine = (holder: LockHolder, machine: string | undefined): boolean =>
+	machine !== undefined && holder.machine !== undefined && holder.machine !== machine;
+
+/**
+ * What a lock taken on another machine means. A post's or the ledger's lock may sit in a synced
+ * folder, so it stays busy until the wait runs out; a slot lives in this machine's cache, so
+ * another machine's slot is left over.
+ */
+export type OtherHost = "busy" | "stale";
+
+export interface TakeLockOptions {
+	/** When a holder's process started, if already known; see `takeLock`. */
+	readonly startOf?: (holder: LockHolder) => Date | undefined;
+	readonly otherHost?: OtherHost;
+	/** This machine's id (`Context.machineId`), recorded with the holder and compared with others'. */
+	readonly machine?: string;
+	/** Recorded with the holder, so a command waiting for a slot can name it. */
+	readonly post?: string;
+}
+
 /** A lock this process holds. */
 export interface Lock {
 	readonly release: () => void;
@@ -226,11 +261,18 @@ export class LockBusy extends Data.TaggedError("LockBusy")<{
 const tryLock = (
 	lockFile: string,
 	command: string,
-	startOf: (holder: LockHolder) => Date | undefined,
+	{ startOf = () => undefined, otherHost = "busy", machine, post }: TakeLockOptions,
 ): Lock | LockBusy => {
 	for (;;) {
 		try {
-			const holder: LockHolder = { pid: process.pid, command, since: new Date().toISOString() };
+			const holder: LockHolder = {
+				pid: process.pid,
+				command,
+				since: new Date().toISOString(),
+				host: hostname(),
+				...(machine === undefined ? {} : { machine }),
+				...(post === undefined ? {} : { post }),
+			};
 			const content = Schema.encodeSync(LockFile)(holder);
 			const fd = openSync(lockFile, "wx");
 			let saved = false;
@@ -254,14 +296,19 @@ const tryLock = (
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 		}
-		const holder = readHolder(lockFile);
-		if (holder === "gone") continue;
+		const seenText = readLockText(lockFile);
+		if (seenText === undefined) continue;
+		const holder = decodeHolder(seenText);
 		const stale =
 			holder === undefined
 				? unreadableTooLong(lockFile)
-				: !isAlive(holder.pid) || fromBeforeBoot(holder) || pidReused(holder, startOf(holder));
+				: fromOtherMachine(holder, machine)
+					? otherHost === "stale"
+					: !isAlive(holder.pid) || fromBeforeBoot(holder) || pidReused(holder, startOf(holder));
 		if (!stale) return new LockBusy({ holder });
-		rmSync(lockFile, { force: true });
+		// Only the lock judged stale is removed: another command waiting for it may have taken it
+		// over meanwhile, and its new lock must stay.
+		if (readLockText(lockFile) === seenText) rmSync(lockFile, { force: true });
 	}
 };
 
@@ -273,10 +320,10 @@ const tryLock = (
 export const takeLock = (
 	lockFile: string,
 	command: string,
-	startOf: (holder: LockHolder) => Date | undefined = () => undefined,
+	options: TakeLockOptions = {},
 ): Effect.Effect<Lock, LockBusy | ShortsError> =>
 	Effect.try({
-		try: () => tryLock(lockFile, command, startOf),
+		try: () => tryLock(lockFile, command, options),
 		catch: failWith(
 			"failed",
 			`Check that ${lockFile} is a file this user can read and write, in a folder that exists.`,

@@ -2,7 +2,7 @@ import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Context } from "@shorts-studio/usecases/context";
-import { readLedger, reserve } from "@shorts-studio/usecases/ledger";
+import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
 import { commandPath, defineOperation, type Operation, p } from "@shorts-studio/usecases/operation";
 import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { operations } from "@shorts-studio/usecases/operations/index";
@@ -1134,5 +1134,256 @@ describe("a mixed batch's fix", () => {
 		expect(error.code).toBe("over-budget");
 		expect(error.fix).toContain("a wait on the user");
 		expect(error.fix).toContain("test fail --post b");
+	});
+});
+
+describe("running a batch's posts in parallel", () => {
+	/**
+	 * A command that takes `ms` for each post (the first post slowest) and counts how many posts
+	 * run at once, logging one line per post.
+	 */
+	const counting = (options: { readonly failOn?: string; readonly hangOn?: string } = {}) => {
+		const seen = { inFlight: 0, most: 0, started: [] as Array<string> };
+		const op = defineOperation({
+			name: "test_wait",
+			description: "Waits a little for each post.",
+			params: { post: p.string("Post slug") },
+			output: Schema.Struct({ post: Schema.String }),
+			surface: "cli-and-mcp",
+			spends: false,
+			hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+			run: (input, ctx) =>
+				Effect.gen(function* () {
+					seen.inFlight++;
+					seen.most = Math.max(seen.most, seen.inFlight);
+					seen.started.push(input.post);
+					ctx.log("working");
+					if (input.post === options.hangOn) yield* Effect.never;
+					yield* Effect.promise(
+						() => new Promise((done) => setTimeout(done, input.post.endsWith("-1") ? 60 : 10)),
+					);
+					if (input.post === options.failOn) {
+						return yield* fail("over-budget", "Over the cap.", "Ask the user.");
+					}
+					return { post: input.post };
+				}).pipe(Effect.ensuring(Effect.sync(() => seen.inFlight--))),
+			render: (o) => `done ${o.post}`,
+		});
+		return { op, seen };
+	};
+	const FIVE = ["p-1", "p-2", "p-3", "p-4", "p-5"].join(",");
+
+	it("should run at most N posts at once with --parallel N, reporting them in the order given", async () => {
+		// GIVEN five posts and a command whose first post is the slowest
+		const { op, seen } = counting();
+
+		// WHEN it runs on them with --parallel 3, as text and then as JSON
+		const text = await runCli(
+			testContext(),
+			["test", "wait", "--post", FIVE, "--parallel", "3"],
+			fakePorts(),
+			[op],
+		);
+		const most = seen.most;
+		const json = await runCli(
+			testContext(),
+			["test", "wait", "--post", FIVE, "--parallel", "3", "--json"],
+			fakePorts(),
+			[op],
+		);
+
+		// THEN no more than 3 ran at once
+		expect(most).toBe(3);
+		// AND the results are listed in the order the posts were given, though the first ended last
+		expect(text.out.split("\n").filter((line) => line.startsWith("── "))).toEqual(
+			["p-1", "p-2", "p-3", "p-4", "p-5"].map((post) => `── ${post}`),
+		);
+		expect(
+			(JSON.parse(json.out) as { results: Array<{ post: string }> }).results.map((r) => r.post),
+		).toEqual(["p-1", "p-2", "p-3", "p-4", "p-5"]);
+	});
+
+	it("should run one post after another without --parallel", async () => {
+		// GIVEN five posts
+		const { op, seen } = counting();
+
+		// WHEN the command runs on them without --parallel
+		await runCli(testContext(), ["test", "wait", "--post", FIVE], fakePorts(), [op]);
+
+		// THEN one ran at a time
+		expect(seen.most).toBe(1);
+	});
+
+	it("should start each log line of a batch with the post's slug", async () => {
+		// GIVEN two posts, and a context that keeps the log
+		const lines: Array<string> = [];
+		const { op } = counting();
+
+		// WHEN the command runs on both
+		await runCli(
+			testContext({ log: (line) => lines.push(line) }),
+			["test", "wait", "--post", "p-1,p-2", "--parallel", "2"],
+			fakePorts(),
+			[op],
+		);
+
+		// THEN every line says which post it's about
+		expect(lines.sort()).toEqual(["p-1: working", "p-2: working"]);
+	});
+
+	it("should refuse --parallel below 1", async () => {
+		// GIVEN two posts
+		const { op, seen } = counting();
+
+		// WHEN the command is asked to run none at once
+		const run = await runCli(
+			testContext(),
+			["test", "wait", "--post", "p-1,p-2", "--parallel", "0"],
+			fakePorts(),
+			[op],
+		);
+
+		// THEN it exits 2 and runs nothing
+		expect(run.exitCode).toBe(2);
+		expect(seen.started).toEqual([]);
+	});
+
+	it("should offer no --parallel on a decision that's the user's", async () => {
+		// GIVEN today's posts
+		const ctx = await threePosts();
+
+		// WHEN script approve is asked to run on two at once
+		const run = await runCli(ctx, [
+			"script",
+			"approve",
+			"--day",
+			"today",
+			"--parallel",
+			"2",
+			"--json",
+		]);
+
+		// THEN it's a usage error, since script approve takes no --parallel
+		expect(run.ok).toBe(false);
+		expect(JSON.parse(run.out).error.code).toBe("usage");
+	});
+
+	it("should run a dry run one post at a time, saying so, whatever --parallel says", async () => {
+		// GIVEN two posts ready for images
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a", readyForImages());
+		await seedPost(ctx, "2026-11-04-b", readyForImages());
+
+		// WHEN their images are estimated with --parallel 2
+		const run = await runCli(ctx, [
+			"image",
+			"generate",
+			"--post",
+			"2026-11-04-a,2026-11-04-b",
+			"--parallel",
+			"2",
+			"--dry-run",
+		]);
+
+		// THEN it says the dry run goes one post at a time, and estimates both
+		expect(run.err).toContain("A dry run goes one post at a time");
+		expect(run.out.match(/Would generate 2 images/g)).toHaveLength(2);
+	});
+
+	it("should report the finished posts and exit 130 when a parallel batch is interrupted", async () => {
+		// GIVEN five posts: one that fails over the cap, and one that never finishes
+		const { op, seen } = counting({ failOn: "p-2", hangOn: "p-5" });
+
+		// WHEN the batch runs with --parallel 5 and --json, and is interrupted once only p-5 is left
+		const run = await Effect.runPromise(
+			Effect.gen(function* () {
+				const argv = ["test", "wait", "--post", FIVE, "--parallel", "5", "--json"];
+				const running = yield* Effect.forkChild(cli(testContext(), [op])(argv));
+				yield* Effect.promise(() =>
+					vi.waitUntil(() => seen.started.length === 5 && seen.inFlight === 1),
+				);
+				yield* Fiber.interrupt(running);
+				let exitCode = -1;
+				Runtime.defaultTeardown(yield* Fiber.await(running), (code) => {
+					exitCode = code;
+				});
+				return { exitCode, out: (yield* TestConsole.logLines).join("\n") };
+			}).pipe(
+				Effect.provide(
+					Layer.mergeAll(platform, TestConsole.layer, fakePorts(), cliOutput(["--json"])),
+				),
+			),
+		);
+
+		// THEN every post is reported: the finished ones as they ended, the last as interrupted
+		const output = JSON.parse(run.out) as {
+			error: { code: string };
+			results: Array<{ post: string; ok: boolean; error?: { code: string } }>;
+		};
+		expect(output.results.map((r) => [r.post, r.ok, r.error?.code])).toEqual([
+			["p-1", true, undefined],
+			["p-2", false, "over-budget"],
+			["p-3", true, undefined],
+			["p-4", true, undefined],
+			["p-5", false, "interrupted"],
+		]);
+		// AND the batch is interrupted, and exits 130 though a post failed over the cap
+		expect(output.error.code).toBe("interrupted");
+		expect(run.exitCode).toBe(130);
+	});
+
+	it("should list every post as text when a parallel batch is interrupted, the unfinished ones as interrupted", async () => {
+		// GIVEN three posts, the last of which never finishes
+		const { op, seen } = counting({ hangOn: "p-3" });
+
+		// WHEN the batch runs with --parallel 3 as text, and is interrupted once only p-3 is left
+		const run = await Effect.runPromise(
+			Effect.gen(function* () {
+				const argv = ["test", "wait", "--post", "p-1,p-2,p-3", "--parallel", "3"];
+				const running = yield* Effect.forkChild(cli(testContext(), [op])(argv));
+				yield* Effect.promise(() =>
+					vi.waitUntil(() => seen.started.length === 3 && seen.inFlight === 1),
+				);
+				yield* Fiber.interrupt(running);
+				yield* Fiber.await(running);
+				return {
+					out: (yield* TestConsole.logLines).join("\n"),
+					err: (yield* TestConsole.errorLines).join("\n"),
+				};
+			}).pipe(
+				Effect.provide(Layer.mergeAll(platform, TestConsole.layer, fakePorts(), cliOutput([]))),
+			),
+		);
+
+		// THEN all three are listed in order, and p-3 is said to be interrupted
+		expect(run.out.split("\n").filter((line) => line.startsWith("── "))).toEqual([
+			"── p-1",
+			"── p-2",
+			"── p-3",
+		]);
+		expect(run.err).toContain("✗ Interrupted before it finished.");
+	});
+
+	it("should keep five posts' images within the daily cap and the provider's limit with --parallel 5", async () => {
+		// GIVEN five posts of two beats each, a daily cap that fits three images, and slow images
+		const ctx = testContext({ config: { caps: { dailyUsd: 0.035 } } });
+		const slugs = ["a", "b", "c", "d", "e"].map((letter) => `2026-11-04-${letter}`);
+		for (const slug of slugs) await seedPost(ctx, slug, readyForImages());
+		const maker = fakeImageMaker();
+		maker.collectDelayMs = 20;
+
+		// WHEN all their images are generated at once
+		const run = await runCli(
+			ctx,
+			["image", "generate", "--post", slugs.join(","), "--parallel", "5", "--yes", "--json"],
+			fakePorts({ imageMaker: maker }),
+		);
+
+		// THEN the cap held: what was reserved fits it, and the rest stopped over budget
+		const reserved = spent(await Effect.runPromise(readLedger(ctx)), {});
+		expect(reserved).toBeLessThanOrEqual(0.035);
+		expect(run.exitCode).toBe(4);
+		// AND no more than 3 requests were in flight at any moment
+		expect(maker.maxInFlight).toBeLessThanOrEqual(3);
 	});
 });

@@ -12,6 +12,7 @@ const env = process.env;
 console.log(JSON.stringify({
 	data: env.SHORTS_DATA_DIR ?? null,
 	posts: env.SHORTS_POSTS_DIR ?? null,
+	cache: env.SHORTS_CACHE_DIR ?? null,
 	user: env.USER ?? null,
 	urls: Object.fromEntries(Object.entries(env).filter(([name]) => /^SHORTS_.*_URL$/.test(name))),
 	keys: { alpha: env.ALPHA_KEY ?? null, beta: env.BETA_API_KEY ?? null, tests: env.TEST_ONLY_KEY ?? null },
@@ -100,12 +101,14 @@ describe("bin/shorts-studio in a worktree", () => {
 		// WHEN its bin runs
 		const run = runBin(join(worktree, "bin/shorts-studio"));
 
-		// THEN the CLI gets folders inside the worktree's .sandbox, which exist
+		// THEN the CLI gets folders inside the worktree's .sandbox, which exist: the cache too, so
+		// branch code never holds or takes over the machine's render and request slots
 		expect(run.seen()).toMatchObject({
 			data: join(worktree, ".sandbox", "data"),
 			posts: join(worktree, ".sandbox", "posts"),
+			cache: join(worktree, ".sandbox", "cache"),
 		});
-		expect(readdirSync(join(worktree, ".sandbox")).sort()).toEqual(["data", "posts"]);
+		expect(readdirSync(join(worktree, ".sandbox")).sort()).toEqual(["cache", "data", "posts"]);
 		// AND the CLI's own arguments pass through unchanged
 		expect(run.seen().args).toEqual(["post", "list", "--json"]);
 	});

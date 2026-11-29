@@ -172,6 +172,7 @@ const withLedgerLock = <A>(ctx: Context, command: string, use: Effect.Effect<A, 
 		ensureDir(ctx.paths.data),
 		withLock(join(ctx.paths.data, "ledger.lock"), command, lockBusy("The spend ledger"), use, {
 			processStartedAt: ctx.processStartedAt,
+			machine: ctx.machineId(),
 		}),
 	);
 
