@@ -1,0 +1,74 @@
+/** The draft renderer in memory, for use case tests. */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fail } from "@shorts-studio/domain/errors";
+import { shownHook } from "@shorts-studio/domain/text-timeline";
+import { Effect } from "effect";
+import type { DraftJob, Renderer, TextRenderer } from "../ports.ts";
+
+export type FakeRenderer = Renderer["Service"] & {
+	/** Every video asked for, in order. */
+	readonly renders: Array<DraftJob>;
+	/** Videos being rendered now, and the most at any one time. */
+	inFlight: number;
+	maxInFlight: number;
+};
+
+/**
+ * A renderer whose video is a small JSON file of the job's beats, each with its image's content,
+ * as a real render shows it: a new image makes a new video. With `text: "takumi"`, a job with
+ * captions fails as a machine without Takumi does.
+ */
+export const fakeRenderer = (
+	options: {
+		readonly text?: TextRenderer;
+		readonly videoVersion?: number;
+		/** Each render waits for this before it finishes, so tests can overlap them. */
+		readonly until?: Promise<void>;
+	} = {},
+): FakeRenderer => {
+	const text = options.text ?? "ass";
+	const missing = fail("missing-tool", "No Takumi here.", 'Set render.text to "ass".');
+	const renderer: FakeRenderer = {
+		provider: "fake-renderer",
+		keys: [],
+		checks: Effect.succeed([]),
+		videoVersion: options.videoVersion ?? 1,
+		text,
+		textVersion: text === "ass" ? Effect.succeed("fake-ass-1") : Effect.fail(missing),
+		renders: [],
+		inFlight: 0,
+		maxInFlight: 0,
+		render: (job) =>
+			text === "takumi" &&
+			job.text !== undefined &&
+			(job.text.groups.length > 0 || shownHook(job.text.hook) !== undefined)
+				? Effect.fail(missing)
+				: Effect.sync(() => {
+						renderer.renders.push(job);
+						renderer.inFlight++;
+						renderer.maxInFlight = Math.max(renderer.maxInFlight, renderer.inFlight);
+					}).pipe(
+						Effect.andThen(
+							options.until === undefined
+								? Effect.void
+								: Effect.promise(() => options.until as Promise<void>),
+						),
+						Effect.ensuring(Effect.sync(() => renderer.inFlight--)),
+						Effect.andThen(writeRender(job)),
+					),
+	};
+	const writeRender = (job: DraftJob) =>
+		Effect.sync(() => {
+			const file = join(job.cwd, job.output);
+			mkdirSync(dirname(file), { recursive: true });
+			const shown = (image: string) =>
+				existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
+			writeFileSync(
+				file,
+				JSON.stringify(job.beats.map((beat) => ({ ...beat, shown: shown(beat.image) }))),
+			);
+		});
+	return renderer;
+};

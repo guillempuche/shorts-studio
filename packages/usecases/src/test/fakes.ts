@@ -4,7 +4,7 @@
  * providers.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fail, failBecause, NotSent, Refused, RequestEnded } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
@@ -19,9 +19,10 @@ import {
 	type ImageRequest,
 	MediaTools,
 	type Ports,
+	Renderer,
 	Transcriber,
-	type VideoJob,
 } from "../ports.ts";
+import { fakeRenderer } from "./renderer.ts";
 
 export type FakeImageMaker = ImageMaker["Service"] & {
 	/** Every paid request, in the order it was sent. */
@@ -183,19 +184,10 @@ export const fakeImageMaker = (
 	return maker;
 };
 
-export type FakeMediaTools = MediaTools["Service"] & {
-	/** Every video asked for, in order. */
-	readonly renders: Array<VideoJob>;
-	/** Videos being rendered now, and the most at any one time. */
-	inFlight: number;
-	maxInFlight: number;
-};
-
 /**
- * Media tools in memory: every file is `durationSec` long (4 s unless set), audio is copied
- * rather than converted, and a rendered video is a small JSON file of the job's beats. Every
- * file has one audio track peaking at −3 dBFS, unless `audioStreams` or `peakDb` says otherwise
- * for its name.
+ * Media tools in memory: every file is `durationSec` long (4 s unless set) and audio is copied
+ * rather than converted. Every file has one audio track peaking at −3 dBFS, unless
+ * `audioStreams` or `peakDb` says otherwise for its name.
  */
 export const fakeMediaTools = (
 	options: {
@@ -207,10 +199,8 @@ export const fakeMediaTools = (
 		readonly peakDb?: Readonly<Record<string, number>>;
 		/** Names of files whose length can't be read. */
 		readonly unreadable?: ReadonlyArray<string>;
-		/** Each render waits for this before it finishes, so tests can overlap them. */
-		readonly until?: Promise<void>;
 	} = {},
-): FakeMediaTools => {
+): MediaTools["Service"] => {
 	/** The value `table` gives the file's name, or `fallback`. */
 	const byName = <A>(table: Readonly<Record<string, A>> | undefined, file: string, fallback: A) =>
 		table !== undefined && Object.hasOwn(table, basename(file))
@@ -224,14 +214,10 @@ export const fakeMediaTools = (
 			copyFileSync(from, to);
 		});
 
-	const media: FakeMediaTools = {
+	return {
 		provider: "fake-media",
 		keys: [],
 		checks: Effect.succeed(options.checks ?? []),
-		rendererVersion: 1,
-		renders: [],
-		inFlight: 0,
-		maxInFlight: 0,
 		duration: (file) =>
 			options.unreadable?.includes(basename(file))
 				? Effect.fail(
@@ -245,34 +231,7 @@ export const fakeMediaTools = (
 				Effect.tap(() => Effect.sync(() => levels.set(to, byName(options.peakDb, from, -3)))),
 			),
 		copyAudio: (cwd, input, output) => copy(join(cwd, input), join(cwd, output)),
-		renderVideo: (job) =>
-			Effect.sync(() => {
-				media.renders.push(job);
-				media.inFlight++;
-				media.maxInFlight = Math.max(media.maxInFlight, media.inFlight);
-			}).pipe(
-				Effect.andThen(
-					options.until === undefined
-						? Effect.void
-						: Effect.promise(() => options.until as Promise<void>),
-				),
-				Effect.ensuring(Effect.sync(() => media.inFlight--)),
-				Effect.andThen(writeRender(job)),
-			),
 	};
-	const writeRender = (job: VideoJob) =>
-		Effect.sync(() => {
-			const file = join(job.cwd, job.output);
-			mkdirSync(dirname(file), { recursive: true });
-			// Each image's content too, as a real render shows it: a new image makes a new video.
-			const shown = (image: string) =>
-				existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
-			writeFileSync(
-				file,
-				JSON.stringify(job.beats.map((beat) => ({ ...beat, shown: shown(beat.image) }))),
-			);
-		});
-	return media;
 };
 
 export type FakeTranscriber = Transcriber["Service"] & {
@@ -357,6 +316,7 @@ export const fakePorts = (
 		readonly transcriber?: Transcriber["Service"];
 		readonly imageMaker?: ImageMaker["Service"];
 		readonly mediaTools?: MediaTools["Service"];
+		readonly renderer?: Renderer["Service"];
 		readonly downloader?: Downloader["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
@@ -364,6 +324,7 @@ export const fakePorts = (
 		Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
 		Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
 		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
+		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
 		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
 	);
 

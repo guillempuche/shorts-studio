@@ -1,25 +1,34 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
 import {
 	draftInputHash,
+	draftLook,
 	freshnessOf,
 	imageInputHash,
+	legacyDraftInputHash,
 	planInputHash,
 	recutInputHash,
 	seedOf,
 	UP_TO_DATE,
 } from "./freshness.ts";
+import { Renderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 import { testContext } from "./test/context.ts";
-import { fakeMediaTools, run } from "./test/fakes.ts";
+import { run } from "./test/fakes.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
+import { fakeRenderer } from "./test/renderer.ts";
 
 const SLUG = "2026-11-04-fresh";
-const RENDERER = fakeMediaTools().rendererVersion;
+const RENDERER = fakeRenderer().videoVersion;
+
+/** The look the fake renderer draws with under `ctx`'s settings. */
+const lookOf = (ctx: Context) =>
+	Effect.runSync(draftLook(ctx).pipe(Effect.provideService(Renderer, fakeRenderer())));
 
 const audio = (hash = "a1", kind: "speech" | "music" = "speech") => ({
 	file: "audio/audio.m4a",
@@ -315,11 +324,38 @@ describe("freshnessOf", () => {
 				draft: {
 					file: fields.file ?? "draft.mp4",
 					hash: "d1",
-					inputHash: fields.inputHash ?? draftInputHash(ctx, p, RENDERER),
+					inputHash: fields.inputHash ?? draftInputHash(p, RENDERER),
 					rendererVersion: RENDERER,
 					durationSec: 4,
+					look: lookOf(ctx),
 				},
 			};
+		};
+
+		/** The same, as drafts recorded it before the look was split out, by renderer `version`. */
+		const renderedBefore = (ctx: Context, version: number) => {
+			const { look: _, ...draft } = rendered(ctx).draft;
+			const p = { ...rendered(ctx), draft: { ...draft, rendererVersion: version } };
+			const inputHash =
+				version === 2
+					? legacyDraftInputHash(ctx, p)
+					: // The formula of that time, with renderer version 1.
+						hashOf(
+							p.audio?.hash,
+							p.audio?.kind,
+							p.transcript?.hash,
+							(p.beats?.items ?? []).map((b) => [
+								b.start,
+								b.end,
+								b.image?.hash,
+								b.moment,
+								b.motion,
+							]),
+							p.script?.hook,
+							{ font: "Arial", fontSize: 80, highlight: false },
+							1,
+						);
+			return { ...p, draft: { ...p.draft, inputHash } };
 		};
 
 		it("should be none without a draft", async () => {
@@ -351,6 +387,37 @@ describe("freshnessOf", () => {
 			// THEN both are stale; only the first doesn't match the export
 			expect(changed).toMatchObject({ draft: "stale", exportMatches: false });
 			expect(gone).toMatchObject({ draft: "stale", exportMatches: true });
+		});
+
+		it("should only ask for a new look when the caption style changed, and still export", async () => {
+			// GIVEN a draft rendered with plain captions
+			const before = testContext();
+			const p = rendered(before);
+
+			// WHEN word highlighting is turned on
+			const after = { ...before, config: { captions: { highlight: true } } };
+			const f = await freshness(after, p);
+
+			// THEN only its look is out of date, and the export still matches it
+			expect(f).toMatchObject({ draft: "look", exportMatches: true });
+		});
+
+		it("should keep exporting a draft rendered before the look was recorded", async () => {
+			// GIVEN a draft recorded by the previous version, with renderer version 2
+			const ctx = testContext();
+			const f = await freshness(ctx, renderedBefore(ctx, 2));
+
+			// THEN it still matches the export, and draft render would only bring its look up to date
+			expect(f).toMatchObject({ draft: "look", exportMatches: true });
+		});
+
+		it("should still refuse to export a draft from renderer version 1, as before", async () => {
+			// GIVEN a draft recorded with renderer version 1
+			const ctx = testContext();
+			const f = await freshness(ctx, renderedBefore(ctx, 1));
+
+			// THEN it doesn't match the export
+			expect(f).toMatchObject({ draft: "stale", exportMatches: false });
 		});
 	});
 });

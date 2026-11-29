@@ -145,8 +145,9 @@ describe("toAss and toSrt", () => {
 		const ass = toAss([caption]);
 		const srt = toSrt([caption]);
 
-		// THEN ASS carries the times, without the braces that start override tags there
-		expect(ass).toContain("Dialogue: 0,0:00:01.25,0:00:02.50,Caption,,0,0,0,,hello there");
+		// THEN ASS carries the times snapped to frames 38 and 75, without the braces that start
+		// override tags there
+		expect(ass).toContain("Dialogue: 0,0:00:01.26,0:00:02.49,Caption,,0,0,0,,hello there");
 		// AND SRT carries the same times with the text unchanged
 		expect(srt).toContain("1\n00:00:01,250 --> 00:00:02,500\nhello {there}");
 	});
@@ -161,9 +162,9 @@ describe("toAss and toSrt", () => {
 		// THEN the caption style sits at the layout's bottom margin
 		const style = ass.split("\n").find((line) => line.startsWith("Style: Caption,"));
 		expect(style?.endsWith(`,${CAPTION_LAYOUT.marginBottom},1`)).toBe(true);
-		// AND the hook title shows from 0 s for two to three seconds
+		// AND the hook title shows from 0 s for two to three seconds (ending just before its frame)
 		expect(ass).toMatch(
-			/Dialogue: 1,0:00:00\.00,0:00:0[23]\.\d\d,Hook,,0,0,0,,Forgive yourself, absurdly/,
+			/Dialogue: 1,0:00:00\.00,0:00:0(1\.99|2\.\d\d),Hook,,0,0,0,,Forgive yourself, absurdly/,
 		);
 	});
 
@@ -179,6 +180,35 @@ describe("toAss and toSrt", () => {
 		expect(ass).toContain(",Caption,");
 	});
 
+	it("should time captions one centisecond before their frame, so ffmpeg shows them on it", () => {
+		// GIVEN captions starting at 3.316 s (frame 99), 3.7 s (frame 111) and 6.9 s (frame 207),
+		// and one at 0.066 s (frame 2)
+		const at = (start: number, text: string) => ({
+			start,
+			end: start + 0.2,
+			text,
+			words: [{ text, start, end: start + 0.2 }],
+		});
+
+		// WHEN the ASS file is written
+		const ass = toAss([at(0.066, "a"), at(3.316, "b"), at(3.7, "c"), at(6.9, "d")]);
+
+		// THEN each starts just before its frame: never on it, which ffmpeg's millisecond
+		// rounding can show a frame late, and never as early as the frame before
+		expect(ass).toContain("Dialogue: 0,0:00:00.06,");
+		expect(ass).toContain("Dialogue: 0,0:00:03.29,");
+		expect(ass).toContain("Dialogue: 0,0:00:03.69,");
+		expect(ass).toContain("Dialogue: 0,0:00:06.89,");
+	});
+
+	it("should keep backslashes out of ASS text, where they'd be read as commands", () => {
+		// GIVEN a caption with a backslash escape in it
+		const ass = toAss([{ ...caption, text: "a\\Nb", words: [] }]);
+
+		// THEN the backslash is gone and the line isn't broken
+		expect(ass).toContain(",Caption,,0,0,0,,aNb");
+	});
+
 	it("should colour each word as it's spoken when highlighting is on", () => {
 		// GIVEN two words
 		const groups = groupCaptions([
@@ -191,5 +221,31 @@ describe("toAss and toSrt", () => {
 
 		// THEN each word carries a karaoke timing until the next word starts
 		expect(ass).toMatch(/\{\\k50\}Hello \{\\k\d+\}there\./);
+	});
+
+	it("should keep karaoke timings in step with the frames words are spoken on", () => {
+		// GIVEN a caption from 1 s whose words start at 1.1 s, 1.5 s and (listed too early) 1.4 s
+		const ass = toAss(
+			[
+				{
+					start: 1,
+					end: 2,
+					text: "one two three",
+					words: [
+						{ text: "one", start: 1.1, end: 1.4 },
+						{ text: "two", start: 1.5, end: 1.6 },
+						{ text: "three", start: 1.4, end: 1.9 },
+					],
+				},
+			],
+			{ font: "Arial", fontSize: 80, highlight: true },
+		);
+
+		// WHEN the karaoke timings are read
+		const timings = [...ass.matchAll(/\\k(\d+)/g)].map((m) => Number(m[1]));
+
+		// THEN none is negative, "three" waits for "two", and together they last the caption
+		expect(timings).toEqual([10, 40, 0, 50]);
+		expect(timings.reduce((a, b) => a + b, 0)).toBe(100);
 	});
 });

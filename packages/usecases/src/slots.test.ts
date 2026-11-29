@@ -9,8 +9,9 @@ import { draftRender } from "./operations/draft.ts";
 import type { Ports } from "./ports.ts";
 import { withRender, withRequestSlot } from "./slots.ts";
 import { testContext } from "./test/context.ts";
-import { fakeMediaTools, fakePorts } from "./test/fakes.ts";
+import { fakePorts } from "./test/fakes.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
+import { fakeRenderer } from "./test/renderer.ts";
 
 /** A promise the test resolves when it wants held renders to finish. */
 const gate = () => {
@@ -52,8 +53,8 @@ describe("withRender", () => {
 		const ctx = testContext();
 		await seedPosts(ctx, ["2026-11-04-a"]);
 		const held = gate();
-		const media = fakeMediaTools({ until: held.until });
-		const ports = fakePorts({ mediaTools: media });
+		const media = fakeRenderer({ until: held.until });
+		const ports = fakePorts({ renderer: media });
 
 		// WHEN a second render of it starts while the first runs
 		const results = await runWith(
@@ -81,7 +82,7 @@ describe("withRender", () => {
 		const ctx = testContext();
 		await seedPosts(ctx, ["2026-11-04-a"]);
 		const held = gate();
-		const ports = fakePorts({ mediaTools: fakeMediaTools({ until: held.until }) });
+		const ports = fakePorts({ renderer: fakeRenderer({ until: held.until }) });
 
 		// WHEN the same post's render is called over MCP, and the wait runs out
 		const error = await runWith(
@@ -111,7 +112,7 @@ describe("withRender", () => {
 		const slugs = ["2026-11-04-a", "2026-11-04-b", "2026-11-04-c"];
 		await seedPosts(ctx, slugs);
 		const held = gate();
-		const media = fakeMediaTools({ until: held.until });
+		const media = fakeRenderer({ until: held.until });
 
 		// WHEN all three start at once
 		const started = await runWith(
@@ -123,7 +124,7 @@ describe("withRender", () => {
 				yield* Fiber.joinAll(fibers);
 				return atOnce;
 			}),
-			fakePorts({ mediaTools: media }),
+			fakePorts({ renderer: media }),
 		);
 
 		// THEN two render while the third waits, then the third renders too
@@ -145,8 +146,8 @@ describe("withRender", () => {
 			join(dir, "render-0.lock"),
 			JSON.stringify({ pid: 2 ** 22 + 7, command: "draft render", since }),
 		);
-		const media = fakeMediaTools();
-		await runWith(render(ctx, "2026-11-04-a"), fakePorts({ mediaTools: media }));
+		const media = fakeRenderer();
+		await runWith(render(ctx, "2026-11-04-a"), fakePorts({ renderer: media }));
 
 		// AND then held by a live process on another machine
 		writeFileSync(
@@ -159,7 +160,7 @@ describe("withRender", () => {
 				machine: "id-of-other-machine",
 			}),
 		);
-		await runWith(render(ctx, "2026-11-04-b"), fakePorts({ mediaTools: media }));
+		await runWith(render(ctx, "2026-11-04-b"), fakePorts({ renderer: media }));
 
 		// THEN both renders ran
 		expect(media.renders).toHaveLength(2);
@@ -170,7 +171,7 @@ describe("withRender", () => {
 		const ctx = testContext({ config: { render: { slots: 1 } } });
 		await seedPosts(ctx, ["2026-11-04-a", "2026-11-04-b"]);
 		const held = gate();
-		const media = fakeMediaTools({ until: held.until });
+		const media = fakeRenderer({ until: held.until });
 
 		// WHEN a second post's render waits for the slot and is interrupted (Ctrl-C)
 		const exit = await runWith(
@@ -185,7 +186,7 @@ describe("withRender", () => {
 				yield* Fiber.join(first);
 				return stopped;
 			}),
-			fakePorts({ mediaTools: media }),
+			fakePorts({ renderer: media }),
 		);
 
 		// THEN it stopped without rendering, and neither its post's lock nor a slot is left
@@ -201,9 +202,9 @@ describe("a render that needs no ffmpeg", () => {
 		// GIVEN one render slot, and post b's draft already rendered
 		const ctx = testContext({ config: { render: { slots: 1 } } });
 		await seedPosts(ctx, ["2026-11-04-a", "2026-11-04-b"]);
-		await runWith(render(ctx, "2026-11-04-b"), fakePorts({ mediaTools: fakeMediaTools() }));
+		await runWith(render(ctx, "2026-11-04-b"), fakePorts({ renderer: fakeRenderer() }));
 		const held = gate();
-		const slow = fakeMediaTools({ until: held.until });
+		const slow = fakeRenderer({ until: held.until });
 
 		// WHEN post a's render holds the slot, and post b is rendered again over MCP
 		const result = await runWith(
@@ -211,13 +212,13 @@ describe("a render that needs no ffmpeg", () => {
 				const first = yield* Effect.forkChild(render(ctx, "2026-11-04-a"));
 				yield* settle();
 				const again = yield* render(ctx, "2026-11-04-b", "mcp").pipe(
-					Effect.provide(fakePorts({ mediaTools: fakeMediaTools() })),
+					Effect.provide(fakePorts({ renderer: fakeRenderer() })),
 				);
 				held.open();
 				yield* Fiber.join(first);
 				return again;
 			}),
-			fakePorts({ mediaTools: slow }),
+			fakePorts({ renderer: slow }),
 		);
 
 		// THEN post b says its draft is up to date without waiting for the slot
@@ -236,7 +237,7 @@ describe("a render that needs no ffmpeg", () => {
 		// WHEN a post is rendered
 		const error = await Effect.runPromise(
 			Effect.flip(render(ctx, "2026-11-04-a")).pipe(
-				Effect.provide(fakePorts({ mediaTools: fakeMediaTools() })),
+				Effect.provide(fakePorts({ renderer: fakeRenderer() })),
 			),
 		);
 

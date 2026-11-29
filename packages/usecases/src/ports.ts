@@ -4,6 +4,7 @@
  * more of them. Settings choose the layer, so a use case never names a provider.
  */
 
+import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
 import type { RenderBeat } from "@shorts-studio/domain/direction";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
@@ -70,22 +71,9 @@ export class ImageMaker extends Context.Service<
 		}
 >()("shorts-studio/ImageMaker") {}
 
-/** A video to render, with paths relative to `cwd` (the post folder). */
-export interface VideoJob {
-	readonly cwd: string;
-	readonly beats: ReadonlyArray<RenderBeat>;
-	/** Undefined: a silent video. */
-	readonly audio: string | undefined;
-	/** An ASS file to burn in; undefined: no captions. */
-	readonly captions: string | undefined;
-	readonly output: string;
-}
-
 export class MediaTools extends Context.Service<
 	MediaTools,
 	ProviderInfo & {
-		/** Part of every draft's input hash: a new renderer makes old drafts out of date. */
-		readonly rendererVersion: number;
 		/** How long `file` is, in seconds. */
 		duration(file: string): Effect.Effect<number, ShortsError>;
 		/** How many audio tracks `file` has, or undefined when it isn't audio or video at all. */
@@ -94,11 +82,44 @@ export class MediaTools extends Context.Service<
 		peakDb(file: string): Effect.Effect<number, ShortsError>;
 		/** Converts any audio or video file to AAC audio in an .m4a file. Takes absolute paths. */
 		extractAudio(input: string, output: string): Effect.Effect<void, ShortsError>;
-		renderVideo(job: VideoJob): Effect.Effect<void, ShortsError>;
 		/** Copies the audio as is, without encoding it again. Paths are relative to `cwd`. */
 		copyAudio(cwd: string, input: string, output: string): Effect.Effect<void, ShortsError>;
 	}
 >()("shorts-studio/MediaTools") {}
+
+/** The text a draft shows: captions, how they look, and the hook title. */
+export interface DraftText {
+	readonly groups: ReadonlyArray<CaptionGroup>;
+	readonly style: CaptionStyle;
+	readonly hook: string | undefined;
+}
+
+/** A video to render, with paths relative to `cwd` (the post folder). */
+export interface DraftJob {
+	readonly cwd: string;
+	readonly beats: ReadonlyArray<RenderBeat>;
+	/** Undefined: a silent video. */
+	readonly audio: string | undefined;
+	/** Undefined, or no captions and no hook: nothing is drawn over the beats. */
+	readonly text: DraftText | undefined;
+	readonly output: string;
+}
+
+/** Which renderer draws a draft's text, from `render.text` in config.json. */
+export type TextRenderer = "ass" | "takumi";
+
+export class Renderer extends Context.Service<
+	Renderer,
+	ProviderInfo & {
+		/** In the post's own inputs: the CapCut clips must match the approved draft's motion. */
+		readonly videoVersion: number;
+		readonly text: TextRenderer;
+		/** In the draft's look, which never blocks an export; fails when the renderer won't load. */
+		readonly textVersion: Effect.Effect<string, ShortsError>;
+		/** Renders `job`. A job with no text never needs the text renderer. */
+		render(job: DraftJob): Effect.Effect<void, ShortsError>;
+	}
+>()("shorts-studio/Renderer") {}
 
 /** What a download run reports: whether everything came down, and the errors it printed. */
 export interface DownloadResult {
@@ -126,4 +147,4 @@ export class Downloader extends Context.Service<
 >()("shorts-studio/Downloader") {}
 
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
-export type Ports = Transcriber | ImageMaker | MediaTools | Downloader;
+export type Ports = Transcriber | ImageMaker | MediaTools | Renderer | Downloader;

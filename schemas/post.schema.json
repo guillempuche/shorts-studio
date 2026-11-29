@@ -276,6 +276,23 @@
         },
         "durationSec": {
           "type": "number"
+        },
+        "look": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "enum": ["ass", "takumi"]
+            },
+            "textVersion": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            }
+          },
+          "required": ["text", "textVersion", "hash"],
+          "additionalProperties": true
         }
       },
       "required": ["file", "hash", "inputHash", "rendererVersion", "durationSec"],

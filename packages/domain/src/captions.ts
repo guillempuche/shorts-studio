@@ -7,8 +7,9 @@
  * src/domain/direction.ts; the evidence is in docs/research/captions.md.
  */
 
-import { CAPTION_LAYOUT, CAPTION_LIMITS, HOOK_LAYOUT, hookDuration } from "./direction.ts";
+import { CAPTION_LAYOUT, CAPTION_LIMITS, FRAME, HOOK_LAYOUT } from "./direction.ts";
 import type { Word } from "./post.ts";
+import { ASS_UNSAFE, type TimedCaption, textTimeline } from "./text-timeline.ts";
 
 export interface CaptionGroup {
 	readonly start: number;
@@ -122,13 +123,25 @@ export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<Caption
 	});
 };
 
-const assTime = (seconds: number): string => {
-	const cs = Math.round(seconds * 100);
+/** ceil(frame·100/fps) in integers, so no floating-point error moves a frame's start. */
+const frameStartCs = (frame: number): number =>
+	Math.floor((frame * 100 + FRAME.fps - 1) / FRAME.fps);
+
+/**
+ * One centisecond before frame `frame` starts: ffmpeg gives libass frame times cut to whole ms
+ * (frame 111 is 3.699 s), so a time on the frame itself could show a frame late.
+ */
+const assFrameTime = (frame: number): string => {
+	const cs = Math.max(0, frameStartCs(frame) - 1);
 	const h = Math.floor(cs / 360_000);
 	const m = Math.floor((cs % 360_000) / 6000);
 	const s = Math.floor((cs % 6000) / 100);
 	return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
 };
+
+/** Centiseconds from frame `from` to frame `to`, as `assFrameTime` writes them. */
+const csBetween = (from: number, to: number): number =>
+	Math.max(0, frameStartCs(to) - frameStartCs(from));
 
 const srtTime = (seconds: number): string => {
 	const ms = Math.round(seconds * 1000);
@@ -138,17 +151,19 @@ const srtTime = (seconds: number): string => {
 	return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`;
 };
 
-/** Braces start ASS override tags, so caption text can't contain them. */
-const assText = (text: string): string => text.replace(/[{}]/g, "").replace(/\n/g, "\\N");
+/** ASS reads braces and backslashes as commands, so caption text can't contain them. */
+const assText = (text: string): string => text.replace(ASS_UNSAFE, "").replace(/\n/g, "\\N");
 
-/** Each word preceded by a karaoke tag lasting until the next word starts. */
-const karaoke = (group: CaptionGroup): string =>
-	group.words
+/**
+ * Each word preceded by a karaoke tag lasting until the next word starts. A word turns the
+ * highlight colour on the frame `textAt` counts it spoken.
+ */
+const karaoke = (caption: TimedCaption): string =>
+	caption.words
 		.map((word, i) => {
-			const until = group.words[i + 1]?.start ?? group.end;
-			const cs = Math.max(1, Math.round((until - word.start) * 100));
-			const lead = i === 0 ? Math.max(0, Math.round((word.start - group.start) * 100)) : 0;
-			return `${lead > 0 ? `{\\k${lead}}` : ""}{\\k${cs}}${assText(word.text)}`;
+			const until = caption.words[i + 1]?.frame ?? caption.endFrame;
+			const lead = i === 0 ? csBetween(caption.startFrame, word.frame) : 0;
+			return `${lead > 0 ? `{\\k${lead}}` : ""}{\\k${csBetween(word.frame, until)}}${assText(word.text)}`;
 		})
 		.join(" ");
 
@@ -159,7 +174,7 @@ export const toAss = (
 ): string => {
 	// In karaoke, text shows in the secondary colour and turns primary as it's spoken.
 	const primary = style.highlight ? CAPTION_LAYOUT.highlightColour : "&H00FFFFFF";
-	const hookText = hook?.trim();
+	const timeline = textTimeline(groups, style, hook);
 	return [
 		"[Script Info]",
 		"ScriptType: v4.00+",
@@ -170,6 +185,8 @@ export const toAss = (
 		"",
 		"[V4+ Styles]",
 		"Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+		// A change to these styles or the timing changes how drafts look: bump ASS_VERSION
+		// (packages/providers/src/ffmpeg-render.ts) so drafts render again.
 		// White bold text, black outline, centred, its bottom edge above every platform's bottom zone.
 		`Style: Caption,${style.font},${style.fontSize},${primary},&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${CAPTION_LAYOUT.marginLeft},${CAPTION_LAYOUT.marginRight},${CAPTION_LAYOUT.marginBottom},1`,
 		// The hook title: top centre, below the platforms' top zone.
@@ -177,14 +194,14 @@ export const toAss = (
 		"",
 		"[Events]",
 		"Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-		...(hookText
+		...(timeline.hook
 			? [
-					`Dialogue: 1,${assTime(0)},${assTime(hookDuration(hookText))},Hook,,0,0,0,,${assText(hookText)}`,
+					`Dialogue: 1,${assFrameTime(0)},${assFrameTime(timeline.hook.endFrame)},Hook,,0,0,0,,${assText(timeline.hook.text)}`,
 				]
 			: []),
-		...groups.map(
-			(g) =>
-				`Dialogue: 0,${assTime(g.start)},${assTime(g.end)},Caption,,0,0,0,,${style.highlight ? karaoke(g) : assText(g.text)}`,
+		...timeline.captions.map(
+			(caption) =>
+				`Dialogue: 0,${assFrameTime(caption.startFrame)},${assFrameTime(caption.endFrame)},Caption,,0,0,0,,${style.highlight ? karaoke(caption) : assText(caption.text)}`,
 		),
 		"",
 	].join("\n");

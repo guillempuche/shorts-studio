@@ -4,6 +4,7 @@ import {
 	MAX_ZOOM,
 	type Motion,
 	MotionType,
+	motionAt,
 	PUNCH,
 } from "@shorts-studio/domain/direction";
 import { describe, expect, it } from "vitest";
@@ -84,6 +85,67 @@ describe("motionExpressions", () => {
 				expect(left + size.iw / zoom, type).toBeLessThanOrEqual(size.iw + 1e-6);
 				expect(top, type).toBeGreaterThanOrEqual(-1e-6);
 				expect(top + size.ih / zoom, type).toBeLessThanOrEqual(size.ih + 1e-6);
+			}
+		}
+	});
+
+	it("should keep the expressions drafts were rendered with, so old drafts still match", () => {
+		// GIVEN every motion type over a 1-frame and a 3-second beat
+		const expressions = Object.fromEntries(
+			MotionType.literals.flatMap((type) =>
+				[1, 90].map((frames) => [
+					`${type}/${frames}`,
+					Object.values(motionExpressions({ type, ratePctPerSec: 4 }, frames)).join(" | "),
+				]),
+			),
+		);
+
+		// WHEN they're compared with what earlier versions wrote
+		// THEN not a character has changed
+		expect(expressions).toEqual({
+			"hold/1": "1 | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"hold/90": "1 | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"push-slow/1": "1+0.001333*(on/1) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"push-slow/90": "1+0.120000*(on/89) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"push-punch/1": "1+0.120000*min(on/14,1) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"push-punch/90": "1+0.120000*min(on/14,1) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"pull-back/1": "1.001333-0.001333*(on/1) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"pull-back/90": "1.120000-0.120000*(on/89) | iw/2-(iw/zoom/2) | ih/2-(ih/zoom/2)",
+			"pan-right/1": "1.080000 | (iw-iw/zoom)*(0.15+0.700000*(on/1)) | ih/2-(ih/zoom/2)",
+			"pan-right/90": "1.080000 | (iw-iw/zoom)*(0.15+0.700000*(on/89)) | ih/2-(ih/zoom/2)",
+			"pan-left/1": "1.080000 | (iw-iw/zoom)*(0.85+-0.700000*(on/1)) | ih/2-(ih/zoom/2)",
+			"pan-left/90": "1.080000 | (iw-iw/zoom)*(0.85+-0.700000*(on/89)) | ih/2-(ih/zoom/2)",
+			"drift-up/1": "1.060000 | iw/2-(iw/zoom/2) | (ih-ih/zoom)*(0.85+-0.700000*(on/1))",
+			"drift-up/90": "1.060000 | iw/2-(iw/zoom/2) | (ih-ih/zoom)*(0.85+-0.700000*(on/89))",
+			"drift-down/1": "1.060000 | iw/2-(iw/zoom/2) | (ih-ih/zoom)*(0.15+0.700000*(on/1))",
+			"drift-down/90": "1.060000 | iw/2-(iw/zoom/2) | (ih-ih/zoom)*(0.15+0.700000*(on/89))",
+		});
+	});
+
+	it("should move the view the way motionAt says, on every frame", () => {
+		// GIVEN every motion type over beats of 1, 2, 37 and 90 frames, on an upscaled image
+		const size = { iw: 2496, ih: 4448 };
+		for (const type of MotionType.literals) {
+			for (const frames of [1, 2, 37, 90]) {
+				const motion: Motion = { type, ratePctPerSec: 4 };
+				const { z, x, y } = motionExpressions(motion, frames);
+				for (let on = 0; on < frames; on++) {
+					// WHEN ffmpeg's expressions and the domain's motionAt are read for the same frame
+					const zoom = evaluate(z, { on });
+					const at = motionAt(motion, on, frames);
+
+					// THEN they agree on the zoom and the view's top-left corner, to the 6 decimals ffmpeg gets
+					const label = `${type} ${on}/${frames}`;
+					expect(zoom, label).toBeCloseTo(at.zoom, 6);
+					expect(evaluate(x, { on, zoom, ...size }), label).toBeCloseTo(
+						(size.iw - size.iw / zoom) * at.x,
+						3,
+					);
+					expect(evaluate(y, { on, zoom, ...size }), label).toBeCloseTo(
+						(size.ih - size.ih / zoom) * at.y,
+						3,
+					);
+				}
 			}
 		}
 	});

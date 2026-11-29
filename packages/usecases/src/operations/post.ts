@@ -17,7 +17,7 @@ import {
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { daysNow, isDay } from "../days.ts";
-import { type Freshness, freshnessOf, UP_TO_DATE } from "../freshness.ts";
+import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
 import type { Budget } from "../ledger.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, DATED, postDir, readPost, readPosts } from "../post-store.ts";
@@ -201,13 +201,15 @@ export const nextStepsOf = (post: Post, fresh: Freshness = UP_TO_DATE): Readonly
 	const before = stepsBeforeDraft(post, fresh);
 	if (before !== undefined) return [...notes, ...before];
 	switch (stage) {
+		// A new look alone renders the draft before the review, and for a fix (the look may be
+		// the fix); otherwise a render would clear the user's decision.
 		case "draft":
-			return fresh.draft === "stale"
+			return fresh.draft === "stale" || fresh.draft === "look"
 				? [agentStep("draft_render", thisPost), ...reviewSteps(post)]
 				: reviewSteps(post);
 		// Until a fix changes the draft's inputs, rendering would do nothing: the notes come first.
 		case "needs-fix":
-			return fresh.draft === "stale"
+			return fresh.draft === "stale" || (fresh.draft === "look" && !keepsReviewedDraft(post))
 				? [...notes, agentStep("draft_render", thisPost)]
 				: [
 						...notes,

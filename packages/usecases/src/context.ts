@@ -81,6 +81,10 @@ export const Config = Schema.Struct({
 				Count,
 				"How many drafts and CapCut exports render at once on this machine. Default: one per 8 GB of memory (the container's limit when there is one), at least one.",
 			),
+			text: setting(
+				Schema.Literals(["ass", "takumi"]),
+				'What draws a draft\'s captions and hook: "ass" (libass, inside ffmpeg) or "takumi". Default "ass".',
+			),
 		}),
 		"Rendering drafts.",
 	),

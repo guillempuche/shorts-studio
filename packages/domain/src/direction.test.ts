@@ -6,7 +6,9 @@ import {
 	framesOf,
 	hookDuration,
 	MOTION_BY_MOMENT,
+	motionAt,
 	motionOf,
+	PUNCH,
 } from "./direction.ts";
 
 describe("framesOf", () => {
@@ -61,6 +63,35 @@ describe("motionOf", () => {
 		// WHEN its motion is chosen
 		// THEN it gets the default motion
 		expect(motionOf(undefined, undefined)).toEqual(DEFAULT_MOTION);
+	});
+});
+
+describe("motionAt", () => {
+	it("should pan across the image over the beat, from one side to the other", () => {
+		// GIVEN a pan to the right over a 3-second beat
+		const motion = { type: "pan-right", ratePctPerSec: 3 } as const;
+
+		// WHEN its first and last frames are read
+		const first = motionAt(motion, 0, 90);
+		const last = motionAt(motion, 89, 90);
+
+		// THEN the view starts near the left edge and ends near the right, centred vertically
+		expect(first.x).toBeCloseTo(0.15);
+		expect(last.x).toBeCloseTo(0.85);
+		expect(first.y).toBe(0.5);
+		// AND the zoom stays the same throughout
+		expect(first.zoom).toBe(last.zoom);
+	});
+
+	it("should land a punch-in after its frames and hold it, starting from the whole image", () => {
+		// GIVEN a punch-in over a 3-second beat
+		const motion = { type: "push-punch", ratePctPerSec: 0 } as const;
+
+		// WHEN its frames are read
+		// THEN it starts at the whole image and holds the punch's zoom from 0.45 s on
+		expect(motionAt(motion, 0, 90).zoom).toBe(1);
+		expect(motionAt(motion, 14, 90).zoom).toBeCloseTo(1 + PUNCH.zoom);
+		expect(motionAt(motion, 89, 90).zoom).toBeCloseTo(1 + PUNCH.zoom);
 	});
 });
 

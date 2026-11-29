@@ -11,7 +11,8 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                          + MCP Schema
                        run(input, Context, RunMode)
                        ports: Transcriber, ImageMaker,
-                         MediaTools, Downloader
+                         MediaTools, Renderer,
+                         Downloader
                           │                  ▲
                           ▼                  │ implements
                  packages/domain     packages/providers
@@ -31,7 +32,7 @@ Every command is an `Operation` in `packages/usecases/src/operations/`, listed i
 
 ### Ports and providers
 
-An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` and `Downloader`. Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
+An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `Renderer` (drafts and clips) and `Downloader`. Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
 
 Each paid provider ships its models as data (`FAL_MODELS`, `TOGETHER_MODELS`): the endpoint, the unit it's billed by, the price of one, the day that price was checked, and fields sent with every request. `modelsFor` (`packages/usecases/src/models.ts`) merges them with `config.json`'s `models`, and `chooseModel` picks one. The use case hands the whole model to the provider, so a model added in `config.json` needs no code. `costOf` prices a call from its model and its units.
 
@@ -82,13 +83,15 @@ Steps 1 to 3 run in a fiber that Ctrl-C doesn't stop. The run says on stderr tha
 
 ### Draft
 
-`draft render` first writes `captions.ass` and `captions.srt` (`packages/domain/src/captions.ts`). Each caption is a group of words within reading limits. It also adds the optional hook title. Then it runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
+`draft render` groups the transcript's words into captions within reading limits (`packages/domain/src/captions.ts`) and writes `captions.srt`. It hands the `Renderer` the beats, the audio, and the text to draw: the caption groups, their style and the optional hook title. The ffmpeg renderer writes `captions.ass` beside the post and runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
 
 - upscales each image and moves it for exactly its beat's frames, with the motion its moment calls for (or its override);
 - joins the beats in order;
-- burns in the captions with libass;
+- burns in the captions with libass, unless there are no captions and no hook;
 - adds the audio;
 - encodes H.264 at 1080×1920 and 30 fps.
+
+Every renderer takes its timing from the domain, in whole frames, so changing renderer never moves a beat or a caption: `motionAt` (`direction.ts`) gives a beat's zoom and view on each frame, and ffmpeg's zoompan expressions are built from the same numbers; `textAt` (`text-timeline.ts`) gives the caption, the words highlighted so far and the hook on each frame, from frame round(t·30). ASS times are written one centisecond before their frame, because ffmpeg hands libass each frame's time cut down to whole milliseconds. `render.text` in config.json chooses what draws the text: `ass` (the default) or `takumi`, which this version doesn't have yet, so drawing text with it fails with `missing-tool`. A video with no text, such as a CapCut clip, never needs it.
 
 `draft render` and `capcut export` hold the post's `render.lock` for the whole run, so a second render of the post waits instead of writing the same files, then finds the draft up to date. Under it they hold one render slot (`render.slots`), so the machine never runs more renders than its memory allows (`packages/usecases/src/slots.ts`).
 
@@ -117,6 +120,8 @@ The Schema lives in `packages/domain/src/post.ts`. `pnpm schemas` writes it to `
 Only `updatePost` (`packages/usecases/src/post-store.ts`) writes the file, always to the folder it read it from, and only while the file's `slug` names that folder, so a copied folder can't write over the original. It takes the post's lock file, reads the file again, makes the change, replaces the file in one step, and adds 1 to `revision`. Long operations don't hold the lock the whole time. Instead, they save each finished piece with a short update.
 
 Every generated output stores an `inputHash`. It covers the output's inputs, the hashes of the earlier outputs it was built from, and the version of the code that made it (`PLANNER_VERSION`, `RENDERER_VERSION`). An output is up to date only while that hash matches. So an edited prompt or a re-cut beat also makes everything built from it out of date.
+
+The draft keeps two apart. Its `inputHash` covers the post's own inputs (audio, transcript, beats, images, hook) and the video renderer's version; `capcut export` checks only that, because the clips must match the approved draft. Its `look` records how the text was drawn: the text renderer, its version, and one hash of the caption style and the layout and timing numbers. A new look renders a draft again while it waits for the user's review, and after a fix request, since the look may be the fix. An approved or rejected draft is left alone: next steps don't render it, and `draft render` keeps it unless `--force`, since rendering would need a new review. Drafts from before the split have no `look`, and their `inputHash` is checked with the formula of that time (`legacyDraftInputHash`), so their approvals still export.
 
 Three outputs also record what they were made from, so later steps can tell when the post's own inputs changed: a transcript its audio's hash (`transcript.audioHash`), a beat plan the hash it was cut from before any re-cut by moment (`beats.sourceHash`), and a generated image its beat's prompt without the brand's style (`image.prompt`). Next steps and the commands that use an output (`beat plan`, `draft render`) ask `freshnessOf` (`packages/usecases/src/freshness.ts`), which counts an output out of date only when the post's own inputs changed: the audio for a transcript, the transcript (or the audio, for music) for beats, a beat's prompt or seed for its image, or an image request in flight or a file that's gone. A new provider, model or brand style doesn't count, so nothing already paid for is sent back to be made again; `image generate` keeps its own hash rule when it runs. The draft follows `draft render`'s own rule, since rendering again is free. Posts made before these fields existed are judged by recomputing their hashes, and each output records its inputs the next time it's made.
 

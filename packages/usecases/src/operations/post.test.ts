@@ -676,6 +676,44 @@ describe("nextStepsOf, following what's out of date", () => {
 		expect(steps[1]).toMatchObject({ tool: "image_generate", args: { beat: "1", dryRun: true } });
 	});
 
+	it("should render a new caption look only before the user's review", () => {
+		// GIVEN drafts whose caption look alone changed: one waiting for review, one approved, one
+		// the user asked to fix, and one the user rejected
+		const lookOnly = { ...UP_TO_DATE, draft: "look" as const };
+		const waiting = nextStepsOf(postOf(withDraft()), lookOnly);
+		const approved = nextStepsOf(postOf({ ...withDraft(), ...review("approve") }), lookOnly);
+		const fix = postOf({
+			...withDraft(),
+			...review("fix", { beatNotes: [{ beat: 1, note: "too dark" }] }),
+		});
+		const rejected = nextStepsOf(postOf({ ...withDraft(), ...review("reject") }), lookOnly);
+
+		// WHEN their steps are worked out
+		// THEN only the one waiting for review is rendered again
+		expect(waiting[0]?.tool).toBe("draft_render");
+		// AND the approved one is exported, as it was approved
+		expect(approved[0]?.tool).toBe("capcut_export");
+		// AND the rejection, and the notes on a draft from before the look was recorded, stay with
+		// no render that would clear them
+		expect(nextStepsOf(fix, lookOnly)).toEqual(nextStepsOf(fix, UP_TO_DATE));
+		// AND a fix whose look changed since the review (the look may be the fix) renders after the notes
+		const lookFixed = postOf({
+			...withDraft(),
+			...review("fix", { beatNotes: [{ beat: 1, note: "bigger captions" }] }),
+		});
+		const recorded = {
+			...lookFixed,
+			draft: {
+				...(lookFixed.draft as NonNullable<typeof lookFixed.draft>),
+				look: { text: "ass" as const, textVersion: "x", hash: "old" },
+			},
+		};
+		expect(nextStepsOf(recorded, lookOnly).map((step) => step.tool)).toContain("draft_render");
+		expect(rejected).toEqual(
+			nextStepsOf(postOf({ ...withDraft(), ...review("reject") }), UP_TO_DATE),
+		);
+	});
+
 	it("should leave a rejected draft to the user, to rework or archive", () => {
 		// GIVEN a draft the user rejected
 		const post = postOf({ ...withDraft(), ...review("reject") });

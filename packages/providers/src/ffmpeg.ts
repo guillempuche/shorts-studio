@@ -3,12 +3,23 @@
  * must be built with libass, or captions can't be burned into drafts.
  */
 
+import { join } from "node:path";
+import { toAss } from "@shorts-studio/domain/captions";
 import { fail } from "@shorts-studio/domain/errors";
+import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
-import { type Check, MediaTools } from "@shorts-studio/usecases/ports";
+import { writeFileAtomic } from "@shorts-studio/usecases/files";
+import {
+	type Check,
+	type DraftJob,
+	type DraftText,
+	MediaTools,
+	Renderer,
+	type TextRenderer,
+} from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
-import { RENDERER_VERSION, renderArgs } from "./ffmpeg-render.ts";
+import { ASS_VERSION, RENDERER_VERSION, renderArgs } from "./ffmpeg-render.ts";
 import type { ProviderContext } from "./node.ts";
 import { firstLine, tryRun } from "./process.ts";
 
@@ -92,7 +103,6 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 	provider: "ffmpeg",
 	keys: [],
 	checks: Effect.promise(() => Promise.all([ffmpegCheck(ctx), ffprobeCheck(ctx)])),
-	rendererVersion: RENDERER_VERSION,
 
 	duration: Effect.fn("ffmpeg.duration")(function* (file: string) {
 		const result = yield* runTool(ctx, "ffprobe", [
@@ -177,14 +187,6 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 			"Check that the file is audio or video ffmpeg can read.",
 		),
 
-	renderVideo: (job) =>
-		runFfmpeg(
-			ctx,
-			job.cwd,
-			renderArgs(job.beats, job.audio, job.captions, job.output),
-			"Check ffmpeg with doctor (it needs libass), then run it again.",
-		),
-
 	copyAudio: (cwd, input, output) =>
 		runFfmpeg(
 			ctx,
@@ -195,3 +197,65 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 });
 
 export const ffmpegLayer = Layer.effect(MediaTools, ProviderEnv.useSync(mediaTools));
+
+/** The ASS file the captions are burned in from, written into the post folder. */
+const CAPTIONS_ASS = "captions.ass";
+
+/** Takumi comes in a later version; until then `render.text: "takumi"` can't draw text. */
+const takumiMissing = fail(
+	"missing-tool",
+	"This build of shorts-studio has no Takumi, so render.text \"takumi\" can't draw a draft's captions.",
+	'Set render.text to "ass" in config.json, or unset SHORTS_RENDER_TEXT.',
+);
+
+/** Whether a job draws anything over the beats. */
+const hasText = (text: DraftText | undefined): text is DraftText =>
+	text !== undefined && (text.groups.length > 0 || shownHook(text.hook) !== undefined);
+
+/**
+ * ffmpeg renders every draft and clip: the beats, their motion and the audio. With `ass`, libass
+ * burns in the captions in the same run, from a `captions.ass` written beside the post. A job
+ * with no text needs no text renderer, so CapCut clips render whatever `render.text` says.
+ */
+const renderer = (ctx: ProviderContext, text: TextRenderer): Renderer["Service"] => {
+	const run = (job: DraftJob, captionsAss: string | undefined) =>
+		runFfmpeg(
+			ctx,
+			job.cwd,
+			renderArgs(job.beats, job.audio, captionsAss, job.output),
+			"Check ffmpeg with doctor (it needs libass), then run it again.",
+		);
+	return {
+		provider: "ffmpeg",
+		keys: [],
+		checks: Effect.succeed(
+			text === "takumi"
+				? [
+						{
+							name: "takumi",
+							status: "fail",
+							detail: takumiMissing.message,
+							fix: takumiMissing.fix,
+							code: "missing-tool",
+						},
+					]
+				: [],
+		),
+		videoVersion: RENDERER_VERSION,
+		text,
+		textVersion: text === "ass" ? Effect.succeed(ASS_VERSION) : Effect.fail(takumiMissing),
+		render: (job) => {
+			if (!hasText(job.text)) return run(job, undefined);
+			if (text === "takumi") return Effect.fail(takumiMissing);
+			const { groups, style, hook } = job.text;
+			return writeFileAtomic(join(job.cwd, CAPTIONS_ASS), toAss(groups, style, hook)).pipe(
+				Effect.andThen(run(job, CAPTIONS_ASS)),
+			);
+		},
+	};
+};
+
+export const ffmpegRendererLayer = Layer.effect(
+	Renderer,
+	ProviderEnv.useSync((ctx) => renderer(ctx, ctx.config.render?.text ?? "ass")),
+);
