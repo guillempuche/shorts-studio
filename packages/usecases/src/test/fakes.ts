@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
 import { fail, failBecause, NotSent, Refused, RequestEnded } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
-import { Effect, Layer } from "effect";
+import { Effect, Latch, Layer } from "effect";
 import type { KeySpec } from "../context.ts";
 import {
 	type Check,
@@ -104,10 +104,8 @@ export const FAKE_IMAGE_MODELS = {
 export const fakeImageMaker = (
 	options: { readonly keys?: ReadonlyArray<KeySpec> } = {},
 ): FakeImageMaker => {
-	let open = () => {};
-	const gate = new Promise<void>((resolve) => {
-		open = resolve;
-	});
+	// Closed until the test lets held submits answer, as a provider does after a slow reply.
+	const gate = Latch.makeUnsafe(false);
 	const maker: FakeImageMaker = {
 		provider: "fake-images",
 		keys: options.keys ?? [],
@@ -118,7 +116,9 @@ export const fakeImageMaker = (
 		answer: "image",
 		waits: 0,
 		held: 0,
-		letGo: () => open(),
+		letGo: () => {
+			Latch.openUnsafe(gate);
+		},
 		refuse: new Set(),
 		collectDelayMs: 0,
 		inFlight: 0,
@@ -145,7 +145,7 @@ export const fakeImageMaker = (
 				};
 				if (maker.answer === "held") {
 					maker.held++;
-					return Effect.promise(() => gate).pipe(Effect.as(request));
+					return gate.await.pipe(Effect.as(request));
 				}
 				return Effect.succeed(request);
 			}),

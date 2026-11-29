@@ -224,27 +224,29 @@ const BeatPatches = Schema.Union([BeatList, closedStruct({ beats: BeatList }, "A
 
 const FORMS = `Pass the beats inline with --beats '${BEAT_ITEM}', a JSON file with --from <beats.json>, or one beat with --beat <n> and --prompt, --moment or --motion.`;
 
-const readPatches = (path: string): Effect.Effect<ReadonlyArray<BeatPatch>, ShortsError> =>
-	inputFile(path, `Write the beats to a JSON file first, or pass them inline with --beats.`).pipe(
-		Effect.flatMap((file) =>
-			readText(file, "Write the beats to a JSON file first.").pipe(
-				Effect.flatMap((text) =>
-					Schema.decodeUnknownEffect(Schema.fromJsonString(BeatPatches), { errors: "all" })(
-						text,
-					).pipe(
-						Effect.mapError((error) =>
-							fail(
-								"usage",
-								`${file} isn't a list of beat settings:\n${error.message}`,
-								`Use ${BEAT_ITEM} or {"beats": [...]}.`,
-							),
-						),
-					),
-				),
+const decodeBeatPatches = Schema.decodeUnknownEffect(Schema.fromJsonString(BeatPatches), {
+	errors: "all",
+});
+
+const readPatches = Effect.fn("readPatches")(function* (
+	path: string,
+): Effect.fn.Return<ReadonlyArray<BeatPatch>, ShortsError> {
+	const file = yield* inputFile(
+		path,
+		`Write the beats to a JSON file first, or pass them inline with --beats.`,
+	);
+	const text = yield* readText(file, "Write the beats to a JSON file first.");
+	const parsed = yield* decodeBeatPatches(text).pipe(
+		Effect.mapError((error) =>
+			fail(
+				"usage",
+				`${file} isn't a list of beat settings:\n${error.message}`,
+				`Use ${BEAT_ITEM} or {"beats": [...]}.`,
 			),
 		),
-		Effect.map((parsed) => ("beats" in parsed ? parsed.beats : parsed)),
 	);
+	return "beats" in parsed ? parsed.beats : parsed;
+});
 
 type BeatSetInput = {
 	readonly beats: ReadonlyArray<BeatPatch> | undefined;

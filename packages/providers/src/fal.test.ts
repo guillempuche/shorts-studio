@@ -6,20 +6,13 @@ import { ImageMaker } from "@shorts-studio/usecases/ports";
 import { imageMakerContract } from "@shorts-studio/usecases/test/image-maker.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { withEnv } from "./env.ts";
 import { FAL_MODELS, falLayer } from "./fal.ts";
-import { closedUrl, providerContext } from "./test/context.ts";
+import { closedUrl, providerContext, providerOf } from "./test/context.ts";
 import { type FakeFalOptions, startFakeFal } from "./test/fal-server.ts";
 
 /** FAL's provider talking to `url`, with FAL_KEY set unless `secrets` says otherwise. */
 const falAt = (url: string, secrets: Readonly<Record<string, string>> = { FAL_KEY: "test-key" }) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			return yield* ImageMaker;
-		}).pipe(
-			Effect.provide(withEnv(falLayer, providerContext({ endpoints: { fal: url }, secrets }))),
-		),
-	);
+	providerOf(ImageMaker, falLayer, providerContext({ endpoints: { fal: url }, secrets }));
 
 /** FAL's provider talking to a local fake of FAL's queue. */
 const withFakeFal = async (

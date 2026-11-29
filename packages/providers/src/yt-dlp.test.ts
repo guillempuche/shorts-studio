@@ -2,8 +2,7 @@ import { Downloader } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
-import { providerContext } from "./test/context.ts";
+import { providerContext, providerOf } from "./test/context.ts";
 import { errorLines, ytDlpLayer } from "./yt-dlp.ts";
 
 /** yt-dlp's downloader with a stand-in for the program that records the arguments it gets. */
@@ -15,11 +14,7 @@ const recordingDownloader = async () => {
 			return { code: 0, stdout: "", stderr: "" };
 		},
 	});
-	const downloader = await Effect.runPromise(
-		Effect.gen(function* () {
-			return yield* Downloader;
-		}).pipe(Effect.provide(withEnv(ytDlpLayer, ctx))),
-	);
+	const downloader = await providerOf(Downloader, ytDlpLayer, ctx);
 	return { calls, downloader };
 };
 
@@ -51,11 +46,7 @@ describe("yt-dlp errors", () => {
 		// GIVEN a yt-dlp that fails with seven lines on stderr, none saying ERROR
 		const stderr = ["1", "2", "3", "4", "5", "6", "no such browser: firefx"].join("\n");
 		const ctx = providerContext({ run: async () => ({ code: 1, stdout: "", stderr }) });
-		const downloader = await Effect.runPromise(
-			Effect.gen(function* () {
-				return yield* Downloader;
-			}).pipe(Effect.provide(withEnv(ytDlpLayer, ctx))),
-		);
+		const downloader = await providerOf(Downloader, ytDlpLayer, ctx);
 
 		// WHEN a collection is downloaded
 		const result = await Effect.runPromise(

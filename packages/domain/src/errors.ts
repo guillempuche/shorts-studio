@@ -102,11 +102,7 @@ const CODE: Readonly<Record<Reason["_tag"], ErrorCode>> = {
 	Interrupted: "interrupted",
 };
 
-type Said = {
-	readonly message: string;
-	readonly fix: string;
-	readonly nextSteps?: ReadonlyArray<NextStep>;
-};
+type Said = Schema.Struct.Type<typeof said>;
 
 /**
  * The reason `fail` builds for each code. `provider` builds `ProviderFailed`, the outcome-unknown
@@ -209,12 +205,7 @@ export const issueLine = (error: Schema.SchemaError): string =>
 		.join("; ");
 
 /** The documented error shape: what `--json` prints and what an MCP tool returns. */
-export const ErrorReport = Schema.Struct({
-	code: ErrorCode,
-	message: Schema.String,
-	fix: Schema.String,
-	nextSteps: Schema.optionalKey(Schema.Array(NextStep)),
-});
+export const ErrorReport = Schema.Struct({ code: ErrorCode, ...said });
 
 /** The error as it's reported; `nextSteps` only when there are some. */
 export const reportOf = (error: ShortsError): typeof ErrorReport.Type => ({

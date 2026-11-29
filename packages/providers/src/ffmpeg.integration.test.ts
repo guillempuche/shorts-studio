@@ -8,16 +8,10 @@ import { MediaTools } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
 import { ffmpegLayer } from "./ffmpeg.ts";
-import { providerContext } from "./test/context.ts";
+import { providerContext, providerOf } from "./test/context.ts";
 
-const media = () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			return yield* MediaTools;
-		}).pipe(Effect.provide(withEnv(ffmpegLayer, providerContext()))),
-	);
+const media = () => providerOf(MediaTools, ffmpegLayer, providerContext());
 
 /** A two-second file made by ffmpeg from `lavfi` sources, e.g. a tone or silence. */
 const generated = (

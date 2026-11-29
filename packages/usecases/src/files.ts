@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { hostname, uptime } from "node:os";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { Data, Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Result, Schema } from "effect";
 import { failWith } from "./attempt.ts";
 
 /**
@@ -268,7 +268,7 @@ const tryLock = (
 	lockFile: string,
 	command: string,
 	{ startOf = () => undefined, otherHost = "busy", machine, post }: TakeLockOptions,
-): Lock | LockBusy => {
+): Result.Result<Lock, LockBusy> => {
 	for (;;) {
 		try {
 			const holder: LockHolder = {
@@ -290,7 +290,7 @@ const tryLock = (
 				// An empty lock would block every other command until it's judged stale.
 				if (!saved) rmSync(lockFile, { force: true });
 			}
-			return {
+			return Result.succeed({
 				release: () => {
 					try {
 						if (readFileSync(lockFile, "utf8") === content) rmSync(lockFile, { force: true });
@@ -298,7 +298,7 @@ const tryLock = (
 						// Already gone, or unreadable: there's nothing of ours to remove.
 					}
 				},
-			};
+			});
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 		}
@@ -311,7 +311,7 @@ const tryLock = (
 				: fromOtherMachine(holder, machine)
 					? otherHost === "stale"
 					: !isAlive(holder.pid) || fromBeforeBoot(holder) || pidReused(holder, startOf(holder));
-		if (!stale) return new LockBusy({ holder });
+		if (!stale) return Result.fail(new LockBusy({ holder }));
 		// Only the lock judged stale is removed: another command waiting for it may have taken it
 		// over meanwhile, and its new lock must stay.
 		if (readLockText(lockFile) === seenText) rmSync(lockFile, { force: true });
@@ -334,6 +334,4 @@ export const takeLock = (
 			"failed",
 			`Check that ${lockFile} is a file this user can read and write, in a folder that exists.`,
 		),
-	}).pipe(
-		Effect.flatMap((lock) => (lock instanceof LockBusy ? Effect.fail(lock) : Effect.succeed(lock))),
-	);
+	}).pipe(Effect.flatMap(Effect.fromResult));

@@ -6,7 +6,7 @@
  * numbers are well-supported starting points, not values proven best for 60-second shorts.
  */
 
-import { Schema } from "effect";
+import { Number as N, Schema } from "effect";
 
 export const Moment = Schema.Literals([
 	"hook",
@@ -164,8 +164,8 @@ export const HOOK_LAYOUT = {
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
 export const hookDuration = (title: string): number => {
 	const words = title.trim().split(/\s+/).filter(Boolean).length;
-	return Math.min(
-		HOOK_LAYOUT.maxSec,
-		Math.max(HOOK_LAYOUT.minSec, words * HOOK_LAYOUT.secPerWord + 1),
-	);
+	return N.clamp(words * HOOK_LAYOUT.secPerWord + 1, {
+		minimum: HOOK_LAYOUT.minSec,
+		maximum: HOOK_LAYOUT.maxSec,
+	});
 };

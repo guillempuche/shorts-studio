@@ -133,6 +133,9 @@ const configRisk = (path?: string): Risk =>
 
 const brandRisk = (): Risk => "brand";
 
+/** Any settings file's JSON, before its own Schema checks it; built once, as it needs no Schema. */
+const parseJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown));
+
 /**
  * A settings file with its `SHORTS_…` environment overrides, checked against its Schema. Each
  * value comes from the environment if set there, then from the file, then the built-in default:
@@ -150,12 +153,10 @@ const readSettings = <S extends Schema.Codec<unknown, unknown>>(
 	const fromText = leafFromText(schema);
 	const { overrides, fromEnv } = envOverrides(schema, fromText, envPrefix, riskOf, env, issues);
 	if (existsSync(file)) {
-		const parsed = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))(
-			readFileSync(file, "utf8"),
+		const parsed = parseJson(readFileSync(file, "utf8"));
+		const result = Result.flatMap(parsed, (saved) =>
+			decode(overlay(numbersFromText(schema, fromText, saved), overrides)),
 		);
-		const result = Result.isSuccess(parsed)
-			? decode(overlay(numbersFromText(schema, fromText, parsed.success), overrides))
-			: parsed;
 		if (Result.isFailure(result)) {
 			issues.push({ source: file, risk: riskOf(), text: issueLine(result.failure) });
 		}

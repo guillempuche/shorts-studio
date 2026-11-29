@@ -36,46 +36,45 @@ export const budgetShow = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
-	run: (input, ctx) =>
-		Effect.gen(function* () {
-			const entries = yield* readLedger(ctx);
-			const days = daysNow(ctx);
-			const names = [...new Set(entries.map((e) => e.post))].filter(
-				(name) => input.post === undefined || name === input.post,
-			);
-			// A name with nothing spent is still listed, at $0, when it's a post or a saved
-			// collection; any other is a typo, which would otherwise read as nothing spent.
-			if (input.post !== undefined && names.length === 0) {
-				const collection = /^saved\/(.+)$/.exec(input.post)?.[1];
-				const folder =
-					collection === undefined ? undefined : join(ctx.paths.posts, "saved", collection);
-				if (folder !== undefined && !existsSync(folder)) {
-					return yield* fail(
-						"not-found",
-						`No collection at ${folder}, and nothing spent on it.`,
-						"Check the collection's name: its folder sits under <posts>/saved/.",
-					);
-				}
-				// Only to fail when it's no post: not-found's fix names the post it may mean.
-				if (folder === undefined) yield* readPost(ctx, input.post);
-				names.push(input.post);
+	run: Effect.fn("budget_show")(function* (input, ctx) {
+		const entries = yield* readLedger(ctx);
+		const days = daysNow(ctx);
+		const names = [...new Set(entries.map((e) => e.post))].filter(
+			(name) => input.post === undefined || name === input.post,
+		);
+		// A name with nothing spent is still listed, at $0, when it's a post or a saved
+		// collection; any other is a typo, which would otherwise read as nothing spent.
+		if (input.post !== undefined && names.length === 0) {
+			const collection = /^saved\/(.+)$/.exec(input.post)?.[1];
+			const folder =
+				collection === undefined ? undefined : join(ctx.paths.posts, "saved", collection);
+			if (folder !== undefined && !existsSync(folder)) {
+				return yield* fail(
+					"not-found",
+					`No collection at ${folder}, and nothing spent on it.`,
+					"Check the collection's name: its folder sits under <posts>/saved/.",
+				);
 			}
-			const { dailyUsd, monthlyUsd, postUsd } = caps(ctx);
-			return {
-				day: days.today,
-				todayUsd: roundUsd(spent(entries, { since: days.startOfToday })),
-				dailyCapUsd: roundUsd(dailyUsd),
-				month: days.month,
-				monthUsd: roundUsd(spent(entries, { since: days.startOfMonth })),
-				monthlyCapUsd: roundUsd(monthlyUsd),
-				postCapUsd: roundUsd(postUsd),
-				posts: names
-					.map((post) => ({ post, usd: roundUsd(spent(entries, { post })) }))
-					.sort((a, b) => b.usd - a.usd),
-				capsFrom: ctx.capsFrom,
-				settingsIssues: ctx.settingsIssues,
-			};
-		}),
+			// Only to fail when it's no post: not-found's fix names the post it may mean.
+			if (folder === undefined) yield* readPost(ctx, input.post);
+			names.push(input.post);
+		}
+		const { dailyUsd, monthlyUsd, postUsd } = caps(ctx);
+		return {
+			day: days.today,
+			todayUsd: roundUsd(spent(entries, { since: days.startOfToday })),
+			dailyCapUsd: roundUsd(dailyUsd),
+			month: days.month,
+			monthUsd: roundUsd(spent(entries, { since: days.startOfMonth })),
+			monthlyCapUsd: roundUsd(monthlyUsd),
+			postCapUsd: roundUsd(postUsd),
+			posts: names
+				.map((post) => ({ post, usd: roundUsd(spent(entries, { post })) }))
+				.sort((a, b) => b.usd - a.usd),
+			capsFrom: ctx.capsFrom,
+			settingsIssues: ctx.settingsIssues,
+		};
+	}),
 	render: (o) =>
 		[
 			`Today (${o.day}): ${usdOf(o.todayUsd, o.dailyCapUsd).join(" of ")} (${capSetBy(o.capsFrom.dailyUsd)})`,
