@@ -90,6 +90,8 @@ Steps 1 to 3 run in a fiber that Ctrl-C doesn't stop. The run says on stderr tha
 - adds the audio;
 - encodes H.264 at 1080×1920 and 30 fps.
 
+`draft render` and `capcut export` hold the post's `render.lock` for the whole run, so a second render of the post waits instead of writing the same files, then finds the draft up to date. Under it they hold one render slot (`render.slots`), so the machine never runs more renders than its memory allows (`packages/usecases/src/slots.ts`).
+
 ### After the draft
 
 The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per beat) or reject. The review stores the draft's hash, so a new render needs a new review.
@@ -166,6 +168,8 @@ Spending commands take `--dry-run` and need `--yes` on the CLI when they'd spend
 **Why keep a reservation when the outcome is unknown:** a gateway can answer 5xx after the provider took the job on, and a dropped connection says nothing either way. Freeing those would let the caps count less than was billed.
 
 **Why reserve before sending, not record after:** if five posts generate at once, each would pass a check made after the fact. Reserving under one lock makes the cap hold.
+
+**Why slots are lock files in the cache folder, not an in-process semaphore:** the user runs one agent session per story, each its own process, so only files count every run on the machine. A pool of N slots is N lock files (`render-0.lock`, `provider-fal-2.lock`, …) under `<cache>/slots/`, taken with the same stale rules as every lock. The cache folder is the machine's own, because the data folder may be synced: a slot naming another host is left over, while a post's or the ledger's lock naming another host waits out its bound, then fails `conflict` naming that host. Locks are always taken in one order, a post's render or images lock, then a slot, then `post.json`'s or the ledger's, so they can't deadlock. Over MCP a wait for a post's render or a render slot gives up after 60 s with `conflict`, since clients give up too; on the CLI it waits until free, for at most 30 minutes.
 
 **Why save the provider's request before waiting, not retry the call:** sending a request again can bill twice. Checking on the saved request after a crash can't.
 

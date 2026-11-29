@@ -30,6 +30,14 @@ Two optional files in the data folder hold your settings: `config.json` (provide
 
 Any setting can also come from the environment, which wins over the file: `SHORTS_` and the setting's path in capitals, such as `SHORTS_IMAGE_MODEL=flux-dev` or `SHORTS_CAPS_DAILY_USD=10`. brand.json's settings use `SHORTS_BRAND_`, such as `SHORTS_BRAND_IMAGE_PROMPT_SUFFIX`. A command's flags win over both. `doctor` names any setting it can't read, and any key or `SHORTS_*` variable that names no setting, with the closest one (`caps.daily` → `caps.dailyUsd`). The built-in defaults apply until you fix it, and nothing is spent meanwhile. `budget show` says where each cap was set. A running MCP server keeps the settings and environment it started with, so restart it after a fix; a key added to the macOS Keychain needs no restart.
 
+Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts and CapCut exports render at once: by default one per 8 GB of memory (a container's limit when there is one), at least one; `doctor` shows the number. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
+
+```json
+{ "render": { "slots": 2 }, "providers": { "fal": { "parallel": 2 } } }
+```
+
+The render and request slots live in the machine's cache folder, not the data folder, since the data folder may be synced between machines. `SHORTS_CACHE_DIR` moves it.
+
 ## Downloading saved reels
 
 `source download` uses your own yt-dlp. Install it and keep it up to date with `pip install -U yt-dlp`, because Instagram and TikTok break old versions. Instagram needs your login. yt-dlp can read it from your browser, but only if you turn that on in `<data>/config.json`:

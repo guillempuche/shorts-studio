@@ -22,6 +22,7 @@
 - [ ] 2.7 `capcut/text-overlay.mov` (ProRes 4444) only when renderer, version and look hash match the draft; otherwise leave it out and say why
 - [ ] 2.8 Check that CapCut desktop imports the overlay with transparency
 - [ ] 2.9 Reference pictures for each caption layout, checked in tests and before any Takumi upgrade
+- [ ] 2.10 The overlay is made inside `capcut export`'s one render slot, never a second (parallel-stories, if archived first)
 
 ## 3. Languages
 

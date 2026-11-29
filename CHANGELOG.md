@@ -6,6 +6,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Added
 
+- Work on several stories at once. A post renders once at a time: a second `draft render` or `capcut export` of it waits, and over MCP returns `conflict` naming the first after 60 s. Renders take one of `render.slots` (one per 8 GB of memory by default), and each provider gets at most `providers.<id>.parallel` requests at once (3), across every terminal and agent session on the machine. `doctor` shows the slots and the new cache folder (`SHORTS_CACHE_DIR`).
+- `--parallel N` runs a batch on up to N posts at once, for commands that never ask the user. Results keep the posts' order, every log line starts with its post, a dry run still goes one post at a time, and Ctrl-C reports the finished posts and exits 130.
 - Build several changes at once in git worktrees ([docs/worktrees.md](docs/worktrees.md)). In a worktree, `bin/shorts-studio` runs in a sandbox: scratch posts, fake keys, paid providers unreachable. Opening a session there installs the packages and says which change it builds, and Claude Code refuses the `shorts-studio` MCP tools, which would run the main checkout's code.
 - Install with `nix run github:guillempuche/shorts-studio` or native binaries (`install.sh`, `install.ps1`).
 - `doctor` and `schema show`.
@@ -38,6 +40,9 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - A usage error names the flag meant: `--in-stage` for a batch command given `--stage`, `--stage` for `post list` given `--in-stage`, and `--post a,b` for `--post` given twice.
 
 ### Changed
+
+- After one beat fails, `image generate` starts no other beat of that post, and the beats already sent finish and save their images before the run fails with the first error. Before, they were cut off and fetched on the next run.
+- A post's or the ledger's lock left by another machine (in a synced folder) is no longer judged by a process on this one: a command waits, then fails `conflict` naming that machine.
 
 - **BREAKING:** a batch with failed posts fails with their code, not always `failed`: the code they share, else `over-budget`, else `needs-approval`, else `failed`. So it can exit 2, 3 or 4, not only 1. Its fix names the failed posts, and, unless they wait on the user, the same command on just those posts.
 - **BREAKING:** `--post` together with `--day` or `--in-stage` is refused (exit 2), instead of `--post` being ignored, and so is a `--day` that doesn't exist, such as `2026-13-45`. A batch by `--day` reports a post it can't read as that post's failure; one by `--in-stage` leaves it out and names it on stderr.

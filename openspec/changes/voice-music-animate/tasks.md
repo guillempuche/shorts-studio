@@ -11,3 +11,4 @@
 - [ ] 1.9 Review marks record the beat's first and last frame, and count while the beat keeps them
 - [ ] 1.10 An AI clip records its source image's hash; out of date when the image changes
 - [ ] 1.11 The verify skill: every new provider (voices, music, clips) is a `PaidService` with a URL override, so the sandbox blocks it; a `sound` flow checks audio with `ffprobe` and `silencedetect`, and beat finding on `clicks.wav`'s known tempo
+- [ ] 1.12 `clip animate` requests share the provider's request limit (`providers.<id>.parallel`, parallel-stories), counted with its images

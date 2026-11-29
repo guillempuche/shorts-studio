@@ -27,6 +27,7 @@ Push `main` before you start one: new worktrees branch from the remote's `main`,
 In a worktree, `bin/shorts-studio` and `pnpm cli` run in a sandbox, so code that isn't finished can't touch your posts, keys or money (`scripts/dev-sandbox.sh`):
 
 - posts and data live in the worktree's `.sandbox/`, which git ignores and which goes when the worktree goes;
+- so does the cache folder with the render and request slots: a worktree's renders don't wait for, or count against, the ones you run from the main checkout;
 - every paid provider points at a local port that refuses connections, every key is fake, and Keychain lookups ask for an account that doesn't exist;
 - `bin/shorts-studio doctor` shows the sandbox's folders and one `127.0.0.1:9` line per provider.
 
