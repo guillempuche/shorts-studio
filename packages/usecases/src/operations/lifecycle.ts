@@ -5,7 +5,8 @@
  * told to.
  */
 
-import { copyFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
@@ -24,24 +25,21 @@ import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
+/** One `<beat>:<note>` part: a whole beat number, then a note that isn't empty. */
+const BEAT_NOTE = /^(\d+)\s*:\s*(\S.*)$/s;
+
 /** `"3:too dark;5:wrong face"` → per-beat notes. */
 const parseBeatNotes = (
 	value: string | undefined,
 ): Effect.Effect<ReadonlyArray<{ beat: number; note: string }>, ShortsError> => {
 	if (value === undefined) return Effect.succeed([]);
-	const notes = value
+	const matches = value
 		.split(";")
 		.map((part) => part.trim())
 		.filter(Boolean)
-		.map((part) => {
-			const colon = part.indexOf(":");
-			return {
-				beat: Number.parseInt(part.slice(0, colon), 10),
-				note: part.slice(colon + 1).trim(),
-			};
-		});
-	return notes.every((n) => Number.isInteger(n.beat) && n.note !== "")
-		? Effect.succeed(notes)
+		.map((part) => BEAT_NOTE.exec(part));
+	return matches.every((match) => match !== null)
+		? Effect.succeed(matches.map(([, beat, note]) => ({ beat: Number(beat), note: String(note) })))
 		: Effect.fail(
 				fail("usage", `"${value}" isn't a list of beat notes.`, 'Use "3:too dark;5:wrong face".'),
 			);
@@ -169,18 +167,23 @@ export const postFinalize = defineOperation({
 			(post.final !== undefined || currentReview(post)?.decision === "approve");
 		const file = `final${extname(source) || ".mp4"}`;
 		const target = join(postDir(ctx, input.post), file);
+		// A copy of its own, moved over the final file only once the post still allows it, so a
+		// refused or stopped finalize leaves the final file matching post.json.
+		const staged = `${target}.${randomUUID()}.tmp`;
 		const media = yield* MediaTools;
 		const durationSec = yield* media.duration(source);
-		yield* fileStep(
-			() => copyFileSync(source, target),
-			`Check that ${target} can be written, then run it again.`,
-		);
-		const hash = yield* fileHash(target);
-		const post = yield* updatePost(ctx, input.post, "post finalize", (current) => {
-			const changed = changedMeanwhile(current, "post finalize", finalizable);
-			if (changed !== undefined) return Effect.fail(changed);
-			return Effect.succeed({ ...current, final: { file, hash, at: ctx.now().toISOString() } });
-		});
+		const writable = `Check that ${target} can be written, then run it again.`;
+		const post = yield* Effect.gen(function* () {
+			yield* fileStep(() => copyFileSync(source, staged), writable);
+			const hash = yield* fileHash(staged);
+			return yield* updatePost(ctx, input.post, "post finalize", (current) => {
+				const changed = changedMeanwhile(current, "post finalize", finalizable);
+				if (changed !== undefined) return Effect.fail(changed);
+				return fileStep(() => renameSync(staged, target), writable).pipe(
+					Effect.as({ ...current, final: { file, hash, at: ctx.now().toISOString() } }),
+				);
+			});
+		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(staged, { force: true }))));
 		return { file: target, durationSec, ...(yield* nextOf(ctx, post)) };
 	}),
 	render: (o) => `Final video saved: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`,
