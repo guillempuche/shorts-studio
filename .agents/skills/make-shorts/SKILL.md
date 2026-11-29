@@ -39,6 +39,8 @@ Voice generation isn't built yet (openspec/changes/voice-music-animate). Until i
 - After approval: steps 8–9 for each approved post; evening: steps 10–11.
 - `budget show` before generating, so the day's spend stays visible.
 - Re-running any step is safe: finished work is skipped, an interrupted image request resumes without paying again.
+- **One agent session per story.** For several stories at once, run one session per post, each naming its post in every command. Sessions share the machine safely: a post renders once at a time, renders wait for a free render slot, and each provider gets a limited number of requests at once, so a command may wait and say who it's waiting for. Over MCP a render that waits too long returns `conflict` naming the holder: wait for it, then `post show`.
+- In one shell instead, steps that never ask the user can run on several posts at once: `draft render --day today --parallel 3`, or `image generate --day today --parallel 3 --yes` after the user has seen the dry run, which always goes one post at a time.
 
 ## When something fails
 
