@@ -104,6 +104,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Fixed
 
+- `post review --beat-notes` refuses a note it can't read, such as `11` or `1x:too dark`, instead of putting it on another beat.
+- A `post finalize` refused because the post was published or archived meanwhile leaves the final video as it was, matching `post.json`.
 - A `config.json`, `brand.json` or `SHORTS_*` setting that can't be used no longer lets a paid call spend against the default caps, which can be higher than yours: it fails before reserving anything, and other commands name the setting on stderr.
 - An MCP tool call with a field the tool doesn't take, such as `dry_run` for `dryRun`, fails and names the fields it takes, instead of dropping the field and spending.
 - `--help` describes `models`.

@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stageOf } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -7,6 +8,7 @@ import type { Context } from "../context.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { failurePastLockWait } from "../test/lock.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
 
@@ -80,17 +82,44 @@ describe("post review", () => {
 		expect((await postOf(ctx)).review).toBeUndefined();
 	});
 
-	it("should refuse beat notes it can't read", async () => {
-		// GIVEN a post with a draft
+	it.each([
+		["no beat number", "too dark"],
+		["no colon", "11"],
+		["a beat that isn't a number", "1x:too dark"],
+		["a beat that isn't whole", "1.5:too dark"],
+		["a negative beat", "-1:too dark"],
+		["nothing before the colon", ":too dark"],
+		["nothing after the colon", "1:"],
+		["only spaces after the colon", "1:   "],
+		["one good note and one unreadable", "0:too dark;11"],
+	])("should refuse a beat note with %s, recording nothing", async (_, beatNotes) => {
+		// GIVEN a post with beats 0 and 1
 		const ctx = testContext();
 		await seedPost(ctx, SLUG, withDraft());
 
-		// WHEN a note has no beat number
-		const error = await runFailure(review(ctx, "fix", { beatNotes: "too dark" }));
+		// WHEN the notes are given in that form
+		const error = await runFailure(review(ctx, "fix", { beatNotes }));
 
 		// THEN it is a usage error that shows the expected form
 		expect(error.code).toBe("usage");
 		expect(error.fix).toContain("3:too dark;5:wrong face");
+		// AND nothing is recorded
+		expect((await postOf(ctx)).review).toBeUndefined();
+	});
+
+	it("should put each note on its beat, allowing spaces, empty parts and colons in the note", async () => {
+		// GIVEN a post with beats 0 and 1
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+
+		// WHEN the notes have spaces around the colon, an empty part, and a colon inside a note
+		await run(review(ctx, "fix", { beatNotes: " 0 : too dark ;; 1:crop to 16:9;" }));
+
+		// THEN each note is on its beat, the text after the first colon kept whole
+		expect((await postOf(ctx)).review?.beatNotes).toEqual([
+			{ beat: 0, note: "too dark" },
+			{ beat: 1, note: "crop to 16:9" },
+		]);
 	});
 
 	it("should refuse to review a post that has no draft yet", async () => {
@@ -162,10 +191,138 @@ describe("post finalize", () => {
 		expect(result.file).toBe(join(postDir(ctx, SLUG), "final.mp4"));
 		expect(result.durationSec).toBe(58);
 		expect(readFileSync(result.file, "utf8")).toBe("final cut");
-		// AND the post moves to final
-		expect(stageOf(await postOf(ctx))).toBe("final");
+		// AND the post moves to final, recording that copy
+		const post = await postOf(ctx);
+		expect(stageOf(post)).toBe("final");
+		expect(post.final?.hash).toBe(sha256("final cut"));
+		// AND no other copy is left in the post's folder
+		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should replace an earlier final video, recording the new one", async () => {
+		// GIVEN a post with a final video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+		await run(postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE));
+
+		// WHEN a new cut is finalized
+		await run(postFinalize.run({ post: SLUG, file: recut(ctx) }, ctx, MODE));
+
+		// THEN final.mp4 is the new cut, and the post records it
+		expect(readFileSync(join(postDir(ctx, SLUG), "final.mp4"), "utf8")).toBe("second cut");
+		expect((await postOf(ctx)).final?.hash).toBe(sha256("second cut"));
+		// AND no other copy is left in the post's folder
+		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should keep the final video as it was when the post is published while a new one is saved", async () => {
+		// GIVEN a post with a final video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+		await run(postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE));
+		const before = (await postOf(ctx)).final;
+
+		// WHEN a new cut is finalized, and another command publishes the post meanwhile
+		const error = await runFailure(
+			postFinalize.run({ post: SLUG, file: recut(ctx) }, ctx, MODE),
+			fakePorts({ mediaTools: publishingWhileMeasured(ctx) }),
+		);
+
+		// THEN it fails with conflict
+		expect(error.code).toBe("conflict");
+		// AND final.mp4 is still the first cut, as the post records it
+		expect(readFileSync(join(postDir(ctx, SLUG), "final.mp4"), "utf8")).toBe("final cut");
+		expect((await postOf(ctx)).final).toEqual(before);
+		// AND no other copy is left in the post's folder
+		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should save no final video when the post is published while its first one is saved", async () => {
+		// GIVEN an approved draft with no final video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+
+		// WHEN a video is finalized, and another command publishes the post meanwhile
+		const error = await runFailure(
+			postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE),
+			fakePorts({ mediaTools: publishingWhileMeasured(ctx) }),
+		);
+
+		// THEN it fails with conflict
+		expect(error.code).toBe("conflict");
+		// AND the post's folder has no final video and no copy of one
+		expect((await postOf(ctx)).final).toBeUndefined();
+		expect(finalFiles(ctx)).toEqual([]);
+	});
+
+	it("should keep the final video as it was when the post stays locked past the wait", async () => {
+		// GIVEN a post with a final video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+		await run(postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE));
+		// AND another command holding the post's lock, taken now
+		writeFileSync(
+			join(postDir(ctx, SLUG), "post.json.lock"),
+			JSON.stringify({
+				pid: process.pid,
+				command: "post publish",
+				since: new Date().toISOString(),
+			}),
+		);
+
+		// WHEN a new cut is finalized, and the lock stays busy past the wait
+		const error = await failurePastLockWait(
+			postFinalize
+				.run({ post: SLUG, file: recut(ctx) }, ctx, MODE)
+				.pipe(Effect.provide(fakePorts())),
+		);
+
+		// THEN it fails with conflict, naming the command that holds the lock
+		expect(error.code).toBe("conflict");
+		expect(error.message).toContain('"post publish"');
+		// AND final.mp4 is still the first cut
+		expect(readFileSync(join(postDir(ctx, SLUG), "final.mp4"), "utf8")).toBe("final cut");
+		// AND no copy is left beside it
+		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
 	});
 });
+
+/** A second finished video, cut after the first. */
+const recut = (ctx: Context): string => {
+	const file = join(ctx.paths.data, "recut.mp4");
+	writeFileSync(file, "second cut");
+	return file;
+};
+
+/** The post folder's files named after the final video, its copies included. */
+const finalFiles = (ctx: Context): ReadonlyArray<string> =>
+	readdirSync(postDir(ctx, SLUG)).filter((name) => name.startsWith("final"));
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/** Media tools that publish the post, as another command would, while they measure a video. */
+const publishingWhileMeasured = (ctx: Context) => {
+	const media = fakeMediaTools({ durationSec: 58 });
+	return {
+		...media,
+		duration: (file: string) => publishOn(ctx).pipe(Effect.andThen(media.duration(file))),
+	};
+};
+
+/** Records the post as published on instagram, as another command would. */
+const publishOn = (ctx: Context) =>
+	updatePost(ctx, SLUG, "post publish", (post) =>
+		Effect.succeed({
+			...post,
+			published: [
+				{ platform: "instagram" as const, url: "https://x.com/1", at: ctx.now().toISOString() },
+			],
+		}),
+	);
 
 describe("post publish", () => {
 	it.each(["https://", "ftp://x.com/1", "instagram.com/p/1"])(
