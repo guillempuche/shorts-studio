@@ -9,6 +9,7 @@
 - [ ] 1.5 ASS captions use the same files through ffmpeg's `fontsdir`; test whether libass still falls back to system fonts
 - [ ] 1.6 Every drawing command fails with `missing-tool` when a named family has no file
 - [ ] 1.7 Font files shared by several posts are written to a temporary file and renamed, under a lock in the data folder, so posts rendering at once never read half a file (moved from parallel-stories)
+- [ ] 1.8 The draft's look hash covers the bytes of every font file the text could use, fallbacks included, cached so `post list` stays fast (moved here from renderer-text-layers 1.7)
 
 ## 2. Look
 
