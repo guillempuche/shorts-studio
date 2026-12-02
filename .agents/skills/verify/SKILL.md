@@ -12,8 +12,9 @@ Tests and types pass on changes that still fail when used. Run what changed the 
 ## Gotchas
 
 - **Never unset a key to test "missing key".** The CLI then falls back to the Keychain. `sandbox.sh` sets `USER` to an account that doesn't exist, so the lookup finds nothing; keep it that way.
-- **Commands that record the user's decision are theirs.** Every operation that calls `requireUser` (`grep -rn "requireUser(" packages/usecases/src/operations`) refuses in an agent's shell. Never work around that with a pseudo-terminal. Build the state in memory (step 3) or mark the step `not walked: needs the user`.
-- **A paid provider without a dead port isn't safe to call.** `doctor` must show a `SHORTS_<ID>_URL … 127.0.0.1:9` warning for every paid provider the change touches. If one is missing, the provider has no `PaidService` id or no URL override: fix the provider, or leave its step `not walked`.
+- **Commands that record the user's decision are theirs.** Every operation that calls `requireUser` (`grep -rn "requireUser(" packages/usecases/src/operations`) refuses in an agent's shell. Never work around that with a pseudo-terminal, and never write a decision into `post.json` yourself. Ask the user to run the command in their own terminal (give it whole, with `SHORTS_SANDBOX=1 SHORTS_SANDBOX_DIR=<the run's folder>` in front), build the state in memory (step 3), or mark the step `not walked: needs the user`.
+- **A paid provider is safe to call only at the dead port or at this run's fake.** Before any real paid run, `doctor` must show every paid provider's `SHORTS_<ID>_URL` at `127.0.0.1:9` or at exactly the address on the first line of `$SANDBOX/fakes/<id>.url`. Anything else: stop. A provider with no such row has no `PaidService` id or no URL override: fix the provider, or leave its step `not walked`.
+- **A fake refuses after a long pause.** A fake exits after 120 minutes without a request, and its provider falls back to the dead port. Run `fake-services.sh` again.
 - **Anything that writes outside `$SANDBOX`** (a cache folder, a vault, a download) must be pointed into it first, or its step is `not walked`.
 
 ## 1. Which flows
@@ -34,8 +35,11 @@ From the repository root, inside `nix develop`:
 ```bash
 . .agents/skills/verify/scripts/sandbox.sh      # scratch folders, fake keys, dead provider ports
 .agents/skills/verify/scripts/sample-media.sh   # tone, click track, test video and image in $SANDBOX/media
+.agents/skills/verify/scripts/fake-services.sh  # only when a walk needs a paid call: local fakes of FAL and Together
 bin/shorts-studio doctor
 ```
+
+With the fakes started, `audio transcribe` gives placeholder words over the whole audio and `image generate` gives colour cards, and the sandbox's own ledger records what they would cost. The sandbox uses a fake only while it answers the token in its `fakes/<id>.url`, so a stopped fake or anything else on that port gets the dead port. Write `SHORTS_SANDBOX=1 SHORTS_SANDBOX_DIR="$SANDBOX"` in front of every paid command, so the permission prompt shows it runs in the sandbox.
 
 `sandbox.sh` reads the providers from the code, so it covers a new one without edits. Run every command of the walk in that same shell. Use only the sample media, never the user's files; a flow that needs another kind of file adds it to `sample-media.sh`.
 
@@ -45,7 +49,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 
 - **CLI:** keep the command, the exit code and the part of the output that proves the step, never a whole JSON body.
 - **MCP:** start `bin/shorts-studio mcp serve` in the sandbox's shell, write its process id to `$SANDBOX/mcp.pid` (`echo $! > "$SANDBOX/mcp.pid"`: the next command's shell won't know `$!`), and send JSON-RPC lines on stdin: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`.
-- **Spending commands:** `--dry-run` first and show the estimate; the real run only against the dead port.
+- **Spending commands:** `--dry-run` first and show the estimate; the real run only against the dead port or this run's fakes, after `doctor` shows them (see the gotchas).
 - **States past the user's decision:** build the post in memory with `packages/usecases/src/test/{context,posts,fakes}.ts`, from a scratch `.ts` in `$SANDBOX` run with `node`.
 - **Pictures and video:** look at every picture the change makes. For a video, extract a frame per beat (`ffmpeg -ss <t> -i draft.mp4 -frames:v 1 frame-<n>.png`) and check that the text is placed and readable, nothing is cut off, and the motion is the one expected. Pictures stay in `$SANDBOX`, never in a commit.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
@@ -92,4 +96,4 @@ The `pr` skill puts this section in the PR body as it is, in place of its own `#
 
 ## 6. Leave nothing running
 
-Stop the `mcp serve` you started, and only that one: `kill "$(cat "$SANDBOX/mcp.pid")"`. A pattern for `pkill` would also stop other sessions' servers. Then delete `$SANDBOX`.
+Stop the `mcp serve` you started, and only that one: `kill "$(cat "$SANDBOX/mcp.pid")"`. A pattern for `pkill` would also stop other sessions' servers. Stop the fakes with `.agents/skills/verify/scripts/fake-services.sh stop`, which stops only the ones it started. Then delete `$SANDBOX`.
