@@ -192,4 +192,25 @@ describe("burned-in captions", () => {
 		);
 		expect(changes).toEqual([30, 45, 60]);
 	});
+
+	it("should switch words on their frames in a caption that starts the audio", async () => {
+		// GIVEN a highlighted caption from 0 s whose words start on frames 0, 4 and 8
+		const groups = [
+			caption(0, 1, [
+				["AAA", 0],
+				["BBB", 0.133],
+				["CCC", 0.267],
+			]),
+		];
+
+		// WHEN it's burned into a draft
+		const dir = await renderCaptions(groups, true);
+
+		// THEN the colour changes on frame 0 (it appears), 4 and 8, and when it ends on frame 30
+		const chroma = frameStats(join(dir, "draft.mp4"), "UAVG");
+		const changes = chroma.flatMap((u, frame) =>
+			frame > 0 && Math.abs(u - (chroma[frame - 1] ?? u)) > 0.05 ? [frame] : [],
+		);
+		expect(changes).toEqual([4, 8, 30]);
+	});
 });

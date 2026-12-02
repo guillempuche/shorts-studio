@@ -129,19 +129,24 @@ const frameStartCs = (frame: number): number =>
 
 /**
  * One centisecond before frame `frame` starts: ffmpeg gives libass frame times cut to whole ms
- * (frame 111 is 3.699 s), so a time on the frame itself could show a frame late.
+ * (frame 111 is 3.699 s), so a time on the frame itself could show a frame late. Frame 0 can't
+ * start earlier than 0.
  */
+const assCs = (frame: number): number => Math.max(0, frameStartCs(frame) - 1);
+
 const assFrameTime = (frame: number): string => {
-	const cs = Math.max(0, frameStartCs(frame) - 1);
+	const cs = assCs(frame);
 	const h = Math.floor(cs / 360_000);
 	const m = Math.floor((cs % 360_000) / 6000);
 	const s = Math.floor((cs % 6000) / 100);
 	return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
 };
 
-/** Centiseconds from frame `from` to frame `to`, as `assFrameTime` writes them. */
-const csBetween = (from: number, to: number): number =>
-	Math.max(0, frameStartCs(to) - frameStartCs(from));
+/**
+ * Centiseconds from frame `from` to frame `to`, as `assFrameTime` writes them. Counted between
+ * the written times, so a caption clamped to start at 0 still switches words on their frames.
+ */
+const csBetween = (from: number, to: number): number => Math.max(0, assCs(to) - assCs(from));
 
 const srtTime = (seconds: number): string => {
 	const ms = Math.round(seconds * 1000);
