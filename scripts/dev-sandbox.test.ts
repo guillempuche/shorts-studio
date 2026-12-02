@@ -1,7 +1,14 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { addWorktree, cleanEnv, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -250,6 +257,122 @@ describe("bin/shorts-studio in a worktree", () => {
 
 		// THEN it uses that worktree's sandbox
 		expect(run.seen().data).toBe(join(worktree, ".sandbox", "data"));
+	});
+});
+
+describe("local fakes in the sandbox", () => {
+	const FAKE = join(ROOT, "packages/providers/src/test/together-server.ts");
+
+	/** Starts the real Together fake on its own, writing its file as `alpha`'s in `sandbox`. */
+	const startFake = async (sandbox: string) => {
+		const file = join(sandbox, "fakes", "alpha.url");
+		const child: ChildProcess = spawn(
+			process.execPath,
+			["--disable-warning=ExperimentalWarning", FAKE, "--url-file", file],
+			{ stdio: "ignore" },
+		);
+		onTestFinished(() => {
+			child.kill("SIGKILL");
+		});
+		for (let i = 0; i < 100 && !existsSync(file); i++) {
+			await new Promise((wait) => setTimeout(wait, 50));
+		}
+		const [url = "", token = ""] = readFileSync(file, "utf8").split("\n");
+		return { file, url, token };
+	};
+
+	/** A PATH with links to every tool on the current one except `curl`. */
+	const pathWithoutCurl = (): string => {
+		const bin = tempFolder();
+		for (const tool of [
+			"git",
+			"grep",
+			"tr",
+			"wc",
+			"mkdir",
+			"env",
+			"dirname",
+			"realpath",
+			"uname",
+			"cat",
+			"sh",
+			"node",
+		]) {
+			const found = spawnSync("sh", ["-c", `command -v ${tool}`], {
+				encoding: "utf8",
+			}).stdout.trim();
+			if (found) symlinkSync(found, join(bin, tool));
+		}
+		return bin;
+	};
+
+	it("should send a provider to the fake the sandbox folder names, once it answers the token", async () => {
+		// GIVEN a worktree, and the fake started for provider alpha in a verify sandbox
+		const { worktree } = repoWithWorktree();
+		const sandbox = join(tempFolder(), "verify run");
+		const fake = await startFake(sandbox);
+
+		// WHEN bin runs in that sandbox
+		const seen = runBin(join(worktree, "bin/shorts-studio"), {
+			SHORTS_SANDBOX_DIR: sandbox,
+		}).seen();
+
+		// THEN alpha goes to the fake, and beta, with no fake, to the dead port
+		expect(seen.urls).toEqual({
+			SHORTS_ALPHA_URL: fake.url,
+			SHORTS_BETA_TWO_URL: "http://127.0.0.1:9",
+		});
+		// AND its key stays fake
+		expect(seen.keys.alpha).toMatch(/^fake/);
+	});
+
+	it("should keep the dead port for an address the sandbox can't trust", async () => {
+		// GIVEN a worktree, a running fake, and files naming addresses that aren't that fake
+		const { worktree } = repoWithWorktree();
+		const sandbox = join(tempFolder(), "verify run");
+		const fake = await startFake(sandbox);
+		const port = fake.url.split(":").at(-1);
+		const untrusted = [
+			`http://localhost:${port}\n${fake.token}\n`,
+			`http://10.0.0.1:${port}\n${fake.token}\n`,
+			`https://127.0.0.1:${port}\n${fake.token}\n`,
+			`${fake.url}/v1\n${fake.token}\n`,
+			`${fake.url}\n${fake.token}\nextra\n`,
+			`${fake.url}\n${"0".repeat(32)}\n`,
+			`${fake.url}\n`,
+			"",
+		];
+
+		for (const content of untrusted) {
+			// WHEN the file holds one of them and bin runs
+			writeFileSync(fake.file, content);
+			const seen = runBin(join(worktree, "bin/shorts-studio"), {
+				SHORTS_SANDBOX_DIR: sandbox,
+			}).seen();
+
+			// THEN alpha stays on the dead port
+			expect(seen.urls.SHORTS_ALPHA_URL, JSON.stringify(content)).toBe("http://127.0.0.1:9");
+		}
+	});
+
+	it("should ignore an address from the environment, and a machine without curl", async () => {
+		// GIVEN a worktree and a running fake whose file is correct
+		const { worktree } = repoWithWorktree();
+		const sandbox = join(tempFolder(), "verify run");
+		const fake = await startFake(sandbox);
+		const bin = join(worktree, "bin/shorts-studio");
+
+		// WHEN another sandbox gets the fake's address only from the environment
+		const fromEnv = runBin(bin, {
+			SHORTS_SANDBOX_DIR: join(tempFolder(), "other"),
+			SHORTS_ALPHA_URL: fake.url,
+		}).seen();
+		// AND the right sandbox runs where curl isn't on the PATH
+		const noCurl = runBin(bin, { SHORTS_SANDBOX_DIR: sandbox, PATH: pathWithoutCurl() }).seen();
+
+		// THEN both keep alpha on the dead port
+		expect(fromEnv.urls.SHORTS_ALPHA_URL).toBe("http://127.0.0.1:9");
+		expect(noCurl.urls.SHORTS_ALPHA_URL).toBe("http://127.0.0.1:9");
 	});
 });
 

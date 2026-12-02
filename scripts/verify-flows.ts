@@ -30,12 +30,12 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "provider",
 		paths: ["packages/providers/src/"],
-		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing.",
+		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing. Then with fake-services.sh started: the real run reaches the fake, and only the sandbox's ledger records it.",
 	},
 	{
 		id: "render",
 		paths: ["packages/domain/src/", "packages/providers/src/ffmpeg"],
-		walk: "beat plan and draft render on a sandbox post; extract a frame per beat and look at each one.",
+		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one.",
 	},
 	{
 		id: "schema",

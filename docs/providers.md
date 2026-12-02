@@ -84,7 +84,7 @@ A request waiting for its turn says which posts hold the others. Inside one post
 
 ## Testing without spending
 
-`SHORTS_FAL_URL` and `SHORTS_TOGETHER_URL` point the CLI at fake services. `node packages/providers/src/test/fal-server.ts` starts a local fake of FAL's queue that returns colour cards.
+`SHORTS_FAL_URL` and `SHORTS_TOGETHER_URL` point the CLI at fake services. Both fakes run on their own (`packages/providers/src/test/fal-server.ts` and `together-server.ts`): FAL's returns colour cards, and Together's answers with placeholder words over the uploaded audio's whole length. The verify skill starts them for a run with `.agents/skills/verify/scripts/fake-services.sh`, and the worktree sandbox sends a provider to its fake only while the fake answers its token ([docs/worktrees.md](worktrees.md#the-sandbox)).
 
 ## Adding a provider
 

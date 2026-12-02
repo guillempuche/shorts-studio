@@ -39,6 +39,27 @@ shorts_sandbox_declared() {
 	return 0
 }
 
+# Prints provider $1's address in sandbox folder $2: the verify run's fake while it answers the
+# token in its file (so nothing else on that port is ever used), else the refusing port.
+shorts_sandbox_address() {
+	shorts_sandbox_fake="$2/fakes/$1.url"
+	if [ -f "$shorts_sandbox_fake" ] && [ "$(wc -l <"$shorts_sandbox_fake" | tr -d ' ')" = 2 ]; then
+		{ IFS= read -r shorts_sandbox_url && IFS= read -r shorts_sandbox_token; } <"$shorts_sandbox_fake"
+		# Only a loopback URL with a port of at most 5 digits and a 32-hex-digit token; anything
+		# else, even a hand-edited file, falls back to the refusing port.
+		shorts_sandbox_port=${shorts_sandbox_url#http://127.0.0.1:}
+		case "$shorts_sandbox_url" in http://127.0.0.1:*) ;; *) shorts_sandbox_port='' ;; esac
+		case "$shorts_sandbox_port" in '' | *[!0-9]* | ??????*) shorts_sandbox_port='' ;; esac
+		case "$shorts_sandbox_token" in *[!0-9a-f]*) shorts_sandbox_token='' ;; esac
+		if [ -n "$shorts_sandbox_port" ] && [ ${#shorts_sandbox_token} -eq 32 ] && command -v curl >/dev/null 2>&1 &&
+			[ "$(curl --noproxy "*" -s --max-time 1 "$shorts_sandbox_url/.well-known/shorts-fake" 2>/dev/null)" = "$shorts_sandbox_token" ]; then
+			printf '%s' "$shorts_sandbox_url"
+			return 0
+		fi
+	fi
+	printf '%s' "http://127.0.0.1:9"
+}
+
 case "${SHORTS_SANDBOX:-}" in
 1) shorts_sandbox_on=1 ;;
 0)
@@ -99,9 +120,10 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache"
 	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" || return 2
 
-	# Node's fetch refuses port 9 before sending anything, so no paid request leaves the machine.
+	# Node's fetch refuses port 9 before sending anything, so no paid request leaves the machine,
+	# unless the verify skill started a local fake for that provider in this sandbox.
 	for shorts_sandbox_id in $(shorts_sandbox_declared 'PaidService = { id: "[a-z0-9-]*"' | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
-		export "SHORTS_$(printf '%s' "$shorts_sandbox_id" | tr 'a-z-' 'A-Z_')_URL=http://127.0.0.1:9"
+		export "SHORTS_$(printf '%s' "$shorts_sandbox_id" | tr 'a-z-' 'A-Z_')_URL=$(shorts_sandbox_address "$shorts_sandbox_id" "$shorts_sandbox_dir")"
 	done
 	# A key that is set, even to a fake value, is never looked up in the Keychain.
 	for shorts_sandbox_key in $(shorts_sandbox_declared 'KeySpec = { env: "[A-Z0-9_]*"' | grep -o '"[A-Z0-9_]*"' | tr -d '"'); do
@@ -114,5 +136,6 @@ fi
 
 unset shorts_sandbox_own shorts_sandbox_shared shorts_sandbox_file shorts_sandbox_on \
 	shorts_sandbox_dir shorts_sandbox_id shorts_sandbox_key shorts_sandbox_apps shorts_sandbox_real \
-	shorts_sandbox_mine shorts_sandbox_path
-unset -f shorts_sandbox_in_worktree shorts_sandbox_declared shorts_sandbox_resolved
+	shorts_sandbox_mine shorts_sandbox_path shorts_sandbox_fake shorts_sandbox_url shorts_sandbox_token \
+	shorts_sandbox_port
+unset -f shorts_sandbox_in_worktree shorts_sandbox_declared shorts_sandbox_resolved shorts_sandbox_address
