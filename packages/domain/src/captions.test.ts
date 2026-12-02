@@ -219,8 +219,35 @@ describe("toAss and toSrt", () => {
 		// WHEN captions are written with highlighting
 		const ass = toAss(groups, { font: "Arial", fontSize: 80, highlight: true });
 
-		// THEN each word carries a karaoke timing until the next word starts
-		expect(ass).toMatch(/\{\\k50\}Hello \{\\k\d+\}there\./);
+		// THEN each word carries a karaoke timing until the next word starts (0.49 s: the caption
+		// starts at 0, and the next word one centisecond before its frame)
+		expect(ass).toMatch(/\{\\k49\}Hello \{\\k\d+\}there\./);
+	});
+
+	it("should switch words on their frames in a caption that starts the audio", () => {
+		// GIVEN a caption from 0 s whose words start on frames 0, 4 and 8
+		const ass = toAss(
+			[
+				{
+					start: 0,
+					end: 1,
+					text: "one two three",
+					words: [
+						{ text: "one", start: 0, end: 0.1 },
+						{ text: "two", start: 0.133, end: 0.2 },
+						{ text: "three", start: 0.267, end: 0.5 },
+					],
+				},
+			],
+			{ font: "Arial", fontSize: 80, highlight: true },
+		);
+
+		// WHEN its karaoke timings are read
+		const timings = [...ass.matchAll(/\\k(\d+)/g)].map((m) => Number(m[1]));
+
+		// THEN, counted from its start at 0, each switch falls one centisecond before its frame:
+		// 0.13 s for frame 4 (0.133 s) and 0.26 s for frame 8 (0.267 s)
+		expect(timings.slice(0, 2)).toEqual([13, 13]);
 	});
 
 	it("should keep karaoke timings in step with the frames words are spoken on", () => {
