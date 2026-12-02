@@ -4,6 +4,20 @@ import { FLOWS, flowsFor, NO_FLOW } from "./verify-flows.ts";
 
 const ids = (paths: ReadonlyArray<string>) => flowsFor(paths).map((flow) => flow.id);
 
+describe("FLOWS", () => {
+	it("should walk paid calls through the local fakes in the provider and render flows", () => {
+		// GIVEN the flows that run paid commands
+		const walks = FLOWS.filter((flow) => ["provider", "render"].includes(flow.id)).map(
+			(f) => f.walk,
+		);
+
+		// THEN both say to start the fakes, and the provider flow still checks the dead port
+		expect(walks).toHaveLength(2);
+		for (const walk of walks) expect(walk).toContain("fake-services.sh");
+		expect(FLOWS.find((flow) => flow.id === "provider")?.walk).toContain("dead port");
+	});
+});
+
 describe("flowsFor", () => {
 	it("should need the cli and mcp flows for a change to an operation", () => {
 		// GIVEN a change to an operation, which both the CLI and MCP serve

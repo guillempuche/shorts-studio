@@ -1,12 +1,15 @@
 /**
- * A local stand-in for Together's transcription endpoint, so tests run without a key or
- * spending anything. It answers every upload with the same words, none (`noWords`, as for an
- * instrumental track), or refuses with `status`.
- * Only tests import this file.
+ * A local stand-in for Together's transcription endpoint. Tests get fixed words, none, or a
+ * refusal; run on its own (standalone.ts), it fills the uploaded audio's length with words.
  */
 
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { answerIdentity, runStandalone, type Standalone } from "./standalone.ts";
 
 export interface FakeTogether {
 	readonly url: string;
@@ -27,28 +30,100 @@ export const FAKE_TRANSCRIPT = {
 	],
 };
 
+const STEADY = { words: ["one", "two", "three", "four", "five", "six", "seven", "eight"] } as const;
+const WORD_SEC = 0.3;
+const PACE_SEC = 0.35;
+const PAUSE_SEC = 0.6;
+
+/**
+ * Placeholder speech for `durationSec` of audio: a word every 0.35 s, and after every eighth a
+ * full stop and a 0.6 s pause, so captions break at sentences and at pauses as they do for speech.
+ */
+export const steadyTranscript = (durationSec: number) => {
+	const words: Array<{ word: string; start: number; end: number }> = [];
+	let start = 0;
+	while (start + WORD_SEC <= durationSec) {
+		const index = words.length % STEADY.words.length;
+		const endsSentence = index === STEADY.words.length - 1;
+		words.push({
+			word: `${STEADY.words[index]}${endsSentence ? "." : ""}`,
+			start: Number(start.toFixed(3)),
+			end: Number((start + WORD_SEC).toFixed(3)),
+		});
+		start += endsSentence ? WORD_SEC + PAUSE_SEC : PACE_SEC;
+	}
+	return { language: "english", text: words.map((w) => w.word).join(" "), words };
+};
+
+/** The audio's length in seconds, or undefined when ffprobe can't read it. */
+const durationOf = (bytes: Uint8Array, uploads: string): number | undefined => {
+	mkdirSync(uploads, { recursive: true });
+	const dir = mkdtempSync(join(uploads, "upload-"));
+	try {
+		const file = join(dir, "audio");
+		writeFileSync(file, bytes);
+		const out = execFileSync(
+			"ffprobe",
+			["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+		);
+		const seconds = Number.parseFloat(out.trim());
+		return Number.isFinite(seconds) ? seconds : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+
 export const startFakeTogether = (
-	options: { readonly status?: number; readonly noWords?: boolean } = {},
+	options: {
+		readonly status?: number;
+		readonly noWords?: boolean;
+		/** Answer with steady words over the upload's length instead of the fixed transcript. */
+		readonly fitToAudio?: boolean;
+		/** Where uploads are measured; the system's temporary folder unless given. */
+		readonly uploads?: string;
+		/** Set only when run on its own, to answer the sandbox's identity check. */
+		readonly standalone?: Standalone;
+	} = {},
 ): Promise<FakeTogether> => {
 	const authorizations: FakeTogether["authorizations"] = [];
 	const models: FakeTogether["models"] = [];
 
 	const server: Server = createServer((req, res) => {
-		// Read the whole upload before answering, as the real service does.
-		let body = "";
-		req.on("data", (chunk) => {
-			body += chunk;
-		});
-		req.on("end", () => {
+		if (answerIdentity(options.standalone, req, res)) return;
+		// Read the whole upload as bytes before answering, as the real service does.
+		const chunks: Array<Buffer> = [];
+		req.on("data", (chunk: Buffer) => chunks.push(chunk));
+		req.on("end", async () => {
+			const reply = (status: number, body: unknown) => {
+				res.writeHead(status, { "content-type": "application/json" });
+				res.end(JSON.stringify(body));
+			};
+			const form = await new Response(Buffer.concat(chunks), {
+				headers: { "content-type": req.headers["content-type"] ?? "" },
+			})
+				.formData()
+				.catch(() => undefined);
 			authorizations.push(req.headers.authorization);
-			models.push(/name="model"\r\n\r\n([^\r]*)\r\n/.exec(body)?.[1]);
+			const model = form?.get("model");
+			models.push(typeof model === "string" ? model : undefined);
+
 			const ok = req.method === "POST" && req.url === "/v1/audio/transcriptions";
 			const status = ok ? (options.status ?? 200) : 404;
-			res.writeHead(status, { "content-type": "application/json" });
-			const transcript = options.noWords
-				? { ...FAKE_TRANSCRIPT, text: "", words: [] }
-				: FAKE_TRANSCRIPT;
-			res.end(JSON.stringify(status === 200 ? transcript : { error: "refused" }));
+			if (status !== 200) return reply(status, { error: "refused" });
+			if (options.noWords) return reply(200, { ...FAKE_TRANSCRIPT, text: "", words: [] });
+			if (!options.fitToAudio) return reply(200, FAKE_TRANSCRIPT);
+
+			const file = form?.get("file");
+			const duration =
+				file instanceof Blob
+					? durationOf(new Uint8Array(await file.arrayBuffer()), options.uploads ?? tmpdir())
+					: undefined;
+			if (duration === undefined)
+				return reply(400, { error: "the upload isn't audio ffprobe can read" });
+			reply(200, steadyTranscript(duration));
 		});
 	});
 
@@ -63,3 +138,14 @@ export const startFakeTogether = (
 		});
 	});
 };
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	await runStandalone((standalone, { urlFile }) =>
+		startFakeTogether({
+			fitToAudio: true,
+			standalone,
+			// Beside the address file, so uploads stay in the sandbox, not the system's temp folder.
+			...(urlFile === undefined ? {} : { uploads: join(dirname(urlFile), "tmp") }),
+		}),
+	);
+}

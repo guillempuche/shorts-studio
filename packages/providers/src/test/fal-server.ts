@@ -1,16 +1,17 @@
 /**
  * A local stand-in for FAL's queue API (submit → status → result → image download), so the FAL
- * provider's tests and demos run without a key or spending anything. It records each submit,
- * which is how its tests check what was sent.
+ * provider's tests and the verify skill run without a key or spending anything. It records each
+ * submit, which is how its tests check what was sent.
  *
- * Run it by itself for a demo: `node packages/providers/src/test/fal-server.ts` prints the base
- * URL to put in SHORTS_FAL_URL; images are colour cards made by ffmpeg, a new hue per request.
+ * Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
+ * are colour cards made by ffmpeg, a new hue per request (see standalone.ts).
  */
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
+import { answerIdentity, runStandalone, type Standalone } from "./standalone.ts";
 
 export interface FakeFal {
 	readonly url: string;
@@ -36,6 +37,8 @@ export interface FakeFalOptions {
 	readonly finalStatus?: string;
 	/** HTTP status to answer every submit with instead of queueing it, to test refusals. */
 	readonly submitStatus?: number;
+	/** Set only when run on its own, to answer the sandbox's identity check. */
+	readonly standalone?: Standalone;
 }
 
 const PLACEHOLDER = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
@@ -47,6 +50,7 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 	let base = "";
 
 	const server: Server = createServer((req, res) => {
+		if (answerIdentity(options.standalone, req, res)) return;
 		const path = req.url ?? "/";
 		const json = (status: number, body: unknown) => {
 			res.writeHead(status, { "content-type": "application/json" });
@@ -120,7 +124,7 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 	});
 };
 
-/** A 1248×2224 card of soft colour waves from ffmpeg, a different hue per request. */
+/** A card of soft colour waves at `IMAGE_SIZE`, from ffmpeg, a different hue per request. */
 export const colourCard = (_prompt: string, index: number): Uint8Array => {
 	const hue = (index * 47) % 360;
 	return execFileSync("ffmpeg", [
@@ -140,6 +144,5 @@ export const colourCard = (_prompt: string, index: number): Uint8Array => {
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	const fake = await startFakeFal({ image: colourCard });
-	console.log(fake.url);
+	await runStandalone((standalone) => startFakeFal({ image: colourCard, standalone }));
 }

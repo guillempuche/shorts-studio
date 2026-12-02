@@ -28,7 +28,7 @@ In a worktree, `bin/shorts-studio` and `pnpm cli` run in a sandbox, so code that
 
 - posts and data live in the worktree's `.sandbox/`, which git ignores and which goes when the worktree goes;
 - so does the cache folder with the render and request slots: a worktree's renders don't wait for, or count against, the ones you run from the main checkout;
-- every paid provider points at a local port that refuses connections, every key is fake, and Keychain lookups ask for an account that doesn't exist;
+- every paid provider points at a local port that refuses connections, every key is fake, and Keychain lookups ask for an account that doesn't exist. The one exception is a local fake the verify skill started for the run: its `fakes/<id>.url` in the sandbox folder names its `127.0.0.1` address and a token, and the provider goes there only while the fake answers that token, so a stopped fake, or anything else listening on its port, gets the refusing port;
 - `bin/shorts-studio doctor` shows the sandbox's folders and one `127.0.0.1:9` line per provider.
 
 Don't run `node apps/cli/src/main.ts` in a worktree: it skips the sandbox. `SHORTS_SANDBOX=0` turns the sandbox off for one command, only from your own terminal: an agent's shell gets a refusal. `SHORTS_SANDBOX=1` turns it on in the main checkout. `SHORTS_SANDBOX_DIR=<absolute path>` puts it somewhere else, as the verify skill does, but never on your real data folder.
