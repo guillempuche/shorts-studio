@@ -17,7 +17,13 @@
       "mcp__shorts-studio__source_transcribe",
       "Bash(*shorts-studio *image generate*)",
       "Bash(*shorts-studio *audio transcribe*)",
-      "Bash(*shorts-studio *source transcribe*)"
+      "Bash(*shorts-studio *source transcribe*)",
+      "Bash(*main.ts *image generate*)",
+      "Bash(*main.ts *audio transcribe*)",
+      "Bash(*main.ts *source transcribe*)",
+      "Bash(*pnpm*cli*image generate*)",
+      "Bash(*pnpm*cli*audio transcribe*)",
+      "Bash(*pnpm*cli*source transcribe*)"
     ],
     "deny": [
       "Read(**/.env)",
