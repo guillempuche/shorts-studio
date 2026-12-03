@@ -1,0 +1,97 @@
+// Clip probing and converting in memory, for use case tests.
+
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { type BeatClip, framesAvailable } from "@shorts-studio/domain/clip";
+import { fail } from "@shorts-studio/domain/errors";
+import { Effect } from "effect";
+import type { Check, ClipConversion, ClipProbe, ClipTools } from "../ports.ts";
+
+/** A portrait SDR phone clip of 10 s with sound: what every file is unless a test says otherwise. */
+export const PHONE_CLIP: ClipProbe = {
+	width: 1080,
+	height: 1920,
+	durationSec: 10,
+	hasSound: true,
+	colours: { kind: "sdr" },
+};
+
+/** A beat's clip as `clip import` records it: 90 frames of the user's own video, muted. */
+export const beatClip = (fields: Partial<BeatClip> = {}): BeatClip => ({
+	file: "clips/0123456789abcdef-f0-c1.mp4",
+	hash: "c",
+	sourceHash: "0123456789abcdef0123",
+	source: "walk.mov",
+	from: 0,
+	frames: 90,
+	hasSound: true,
+	focus: { x: 0.5, y: 0.5 },
+	sound: "mute",
+	origin: "mine",
+	...fields,
+});
+
+export type FakeClipTools = ClipTools["Service"] & {
+	/** Every conversion, in order. */
+	readonly conversions: Array<ClipConversion>;
+	/** Conversions running now, and the most at any one time. */
+	inFlight: number;
+	maxInFlight: number;
+};
+
+/**
+ * Clip tools whose working copy is the original's bytes and whose frames are what the probe's
+ * length gives from the start. `probes` sets what a file is by its name (undefined: no video);
+ * without `zscale`, HDR fails as on a machine whose ffmpeg lacks it.
+ */
+export const fakeClipTools = (
+	options: {
+		readonly probes?: Readonly<Record<string, ClipProbe | undefined>>;
+		readonly zscale?: boolean;
+		readonly checks?: ReadonlyArray<Check>;
+		/** Each conversion waits for this before it finishes, so tests can overlap them. */
+		readonly until?: Promise<void>;
+	} = {},
+): FakeClipTools => {
+	const probeOf = (file: string): ClipProbe | undefined =>
+		options.probes !== undefined && Object.hasOwn(options.probes, basename(file))
+			? options.probes[basename(file)]
+			: PHONE_CLIP;
+	// Each working copy's frames, by its content, so they're still found once it's renamed.
+	const made = new Map<string, number>();
+	const tools: FakeClipTools = {
+		provider: "fake-clips",
+		keys: [],
+		checks: Effect.succeed(options.checks ?? []),
+		convertVersion: 1,
+		conversions: [],
+		inFlight: 0,
+		maxInFlight: 0,
+		probe: (file) => Effect.succeed(probeOf(file)),
+		convert: (job) =>
+			Effect.gen(function* () {
+				const probe = probeOf(job.input);
+				if (probe === undefined) return yield* fail("usage", `${job.input} has no video.`, "");
+				if (probe.colours.kind === "hdr" && options.zscale === false) {
+					return yield* fail("missing-tool", "No zscale here.", "Use ffmpeg-full.");
+				}
+				tools.conversions.push(job);
+				tools.inFlight++;
+				tools.maxInFlight = Math.max(tools.maxInFlight, tools.inFlight);
+				yield* (
+					options.until === undefined
+						? Effect.void
+						: Effect.promise(() => options.until as Promise<void>)
+				).pipe(Effect.ensuring(Effect.sync(() => tools.inFlight--)));
+				const frames = framesAvailable(probe.durationSec, job.from);
+				yield* Effect.sync(() => {
+					mkdirSync(dirname(job.output), { recursive: true });
+					copyFileSync(job.input, job.output);
+					made.set(readFileSync(job.output, "utf8"), frames);
+				});
+				return { frames };
+			}),
+		frames: (file) => Effect.sync(() => made.get(readFileSync(file, "utf8")) ?? 0),
+	};
+	return tools;
+};

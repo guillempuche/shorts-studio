@@ -100,13 +100,13 @@ export const MOTION_BY_MOMENT: Readonly<Record<Moment, Motion>> = {
 export const DEFAULT_MOTION: Motion = { type: "push-slow", ratePctPerSec: 2.5 };
 
 /** One still in a video: when it shows, which image (relative to the post folder), how it moves. */
-export const RenderBeat = Schema.Struct({
+export const ImageBeat = Schema.Struct({
 	start: Schema.Finite,
 	end: Schema.Finite,
 	image: Schema.String,
 	motion: Motion,
 });
-export type RenderBeat = typeof RenderBeat.Type;
+export type ImageBeat = typeof ImageBeat.Type;
 
 /** Upper bound on any zoom over one beat: more and stills look fake or soft. */
 export const MAX_ZOOM = 0.15;
@@ -267,3 +267,50 @@ export const hookDuration = (title: string): number => {
 		maximum: HOOK_LAYOUT.maxSec,
 	});
 };
+
+// --- Clips -----------------------------------------------------------------------------------
+
+/** What a clip beat does with the clip's own sound: leave it out, or play it under the audio. */
+export const ClipSound = Schema.Literals(["mute", "under"]);
+export type ClipSound = typeof ClipSound.Type;
+
+const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+
+/**
+ * Where a clip's 1080×1920 crop sits, like a motion's view: 0 at the left or top edge, 0.5
+ * centred, 1 at the right or bottom.
+ */
+export const Focus = Schema.Struct({ x: unit, y: unit });
+export type Focus = typeof Focus.Type;
+
+export const CENTRE: Focus = { x: 0.5, y: 0.5 };
+
+export const CLIP = {
+	/** A working copy keeps at most this much after its start: far longer than any beat. */
+	maxSec: 60,
+	/** A clip's own sound under the post's audio, in dB: there, but never over the voice. */
+	underDb: -14,
+} as const;
+
+/**
+ * One clip in a video: when it shows, its working copy (relative to the post folder, starting at
+ * the clip's start), where it's cropped, and its sound. No motion: footage already moves. `hold`
+ * keeps the last frame still for the rest of the beat.
+ */
+export const ClipBeat = Schema.Struct({
+	start: Schema.Finite,
+	end: Schema.Finite,
+	clip: Schema.Struct({
+		file: Schema.String,
+		focus: Focus,
+		sound: ClipSound,
+		hold: Schema.Boolean,
+	}),
+});
+export type ClipBeat = typeof ClipBeat.Type;
+
+/** What a beat of a video shows: a moving image or a clip. */
+export const RenderBeat = Schema.Union([ImageBeat, ClipBeat]);
+export type RenderBeat = typeof RenderBeat.Type;
+
+export const isClipBeat = (beat: RenderBeat): beat is ClipBeat => "clip" in beat;

@@ -112,8 +112,8 @@ const placeFile = (ctx: Context, slug: string, file: string) => {
 
 /**
  * Creates a post with these fields whose every output counts as up to date: each records what it
- * was made from, as the commands that make them would, and each image's and the draft's file is
- * there. A review in `fields` keeps counting: the draft's hash stays.
+ * was made from, as the commands that make them would, and each image's, clip's and the draft's
+ * file is there. A review in `fields` keeps counting: the draft's hash stays.
  */
 export const seedUpToDate = async (
 	ctx: Context,
@@ -152,6 +152,7 @@ export const seedUpToDate = async (
 
 			for (const beat of planned.beats?.items ?? []) {
 				if (beat.image !== undefined) placeFile(ctx, slug, beat.image.file);
+				if (beat.clip !== undefined) placeFile(ctx, slug, beat.clip.file);
 			}
 
 			const draft = planned.draft;

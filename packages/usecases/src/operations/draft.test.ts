@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { postDir, updatePost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
@@ -258,5 +259,104 @@ describe("draft render", () => {
 		// THEN it renders with the new font, for the user to review
 		expect(result.skipped).toBe(false);
 		expect(renderer.renders).toHaveLength(1);
+	});
+	describe("with clips", () => {
+		/** A post with no draft whose beats show only clips: no images or prompts at all. */
+		const footageOnly = async (ctx: Context) => {
+			const { draft: _, ...noDraft } = withDraft();
+			const items = (noDraft.beats?.items ?? []).map(
+				({ image: _image, prompt: _prompt, ...b }): Beat => ({
+					...b,
+					clip: beatClip({
+						file: `clips/beat-${b.index}.mp4`,
+						sound: b.index === 1 ? "under" : "mute",
+					}),
+				}),
+			);
+			await seedUpToDate(ctx, SLUG, { ...noDraft, beats: { inputHash: "b", items } });
+			const renderer = fakeRenderer();
+			return { renderer, ports: fakePorts({ renderer }) };
+		};
+
+		it("should render a post of clips alone, each cropped as set and without motion", async () => {
+			// GIVEN two beats with clips and no images, the second with its sound under
+			const ctx = testContext();
+			const { renderer, ports } = await footageOnly(ctx);
+
+			// WHEN the draft is rendered
+			await run(render(ctx), ports);
+
+			// THEN each beat shows its clip, its sound as set
+			expect(renderer.renders[0]?.beats).toEqual([
+				{
+					start: 0,
+					end: 2,
+					clip: { file: "clips/beat-0.mp4", focus: { x: 0.5, y: 0.5 }, sound: "mute", hold: false },
+				},
+				{
+					start: 2,
+					end: 4,
+					clip: {
+						file: "clips/beat-1.mp4",
+						focus: { x: 0.5, y: 0.5 },
+						sound: "under",
+						hold: false,
+					},
+				},
+			]);
+		});
+
+		it("should show a clip in place of the beat's image, and its own sound only if it's the user's", async () => {
+			// GIVEN beat 1 with an image and someone else's clip set to play its sound
+			const ctx = testContext();
+			const { renderer, ports } = await ready(ctx);
+			mkdirSync(join(postDir(ctx, SLUG), "clips"), { recursive: true });
+			writeFileSync(join(postDir(ctx, SLUG), beatClip().file), "footage");
+			await changeBeat(ctx, 1, (b) => ({
+				...b,
+				clip: beatClip({ sound: "under", origin: "others" }),
+			}));
+
+			// WHEN the draft is rendered
+			await run(render(ctx), ports);
+
+			// THEN beat 0 shows its image, beat 1 its clip, muted
+			const [first, second] = renderer.renders[0]?.beats ?? [];
+			expect(first).toHaveProperty("image");
+			expect(second).toMatchObject({ clip: { sound: "mute" } });
+		});
+
+		it("should refuse a clip whose working copy is gone, naming clip import", async () => {
+			// GIVEN a post of clips whose beat 0 copy was deleted
+			const ctx = testContext();
+			const { renderer, ports } = await footageOnly(ctx);
+			rmSync(join(postDir(ctx, SLUG), "clips", "beat-0.mp4"));
+
+			// WHEN the draft is rendered
+			const error = await runFailure(render(ctx), ports);
+
+			// THEN nothing is rendered, and the fix imports it again
+			expect(error.code).toBe("not-found");
+			expect(error.fix).toContain(`clip import --post ${SLUG} --beat 0`);
+			expect(renderer.renders).toHaveLength(0);
+		});
+
+		it("should refuse a beat that grew past its clip, naming the fixes", async () => {
+			// GIVEN beat 1's 90-frame clip, and beat 1 cut again to last 4 s
+			const ctx = testContext();
+			const { renderer, ports } = await footageOnly(ctx);
+			await changeBeat(ctx, 1, (b) => ({ ...b, end: 6 }));
+
+			// WHEN the draft is rendered
+			const error = await runFailure(render(ctx), ports);
+
+			// THEN it exits 1 (conflict), naming an earlier start, --hold and a shorter beat
+			expect(error.code).toBe("conflict");
+			expect(error.message).toContain("beat 1 is now longer than its clip");
+			expect(error.fix).toContain("--from");
+			expect(error.fix).toContain("--hold");
+			expect(error.fix).toContain("beat plan");
+			expect(renderer.renders).toHaveLength(0);
+		});
 	});
 });

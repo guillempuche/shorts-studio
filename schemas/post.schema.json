@@ -270,6 +270,76 @@
                   "ledgerId"
                 ],
                 "additionalProperties": true
+              },
+              "clip": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "sourceHash": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "hasSound": {
+                    "type": "boolean"
+                  },
+                  "focus": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": ["x", "y"],
+                    "additionalProperties": true
+                  },
+                  "sound": {
+                    "type": "string",
+                    "enum": ["mute", "under"]
+                  },
+                  "hold": {
+                    "type": "boolean"
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": ["mine", "others", "ai"]
+                  }
+                },
+                "required": [
+                  "file",
+                  "hash",
+                  "sourceHash",
+                  "source",
+                  "from",
+                  "frames",
+                  "hasSound",
+                  "focus",
+                  "sound",
+                  "origin"
+                ],
+                "additionalProperties": true
               }
             },
             "required": ["index", "start", "end", "text"],

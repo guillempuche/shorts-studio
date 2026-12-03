@@ -1,11 +1,9 @@
-/**
- * The operation registry. Each operation is declared once and offered twice: as a CLI command
- * (`post create --post x`) and as an MCP tool (`post_create { post: "x" }`).
- *
- * Declare a parameter with `p.*`. That gives both its Effect Schema (for the MCP tool's input
- * and the `schema` command's output) and its CLI flag, so the CLI and MCP can't drift apart.
- * Every input is a flag, never a positional argument, so people and agents use the same shape.
- */
+// The operation registry. Each operation is declared once and offered twice: as a CLI command
+// (`post create --post x`) and as an MCP tool (`post_create { post: "x" }`).
+//
+// Declare a parameter with `p.*`. That gives both its Effect Schema (for the MCP tool's input
+// and the `schema` command's output) and its CLI flag, so the CLI and MCP can't drift apart.
+// Every input is a flag, never a positional argument, so people and agents use the same shape.
 
 import type { ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Option, Schema } from "effect";
@@ -52,6 +50,10 @@ export const p = {
 	int: (description: string): Param<number> => ({
 		field: Schema.Int.annotate({ description }),
 		flag: (name) => described(Flag.Int(name), description),
+	}),
+	number: (description: string): Param<number> => ({
+		field: Schema.Finite.annotate({ description }),
+		flag: (name) => described(Flag.Finite(name), description),
 	}),
 	boolean: (description: string): Param<boolean> => ({
 		field: booleanField(description),

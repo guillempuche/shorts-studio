@@ -2,6 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isClipBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect } from "effect";
@@ -18,9 +19,10 @@ export type FakeRenderer = Renderer["Service"] & {
 };
 
 /**
- * A renderer whose video is a small JSON file of the job's beats, each with its image's content,
- * as a real render shows it: a new image makes a new video. With `text: "takumi"`, a job with
- * captions fails as a machine without Takumi does, unless `takumiLoads`.
+ * A renderer whose video is a small JSON file of the job's beats, each with its image's or clip's
+ * content, as a real render shows it: a new image or clip makes a new video. With
+ * `text: "takumi"`, a job with captions fails as a machine without Takumi does, unless
+ * `takumiLoads`.
  */
 export const fakeRenderer = (
 	options: {
@@ -90,7 +92,12 @@ export const fakeRenderer = (
 				existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
 			writeFileSync(
 				file,
-				JSON.stringify(job.beats.map((beat) => ({ ...beat, shown: shown(beat.image) }))),
+				JSON.stringify(
+					job.beats.map((beat) => ({
+						...beat,
+						shown: shown(isClipBeat(beat) ? beat.clip.file : beat.image),
+					})),
+				),
 			);
 		});
 	return renderer;

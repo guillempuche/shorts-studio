@@ -10,3 +10,4 @@
 - [ ] 2.2 Test: a fixture rendered both ways gives the same frames (`framemd5`) and frame counts; a post mixing JPEG, PNG and WebP of other sizes renders
 - [ ] 2.3 The `render.slots` default from 1.1, capped by CPU cores
 - [ ] 2.4 The verify skill: the `render` flow measures peak memory before and after
+- [ ] 2.5 Clip beats (video-beats) keep their own inputs and `concat` pieces next to the joined image frames; measure a draft with 10 clip beats in the new graph

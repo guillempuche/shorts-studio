@@ -12,6 +12,7 @@ import type { KeySpec } from "../context.ts";
 import {
 	AttemptHistory,
 	type Check,
+	ClipTools,
 	Downloader,
 	type DownloadResult,
 	ImageMaker,
@@ -21,6 +22,7 @@ import {
 	Renderer,
 	Transcriber,
 } from "../ports.ts";
+import { fakeClipTools } from "./clip-tools.ts";
 import { sharedHistory } from "./history.ts";
 import { fakeRenderer } from "./renderer.ts";
 
@@ -316,6 +318,7 @@ export const fakePorts = (
 		readonly transcriber?: Transcriber["Service"];
 		readonly imageMaker?: ImageMaker["Service"];
 		readonly mediaTools?: MediaTools["Service"];
+		readonly clipTools?: ClipTools["Service"];
 		readonly renderer?: Renderer["Service"];
 		readonly downloader?: Downloader["Service"];
 		readonly history?: AttemptHistory["Service"];
@@ -325,6 +328,7 @@ export const fakePorts = (
 		Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
 		Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
 		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
+		Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
 		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
 		Layer.succeed(AttemptHistory, services.history ?? sharedHistory),

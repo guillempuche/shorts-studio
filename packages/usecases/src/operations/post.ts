@@ -3,6 +3,7 @@
 
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
+import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import {
@@ -14,6 +15,7 @@ import {
 	stageOf,
 } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { daysNow, isDay } from "../days.ts";
 import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
@@ -87,22 +89,31 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 		if (beats === undefined) return [agentStep("beat_plan", thisPost)];
 		if (fresh.beats === "stale") {
 			const withPrompts = beats.items.filter((b) => b.prompt !== undefined).length;
+			const withClips = beats.items.filter((b) => b.clip !== undefined).length;
 			const from = audio.kind === "music" ? "earlier audio" : "an earlier transcript";
 			const moments = beats.items.some((b) => b.moment !== undefined)
 				? "; mark the story moments again after it"
 				: "";
+			// Clips that still start on a beat stay; beat plan refuses to drop the others without
+			// --force, naming them, so only prompts ask for it here.
+			const clips =
+				withClips > 0
+					? "; clips stay only on beats that start where they did, and beat plan names any it would drop"
+					: "";
 			return [
 				agentStep("beat_plan", withPrompts > 0 ? { ...thisPost, force: true } : thisPost, {
 					note:
 						withPrompts > 0
-							? `the beats were cut from ${from}; planning again drops their ${prompts(withPrompts)}${moments}`
-							: `the beats were cut from ${from}${moments}`,
+							? `the beats were cut from ${from}; planning again drops their ${prompts(withPrompts)}${clips}${moments}`
+							: `the beats were cut from ${from}${clips}${moments}`,
 				}),
 			];
 		}
-		// An imported image needs no prompt: image generate leaves it alone.
+		// An imported image or a clip needs no prompt: image generate leaves the beat alone.
 		const withoutPrompt = beats.items
-			.filter((b) => b.prompt === undefined && b.image?.source !== "imported")
+			.filter(
+				(b) => b.prompt === undefined && b.image?.source !== "imported" && b.clip === undefined,
+			)
 			.map((b) => b.index);
 		if (withoutPrompt.length > 0) {
 			const setPrompts = (or: boolean) =>
@@ -114,9 +125,10 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 						or,
 					},
 				);
-			// A re-cut by moment drops prompts, so it's offered only before any are written.
+			// A re-cut by moment drops prompts and may drop clips, so it's offered only before any
+			// of either are there.
 			const reCut =
-				beats.items.every((b) => b.prompt === undefined) &&
+				beats.items.every((b) => b.prompt === undefined && b.clip === undefined) &&
 				beats.items.some((b) => b.moment !== undefined) &&
 				!fresh.recut;
 			return reCut
@@ -147,6 +159,11 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 		return [
 			agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
 		];
+	}
+	if (fresh.clips.length > 0) {
+		return clipProblems(post.slug, beats?.items ?? [], fresh.clips).map(({ what, fix }) =>
+			agentNote(`${what}: ${fix}`),
+		);
 	}
 	const toMake = fresh.images.filter((image) => !(image.imported && image.why === "file-gone"));
 	const toImport = fresh.images.filter((image) => image.imported && image.why === "file-gone");
@@ -518,6 +535,8 @@ export const postShow = defineOperation({
 		dir: Schema.String,
 		/** How many attempts its history holds; `post history` lists them. */
 		attempts: Schema.Int,
+		/** Beats whose clip is someone else's video: publishing it is the user's responsibility. */
+		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -526,11 +545,13 @@ export const postShow = defineOperation({
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_show")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);
+		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
 			dir: postDir(ctx, post.slug),
 			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
+			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(yield* nextOf(ctx, post)),
 			manifest: post,
 		};
@@ -547,8 +568,13 @@ export const postShow = defineOperation({
 			post.transcript
 				? `  transcript: ${post.transcript.language}, ${post.transcript.provider}`
 				: "  transcript: none",
-			`  beats: ${beats.length}, prompts ${beats.filter((b) => b.prompt).length}, images ${beats.filter((b) => b.image).length}`,
+			`  beats: ${beats.length}, prompts ${beats.filter((b) => b.prompt).length}, images ${beats.filter((b) => b.image).length}, clips ${beats.filter((b) => b.clip).length}`,
 			...(o.attempts === 0 ? [] : [`  attempts: ${o.attempts} (post history --post ${o.slug})`]),
+			...(o.clipsFromOthers === undefined
+				? []
+				: [
+						`  someone else's video on ${o.clipsFromOthers.length === 1 ? "beat" : "beats"} ${o.clipsFromOthers.join(", ")}: publishing it is the user's responsibility`,
+					]),
 			post.script
 				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`
 				: "  script: none",

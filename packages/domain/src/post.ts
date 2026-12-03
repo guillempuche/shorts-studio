@@ -6,13 +6,15 @@
 // file, never stored: see `stageOf`.
 
 import { Schema, Struct } from "effect";
+import { BeatClip } from "./clip.ts";
 import { Moment, MotionType } from "./direction.ts";
+import { Origin } from "./origin.ts";
 
 export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =
 	"https://raw.githubusercontent.com/guillempuche/shorts-studio/main/schemas/post.schema.json";
 
-export const Origin = Schema.Literals(["mine", "others", "ai"]);
+export { Origin };
 export const Decision = Schema.Literals(["approve", "fix", "reject"]);
 export const Platform = Schema.Literals(["instagram", "tiktok", "youtube", "other"]);
 export const Kind = Schema.Literals(["speech", "music"]);
@@ -91,6 +93,8 @@ export const Beat = Schema.Struct({
 	seed: Schema.optionalKey(Schema.Int),
 	image: Schema.optionalKey(BeatImage),
 	pending: Schema.optionalKey(Pending),
+	/** Video shown in place of the image: no image or prompt needed, and no motion. */
+	clip: Schema.optionalKey(BeatClip),
 });
 export type Beat = typeof Beat.Type;
 

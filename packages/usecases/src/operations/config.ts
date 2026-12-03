@@ -1,7 +1,5 @@
-/**
- * `config show` and `config check` (alias `doctor`): where everything lives, which keys are set,
- * and whether the tools work. Run one before deciding something is broken.
- */
+// `config show` and `config check` (alias `doctor`): where everything lives, which keys are set,
+// and whether the tools work. Run one before deciding something is broken.
 
 import { accessSync, constants, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -21,6 +19,7 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation } from "../operation.ts";
 import {
 	type Check,
+	ClipTools,
 	Downloader,
 	ImageMaker,
 	MediaTools,
@@ -187,6 +186,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const offers = yield* jobOffers;
 	const providers: ReadonlyArray<ProviderInfo> = [
 		yield* MediaTools,
+		yield* ClipTools,
 		yield* Renderer,
 		yield* Downloader,
 		...offers.map(({ offer }) => offer),

@@ -5,6 +5,7 @@ import { DateTime, Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type Freshness, UP_TO_DATE } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
 import { approvedAsIs, type PostFields, seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
@@ -638,6 +639,62 @@ describe("nextStepsOf, following what's out of date", () => {
 		expect(steps[0]?.tool).toBeUndefined();
 	});
 
+	it("should go from the approved script straight to the draft when every beat has a clip", () => {
+		// GIVEN an approved post whose beats have clips and no prompts or images
+		const beats = beatsWith();
+		const post = postOf(
+			approvedAsIs({
+				script,
+				audio,
+				transcript,
+				beats: { ...beats, items: beats.items.map((b) => ({ ...b, clip: beatClip() })) },
+			}),
+		);
+
+		// WHEN its steps are worked out
+		// THEN no prompt or image is asked for: the next step renders the draft
+		expect(nextStepsOf(post, UP_TO_DATE).map((step) => step.tool)).toEqual(["draft_render"]);
+	});
+
+	it("should name clip import for a clip that can't be shown, before anything else", () => {
+		// GIVEN an approved post whose beat 1 clip's copy is gone
+		const beats = beatsWith({ prompt: true });
+		const post = postOf(
+			approvedAsIs({
+				script,
+				audio,
+				transcript,
+				beats: { ...beats, items: beats.items.map((b) => ({ ...b, clip: beatClip() })) },
+			}),
+		);
+
+		// WHEN its steps are worked out
+		const steps = nextStepsOf(post, { ...UP_TO_DATE, clips: [{ beat: 1, why: "file-gone" }] });
+
+		// THEN the step is a note naming clip import for beat 1, and the draft waits
+		expect(steps).toHaveLength(1);
+		expect(steps[0]?.note).toContain(`clip import --post ${SLUG} --beat 1`);
+		expect(steps[0]?.tool).toBeUndefined();
+	});
+
+	it("should say a re-plan may drop clips, and not offer the re-cut by moment over them", () => {
+		// GIVEN beats with moments and clips, cut from an earlier transcript, then the same up to date
+		const beats = beatsWith({ moment: true });
+		const withClips = { ...beats, items: beats.items.map((b) => ({ ...b, clip: beatClip() })) };
+		const post = postOf({ script, audio, transcript, beats: withClips });
+
+		// WHEN their steps are worked out
+		const [stale] = nextStepsOf(post, { ...UP_TO_DATE, beats: "stale" });
+		const current = nextStepsOf(post, UP_TO_DATE);
+
+		// THEN planning again says clips stay only where beats still start, without forcing it
+		expect(stale).toMatchObject({ tool: "beat_plan", args: { post: SLUG } });
+		expect(stale?.args).not.toHaveProperty("force");
+		expect(stale?.note).toContain("beat plan names any it would drop");
+		// AND no re-cut by moment is offered over them
+		expect(current.some((step) => step.tool === "beat_plan")).toBe(false);
+	});
+
 	it("should render a draft out of date before its review, then leave the review to the user", () => {
 		// GIVEN a draft whose beats changed before the user reviewed it
 		const post = postOf(withDraft());
@@ -806,6 +863,23 @@ describe("nextStepsOf, following what's out of date", () => {
 		// THEN the text shows the decision, and beat 1's note
 		expect(text).toContain("review: fix");
 		expect(text).toContain("beat 1: too dark");
+	});
+
+	it("should name beats whose clip is someone else's video in post show", async () => {
+		// GIVEN beat 1's clip came from someone else's reel
+		const ctx = testContext();
+		const fields = withDraft();
+		const items = (fields.beats?.items ?? []).map((b) =>
+			b.index === 1 ? { ...b, clip: beatClip({ origin: "others" }) } : b,
+		);
+		await seedUpToDate(ctx, SLUG, { ...fields, beats: { inputHash: "b", items } });
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN the result and the text name beat 1 as someone else's video
+		expect(shown.clipsFromOthers).toEqual([1]);
+		expect(postShow.render?.(shown)).toContain("someone else's video on beat 1");
 	});
 
 	it("should keep images up to date after config.json names another image model", async () => {
