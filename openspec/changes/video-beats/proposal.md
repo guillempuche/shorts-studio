@@ -12,9 +12,9 @@ Every beat is one picture today, which ffmpeg zooms or pans. Posts will start us
   - `--from <seconds>`: where in the clip to start;
   - `--focus x,y`: where to centre the crop;
   - `--sound mute|under`: what happens to the clip's own sound;
-  - `--origin mine|others|ai`: where the video came from.
+  - `--origin mine|others|ai`: where the video came from (required, as for `source import`).
 
-  A beat with a clip needs no image and no prompt. `draft render`, `capcut export` and `post show`'s next step stop asking for them, and `image generate` skips clip beats unless one is named with `--beat`, so nothing is paid for that the draft won't show. If the beat also has an image, it's kept, but the draft shows the clip. Wherever a still of a clip beat is needed (a preview, a sheet, a cover, a carousel slide), it's the clip's frame at that moment, or at the beat's middle.
+  A beat with a clip needs no image and no prompt. `draft render`, `capcut export` and `post show`'s next step stop asking for them, and `image generate` skips clip beats unless one is named with `--beat`, so nothing is paid for that the draft won't show. If the beat also has an image, it's kept, but the draft shows the clip. `clip remove --post <slug> --beat N` takes the clip off, and the beat shows its image again. Wherever a still of a clip beat is needed (a preview, a sheet, a cover, a carousel slide), it's the clip's frame at that moment, or at the beat's middle; nothing takes stills yet, so agent-previews, carousel and daily-loop build that.
 - **Converted once, on import.** Phone video comes in many forms, so each clip is converted into a working copy in `clips/` once:
   - turned upright (ffmpeg does this by default);
   - 30 fps at a steady rate, even if the phone's rate varied;
@@ -24,7 +24,7 @@ Every beat is one picture today, which ffmpeg zooms or pans. Posts will start us
 
   HDR footage, which most iPhones record, needs ffmpeg's `zscale` filter. Nix's `ffmpeg-full` has it, but Homebrew's default ffmpeg doesn't. Without it, importing an HDR clip fails with `missing-tool` and says how to get it, and `doctor` warns ahead of time. HDR that `zscale` can't convert is refused with the same kind of message; Dolby Vision without an HLG base layer is a guess to test. A file with no video stream is refused.
 - **A clip covers its whole beat**, from `--from`. If it's too short, `clip import` refuses and names the fixes: start earlier, shorten the beat, or `--hold`, which keeps the last frame still for the rest of the beat. `draft render` checks again, because beats can change length later.
-- **Cutting the beats again keeps what it can.** `beat plan --by-moment` rebuilds the beats. A clip stays on the new beat that starts on the same frame as its old beat. The others are dropped, and the command names them. Their working copies stay in `clips/`, so `clip import` can put them back.
+- **Cutting the beats again keeps what it can.** `beat plan`, by moment or from scratch, rebuilds the beats. A clip stays on the new beat that starts on the same frame as its old beat. Dropping the others needs `--force`, as dropping prompts does, and the command names them. Their working copies stay in `clips/`, so `clip import` can put them back.
 - **No motion on clips.** Footage already moves, so a clip beat is only cropped, with no zoom or pan. `beat set --motion` on a clip beat is refused. Zooming into a clip (a quick punch-in on a twist) can come later.
 - **The clip's own sound is muted by default.** With `--sound under`, it plays quietly under the voice, at a fixed level set in the domain. Sound from a clip with origin `others` is never used, like audio from someone else's reel today, and `capcut export --mute` leaves out every clip's sound too.
 - **The draft and the CapCut export use clips.** ffmpeg takes each clip beat's working copy from `--from`, crops it at the focus, and keeps exactly the beat's frames, by the same frame rule as pictures. The CapCut export writes clip beats as their own clips, frame for frame.

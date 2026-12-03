@@ -195,7 +195,7 @@ const realRunOf = (slug: string, input: Asked, pays: boolean) =>
 export const imageGenerate = defineOperation({
 	name: "image_generate",
 	description:
-		"Generate one image per beat from each beat's prompt, with the image provider in config.json (needs the approved script). Skips beats whose image is up to date and resumes interrupted requests. With try, makes one image per model beside each beat's current one, for the user to compare and pick. Every image is kept in the post's history. Spends money: try dryRun first.",
+		"Generate one image per beat from each beat's prompt, with the image provider in config.json (needs the approved script). Skips beats whose image is up to date, and beats with a clip unless named in beat; resumes interrupted requests. With try, makes one image per model beside each beat's current one, for the user to compare and pick. Every image is kept in the post's history. Spends money: try dryRun first.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -247,7 +247,11 @@ export const imageGenerate = defineOperation({
 							input.post,
 							items.map((b) => b.index),
 						);
-			const chosen = items.filter((b) => only === undefined || only.includes(b.index));
+			// A beat with a clip shows the clip, so its image is made, or a saved request for it
+			// fetched, only when it's named: anything else could pay for a picture nobody sees.
+			const chosen = items.filter((b) =>
+				only === undefined ? b.clip === undefined : only.includes(b.index),
+			);
 			if (input.try) {
 				yield* checkTryable(ctx, chosen, input.post);
 			} else if (input.reroll) {

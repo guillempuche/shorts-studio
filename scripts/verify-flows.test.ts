@@ -41,6 +41,22 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["cli", "mcp", "attempts"]);
 	});
 
+	it("should need the clips flow for a change to how clips are imported or converted", () => {
+		// GIVEN a change to the clip slot, clip import and the ffmpeg that converts clips
+		const paths = [
+			"packages/domain/src/clip.ts",
+			"packages/usecases/src/operations/clip.ts",
+			"packages/providers/src/ffmpeg-clip.ts",
+		];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN the clips flow is walked, with the surfaces and the renders around it
+		expect(flows).toContain("clips");
+		expect(flows).toContain("render");
+	});
+
 	it("should need the concurrency flow only for the locks and slots themselves", () => {
 		// GIVEN a change to the slots, and another to an operation that only uses them
 		// WHEN the flows are picked

@@ -501,7 +501,7 @@ export const checkReady = (ctx: Context, post: Post, slug: string) => {
 	}
 	const beats = post.beats?.items ?? [];
 	const withoutPrompt = beats
-		.filter((b) => b.prompt === undefined && b.image?.source !== "imported")
+		.filter((b) => b.prompt === undefined && b.image?.source !== "imported" && b.clip === undefined)
 		.map((b) => b.index);
 	if (beats.length === 0 || withoutPrompt.length > 0) {
 		return Effect.flatMap(nextOf(ctx, post), ({ next, nextSteps }) =>

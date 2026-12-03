@@ -49,6 +49,15 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "node scripts/build-binary.ts bun-<this machine's platform> $SANDBOX/shorts-studio, then node scripts/smoke-binary.ts on it: every check passes, the Takumi one among them.",
 	},
 	{
+		id: "clips",
+		paths: [
+			"packages/domain/src/clip.ts",
+			"packages/usecases/src/operations/clip.ts",
+			"packages/providers/src/ffmpeg-clip.ts",
+		],
+		walk: "sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool.",
+	},
+	{
 		id: "schema",
 		paths: ["schemas/"],
 		walk: "pnpm schemas leaves nothing uncommitted; schema show prints the new field.",

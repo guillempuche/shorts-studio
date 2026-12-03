@@ -86,6 +86,51 @@ export class MediaTools extends Context.Service<
 	}
 >()("shorts-studio/MediaTools") {}
 
+/**
+ * How a clip stores its colours: SDR as it is, HDR (HLG or PQ) that's converted to SDR, or
+ * colours that can't be converted safely, and why.
+ */
+export type ClipColours =
+	| { readonly kind: "sdr" }
+	| { readonly kind: "hdr"; readonly transfer: "hlg" | "pq" }
+	| { readonly kind: "unknown"; readonly why: string };
+
+/** What a clip's video is, as it's shown: upright, so a phone's portrait clip is portrait. */
+export interface ClipProbe {
+	readonly width: number;
+	readonly height: number;
+	/** The video's own length, which can be shorter than the file's. */
+	readonly durationSec: number;
+	readonly hasSound: boolean;
+	readonly colours: ClipColours;
+}
+
+/** A clip to convert into its working copy. Takes absolute paths. */
+export interface ClipConversion {
+	readonly input: string;
+	/** Where the working copy starts, in seconds: it keeps at most `CLIP.maxSec` from there. */
+	readonly from: number;
+	readonly output: string;
+}
+
+export class ClipTools extends Context.Service<
+	ClipTools,
+	ProviderInfo & {
+		/** Goes in working copies' names, so a new way of converting never reuses an old copy. */
+		readonly convertVersion: number;
+		/** What `file`'s video is, or undefined when it has none (audio, a still image, cover art). */
+		probe(file: string): Effect.Effect<ClipProbe | undefined, ShortsError>;
+		/**
+		 * Converts a clip into its working copy: upright, 30 fps at a steady rate, SDR, scaled so a
+		 * 1080×1920 crop fits whole (`workingSize`). Returns how many frames it has. Fails with
+		 * `missing-tool` when its HDR colours can't be converted here.
+		 */
+		convert(job: ClipConversion): Effect.Effect<{ readonly frames: number }, ShortsError>;
+		/** How many frames a working copy has. */
+		frames(file: string): Effect.Effect<number, ShortsError>;
+	}
+>()("shorts-studio/ClipTools") {}
+
 /** The text a draft shows: captions, how they look, and the hook title. */
 export interface DraftText {
 	readonly groups: ReadonlyArray<CaptionGroup>;
@@ -181,4 +226,11 @@ export class AttemptHistory extends Context.Service<
 >()("shorts-studio/AttemptHistory") {}
 
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
-export type Ports = Transcriber | ImageMaker | MediaTools | Renderer | Downloader | AttemptHistory;
+export type Ports =
+	| Transcriber
+	| ImageMaker
+	| MediaTools
+	| ClipTools
+	| Renderer
+	| Downloader
+	| AttemptHistory;

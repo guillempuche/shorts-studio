@@ -14,6 +14,7 @@ import type { Context } from "../context.ts";
 import { daysNow } from "../days.ts";
 import { readLedger, spent } from "../ledger.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import {
 	type FakeImageMaker,
@@ -1040,6 +1041,45 @@ describe("image generate", () => {
 		// THEN it is refused, and no seed changed
 		expect(error.code).toBe("failed");
 		expect((await postOf(ctx)).beats?.items.map((b) => b.seed)).toEqual(before);
+	});
+});
+
+describe("image generate, with clips", () => {
+	it("should pay for no image on a beat with a clip, unless the beat is named", async () => {
+		// GIVEN beat 1 with a clip and a prompt, and beat 0 with only a prompt
+		const ctx = testContext();
+		const fields = readyForImages();
+		const items = (fields.beats?.items ?? []).map((b) =>
+			b.index === 1 ? { ...b, clip: beatClip() } : b,
+		);
+		await seedPost(ctx, SLUG, { ...fields, beats: { inputHash: "b", items } });
+		const maker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker: maker });
+
+		// WHEN images are generated for the post, then for beat 1 by name
+		const all = await run(generate(ctx), ports);
+		await run(generate(ctx, { beat: "1" }), ports);
+
+		// THEN the first run plans and pays for beat 0 only; naming beat 1 pays for it
+		expect(all.planned.map((step) => step.beat)).toEqual([0]);
+		expect(maker.submits.map((s) => s.prompt)).toEqual(["a red door", "a blue sky"]);
+	});
+
+	it("should need no prompt on a beat with a clip", async () => {
+		// GIVEN beat 1 with a clip and no prompt
+		const ctx = testContext();
+		const fields = readyForImages();
+		const items = (fields.beats?.items ?? []).map(({ prompt, ...b }) =>
+			b.index === 1 ? { ...b, clip: beatClip() } : { ...b, prompt: prompt ?? "" },
+		);
+		await seedPost(ctx, SLUG, approvedAsIs({ ...fields, beats: { inputHash: "b", items } }));
+		const maker = fakeImageMaker();
+
+		// WHEN images are generated
+		await run(generate(ctx), fakePorts({ imageMaker: maker }));
+
+		// THEN beat 0's image is made, and beat 1 isn't asked for a prompt
+		expect(maker.submits.map((s) => s.prompt)).toEqual(["a red door"]);
 	});
 });
 

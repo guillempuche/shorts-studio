@@ -4,7 +4,7 @@ How to set up a machine to run shorts-studio, and how to connect Claude Code or 
 
 ## Install
 
-Pick one option from the [README's install table](../README.md#install). Nix is the easiest on macOS and Linux. It brings an FFmpeg built with libass, which captions need. Many FFmpeg builds lack libass, Homebrew's included. With the binary, install FFmpeg yourself and check that `ffmpeg -filters` lists `subtitles`.
+Pick one option from the [README's install table](../README.md#install). Nix is the easiest on macOS and Linux. It brings an FFmpeg built with libass, which captions need. Many FFmpeg builds lack libass, Homebrew's included. With the binary, install FFmpeg yourself and check that `ffmpeg -filters` lists `subtitles`, and `zscale` too if you'll import HDR video (most iPhone footage): Homebrew's default FFmpeg has neither. `doctor` checks both.
 
 ## From source
 

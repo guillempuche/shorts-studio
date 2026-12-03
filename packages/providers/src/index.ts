@@ -8,6 +8,7 @@ import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
+import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
 import { togetherLayer } from "./together.ts";
@@ -72,6 +73,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
 			imageMakerLayer(ctx.config.image?.provider ?? "fal"),
 			ffmpegLayer,
+			ffmpegClipLayer,
 			ffmpegRendererLayer,
 			ytDlpLayer,
 			historyFilesLayer,

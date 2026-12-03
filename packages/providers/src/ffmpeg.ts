@@ -35,7 +35,7 @@ import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
  * Runs ffmpeg or ffprobe to the end, in `cwd` when given. Only a tool that can't start fails
  * here, as `missing-tool`; a tool that ran but refused the job is for the caller to judge.
  */
-const runTool = (
+export const runTool = (
 	ctx: ProviderContext,
 	tool: "ffmpeg" | "ffprobe",
 	args: ReadonlyArray<string>,
@@ -54,7 +54,7 @@ const refusalOf = (stderr: string, code: number | null): string =>
  * Runs ffmpeg, in `cwd` when given (relative paths resolve there). A refusal is `failed`, with
  * the last lines of its stderr, where the reason is.
  */
-const runFfmpeg = Effect.fnUntraced(function* (
+export const runFfmpeg = Effect.fnUntraced(function* (
 	ctx: ProviderContext,
 	cwd: string | undefined,
 	args: ReadonlyArray<string>,

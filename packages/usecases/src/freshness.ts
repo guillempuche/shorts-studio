@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import { coversBeat } from "@shorts-studio/domain/clip";
 import {
 	CAPTION_LAYOUT,
 	CAPTION_LIMITS,
@@ -72,9 +73,9 @@ export const captionStyle = (ctx: Context) => ({
 });
 
 /**
- * The post's own inputs to its draft: audio, transcript, beats, images and hook, plus the video
- * renderer's version. Hashed as named fields, so a later input (a clip, a caption fix) that an
- * older post doesn't have leaves its hash as it was. What `capcut export` checks.
+ * The post's own inputs to its draft: audio, transcript, beats, images, clips and hook, plus the
+ * video renderer's version. Hashed as named fields, so a later input (a clip, a caption fix) that
+ * an older post doesn't have leaves its hash as it was. What `capcut export` checks.
  */
 export const draftInputHash = (post: Post, videoVersion: number): string =>
 	hashOf({
@@ -87,6 +88,15 @@ export const draftInputHash = (post: Post, videoVersion: number): string =>
 			image: b.image?.hash,
 			moment: b.moment,
 			motion: b.motion,
+			clip: b.clip && {
+				hash: b.clip.hash,
+				sourceHash: b.clip.sourceHash,
+				from: b.clip.from,
+				focus: b.clip.focus,
+				sound: b.clip.sound,
+				hold: b.clip.hold,
+				origin: b.clip.origin,
+			},
 		})),
 		hook: post.script?.hook,
 		videoVersion,
@@ -113,13 +123,17 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 		2,
 	);
 
-/** Whether the draft was rendered from the post's own inputs as they are now. */
+/**
+ * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
+ * the look split was rendered before clips existed, so a clip on any beat means it's out of date:
+ * its older hash can't see clips.
+ */
 export const ownInputsMatch = (ctx: Context, post: Post, videoVersion: number): boolean => {
 	const draft = post.draft;
 	if (draft === undefined) return false;
-	return draft.look === undefined
-		? draft.inputHash === legacyDraftInputHash(ctx, post)
-		: draft.inputHash === draftInputHash(post, videoVersion);
+	if (draft.look !== undefined) return draft.inputHash === draftInputHash(post, videoVersion);
+	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
+	return !hasClips && draft.inputHash === legacyDraftInputHash(ctx, post);
 };
 
 /**
@@ -167,18 +181,23 @@ export const draftLook = (ctx: Context) =>
 /** Why a beat's image needs work: none yet, made from another prompt or seed, in flight, or lost. */
 export type ImageWhy = "none" | "changed" | "pending" | "file-gone";
 
+/** Why a beat's clip can't be shown: its working copy is gone, or the beat outgrew it. */
+export type ClipWhy = "file-gone" | "too-short";
+
 export interface Freshness {
 	/** For speech only: music is always `none`, since nothing uses its transcript. */
 	readonly transcript: "none" | "current" | "other-audio";
 	readonly beats: "none" | "current" | "stale";
 	/** The beats are a re-cut of their current moments. */
 	readonly recut: boolean;
-	/** Only the beats whose image needs work. */
+	/** Only the beats whose image needs work; a beat with a clip shows the clip, so never these. */
 	readonly images: ReadonlyArray<{
 		readonly beat: number;
 		readonly imported: boolean;
 		readonly why: ImageWhy;
 	}>;
+	/** Only the beats whose clip can't be shown as it is. */
+	readonly clips: ReadonlyArray<{ readonly beat: number; readonly why: ClipWhy }>;
 	/**
 	 * What `draft render` would do: nothing while `current`; render again when `stale` (the
 	 * post's own inputs changed, or the file is gone) or `look` (only the look changed, which
@@ -195,6 +214,7 @@ export const UP_TO_DATE: Freshness = {
 	beats: "current",
 	recut: false,
 	images: [],
+	clips: [],
 	draft: "current",
 	exportMatches: true,
 };
@@ -249,16 +269,28 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 	return sameInputs ? undefined : "changed";
 };
 
+const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
+	const clip = beat.clip;
+	if (clip === undefined) return undefined;
+	if (!existsSync(join(postDir(ctx, post.slug), clip.file))) return "file-gone";
+	return coversBeat(clip, beat) ? undefined : "too-short";
+};
+
 /** Whether each of `post`'s outputs still matches the post's own inputs. */
 export const freshnessOf = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
 		const look = yield* draftLook(ctx);
-		const images = (post.beats?.items ?? []).flatMap((beat) => {
-			const why = imageWhy(ctx, post, beat);
+		const beats = post.beats?.items ?? [];
+		const images = beats.flatMap((beat) => {
+			const why = beat.clip === undefined ? imageWhy(ctx, post, beat) : undefined;
 			return why === undefined
 				? []
 				: [{ beat: beat.index, imported: beat.image?.source === "imported", why }];
+		});
+		const clips = beats.flatMap((beat) => {
+			const why = clipWhy(ctx, post, beat);
+			return why === undefined ? [] : [{ beat: beat.index, why }];
 		});
 		const draft = post.draft;
 		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion);
@@ -271,6 +303,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			transcript: transcriptOf(post),
 			...beatsOf(post),
 			images,
+			clips,
 			draft: draftFreshness(),
 			exportMatches,
 		};

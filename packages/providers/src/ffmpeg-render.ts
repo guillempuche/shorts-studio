@@ -1,10 +1,15 @@
-// The ffmpeg command for a draft: one still per beat moving the way its story moment calls for,
-// cut exactly on the beat boundaries, captions burned in, and the post's audio underneath.
-// 1080×1920 at 30 fps.
+// The ffmpeg command for a draft: per beat, a still moving the way its story moment calls for or
+// a clip cropped at its focus, cut exactly on the beat boundaries, captions burned in, and the
+// post's audio underneath, with any clip's own sound mixed under it. 1080×1920 at 30 fps.
 
 import {
+	CLIP,
+	type ClipBeat,
 	FRAME,
+	frameOf,
 	framesOf,
+	type ImageBeat,
+	isClipBeat,
 	type Motion,
 	motionCurve,
 	type RenderBeat,
@@ -86,9 +91,90 @@ const textFilter = (text: TextInput, layerIndex: number): string => {
 	);
 };
 
+/** How long an input is read: its beat's frames and a little more, so trim has them all. */
+const readFor = (beat: RenderBeat): string => (framesOf(beat) / FRAME.fps + 0.1).toFixed(3);
+
+/** An image loops at 30 fps for its beat. */
+const imageInput = (beat: ImageBeat): ReadonlyArray<string> => [
+	"-loop",
+	"1",
+	"-framerate",
+	String(FRAME.fps),
+	"-t",
+	readFor(beat),
+	"-i",
+	beat.image,
+];
+
+/** A clip's working copy starts at the clip's start. A held one is read to its end. */
+const clipInput = (beat: ClipBeat): ReadonlyArray<string> => [
+	...(beat.clip.hold ? [] : ["-t", readFor(beat)]),
+	"-i",
+	beat.clip.file,
+];
+
+/** The image upscaled, then moved for exactly its beat's frames, as `[v{i}]`. */
+const imagePicture = (beat: ImageBeat, i: number): string => {
+	const frames = framesOf(beat);
+	const { z, x, y } = motionExpressions(beat.motion, frames);
+	return (
+		`[${i}:v]scale=${UPSCALE.width}:${UPSCALE.height},` +
+		`zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${FRAME.width}x${FRAME.height}:fps=${FRAME.fps},` +
+		`trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1[v${i}]`
+	);
+};
+
 /**
- * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent. `text` says
- * what is drawn over them: nothing for CapCut clips and a draft with no text.
+ * The working copy (30 fps, at least 1080×1920) cut to exactly its beat's frames and cropped at
+ * its focus, as `[v{i}]`. A held clip repeats its last frame for as long as the beat needs.
+ */
+const clipPicture = (beat: ClipBeat, i: number): string => {
+	const { width, height } = FRAME;
+	const { focus, hold } = beat.clip;
+	return (
+		`[${i}:v]${hold ? "tpad=stop_mode=clone:stop=-1," : ""}` +
+		`trim=end_frame=${framesOf(beat)},setpts=PTS-STARTPTS,` +
+		`crop=${width}:${height}:(iw-${width})*${fixed(focus.x)}:(ih-${height})*${fixed(focus.y)},` +
+		"setsar=1" +
+		`[v${i}]`
+	);
+};
+
+/** A clip beat's own sound, cut to its beat, quieter, and moved to where the beat starts. */
+const clipSound = (beat: ClipBeat, i: number): string =>
+	`[${i}:a]atrim=end=${fixed(framesOf(beat) / FRAME.fps)},asetpts=PTS-STARTPTS,` +
+	`volume=${CLIP.underDb}dB,adelay=${Math.round((frameOf(beat.start) * 1000) / FRAME.fps)}:all=1[a${i}]`;
+
+/**
+ * The audio filters when some clip beat plays its own sound: under the post's audio, or under
+ * silence as long as the video. Mixed at full level, with a limiter so the sum never clips.
+ * Undefined when no clip plays its sound: the post's audio then goes out as it is.
+ */
+const soundMix = (
+	beats: ReadonlyArray<RenderBeat>,
+	audio: string | undefined,
+): ReadonlyArray<string> | undefined => {
+	const sounding = beats.flatMap((beat, i) =>
+		isClipBeat(beat) && beat.clip.sound === "under" ? [{ beat, i }] : [],
+	);
+	if (sounding.length === 0) return undefined;
+	const seconds = beats.reduce((sum, beat) => sum + framesOf(beat), 0) / FRAME.fps;
+	const base =
+		audio === undefined
+			? `anullsrc=r=48000:cl=stereo:d=${fixed(seconds)}[base]`
+			: `[${beats.length}:a]anull[base]`;
+	const mixed = sounding.map(({ i }) => `[a${i}]`).join("");
+	return [
+		base,
+		...sounding.map(({ beat, i }) => clipSound(beat, i)),
+		`[base]${mixed}amix=inputs=${sounding.length + 1}:duration=first:normalize=0,alimiter=limit=0.97[aout]`,
+	];
+};
+
+/**
+ * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent unless a clip
+ * plays its own sound. `text` says what is drawn over them: nothing for CapCut clips and a draft
+ * with no text.
  */
 export const renderArgs = (
 	beats: ReadonlyArray<RenderBeat>,
@@ -96,29 +182,23 @@ export const renderArgs = (
 	text: TextInput,
 	output: string,
 ): ReadonlyArray<string> => {
-	const inputs = beats.flatMap((beat) => [
-		"-loop",
-		"1",
-		"-framerate",
-		String(FRAME.fps),
-		"-t",
-		(framesOf(beat) / FRAME.fps + 0.1).toFixed(3),
-		"-i",
-		beat.image,
-	]);
-	const zoomed = beats.map((beat, i) => {
-		const frames = framesOf(beat);
-		const { z, x, y } = motionExpressions(beat.motion, frames);
-		return (
-			`[${i}:v]scale=${UPSCALE.width}:${UPSCALE.height},` +
-			`zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${FRAME.width}x${FRAME.height}:fps=${FRAME.fps},` +
-			`trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1[v${i}]`
-		);
-	});
+	const inputs = beats.flatMap((beat) => (isClipBeat(beat) ? clipInput(beat) : imageInput(beat)));
+	const pictures = beats.map((beat, i) =>
+		isClipBeat(beat) ? clipPicture(beat, i) : imagePicture(beat, i),
+	);
 	const concat = `${beats.map((_, i) => `[v${i}]`).join("")}concat=n=${beats.length}:v=1:a=0[vcat]`;
-	// Inputs are numbered in order: the beats, then the audio, then the text layer.
+	// Inputs are numbered in order: one per beat (an image or a clip), then the audio, then the
+	// text layer.
 	const audioIndex = beats.length;
 	const layerIndex = beats.length + (audio === undefined ? 0 : 1);
+	const mix = soundMix(beats, audio);
+	const audioOut =
+		mix !== undefined
+			? ["-map", "[aout]"]
+			: audio === undefined
+				? ["-an"]
+				: ["-map", `${audioIndex}:a`];
+	const encodesAudio = mix !== undefined || audio !== undefined;
 	return [
 		"-hide_banner",
 		"-loglevel",
@@ -128,10 +208,10 @@ export const renderArgs = (
 		...(audio === undefined ? [] : ["-i", audio]),
 		...(text.kind === "layer" ? layerInput(text.band.height) : []),
 		"-filter_complex",
-		[...zoomed, concat, textFilter(text, layerIndex)].join(";"),
+		[...pictures, concat, textFilter(text, layerIndex), ...(mix ?? [])].join(";"),
 		"-map",
 		"[vout]",
-		...(audio === undefined ? ["-an"] : ["-map", `${audioIndex}:a`]),
+		...audioOut,
 		"-c:v",
 		"libx264",
 		"-preset",
@@ -142,7 +222,7 @@ export const renderArgs = (
 		"yuv420p",
 		"-r",
 		String(FRAME.fps),
-		...(audio === undefined ? [] : ["-c:a", "aac", "-b:a", "192k", "-shortest"]),
+		...(encodesAudio ? ["-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
 		"-movflags",
 		"+faststart",
 		output,

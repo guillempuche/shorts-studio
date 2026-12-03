@@ -1,6 +1,6 @@
 // `draft render`: the draft video the user reviews, as a 1080×1920 MP4. Each beat shows its
-// image, which moves the way its story moment calls for. Captions timed to the words are burned
-// in, over the post's audio.
+// image, which moves the way its story moment calls for, or its clip. Captions timed to the words
+// are burned in, over the post's audio.
 //
 // It also writes `captions.srt` for CapCut desktop. It skips the work when the draft is up to
 // date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
@@ -9,16 +9,17 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { groupCaptions, toSrt } from "@shorts-studio/domain/captions";
-import { motionOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Post, Word } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
 import {
 	captionStyle,
 	draftInputHash,
 	draftLook,
+	type Freshness,
 	freshnessOf,
 	keepsReviewedDraft,
 	ownInputsMatch,
@@ -26,6 +27,7 @@ import {
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { type DraftText, MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { NextFields, nextOf, nextStep } from "./post.ts";
@@ -37,12 +39,30 @@ const beatsNamed = (beats: ReadonlyArray<number>): string =>
 	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
 
 /**
+ * Fails unless every clip can be shown: its working copy is there, and it covers its beat, which
+ * can have grown since the clip was imported.
+ */
+const checkClips = (post: Post, clips: Freshness["clips"]) => {
+	if (clips.length === 0) return Effect.void;
+	const problems = clipProblems(post.slug, post.beats?.items ?? [], clips);
+	const code = clips.some(({ why }) => why === "file-gone") ? "not-found" : "conflict";
+	return Effect.fail(
+		fail(
+			code,
+			`${post.slug} can't be rendered: ${problems.map(({ what }) => what).join("; ")}.`,
+			`To fix it: ${problems.map(({ fix }) => fix).join("; ")}.`,
+		),
+	);
+};
+
+/**
  * Fails before anything is written unless every part the draft shows is there and up to date, so a
  * render never shows an old image, or words from other audio. A missing image says how to make it.
  */
 const checkUpToDate = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const fresh = yield* freshnessOf(ctx, post);
+		yield* checkClips(post, fresh.clips);
 		const missing = fresh.images.filter(({ why }) => why === "none" || why === "file-gone");
 		if (missing.length > 0) {
 			const fixes = missing.map(({ beat, imported }) =>
@@ -115,7 +135,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 	if (post.audio === undefined || beats.length === 0) {
 		return yield* fail(
 			"not-found",
-			`${input.post} isn't ready to render: it needs audio, beats and an image for every beat.`,
+			`${input.post} isn't ready to render: it needs audio, beats and an image or clip for every beat.`,
 			yield* nextStep(ctx, post),
 		);
 	}
@@ -154,12 +174,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		Effect.gen(function* () {
 			yield* renderer.render({
 				cwd: dir,
-				beats: beats.map((b) => ({
-					start: b.start,
-					end: b.end,
-					image: b.image?.file ?? "",
-					motion: motionOf(b.moment, b.motion),
-				})),
+				beats: beats.map((b) => renderBeatOf(b, false)),
 				audio: post.audio?.file,
 				text,
 				output: tmp,
@@ -197,7 +212,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
-		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date.",
+		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date.",
 	params: {
 		post: p.string("Post slug"),
 		force: p.boolean("Render again even if the draft is up to date"),

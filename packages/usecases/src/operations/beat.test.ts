@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { planInputHash, recutInputHash } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { tempDir, testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { failurePastLockWait } from "../test/lock.ts";
@@ -123,6 +124,51 @@ describe("beat plan", () => {
 		expect(error.code).toBe("conflict");
 		expect(error.message).toContain('"image generate"');
 		expect((await Effect.runPromise(readPost(ctx, SLUG))).beats?.inputHash).toBe("old");
+	});
+});
+
+describe("beat plan, with clips", () => {
+	/** The old plan's beats with clips and no prompts, each clip named by its beat. */
+	const withClips = (): PostFields => {
+		const fields = withOldPlan();
+		const items = (fields.beats?.items ?? []).map(({ prompt: _, ...b }) => ({
+			...b,
+			clip: beatClip({ file: `clips/beat-${b.index}.mp4` }),
+		}));
+		return { ...fields, beats: { inputHash: "old", items } };
+	};
+
+	it("should keep a clip on the new beat that starts where its beat did", async () => {
+		// GIVEN 6 s of music cut 0–3 and 3–6, a clip on each beat
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withClips());
+
+		// WHEN the beats are planned again with --force, cutting the music into 2 s beats
+		const result = await run(plan(ctx));
+
+		// THEN beat 0's clip stays on the new beat 0, and beat 1's is dropped and named
+		const beats = (await Effect.runPromise(readPost(ctx, SLUG))).beats?.items ?? [];
+		expect(beats[0]?.clip?.file).toBe("clips/beat-0.mp4");
+		expect(beats.slice(1).every((b) => b.clip === undefined)).toBe(true);
+		expect(result.droppedClips).toEqual([{ beat: 1, file: "clips/beat-1.mp4" }]);
+	});
+
+	it("should refuse to drop a clip without --force, naming it", async () => {
+		// GIVEN the same, cut from earlier audio, with no prompts to lose
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withClips());
+
+		// WHEN the beats are planned again without --force
+		const error = await runFailure(
+			beatPlan.run({ post: SLUG, byMoment: false, force: false }, ctx, MODE),
+		);
+
+		// THEN nothing changes, and the error names beat 1's clip and --force
+		expect(error.code).toBe("stale");
+		expect(error.message).toContain("clip of beat 1");
+		expect(error.fix).toContain(`beat plan --post ${SLUG} --force`);
+		const beats = (await Effect.runPromise(readPost(ctx, SLUG))).beats?.items ?? [];
+		expect(beats.map((b) => b.clip?.file)).toEqual(["clips/beat-0.mp4", "clips/beat-1.mp4"]);
 	});
 });
 
@@ -311,6 +357,58 @@ describe("beat set", () => {
 		const [first, second] = (await postOf(ctx)).beats?.items ?? [];
 		expect(first).toMatchObject({ moment: "hook", prompt: "a green door" });
 		expect(second?.prompt).toBe("a blue sky");
+	});
+
+	it("should refuse motion on a beat with a clip, in any form, changing nothing", async () => {
+		// GIVEN beat 1 with a clip
+		const ctx = testContext();
+		const fields = withOldPlan();
+		const items = (fields.beats?.items ?? []).map((b) =>
+			b.index === 1 ? { ...b, clip: beatClip() } : b,
+		);
+		await seedPost(ctx, SLUG, { ...fields, beats: { inputHash: "old", items } });
+
+		// WHEN its motion is set alone, and inline with beat 0's prompt
+		const alone = await runFailure(
+			beatSet.run(
+				{
+					post: SLUG,
+					beats: undefined,
+					from: undefined,
+					beat: 1,
+					prompt: undefined,
+					moment: undefined,
+					motion: "push-slow",
+				},
+				ctx,
+				MODE,
+			),
+		);
+		const inline = await runFailure(
+			beatSet.run(
+				{
+					post: SLUG,
+					beats: [
+						{ beat: 0, prompt: "a green door" },
+						{ beat: 1, motion: "pan-left" },
+					],
+					from: undefined,
+					beat: undefined,
+					prompt: undefined,
+					moment: undefined,
+					motion: undefined,
+				},
+				ctx,
+				MODE,
+			),
+		);
+
+		// THEN both exit 2, saying clip beats don't move, and nothing was saved
+		for (const error of [alone, inline]) {
+			expect(error.code).toBe("usage");
+			expect(error.message).toContain("clip beats don't move");
+		}
+		expect((await postOf(ctx)).beats?.items[0]?.prompt).toBe("a red door");
 	});
 
 	it("should set beats from a JSON file", async () => {

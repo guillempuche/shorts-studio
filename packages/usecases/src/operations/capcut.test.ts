@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { BeatClip } from "@shorts-studio/domain/clip";
+import { isClipBeat } from "@shorts-studio/domain/direction";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { postDir, updatePost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
@@ -24,10 +27,15 @@ const reviewed = async (
 		/** What rendered the draft, which sets its look. */
 		readonly renderer?: FakeRenderer;
 		readonly hook?: string;
+		/** A clip on beat 1. */
+		readonly clip?: BeatClip;
 	} = {},
 ) => {
-	const { origin = "mine", beatNotes, renderer, hook } = options;
+	const { origin = "mine", beatNotes, renderer, hook, clip } = options;
 	const fields = withDraft();
+	const items = (fields.beats?.items ?? []).map((b) =>
+		b.index === 1 && clip !== undefined ? { ...b, clip } : b,
+	);
 	// The draft was rendered from the beats as they are, as draft render records it.
 	await seedUpToDate(
 		ctx,
@@ -36,6 +44,7 @@ const reviewed = async (
 			...fields,
 			...(fields.audio && { audio: { ...fields.audio, origin } }),
 			...(fields.script && hook !== undefined && { script: { ...fields.script, hook } }),
+			beats: { inputHash: "b", items },
 		},
 		renderer,
 	);
@@ -363,6 +372,73 @@ describe("capcut export", () => {
 			expect(result.textOverlay).toBeUndefined();
 			expect(result.textOverlayLeftOut).toBeUndefined();
 			expect(renderer.overlays).toHaveLength(0);
+		});
+	});
+	describe("with clips", () => {
+		it("should export a clip beat cropped, frame for frame, and name someone else's video", async () => {
+			// GIVEN an approved draft whose beat 1 is someone else's clip
+			const ctx = testContext();
+			const dir = await reviewed(ctx, "approve", { clip: beatClip({ origin: "others" }) });
+			const renderer = fakeRenderer();
+
+			// WHEN it's exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN beat 1's CapCut clip is its video from 0, for its 60 frames
+			expect(renderer.renders[1]?.beats).toEqual([
+				{
+					start: 0,
+					end: 2,
+					clip: { file: beatClip().file, focus: { x: 0.5, y: 0.5 }, sound: "mute", hold: false },
+				},
+			]);
+			// AND the result and the README name beat 1 as someone else's video
+			expect(result.clipsFromOthers).toEqual([1]);
+			expect(readFileSync(join(dir, "capcut", "README.txt"), "utf8")).toContain(
+				"Someone else's video: beat 1.",
+			);
+		});
+
+		it("should keep the user's own clip sound, unless --mute", async () => {
+			// GIVEN an approved draft whose beat 1 clip plays its sound under someone else's audio
+			const ctx = testContext();
+			await reviewed(ctx, "approve", { origin: "others", clip: beatClip({ sound: "under" }) });
+
+			/** Exports, and gives the clip's sound in each render that has it. */
+			const clipSounds = async (mute: boolean) => {
+				const renderer = fakeRenderer();
+				await run(capcutExport.run({ post: SLUG, mute }, ctx, MODE), fakePorts({ renderer }));
+				return renderer.renders.flatMap((job) => {
+					const clipBeat = job.beats.find(isClipBeat);
+					return clipBeat === undefined ? [] : [clipBeat.clip.sound];
+				});
+			};
+
+			// WHEN it's exported, then exported with --mute
+			const unmuted = await clipSounds(false);
+			const muted = await clipSounds(true);
+
+			// THEN without --mute, the clip and the clean draft keep its sound; with it, neither does
+			expect(unmuted).toEqual(["under", "under"]);
+			expect(muted).toEqual(["mute", "mute"]);
+		});
+
+		it("should refuse when a clip's working copy is gone, naming clip import", async () => {
+			// GIVEN an approved draft whose clip's copy was deleted
+			const ctx = testContext();
+			const dir = await reviewed(ctx, "approve", { clip: beatClip() });
+			rmSync(join(dir, beatClip().file));
+
+			// WHEN it's exported
+			const error = await runFailure(capcutExport.run({ post: SLUG, mute: false }, ctx, MODE));
+
+			// THEN nothing is exported, and the fix imports it again
+			expect(error.code).toBe("not-found");
+			expect(error.fix).toContain(`clip import --post ${SLUG} --beat 1`);
+			expect(existsSync(join(dir, "capcut"))).toBe(false);
 		});
 	});
 });

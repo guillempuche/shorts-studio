@@ -11,8 +11,8 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                          + MCP Schema
                        run(input, Context, RunMode)
                        ports: Transcriber, ImageMaker,
-                         MediaTools, Renderer,
-                         Downloader
+                         MediaTools, ClipTools,
+                         Renderer, Downloader
                           │                  ▲
                           ▼                  │ implements
                  packages/domain     packages/providers
@@ -21,7 +21,7 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                  captions, errors    keychain, processes)
 
  SHORTS_DATA_DIR: config.json, brand.json, ledger.jsonl
- SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, audio/, images/, draft.mp4
+ SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, audio/, images/, clips/, draft.mp4
 ```
 
 The arrows are package dependencies, and they point inward. `domain` depends on nothing but Effect. `usecases` depends on `domain`. `providers` depends on both, because it implements the ports `usecases` declares. Only the apps see everything. Each package lists the packages it may import, so pnpm refuses an import that points the wrong way.
@@ -32,7 +32,7 @@ Every command is an `Operation` in `packages/usecases/src/operations/`, listed i
 
 ### Ports and providers
 
-An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `Renderer` (drafts and clips), `Downloader` and `AttemptHistory` (each post's `history.jsonl`). Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
+An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `ClipTools` (probing video and converting it into working copies), `Renderer` (drafts and CapCut clips), `Downloader` and `AttemptHistory` (each post's `history.jsonl`). Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
 
 Each paid provider ships its models as data (`FAL_MODELS`, `TOGETHER_MODELS`): the endpoint, the unit it's billed by, the price of one, the day that price was checked, and fields sent with every request. `modelsFor` (`packages/usecases/src/models.ts`) merges them with `config.json`'s `models`, and `chooseModel` picks one. The use case hands the whole model to the provider, so a model added in `config.json` needs no code. `costOf` prices a call from its model and its units.
 
@@ -54,6 +54,8 @@ When the fix names a step, the error also holds `nextSteps`, in the shape result
 
 `source import` uses ffmpeg to convert any audio or video to `audio/audio.m4a`. It records the duration, hash, origin (`mine`, `others`, `ai`) and kind (`speech`, `music`). Before that it refuses, with `usage` and naming the file given, a folder, a file ffprobe can't read, one with no audio track, and audio whose loudest point is at or below −60 dBFS (`SILENT_DB` in `packages/usecases/src/operations/source.ts`): speech and music peak far above it, and digital silence reads about −91, so a silent post would otherwise be paid for at transcription. `image import` takes a file only by its first bytes, JPEG, PNG or WebP, and names the copy by what it holds.
 
+`clip import` puts a video on a beat, in place of its image (`packages/usecases/src/operations/clip.ts`). Every clip source fills this one slot (`BeatClip` in `packages/domain/src/clip.ts`): the user's footage now, AI clips later. ffprobe says what the video is, as shown: a file with no video stream, cover art in an audio file or a still image is refused with `usage`. The clip is converted once (`packages/providers/src/ffmpeg-clip.ts`) into a working copy in `clips/`: from `--from`, at most 60 s, upright, 30 fps at a steady rate, SDR BT.709, scaled so a 1080×1920 crop fits whole (`workingSize`). HDR (HLG, PQ, and Dolby Vision through its HLG or HDR10 base layer) is tone-mapped with ffmpeg's `zscale`; without it, or for colours that can't be converted safely (Dolby Vision profile 5, wide gamut with no transfer tag), the import fails with `missing-tool`, and `doctor` warns ahead of time. The copy is named by the original's hash, the start frame and the converter's version (`ClipTools.convertVersion`), so the same clip from the same start is converted once, and a new way of converting never reuses an old copy. Every new start makes another copy, and `clips/` isn't cleaned up. Converting holds the post's render lock and a render slot, like a render. A clip must cover its beat, counted in the working copy's frames, unless `--hold` keeps its last frame; the import checks before converting, from the probe, and again after, from the copy. `clip remove` takes it off and keeps the copy.
+
 ### Transcribe
 
 `audio transcribe` sends the audio to the transcription provider (Together's Whisper large-v3 by default). It writes `transcript.json` with every word's start and end. Like every paid call, it reserves its price first, for the audio's minutes, but it needs no `--yes`.
@@ -62,13 +64,15 @@ When the fix names a step, the error also holds `nextSteps`, in the shape result
 
 `beat plan` (`packages/domain/src/beats.ts`) groups words into phrases of 1.5–3 s. It cuts at pauses of at least 0.25 s or at sentence ends, and lays the beats back to back from 0 to the end of the audio. Long silences are split. Audio without words gets beats of equal length.
 
-Next, the agent marks each beat's story moment with `beat set`. Then `beat plan --by-moment` cuts each stretch of one moment again, to fit that moment's length range. Last, the agent writes one image prompt per beat.
+Next, the agent marks each beat's story moment with `beat set`. Then `beat plan --by-moment` cuts each stretch of one moment again, to fit that moment's length range. Last, the agent writes one image prompt per beat; a beat with a clip needs none, and takes no motion.
+
+Cutting the beats again, by moment or from scratch, keeps a clip on the new beat that starts on the same frame as its old beat (`carryClips`), worked out under post.json's lock so a clip imported meanwhile counts. A clip with no such beat is dropped only with `--force`, as prompts are, and the result names it; its working copy stays in `clips/`.
 
 Moments, length ranges and motions are defined in `packages/domain/src/direction.ts`. The research behind them is in [docs/research](research/README.md).
 
 ### Images
 
-`image generate` (`packages/usecases/src/operations/image.ts`) needs the approved script. `script approve` records the script, the audio and every beat's image prompt, so a change to any of them needs approving again. It works on each beat whose image is missing or out of date. For each one, it:
+`image generate` (`packages/usecases/src/operations/image.ts`) needs the approved script. `script approve` records the script, the audio and every beat's image prompt, so a change to any of them needs approving again. It works on each beat whose image is missing or out of date, leaving out beats with a clip unless `--beat` names them, since the draft shows the clip. For each one, it:
 
 1. reserves the estimated cost in the ledger;
 2. sends the request to FAL's queue;
@@ -94,10 +98,13 @@ Every image a beat gets is an attempt, kept in a file of its own that never move
 `draft render` groups the transcript's words into captions within reading limits (`packages/domain/src/captions.ts`) and writes `captions.srt`. It hands the `Renderer` the beats, the audio, and the text to draw: the caption groups, their style and the optional hook title. The ffmpeg renderer runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
 
 - upscales each image and moves it for exactly its beat's frames, with the motion its moment calls for (or its override);
+- or, for a beat with a clip, cuts its working copy to exactly the beat's frames and crops it to 1080×1920 at its focus, with no zoom or pan; a held clip repeats its last frame;
 - joins the beats in order;
 - draws the captions and hook over them, unless there are none (see below);
-- adds the audio;
+- adds the audio, with the own sound of each clip set to `under` mixed beneath it at `CLIP.underDb` (never sound from origin `others`), through a limiter;
 - encodes H.264 at 1080×1920 and 30 fps.
+
+Each clip beat is its own input and its own piece of the filter graph, joined by the same `concat` as image beats, so a post without clips renders with exactly the arguments it had before clips. `draft render` refuses a clip whose working copy is gone (`not-found`) or that its beat outgrew after a re-cut (`conflict`), naming `clip import` with an earlier `--from` or `--hold`.
 
 `render.text` chooses what draws the text. With `ass` (the default), the renderer writes `captions.ass` beside the post and libass burns it in. With `takumi`, the `TextLayers` service (`packages/providers/src/takumi.ts`) draws each distinct text state once with Takumi, from the `bold-outline` layout (`takumi-layout.ts`), as raw RGBA pictures of the text band: the rows the hook and captions can reach. They stream into the same ffmpeg run's stdin (`piped.ts`), one per frame, and are blended in the video's own 4:2:0 format over that band only. ffmpeg runs as a scoped resource: whether the render ends, fails or is cancelled, it is stopped and waited for before the render slot frees. Takumi's fonts are the files in `captions.fontsDir` (`fonts.ts`), `captions.font` first, then its built-in Latin font; sizes follow libass's, from each font's own metrics. A video with no text, such as a CapCut clip, never loads Takumi.
 
@@ -109,7 +116,7 @@ Every renderer takes its timing from the domain, in whole frames, so changing re
 
 The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per beat) or reject. The review stores the draft's hash, so a new render needs a new review.
 
-`capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), `captions.srt` and a clean draft. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot.
+`capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion, or its cropped video and own sound, and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), `captions.srt` and a clean draft. `--mute` also leaves out every clip's own sound. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot. `post show` and the export's README name each beat whose clip is someone else's video.
 
 `post finalize`, `post publish` and `post archive` record what happens after CapCut.
 
@@ -131,7 +138,7 @@ Only `updatePost` (`packages/usecases/src/post-store.ts`) writes the file, alway
 
 Every generated output stores an `inputHash`. It covers the output's inputs, the hashes of the earlier outputs it was built from, and the version of the code that made it (`PLANNER_VERSION`, `RENDERER_VERSION`). An output is up to date only while that hash matches. So an edited prompt or a re-cut beat also makes everything built from it out of date.
 
-The draft keeps two apart. Its `inputHash` covers the post's own inputs (audio, transcript, beats, images, hook) and the video renderer's version; `capcut export` checks only that, because the clips must match the approved draft. Its `look` records how the text was drawn: the text renderer, its version, and one hash of the caption style and the layout and timing numbers. A new look renders a draft again while it waits for the user's review, and after a fix request, since the look may be the fix. An approved or rejected draft is left alone: next steps don't render it, and `draft render` keeps it unless `--force`, since rendering would need a new review. Drafts from before the split have no `look`, and their `inputHash` is checked with the formula of that time (`legacyDraftInputHash`), so their approvals still export.
+The draft keeps two apart. Its `inputHash` covers the post's own inputs (audio, transcript, beats, images, clips, hook) and the video renderer's version; `capcut export` checks only that, because the clips must match the approved draft. Its `look` records how the text was drawn: the text renderer, its version, and one hash of the caption style and the layout and timing numbers. A new look renders a draft again while it waits for the user's review, and after a fix request, since the look may be the fix. An approved or rejected draft is left alone: next steps don't render it, and `draft render` keeps it unless `--force`, since rendering would need a new review. Drafts from before the split have no `look`, and their `inputHash` is checked with the formula of that time (`legacyDraftInputHash`), so their approvals still export, until a beat gets a clip, which that formula can't see.
 
 Three outputs also record what they were made from, so later steps can tell when the post's own inputs changed: a transcript its audio's hash (`transcript.audioHash`), a beat plan the hash it was cut from before any re-cut by moment (`beats.sourceHash`), and a generated image its beat's prompt without the brand's style (`image.prompt`). Next steps and the commands that use an output (`beat plan`, `draft render`) ask `freshnessOf` (`packages/usecases/src/freshness.ts`), which counts an output out of date only when the post's own inputs changed: the audio for a transcript, the transcript (or the audio, for music) for beats, a beat's prompt or seed for its image, or an image request in flight or a file that's gone. A new provider, model or brand style doesn't count, so nothing already paid for is sent back to be made again; `image generate` keeps its own hash rule when it runs. The draft follows `draft render`'s own rule, since rendering again is free. Posts made before these fields existed are judged by recomputing their hashes, and each output records its inputs the next time it's made.
 

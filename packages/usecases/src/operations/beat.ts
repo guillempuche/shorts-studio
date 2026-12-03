@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
+import { carryClips, type DroppedClip } from "@shorts-studio/domain/clip";
 import { Moment, MotionType } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
@@ -28,29 +29,73 @@ const readWords = (ctx: Context, post: Post): Effect.Effect<ReadonlyArray<Word>,
 		? Effect.succeed([])
 		: Effect.map(readTranscript(ctx, post.slug), (transcript) => transcript.words);
 
+/** Refuses to drop clips without `--force`, naming them; their working copies stay. */
+const refuseDroppingClips = (
+	dropped: ReadonlyArray<DroppedClip>,
+	again: string,
+): Effect.Effect<void, ShortsError> => {
+	if (dropped.length === 0) return Effect.void;
+	const one = dropped.length === 1;
+	return Effect.fail(
+		fail(
+			"stale",
+			`Cutting the beats again drops the ${one ? "clip" : "clips"} of ${one ? "beat" : "beats"} ${dropped.map((d) => d.beat).join(", ")}: no new beat starts where ${one ? "it" : "they"} did.`,
+			`Run ${again} --force; ${one ? "its working copy stays" : "their working copies stay"} in clips/, so clip import puts ${one ? "it" : "them"} back on the beats you choose.`,
+		),
+	);
+};
+
 /**
- * Saves a new plan, whose beats start afresh. A saved request would be lost with its paid image,
- * so it waits out a running image generate and refuses while a beat still has one.
+ * Saves a new plan, whose beats start afresh, keeping each clip on the new beat that starts where
+ * its old one did. A clip with no such beat is dropped only with `force`. A saved request would be
+ * lost with its paid image, so it waits out a running image generate and refuses while a beat
+ * still has one. The clips are read under post.json's lock, so one imported meanwhile counts too.
  */
-const replaceBeats = (ctx: Context, slug: string, beats: NonNullable<Post["beats"]>) =>
-	withImagesLock(
+const replaceBeats = Effect.fnUntraced(function* (
+	ctx: Context,
+	slug: string,
+	beats: NonNullable<Post["beats"]>,
+	options: { readonly force: boolean; readonly again: string },
+) {
+	// Set inside the update, which sees the clips under post.json's lock but returns only the post.
+	let dropped: ReadonlyArray<DroppedClip> = [];
+	const post = yield* withImagesLock(
 		ctx,
 		slug,
 		"beat plan",
 		updatePost(ctx, slug, "beat plan", (current) => {
-			const waiting = (current.beats?.items ?? []).filter((b) => b.pending !== undefined);
-			if (waiting.length === 0) return Effect.succeed({ ...current, beats });
-			const one = waiting.length === 1;
-			const fetch = fetchSavedFix(ctx, slug, waiting);
-			return Effect.fail(
-				fail(
-					"conflict",
-					`${one ? "Beat" : "Beats"} ${waiting.map((b) => b.index).join(", ")} ${one ? "has a request" : "have requests"} already paid for and not fetched yet, so the beat plan was kept.`,
-					`Run ${fetch.cli} first: it ${fetch.what}. Then plan again.`,
-				),
-			);
+			const before = current.beats?.items ?? [];
+			const waiting = before.filter((b) => b.pending !== undefined);
+			if (waiting.length > 0) {
+				const one = waiting.length === 1;
+				const fetch = fetchSavedFix(ctx, slug, waiting);
+				return Effect.fail(
+					fail(
+						"conflict",
+						`${one ? "Beat" : "Beats"} ${waiting.map((b) => b.index).join(", ")} ${one ? "has a request" : "have requests"} already paid for and not fetched yet, so the beat plan was kept.`,
+						`Run ${fetch.cli} first: it ${fetch.what}. Then plan again.`,
+					),
+				);
+			}
+
+			const carried = carryClips(before, beats.items);
+			dropped = carried.dropped;
+			return Effect.as(options.force ? Effect.void : refuseDroppingClips(dropped, options.again), {
+				...current,
+				beats: { ...beats, items: carried.items },
+			});
 		}),
 	);
+	return { post, dropped };
+});
+
+/** A new plan's result: its beats, and the clips it dropped, if any. */
+const planned = <N>(post: Post, dropped: ReadonlyArray<DroppedClip>, next: N) => ({
+	beats: (post.beats?.items ?? []).map(row),
+	skipped: false,
+	...(dropped.length > 0 ? { droppedClips: dropped } : {}),
+	...next,
+});
 
 const BeatRow = Schema.Struct({
 	index: Schema.Int,
@@ -65,15 +110,21 @@ const BeatRow = Schema.Struct({
 export const beatPlan = defineOperation({
 	name: "beat_plan",
 	description:
-		"Split the audio into beats of about 1.5–3 s, each to get one image. Speech is cut between words and at pauses; music is cut on an even grid. With byMoment, re-cut the beats of each story moment to that moment's beat length (set the moments first with beat set). Planning again drops the existing prompts, so it needs --force when the plan has prompts.",
+		"Split the audio into beats of about 1.5–3 s, each to get one image. Speech is cut between words and at pauses; music is cut on an even grid. With byMoment, re-cut the beats of each story moment to that moment's beat length (set the moments first with beat set). Planning again drops the existing prompts, and the clips of beats no new beat starts where they did, so it needs --force when it would drop either.",
 	params: {
 		post: p.string("Post slug"),
 		byMoment: p.boolean("Re-cut the beats of each story moment to that moment's beat length"),
-		force: p.boolean("Replace an existing plan even though its prompts will be lost"),
+		force: p.boolean(
+			"Replace an existing plan even though its prompts, or some clips, will be lost",
+		),
 	},
 	output: Schema.Struct({
 		beats: Schema.Array(BeatRow),
 		skipped: Schema.Boolean,
+		/** Clips no new beat starts where they did; their working copies stay in clips/. */
+		droppedClips: Schema.optionalKey(
+			Schema.Array(Schema.Struct({ beat: Schema.Int, file: Schema.String })),
+		),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -155,12 +206,13 @@ export const beatPlan = defineOperation({
 			}
 			const spans = planByMoment(yield* readWords(ctx, post), sections);
 			const items: ReadonlyArray<Beat> = spans.map((span) => ({ ...span }));
-			const updated = yield* replaceBeats(ctx, input.post, {
-				inputHash: recutHash,
-				sourceHash: inputHash,
-				items,
-			});
-			return { beats: items.map(row), skipped: false, ...(yield* nextOf(ctx, updated)) };
+			const { post: updated, dropped } = yield* replaceBeats(
+				ctx,
+				input.post,
+				{ inputHash: recutHash, sourceHash: inputHash, items },
+				{ force: input.force, again: `beat plan --post ${input.post} --by-moment` },
+			);
+			return planned(updated, dropped, yield* nextOf(ctx, updated));
 		}
 		// A current plan stays, also when it was re-cut by moment: planning again would undo the re-cut.
 		if (existing !== undefined && fresh.beats === "current" && !input.force) {
@@ -175,12 +227,13 @@ export const beatPlan = defineOperation({
 		}
 		const spans = planBeats(yield* readWords(ctx, post), post.audio.durationSec);
 		const items: ReadonlyArray<Beat> = spans.map((span) => ({ ...span }));
-		const updated = yield* replaceBeats(ctx, input.post, {
-			inputHash,
-			sourceHash: inputHash,
-			items,
-		});
-		return { beats: items.map(row), skipped: false, ...(yield* nextOf(ctx, updated)) };
+		const { post: updated, dropped } = yield* replaceBeats(
+			ctx,
+			input.post,
+			{ inputHash, sourceHash: inputHash, items },
+			{ force: input.force, again: `beat plan --post ${input.post}` },
+		);
+		return planned(updated, dropped, yield* nextOf(ctx, updated));
 	}),
 	render: (o) =>
 		[
@@ -188,6 +241,9 @@ export const beatPlan = defineOperation({
 			...o.beats.map(
 				(b) =>
 					`  ${String(b.index).padStart(2)}  ${b.start.toFixed(2).padStart(6)}–${b.end.toFixed(2).padEnd(6)} ${(b.moment ?? "").padEnd(10)} ${b.text}`,
+			),
+			...(o.droppedClips ?? []).map(
+				(d) => `  Dropped beat ${d.beat}'s clip; its working copy stays at ${d.file}.`,
 			),
 			`Next: ${o.next}`,
 		].join("\n"),
@@ -340,7 +396,7 @@ const checkPatches = (
 
 export const beatSet = defineOperation({
 	name: "beat_set",
-	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta) and motion overrides. Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment or motion. Use only one of the three. A new prompt makes that beat's image out of date. A new moment or motion makes the draft out of date.`,
+	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta) and motion overrides. Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment or motion. Use only one of the three. A new prompt makes that beat's image out of date. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
 	params: {
 		post: p.string("Post slug"),
 		beats: p.optional(
@@ -386,6 +442,21 @@ export const beatSet = defineOperation({
 						"usage",
 						`No beat ${unknown.map((u) => u.beat).join(", ")} (the plan has 0–${beats.items.length - 1}).`,
 						`See them with: beat plan --post ${input.post}`,
+					),
+				);
+			}
+			// Footage already moves: a clip beat is only cropped, never zoomed or panned.
+			const moving = patches
+				.filter((patch) => patch.motion !== undefined)
+				.filter((patch) => beats.items.some((b) => b.index === patch.beat && b.clip !== undefined))
+				.map((patch) => patch.beat);
+			if (moving.length > 0) {
+				const one = moving.length === 1;
+				return Effect.fail(
+					fail(
+						"usage",
+						`${one ? "Beat" : "Beats"} ${moving.join(", ")} ${one ? "has a clip" : "have clips"}, and clip beats don't move, so nothing was saved.`,
+						`Leave motion out for ${one ? "it" : "them"}, or take the clip off first: clip remove --post ${input.post} --beat ${moving[0]}`,
 					),
 				);
 			}

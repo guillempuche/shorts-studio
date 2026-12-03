@@ -51,13 +51,19 @@ A clip SHALL last at least from its start to the end of its beat, unless `--hold
 
 ### Requirement: Cutting the beats again SHALL keep clips only where they still start
 
-When beats are cut again, a clip SHALL stay on the new beat that starts on the same frame as its old beat, and every other clip SHALL be dropped, with the command naming them. Working copies SHALL stay in `clips/`.
+When beats are cut again, a clip SHALL stay on the new beat that starts on the same frame as its old beat, and every other clip SHALL be dropped, with the command naming them. Dropping a clip SHALL need `--force`, as dropping prompts does. Working copies SHALL stay in `clips/`.
 
 #### Scenario: Re-cut by moment
 
 - **WHEN** beat 3 had a clip and no new beat starts on beat 3's old first frame
 - **THEN** `beat plan --by-moment --force` names beat 3's clip as dropped
 - **AND** its working copy is still in `clips/`
+
+#### Scenario: Re-cut without --force
+
+- **WHEN** beat 3 had a clip, no new beat starts on beat 3's old first frame, and `beat plan --by-moment` runs without `--force`
+- **THEN** it exits 1, naming beat 3's clip and `--force`
+- **AND** the beats are as they were
 
 ### Requirement: A clip's own sound SHALL be muted unless asked for
 
@@ -67,3 +73,13 @@ A clip's sound SHALL be left out of the draft unless the beat says `under`, whic
 
 - **WHEN** beat 5's clip is set to `under`
 - **THEN** its sound plays during beat 5, quieter than the voice
+
+### Requirement: A clip SHALL come off a beat on request
+
+`clip remove` SHALL take a beat's clip off, so the beat shows its image again, and SHALL keep the working copy in `clips/`.
+
+#### Scenario: Back to the image
+
+- **WHEN** beat 2 has a clip and an image, and `clip remove --beat 2` runs
+- **THEN** the draft shows beat 2's image again
+- **AND** the working copy is still in `clips/`

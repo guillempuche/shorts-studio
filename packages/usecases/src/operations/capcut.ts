@@ -8,17 +8,20 @@
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { FRAME, framesOf, motionOf, type RenderBeat } from "@shorts-studio/domain/direction";
+import { clipsFromOthers } from "@shorts-studio/domain/clip";
+import { FRAME, framesOf, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";
+import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
 import { draftLook, freshnessOf, ownInputsMatch } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { draftText } from "./draft.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
@@ -27,10 +30,25 @@ const FOLDER = "capcut";
 
 const OVERLAY_FILE = "text-overlay.mov";
 
-const instructions = (clips: number, muted: boolean, overlay: boolean): string =>
+/** Beats whose clip is someone else's video, for the README: publishing it is the user's call. */
+const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
+	beats.length === 0
+		? []
+		: [
+				`Someone else's video: ${beats.length === 1 ? "beat" : "beats"} ${beats.join(", ")}. Publishing it is your responsibility; check you may use it, or replace it.`,
+				"",
+			];
+
+const instructions = (
+	clips: number,
+	muted: boolean,
+	overlay: boolean,
+	fromOthers: ReadonlyArray<number>,
+): string =>
 	[
 		"Rebuilding this draft in CapCut desktop",
 		"",
+		...othersNote(fromOthers),
 		`1. New project, 9:16. Import the ${clips} files in clips/ and drag them onto the timeline in name order.`,
 		muted
 			? "2. The audio isn't included: it's someone else's. Publish with the platform's in-app sound."
@@ -89,7 +107,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	if (
 		post.audio === undefined ||
 		post.draft === undefined ||
-		beats.some((b) => b.image === undefined)
+		beats.some((b) => b.image === undefined && b.clip === undefined)
 	) {
 		return yield* fail(
 			"not-found",
@@ -100,25 +118,36 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	// Checks the review, not the stage, so a post past its final video can still export again.
 	yield* refuseUnapproved(ctx, post, "capcut export");
 	// The clips are rebuilt from the beats as they are now, so they must still be the ones
-	// the approved draft was rendered from, with every image file there.
+	// the approved draft was rendered from, with every image and clip file there.
 	// A new caption look doesn't count: the export has no burned-in text.
 	const media = yield* MediaTools;
 	const renderer = yield* Renderer;
 	if (!ownInputsMatch(ctx, post, renderer.videoVersion)) {
 		return yield* fail(
 			"stale",
-			`${input.post}'s audio, transcript, beats, images or hook changed after the draft was approved, so the export wouldn't match it.`,
+			`${input.post}'s audio, transcript, beats, images, clips or hook changed after the draft was approved, so the export wouldn't match it.`,
 			yield* nextStep(ctx, post),
 		);
 	}
-	const gone = (yield* freshnessOf(ctx, post)).images
-		.filter((image) => image.why === "file-gone")
-		.map((image) => image.beat);
+	const fresh = yield* freshnessOf(ctx, post);
+	const gone = fresh.images.filter((image) => image.why === "file-gone").map((image) => image.beat);
 	if (gone.length > 0) {
 		return yield* fail(
 			"not-found",
 			`${input.post} has no image file for ${gone.length === 1 ? "beat" : "beats"} ${gone.join(", ")}, so nothing was exported.`,
 			yield* nextStep(ctx, post),
+		);
+	}
+	const clipsGone = clipProblems(
+		input.post,
+		beats,
+		fresh.clips.filter(({ why }) => why === "file-gone"),
+	);
+	if (clipsGone.length > 0) {
+		return yield* fail(
+			"not-found",
+			`${input.post} can't be exported: ${clipsGone.map(({ what }) => what).join("; ")}.`,
+			`To fix it: ${clipsGone.map(({ fix }) => fix).join("; ")}.`,
 		);
 	}
 	const muted = input.mute || post.audio.origin === "others";
@@ -129,12 +158,8 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		mkdirSync(join(out, "clips"), { recursive: true });
 	}, `Check that ${dir} is writable, then run it again.`);
 
-	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => ({
-		start: b.start,
-		end: b.end,
-		image: b.image?.file ?? "",
-		motion: motionOf(b.moment, b.motion),
-	}));
+	// Only --mute silences the clips: the post's audio being someone else's says nothing of them.
+	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => renderBeatOf(b, input.mute));
 	ctx.log(`Exporting ${beats.length} clips…`);
 	// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
 	// laid end to end match the draft frame for frame. One slot covers every ffmpeg run, never two.
@@ -196,13 +221,18 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			),
 	});
 	const withOverlay = plan.draw && leftOut === undefined;
-	yield* writeFileAtomic(join(out, "README.txt"), instructions(beats.length, muted, withOverlay));
+	const fromOthers = clipsFromOthers(beats);
+	yield* writeFileAtomic(
+		join(out, "README.txt"),
+		instructions(beats.length, muted, withOverlay, fromOthers),
+	);
 	return {
 		dir: out,
 		clips: beats.length,
 		muted,
 		...(withOverlay ? { textOverlay: join(out, OVERLAY_FILE) } : {}),
 		...(leftOut === undefined ? {} : { textOverlayLeftOut: leftOut }),
+		...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 		...(yield* nextOf(ctx, post, { exported: true })),
 	};
 });
@@ -210,10 +240,10 @@ const runCapcutExport = Effect.fnUntraced(function* (
 export const capcutExport = defineOperation({
 	name: "capcut_export",
 	description:
-		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, in order), audio.m4a, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out.",
+		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound.",
 	params: {
 		post: p.string("Post slug"),
-		mute: p.boolean("Leave the audio out even if it's yours"),
+		mute: p.boolean("Leave the audio out even if it's yours, and every video's own sound"),
 	},
 	output: Schema.Struct({
 		dir: Schema.String,
@@ -223,6 +253,8 @@ export const capcutExport = defineOperation({
 		textOverlay: Schema.optionalKey(Schema.String),
 		/** Why a draft whose text Takumi drew has no overlay this time. */
 		textOverlayLeftOut: Schema.optionalKey(Schema.String),
+		/** Beats whose clip is someone else's video, which the README names too. */
+		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -242,6 +274,11 @@ export const capcutExport = defineOperation({
 			...(o.textOverlayLeftOut === undefined
 				? []
 				: [`No styled-caption overlay: ${o.textOverlayLeftOut}.`]),
+			...(o.clipsFromOthers === undefined
+				? []
+				: [
+						`Someone else's video on beats ${o.clipsFromOthers.join(", ")}: publishing it is the user's call.`,
+					]),
 			"See README.txt there for the CapCut steps.",
 			`Next: ${o.next}`,
 		].join("\n"),

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Beat, Post } from "@shorts-studio/domain/post";
+import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
@@ -18,6 +18,7 @@ import {
 } from "./freshness.ts";
 import { Renderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { beatClip } from "./test/clip-tools.ts";
 import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
@@ -314,6 +315,49 @@ describe("freshnessOf", () => {
 		});
 	});
 
+	describe("clips", () => {
+		it("should need no image on a beat with a clip", async () => {
+			// GIVEN a beat with a clip and neither an image nor a prompt
+			const ctx = testContext();
+			touch(ctx, beatClip().file);
+			const { prompt: _, ...unprompted } = beat(0);
+			const f = await freshness(ctx, planned([{ ...unprompted, clip: beatClip() }]));
+
+			// THEN neither its image nor its clip needs work
+			expect(f.images).toEqual([]);
+			expect(f.clips).toEqual([]);
+		});
+
+		it("should find a clip whose working copy is gone, or that its beat outgrew", async () => {
+			// GIVEN a clip whose file is gone, and a 90-frame clip on a beat that grew to 4 s
+			const ctx = testContext();
+			touch(ctx, "clips/there.mp4");
+			const f = await freshness(
+				ctx,
+				planned([
+					beat(0, { clip: beatClip({ file: "clips/gone.mp4" }) }),
+					beat(1, { start: 2, end: 6, clip: beatClip({ file: "clips/there.mp4" }) }),
+				]),
+			);
+
+			// THEN both are named, with why
+			expect(f.clips).toEqual([
+				{ beat: 0, why: "file-gone" },
+				{ beat: 1, why: "too-short" },
+			]);
+		});
+
+		it("should not count a held clip as too short", async () => {
+			// GIVEN a held 90-frame clip on a 4 s beat
+			const ctx = testContext();
+			touch(ctx, beatClip().file);
+			const held = beat(0, { end: 4, clip: beatClip({ hold: true }) });
+
+			// THEN it's fine
+			expect((await freshness(ctx, planned([held]))).clips).toEqual([]);
+		});
+	});
+
 	describe("draft", () => {
 		/** A post with up-to-date images and a draft rendered from them. */
 		const rendered = (ctx: Context, fields: { inputHash?: string; file?: string } = {}) => {
@@ -409,6 +453,66 @@ describe("freshnessOf", () => {
 
 			// THEN it still matches the export, and draft render would only bring its look up to date
 			expect(f).toMatchObject({ draft: "look", exportMatches: true });
+		});
+
+		it("should go out of date when a clip's start changes", async () => {
+			// GIVEN a draft rendered with a clip from 2.5 s on beat 0
+			const ctx = testContext();
+			const p = rendered(ctx);
+			const withClip = mapBeats(p, (b) => ({ ...b, clip: beatClip({ from: 2.5 }) }));
+			touch(ctx, beatClip().file);
+			const drafted = {
+				...withClip,
+				draft: { ...p.draft, inputHash: draftInputHash(withClip, RENDERER) },
+			};
+
+			// WHEN the clip's start changes to 1 s
+			const moved = mapBeats(drafted, (b) => ({ ...b, clip: beatClip({ from: 1 }) }));
+
+			// THEN the draft is current before, and out of date after
+			expect((await freshness(ctx, drafted)).draft).toBe("current");
+			expect(await freshness(ctx, moved)).toMatchObject({ draft: "stale", exportMatches: false });
+		});
+
+		it("should keep the hash of a post without clips as it was before clips", async () => {
+			// GIVEN a post without clips
+			const ctx = testContext();
+			const p = rendered(ctx);
+
+			// WHEN its draft's input hash is worked out
+			// THEN it's the hash of the same fields as before clips existed
+			expect(draftInputHash(p, RENDERER)).toBe(
+				hashOf({
+					audio: p.audio?.hash,
+					audioKind: p.audio?.kind,
+					transcript: p.transcript?.hash,
+					beats: (p.beats?.items ?? []).map((b) => ({
+						start: b.start,
+						end: b.end,
+						image: b.image?.hash,
+						moment: b.moment,
+						motion: b.motion,
+					})),
+					hook: p.script?.hook,
+					videoVersion: RENDERER,
+				}),
+			);
+		});
+
+		it("should not export a draft from before the look split once a beat has a clip", async () => {
+			// GIVEN a draft recorded before the look split, which can't have seen clips
+			const ctx = testContext();
+			const older = renderedBefore(ctx, 2);
+
+			// WHEN a clip is put on its beat
+			touch(ctx, beatClip().file);
+			const withClip = mapBeats(older, (b) => ({ ...b, clip: beatClip() }));
+
+			// THEN the draft no longer matches what the export would make
+			expect(await freshness(ctx, withClip)).toMatchObject({
+				draft: "stale",
+				exportMatches: false,
+			});
 		});
 
 		it("should still refuse to export a draft from renderer version 1, as before", async () => {

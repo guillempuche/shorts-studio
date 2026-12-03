@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { configCheck, configShow } from "./config.ts";
@@ -45,6 +46,33 @@ describe("config check (doctor)", () => {
 		expect(error.fix).not.toContain("above");
 		// AND its step is the agent's config_show
 		expect(error.nextSteps[0]).toMatchObject({ by: "agent", tool: "config_show" });
+	});
+
+	it("should warn without failing when HDR clips can't be converted", async () => {
+		// GIVEN an ffmpeg without zscale
+		const ctx = testContext();
+		const ports = fakePorts({
+			clipTools: fakeClipTools({
+				checks: [
+					{
+						name: "zscale",
+						status: "warn",
+						detail:
+							"this ffmpeg has no zscale filter, so HDR clips (most iPhone video) can't be imported",
+						fix: "Use the Nix shell's ffmpeg-full (nix develop).",
+						code: "missing-tool",
+					},
+				],
+			}),
+		});
+
+		// WHEN the check runs
+		const result = await run(configCheck.run({}, ctx, MODE), ports);
+
+		// THEN it passes, and still lists the warning with its fix
+		expect(result.checks).toContainEqual(
+			expect.objectContaining({ name: "zscale", status: "warn", code: "missing-tool" }),
+		);
 	});
 
 	it("should report a settings file that couldn't be read", async () => {
