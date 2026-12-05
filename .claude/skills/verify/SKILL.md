@@ -54,6 +54,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **Pictures and video:** look at every picture the change makes. For a video, extract a frame per beat (`ffmpeg -ss <t> -i draft.mp4 -frames:v 1 frame-<n>.png`) and check that the text is placed and readable, nothing is cut off, and the motion is the one expected. Pictures stay in `$SANDBOX`, never in a commit.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
 - **The `attempts` flow** has its own walk: [references/attempts.md](references/attempts.md). Read it when `pnpm verify:flows` prints `attempts`.
+- **The `clips` flow** has its own walk: [references/clips.md](references/clips.md). Read it when `pnpm verify:flows` prints `clips`.
 
 ## 4. When a step fails
 
