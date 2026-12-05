@@ -22,6 +22,8 @@ mkdir -p "$out"
 quiet="-hide_banner -loglevel error -y"
 
 ffmpeg $quiet -f lavfi -i "sine=frequency=440:duration=8" "$out/tone.wav"
+# Long enough for over 24 beats: a preview's sheets of beats.
+ffmpeg $quiet -f lavfi -i "sine=frequency=440:duration=70" "$out/long.wav"
 ffmpeg $quiet -f lavfi -i "aevalsrc='if(lt(mod(t,0.5),0.01),sin(2*PI*1000*t),0)':d=8" "$out/clicks.wav"
 ffmpeg $quiet -f lavfi -i "testsrc2=size=1080x1920:rate=30:duration=8" \
 	-vf "drawtext=text='%{frame_num}':fontsize=120:x=40:y=40:fontcolor=white:box=1:boxcolor=black" \
