@@ -74,6 +74,17 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["provider", "render"]);
 	});
 
+	it("should need the binary flow too for a change to Takumi or the binary's build", () => {
+		// GIVEN a change to the Takumi text layers, and one to the build script
+		const takumi = ids(["packages/providers/src/takumi.ts"]);
+		const build = ids(["scripts/build-binary.ts"]);
+
+		// WHEN the flows are picked
+		// THEN Takumi is tried in the frames and inside the compiled binary
+		expect(takumi).toEqual(["provider", "render", "binary"]);
+		expect(build).toEqual(["binary"]);
+	});
+
 	it("should need no flow for tests, test helpers, docs and generated skills", () => {
 		// GIVEN a change no user runs
 		const paths = [

@@ -81,7 +81,8 @@ jobs:
       # With ffmpeg, the smoke test also covers child processes (source import).
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: bun build apps/cli/src/main.ts --compile --minify --target=${{ matrix.target }} --outfile ${{ matrix.file }}
+      # Embeds this platform's Takumi native file, which Bun's binary can't find by package name.
+      - run: node scripts/build-binary.ts ${{ matrix.target }} ${{ matrix.file }}
       - run: node scripts/smoke-binary.ts ${{ matrix.file }}
   # Builds the flake package. If pnpm-lock.yaml changes without the matching hash in
   # flake.nix, this job fails (nix build prints the hash to use).

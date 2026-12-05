@@ -82,6 +82,17 @@
             runHook postInstall
           '';
 
+          # Takumi's npm build has to load under Nix's own Node, with no /lib and no network:
+          # `config show` with render.text takumi draws one picture with it.
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            export HOME=$TMPDIR SHORTS_DATA_DIR=$TMPDIR/data SHORTS_POSTS_DIR=$TMPDIR/posts
+            SHORTS_RENDER_TEXT=takumi $out/bin/shorts-studio config show --json > checks.json
+            grep -q '"name":"takumi","status":"ok"' checks.json
+            runHook postInstallCheck
+          '';
+
           meta = {
             description = (builtins.fromJSON (builtins.readFile ./apps/cli/package.json)).description;
             homepage = "https://github.com/guillempuche/shorts-studio";

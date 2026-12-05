@@ -1,0 +1,80 @@
+// Compiles the shorts-studio binary for one platform with Bun, with Takumi's native file inside.
+//   node scripts/build-binary.ts <bun target, e.g. bun-linux-x64> <outfile>
+//
+// Takumi's own loader finds its native file by package name, which a compiled binary doesn't
+// have, so it fails there. This embeds the target's file with Bun's `with { type: "file" }` and
+// points the loader at it (TAKUMI_CORE_TARGET), then starts the CLI. The other platforms' files
+// stay out of the binary. Cross-compiling needs the target's package installed:
+// `pnpm install --frozen-lockfile --os <os> --cpu <cpu> --libc glibc`.
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+/** Each Bun target's Takumi package; the binaries are glibc builds on Linux. */
+const TAKUMI_PACKAGES: Readonly<Record<string, string>> = {
+	"bun-darwin-arm64": "darwin-arm64",
+	"bun-darwin-x64": "darwin-x64",
+	"bun-linux-x64": "linux-x64-gnu",
+	"bun-linux-arm64": "linux-arm64-gnu",
+	"bun-windows-x64": "win32-x64-msvc",
+};
+
+const [target, outfile] = process.argv.slice(2);
+const platform = target === undefined ? undefined : TAKUMI_PACKAGES[target];
+if (platform === undefined || outfile === undefined) {
+	console.error(
+		`Usage: node scripts/build-binary.ts <${Object.keys(TAKUMI_PACKAGES).join(" | ")}> <outfile>`,
+	);
+	process.exit(2);
+}
+
+const root = resolve(import.meta.dirname, "..");
+// Takumi's platform packages are its own optional dependencies, so they resolve from its folder.
+const takumiEntry = createRequire(join(root, "packages/providers/package.json")).resolve(
+	"@takumi-rs/core",
+);
+const nativeFile = (() => {
+	try {
+		return createRequire(takumiEntry).resolve(`@takumi-rs/core-${platform}/core.${platform}.node`);
+	} catch {
+		console.error(
+			`@takumi-rs/core-${platform} isn't installed. Install it for this target first: pnpm install --frozen-lockfile with --os, --cpu and --libc glibc.`,
+		);
+		process.exit(1);
+	}
+})();
+
+const scratch = mkdtempSync(join(tmpdir(), "shorts-binary-"));
+const entry = join(scratch, "entry.ts");
+writeFileSync(
+	entry,
+	[
+		`import takumiNative from ${JSON.stringify(nativeFile)} with { type: "file" };`,
+		// Read when Takumi first loads, which is only when text is drawn or doctor checks it.
+		"process.env.TAKUMI_CORE_TARGET = takumiNative;",
+		`await import(${JSON.stringify(join(root, "apps/cli/src/main.ts"))});`,
+		"",
+	].join("\n"),
+);
+
+const build = spawnSync(
+	"bun",
+	[
+		"build",
+		entry,
+		"--compile",
+		"--minify",
+		`--target=${target}`,
+		// The loader's requires of every platform's file: only the embedded one is wanted.
+		"--external",
+		"@takumi-rs/core-*",
+		"--outfile",
+		resolve(outfile),
+	],
+	{ stdio: "inherit" },
+);
+rmSync(scratch, { recursive: true, force: true });
+process.exit(build.status ?? 1);

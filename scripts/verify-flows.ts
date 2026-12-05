@@ -34,8 +34,19 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	},
 	{
 		id: "render",
-		paths: ["packages/domain/src/", "packages/providers/src/ffmpeg"],
-		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one.",
+		paths: [
+			"packages/domain/src/",
+			"packages/providers/src/ffmpeg",
+			"packages/providers/src/takumi",
+			"packages/providers/src/piped",
+			"packages/providers/src/fonts",
+		],
+		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one. Then draft render --force with SHORTS_RENDER_TEXT=takumi: the same frame from each renderer, side by side, shows the same text in the same place. After the user approves it, capcut export writes capcut/text-overlay.mov, whose pix_fmt has alpha (yuva…).",
+	},
+	{
+		id: "binary",
+		paths: ["scripts/build-binary.ts", "scripts/smoke-binary.ts", "packages/providers/src/takumi"],
+		walk: "node scripts/build-binary.ts bun-<this machine's platform> $SANDBOX/shorts-studio, then node scripts/smoke-binary.ts on it: every check passes, the Takumi one among them.",
 	},
 	{
 		id: "schema",
