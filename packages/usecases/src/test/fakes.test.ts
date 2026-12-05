@@ -1,6 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { musicMakerContract, voiceMakerContract } from "./audio-maker.contract.ts";
+import { fakeMusicMaker, fakeVoiceMaker } from "./audio-makers.ts";
 import { clipMakerContract } from "./clip-maker.contract.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeImageMaker, fakeTranscriber } from "./fakes.ts";
@@ -55,4 +57,20 @@ fontDownloaderContract("the in-memory fake", {
 			},
 			{ dropped: answer === "dropped" },
 		),
+});
+
+voiceMakerContract("the in-memory fake", {
+	make: async ({ answer }) => {
+		const maker = fakeVoiceMaker();
+		maker.answer = answer === "unknown" ? "dropped" : answer;
+		return maker;
+	},
+});
+
+musicMakerContract("the in-memory fake", {
+	make: async ({ answer }) => {
+		const maker = fakeMusicMaker();
+		maker.answer = answer === "unknown" ? "dropped" : answer;
+		return maker;
+	},
 });

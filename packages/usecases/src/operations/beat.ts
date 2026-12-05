@@ -11,12 +11,14 @@ import { carryClips, type DroppedClip } from "@shorts-studio/domain/clip";
 import { Moment, MotionType } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
+import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
 import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
+import { RhythmFinder } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
@@ -29,6 +31,18 @@ const readWords = (ctx: Context, post: Post): Effect.Effect<ReadonlyArray<Word>,
 	post.audio?.kind === "music" || !existsSync(join(postDir(ctx, post.slug), TRANSCRIPT_FILE))
 		? Effect.succeed([])
 		: Effect.map(readTranscript(ctx, post.slug), (transcript) => transcript.words);
+
+/** Music's beats cut on its rhythm, or undefined when no detector is installed or none is steady. */
+const musicBeats = (ctx: Context, post: Post) =>
+	RhythmFinder.use((finder) =>
+		finder
+			.beats(join(postDir(ctx, post.slug), post.audio?.file ?? ""))
+			.pipe(
+				Effect.map((times) =>
+					times === undefined ? undefined : beatsOnRhythm(times, post.audio?.durationSec ?? 0),
+				),
+			),
+	);
 
 /** Refuses to drop clips without `--force`, naming them; their working copies stay. */
 const refuseDroppingClips = (
@@ -115,7 +129,7 @@ const BeatRow = Schema.Struct({
 export const beatPlan = defineOperation({
 	name: "beat_plan",
 	description:
-		"Split the audio into beats of about 1.5–3 s, each to get one image. Speech is cut between words and at pauses; music is cut on an even grid. With byMoment, re-cut the beats of each story moment to that moment's beat length (set the moments first with beat set). Planning again drops the existing prompts, and the clips of beats no new beat starts where they did, so it needs --force when it would drop either.",
+		"Split the audio into beats of about 1.5–3 s, each to get one image. Speech is cut between words and at pauses; music is cut every few of its beats (with aubio), else on an even grid. With byMoment, re-cut the beats of each story moment to that moment's beat length (set the moments first with beat set). Planning again drops the existing prompts, and the clips of beats no new beat starts where they did, so it needs --force when it would drop either.",
 	params: {
 		post: p.string("Post slug"),
 		byMoment: p.boolean("Re-cut the beats of each story moment to that moment's beat length"),
@@ -126,6 +140,8 @@ export const beatPlan = defineOperation({
 	output: Schema.Struct({
 		beats: Schema.Array(BeatRow),
 		skipped: Schema.Boolean,
+		/** For music: whether the beats follow its rhythm, or an even grid (no aubio, or no steady beat). */
+		rhythm: Schema.optionalKey(Schema.Literals(["music", "grid"])),
 		/** Clips no new beat starts where they did; their working copies stay in clips/. */
 		droppedClips: Schema.optionalKey(
 			Schema.Array(Schema.Struct({ beat: Schema.Int, file: Schema.String })),
@@ -230,7 +246,8 @@ export const beatPlan = defineOperation({
 				`Run beat plan --post ${input.post} --force, then set the prompts again.`,
 			);
 		}
-		const spans = planBeats(yield* readWords(ctx, post), post.audio.durationSec);
+		const onRhythm = post.audio.kind === "music" ? yield* musicBeats(ctx, post) : undefined;
+		const spans = onRhythm ?? planBeats(yield* readWords(ctx, post), post.audio.durationSec);
 		const items: ReadonlyArray<Beat> = spans.map((span) => ({ ...span }));
 		const { post: updated, dropped } = yield* replaceBeats(
 			ctx,
@@ -238,11 +255,23 @@ export const beatPlan = defineOperation({
 			{ inputHash, sourceHash: inputHash, items },
 			{ force: input.force, again: `beat plan --post ${input.post}` },
 		);
-		return planned(updated, dropped, yield* nextOf(ctx, updated));
+		return {
+			...planned(updated, dropped, yield* nextOf(ctx, updated)),
+			...(post.audio.kind === "music"
+				? { rhythm: onRhythm === undefined ? ("grid" as const) : ("music" as const) }
+				: {}),
+		};
 	}),
 	render: (o) =>
 		[
 			o.skipped ? "Beat plan is up to date." : `Planned ${o.beats.length} beats.`,
+			...(o.rhythm === "grid"
+				? [
+						"  Beats of equal length: no steady beat was found in the music (with aubio installed, its tracker looks for one).",
+					]
+				: o.rhythm === "music"
+					? ["  Cut on the music's beat."]
+					: []),
 			...o.beats.map(
 				(b) =>
 					`  ${String(b.index).padStart(2)}  ${b.start.toFixed(2).padStart(6)}–${b.end.toFixed(2).padEnd(6)} ${(b.moment ?? "").padEnd(10)} ${b.text}`,

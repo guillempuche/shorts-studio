@@ -326,6 +326,31 @@ export type Focus = typeof Focus.Type;
 
 export const CENTRE: Focus = { x: 0.5, y: 0.5 };
 
+/**
+ * A voice-over: its loudness and how fast each story moment speaks, against the voice's own pace
+ * of about 160 words a minute (docs/research/sound.md: faster on hooks, slower on reflective lines).
+ */
+export const VOICE = {
+	/** The joined voice-over's loudness, in LUFS: the mix's target. */
+	lufs: -14,
+	/** Speed against the voice's own; a moment not named here speaks at its own pace. */
+	speedByMoment: { hook: 1.1, tension: 1.05, vulnerable: 0.9 } as Partial<Record<Moment, number>>,
+	/** The longest pause a script may ask for, in seconds: longer reads as a mistake. */
+	maxPauseSec: 3,
+} as const;
+
+/** Music: under a voice, or on its own, and how beats are cut on it (docs/research/sound.md). */
+export const MUSIC = {
+	/** A track on its own is set to the mix's loudness, in LUFS. */
+	lufs: -14,
+	/** A bed sits this far under the voice, in LU. */
+	underVoiceLu: 12,
+	/** How the bed ducks while the voice speaks: an ffmpeg sidechain compressor's settings. */
+	duck: { threshold: 0.05, ratio: 4, attackMs: 20, releaseMs: 300 },
+	/** A cut lands every so many musical beats, the fewest that make a beat long enough. */
+	beatsPerCut: [2, 4, 8],
+} as const;
+
 export const CLIP = {
 	/** A working copy keeps at most this much after its start: far longer than any beat. */
 	maxSec: 60,

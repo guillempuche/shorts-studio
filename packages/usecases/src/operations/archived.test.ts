@@ -23,6 +23,8 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		script_set: { post: SLUG, file: files.script },
 		script_approve: { post: SLUG },
 		source_import: { post: SLUG, file: files.audio, origin: "mine", kind: "speech" },
+		audio_voice: { post: SLUG },
+		audio_music: { post: SLUG, under: true },
 		audio_transcribe: { post: SLUG, force: false },
 		beat_plan: { post: SLUG, byMoment: false, force: true },
 		beat_set: { post: SLUG, beat: 0, prompt: "a green field" },

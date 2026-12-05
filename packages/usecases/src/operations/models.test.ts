@@ -54,6 +54,9 @@ describe("models list", () => {
 			"fake-whisper",
 			"fake-motion",
 			"fake-short",
+			"fake-voice",
+			"fake-bytes",
+			"fake-music",
 		]);
 		// AND the bad entry is named once, with its missing field and the fix
 		expect(result.problems).toHaveLength(1);
@@ -77,6 +80,9 @@ describe("models list", () => {
 			["transcribe", "fake-whisper", 0.006, 3, true],
 			["clip", "fake-motion", 0.1, 3, true],
 			["clip", "fake-short", 0.05, 3, false],
+			["voice", "fake-voice", 0.0001, 3, true],
+			["voice", "fake-bytes", 0.00001, 3, false],
+			["music", "fake-music", 0.2, 3, true],
 		]);
 		expect(result.staleAfterDays).toBe(90);
 	});

@@ -5,11 +5,18 @@
 import { Schema, Struct } from "effect";
 import { IMAGE_SIZE } from "./direction.ts";
 
-export const Job = Schema.Literals(["image", "transcribe", "clip"]);
+export const Job = Schema.Literals(["image", "transcribe", "clip", "voice", "music"]);
 export type Job = typeof Job.Type;
 
 /** What a provider bills a call by. */
-export const Unit = Schema.Literals(["megapixel", "image", "second", "character", "minute"]);
+export const Unit = Schema.Literals([
+	"megapixel",
+	"image",
+	"second",
+	"character",
+	"byte",
+	"minute",
+]);
 export type Unit = typeof Unit.Type;
 
 /** The units each job can be billed by; a model billed any other way can't be priced. */
@@ -17,16 +24,40 @@ export const UNITS_BY_JOB: Readonly<Record<Job, ReadonlyArray<Unit>>> = {
 	image: ["megapixel", "image"],
 	transcribe: ["minute", "second"],
 	clip: ["second"],
+	// Fish Audio bills UTF-8 bytes, so an accented letter costs two.
+	voice: ["character", "byte"],
+	music: ["minute", "second"],
 };
 
 const JOB_NAMES: Readonly<Record<Job, string>> = {
 	image: "an image model",
 	transcribe: "a transcription model",
 	clip: "a clip model",
+	voice: "a voice model",
+	music: "a music model",
 };
 
 /** A value sent with every request to a model, such as FAL's `num_inference_steps`. */
 const OptionValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
+
+/** How much one request to a voice model may say, so a long script is sent in parts. */
+export const VoiceLimits = Schema.Struct({
+	maxChars: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+		description: "The most characters one request may hold.",
+	}),
+});
+export type VoiceLimits = typeof VoiceLimits.Type;
+
+/** How long a track a music model makes. */
+export const MusicLimits = Schema.Struct({
+	minSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+		description: "The shortest track it makes, in seconds.",
+	}),
+	maxSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+		description: "The longest track it makes, in seconds.",
+	}),
+});
+export type MusicLimits = typeof MusicLimits.Type;
 
 /**
  * How a clip model is asked for its video. Image-to-video models differ in the field that takes the
@@ -82,7 +113,20 @@ const ModelFields = Schema.Struct({
 	clip: Schema.optionalKey(
 		ClipRequestShape.annotate({ description: "For a clip model: how it's asked for a video." }),
 	),
+	voice: Schema.optionalKey(
+		VoiceLimits.annotate({ description: "For a voice model: how much one request may say." }),
+	),
+	music: Schema.optionalKey(
+		MusicLimits.annotate({ description: "For a music model: how long a track it makes." }),
+	),
 });
+
+/** Each job's own settings: a model of that job needs them, and no other model takes them. */
+const JOB_SETTINGS = {
+	clip: "lengths, imageField and lengthAs",
+	voice: "maxChars",
+	music: "minSec and maxSec",
+} as const;
 
 export const Model = ModelFields.check(
 	Schema.makeFilter((model) => {
@@ -94,18 +138,20 @@ export const Model = ModelFields.check(
 					issue: `${JOB_NAMES[model.job]} is billed by ${allowedUnits.join(" or ")}`,
 				};
 	}),
-	// Without them a clip can't be asked for, nor its length chosen before it's paid for.
-	Schema.makeFilter((model) =>
-		(model.job === "clip") === (model.clip !== undefined)
-			? undefined
-			: {
-					path: ["clip"],
-					issue:
-						model.job === "clip"
-							? "a clip model needs clip: its lengths, imageField and lengthAs"
-							: "only a clip model takes clip",
-				},
-	),
+	// Without them a request can't be shaped, nor its size checked before it's paid for.
+	Schema.makeFilter((model) => {
+		for (const job of ["clip", "voice", "music"] as const) {
+			if ((model.job === job) === (model[job] !== undefined)) continue;
+			return {
+				path: [job],
+				issue:
+					model.job === job
+						? `${JOB_NAMES[job]} needs ${job}: its ${JOB_SETTINGS[job]}`
+						: `only ${JOB_NAMES[job]} takes ${job}`,
+			};
+		}
+		return undefined;
+	}),
 );
 export type Model = typeof Model.Type;
 
@@ -129,6 +175,14 @@ export const price = (model: Model, amount: number) => {
 
 /** What `seconds` of audio come to in a transcription model's unit. */
 export const audioAmount = (model: Model, seconds: number): number =>
+	model.billedBy === "minute" ? seconds / 60 : seconds;
+
+/** What `text` comes to in a voice model's unit: characters, or UTF-8 bytes. */
+export const voiceAmount = (model: Model, text: string): number =>
+	model.billedBy === "byte" ? new TextEncoder().encode(text).length : [...text].length;
+
+/** What `seconds` of music come to in a music model's unit. */
+export const musicAmount = (model: Model, seconds: number): number =>
 	model.billedBy === "minute" ? seconds / 60 : seconds;
 
 /** What one image at `IMAGE_SIZE` comes to in an image model's unit. */

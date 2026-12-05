@@ -11,6 +11,7 @@ import {
 	type ImageBeat,
 	isClipBeat,
 	type Motion,
+	MUSIC,
 	motionCurve,
 	type RenderBeat,
 	type Travel,
@@ -155,41 +156,61 @@ const clipSound = (beat: ClipBeat, i: number): string =>
 	`volume=${CLIP.underDb}dB,adelay=${Math.round((frameOf(beat.start) * 1000) / FRAME.fps)}:all=1[a${i}]`;
 
 /**
- * The audio filters when some clip beat plays its own sound: under the post's audio, or under
- * silence as long as the video. Mixed at full level, with a limiter so the sum never clips.
- * Undefined when no clip plays its sound: the post's audio then goes out as it is.
+ * The music bed (input `index`), cut to the video, ducked by the voice (`[key]`) while it speaks.
+ * It was set `MUSIC.underVoiceLu` under the voice when it was made, so it isn't turned down here.
+ */
+const bedSound = (index: number, seconds: number): ReadonlyArray<string> => {
+	const { threshold, ratio, attackMs, releaseMs } = MUSIC.duck;
+	return [
+		`[${index}:a]atrim=end=${fixed(seconds)},asetpts=PTS-STARTPTS[bed]`,
+		`[bed][key]sidechaincompress=threshold=${threshold}:ratio=${ratio}:attack=${attackMs}:release=${releaseMs}[ducked]`,
+	];
+};
+
+/**
+ * The audio filters when some clip beat plays its own sound or music goes under the voice: all of
+ * it under the post's audio (or silence as long as the video), mixed at full level, with a limiter
+ * so the sum never clips. Undefined when neither: the post's audio then goes out as it is.
  */
 const soundMix = (
 	beats: ReadonlyArray<RenderBeat>,
 	audio: string | undefined,
+	musicIndex: number | undefined,
 ): ReadonlyArray<string> | undefined => {
 	const sounding = beats.flatMap((beat, i) =>
 		isClipBeat(beat) && beat.clip.sound === "under" ? [{ beat, i }] : [],
 	);
-	if (sounding.length === 0) return undefined;
+	if (sounding.length === 0 && musicIndex === undefined) return undefined;
 	const seconds = beats.reduce((sum, beat) => sum + framesOf(beat), 0) / FRAME.fps;
-	const base =
+	const source =
 		audio === undefined
-			? `anullsrc=r=48000:cl=stereo:d=${fixed(seconds)}[base]`
-			: `[${beats.length}:a]anull[base]`;
-	const mixed = sounding.map(({ i }) => `[a${i}]`).join("");
+			? `anullsrc=r=48000:cl=stereo:d=${fixed(seconds)}`
+			: `[${beats.length}:a]anull`;
+	// The voice is also the key the bed ducks under.
+	const base = musicIndex === undefined ? `${source}[base]` : `${source},asplit=2[base][key]`;
+	const under = [
+		...(musicIndex === undefined ? [] : ["[ducked]"]),
+		...sounding.map(({ i }) => `[a${i}]`),
+	];
 	return [
 		base,
+		...(musicIndex === undefined ? [] : bedSound(musicIndex, seconds)),
 		...sounding.map(({ beat, i }) => clipSound(beat, i)),
-		`[base]${mixed}amix=inputs=${sounding.length + 1}:duration=first:normalize=0,alimiter=limit=0.97[aout]`,
+		`[base]${under.join("")}amix=inputs=${under.length + 1}:duration=first:normalize=0,alimiter=limit=0.97[aout]`,
 	];
 };
 
 /**
  * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent unless a clip
  * plays its own sound. `text` says what is drawn over them: nothing for CapCut clips and a draft
- * with no text.
+ * with no text. `music` goes under the audio, ducked while the voice speaks.
  */
 export const renderArgs = (
 	beats: ReadonlyArray<RenderBeat>,
 	audio: string | undefined,
 	text: TextInput,
 	output: string,
+	music?: string,
 ): ReadonlyArray<string> => {
 	const inputs = beats.flatMap((beat) => (isClipBeat(beat) ? clipInput(beat) : imageInput(beat)));
 	const pictures = beats.map((beat, i) =>
@@ -197,10 +218,11 @@ export const renderArgs = (
 	);
 	const concat = `${beats.map((_, i) => `[v${i}]`).join("")}concat=n=${beats.length}:v=1:a=0[vcat]`;
 	// Inputs are numbered in order: one per beat (an image or a clip), then the audio, then the
-	// text layer.
+	// text layer, then the music last, so adding it moves no other input.
 	const audioIndex = beats.length;
 	const layerIndex = beats.length + (audio === undefined ? 0 : 1);
-	const mix = soundMix(beats, audio);
+	const musicIndex = music === undefined ? undefined : layerIndex + (text.kind === "layer" ? 1 : 0);
+	const mix = soundMix(beats, audio, musicIndex);
 	const audioOut =
 		mix !== undefined
 			? ["-map", "[aout]"]
@@ -216,6 +238,7 @@ export const renderArgs = (
 		...inputs,
 		...(audio === undefined ? [] : ["-i", audio]),
 		...(text.kind === "layer" ? layerInput(text.band.height) : []),
+		...(music === undefined ? [] : ["-i", music]),
 		"-filter_complex",
 		[...pictures, concat, textFilter(text, layerIndex), ...(mix ?? [])].join(";"),
 		"-map",

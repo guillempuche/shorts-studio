@@ -5,7 +5,7 @@
 #   worktree-hook.sh session-start [--json] [--codex]
 #       A session opens, resumes, clears or compacts. In a linked worktree it installs the
 #       packages when they're missing or older than pnpm-lock.yaml; in any checkout it gives
-#       Claude Code's shell the project's Node 26, pnpm, ffmpeg and openspec (through
+#       Claude Code's shell the project's Node 26, pnpm, ffmpeg, aubio and openspec (through
 #       $CLAUDE_ENV_FILE) when Nix has them and the shell's Node isn't 26. It prints a few lines
 #       for the agent, the first saying whether it works on real posts or in the sandbox.
 #       Always exits 0, so a session never fails to open.
@@ -104,8 +104,8 @@ worktree=0
 [ "$own" != "$shared" ] && worktree=1
 
 # The project's own tools, as folders to put first on PATH: those of the Nix dev shell that hold
-# node, pnpm, ffmpeg or openspec. The dev shell's other folders (compilers, GNU coreutils, sed,
-# bash, an xcrun) stay out, so the system's keep working. Cached in the shared git folder, keyed
+# node, pnpm, ffmpeg, aubio or openspec. The dev shell's other folders (compilers, GNU coreutils,
+# sed, bash, an xcrun) stay out, so the system's keep working. Cached in the shared git folder, keyed
 # by the flake's files, and worked out again when they change or a folder is gone after a
 # garbage collection. Empty when the shell's Node is already 26, or without Nix.
 tools=''
@@ -140,7 +140,7 @@ find_tools() {
 	old_ifs=$IFS
 	IFS=:
 	for folder in $dev_path; do
-		for program in node pnpm ffmpeg openspec; do
+		for program in node pnpm ffmpeg aubiotrack openspec; do
 			if [ -x "$folder/$program" ]; then
 				case ":$tools:" in *":$folder:"*) ;; *) tools=${tools:+$tools:}$folder ;; esac
 				break

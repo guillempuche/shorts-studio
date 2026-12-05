@@ -31,6 +31,44 @@ export const NextFields = { next: Schema.String, nextSteps: Schema.Array(NextSte
 /** `n prompt(s)`. */
 const prompts = (n: number): string => `${n} prompt${n === 1 ? "" : "s"}`;
 
+/**
+ * How a post with no audio gets some: read aloud when its script names a voice, made as music when
+ * it asks only for music, else imported.
+ */
+const audioSteps = (post: Post): ReadonlyArray<NextStep> => {
+	const thisPost = { post: post.slug };
+	const spoken = post.script?.spoken;
+	if (spoken?.voice !== undefined) {
+		return [
+			agentStep(
+				"audio_voice",
+				{ ...thisPost, dryRun: true },
+				{ note: "reads the approved script aloud" },
+			),
+		];
+	}
+	if (spoken?.music !== undefined) {
+		return [
+			agentStep(
+				"audio_music",
+				{ ...thisPost, seconds: 30, dryRun: true },
+				{ note: "music for the whole post: choose its length, 30 s is a start" },
+			),
+		];
+	}
+	return [
+		agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
+	];
+};
+
+/** The script asks for music under its voice-over, and the post has none for this voice-over. */
+const wantsBed = (post: Post): boolean =>
+	post.script?.spoken?.voice !== undefined &&
+	post.script.spoken.music !== undefined &&
+	post.audio?.kind === "speech" &&
+	(post.music === undefined ||
+		(post.music.forVoice !== undefined && post.music.forVoice !== post.audio.attempt));
+
 /** The user's notes on a draft that needs fixes, one step each, in front of whatever comes next. */
 const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
 	const review = currentReview(post);
@@ -155,11 +193,7 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			),
 		];
 	}
-	if (audio === undefined) {
-		return [
-			agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
-		];
-	}
+	if (audio === undefined) return audioSteps(post);
 	if (fresh.clipRequests.length > 0) {
 		return fresh.clipRequests.map((beat) =>
 			agentStep(
@@ -194,6 +228,15 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 				agentNote(
 					`beat ${beat}'s imported image is gone: import it again with image import --post ${post.slug} --beat ${beat} --file <image>`,
 				),
+			),
+		];
+	}
+	if (wantsBed(post)) {
+		return [
+			agentStep(
+				"audio_music",
+				{ ...thisPost, under: true, dryRun: true },
+				{ note: "the script asks for music under its voice-over" },
 			),
 		];
 	}

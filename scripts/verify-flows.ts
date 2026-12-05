@@ -84,6 +84,22 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/clips.md: sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool. For clip animate, build in memory a post with an approved draft whose beat 0 the user marked (the review is theirs): clip animate --beat 1 refuses with needs-approval; --beat 0 --dry-run estimates the shortest model length that covers the beat; the real run fails against the dead port and spends nothing; with fake-services.sh started it puts the test-pattern clip on beat 0 (origin ai, muted): draft render, then look at a frame of beat 0; post history lists the clip attempt; a new image on beat 0 makes post show call the clip out of date and draft render refuse.",
 	},
 	{
+		id: "sound",
+		paths: [
+			"packages/domain/src/spoken.ts",
+			"packages/domain/src/rhythm.ts",
+			"packages/usecases/src/operations/audio-voice.ts",
+			"packages/usecases/src/operations/audio-music.ts",
+			"packages/usecases/src/operations/audio-pick.ts",
+			"packages/usecases/src/operations/paid-audio.ts",
+			"packages/usecases/src/operations/voice.ts",
+			"packages/providers/src/elevenlabs.ts",
+			"packages/providers/src/fish.ts",
+			"packages/providers/src/aubio.ts",
+		],
+		walk: "With fake-services.sh started: voice search --language ca, then voice add for a voice it lists; a post whose script has voice:, language:, music: and a [voice: …] line, approved by the user in their terminal (or built in memory): audio voice --dry-run (characters per voice, nothing reserved), then for real; ffprobe the voice-over (AAC, about its text's length) and run silencedetect on it to find each [pause …]; audio transcribe; audio music --under; draft render, then ffprobe the draft's audio and listen for the bed under the voice; capcut export writes music.m4a. A music-only post: audio music --seconds 8 from the fake's 120 BPM clicks, then beat plan cuts beats every 2 s; with aubio hidden from PATH it falls back to equal beats and says so.",
+	},
+	{
 		id: "schema",
 		paths: ["schemas/"],
 		walk: "pnpm schemas leaves nothing uncommitted; schema show prints the new field.",

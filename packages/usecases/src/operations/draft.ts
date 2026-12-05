@@ -228,6 +228,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 				cwd: dir,
 				beats: beats.map((b) => renderBeatOf(b, false)),
 				audio: post.audio?.file,
+				music: post.music?.file,
 				text,
 				output: tmp,
 			});

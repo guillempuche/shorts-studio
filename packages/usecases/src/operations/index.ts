@@ -4,6 +4,8 @@
 import type { Operation } from "../operation.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
+import { audioMusic } from "./audio-music.ts";
+import { audioVoice } from "./audio-voice.ts";
 import { beatPlan, beatSet } from "./beat.ts";
 import { budgetShow } from "./budget.ts";
 import { capcutExport } from "./capcut.ts";
@@ -23,6 +25,7 @@ import { makeSchemaShow } from "./schema.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
 import { sourceDownload, sourceTranscribe } from "./source-download.ts";
+import { voiceAdd, voicePreview, voiceSearch } from "./voice.ts";
 
 const all: Array<Operation> = [
 	configShow,
@@ -38,9 +41,14 @@ const all: Array<Operation> = [
 	postHistory,
 	scriptSet,
 	scriptApprove,
+	voiceSearch,
+	voicePreview,
+	voiceAdd,
 	sourceImport,
 	sourceDownload,
 	sourceTranscribe,
+	audioVoice,
+	audioMusic,
 	audioTranscribe,
 	beatPlan,
 	beatSet,

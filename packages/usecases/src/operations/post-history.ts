@@ -54,7 +54,7 @@ const BeatAttempts = Schema.Struct({
 export const postHistory = defineOperation({
 	name: "post_history",
 	description:
-		"Show every attempt at each beat's image and AI clip: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
+		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -62,6 +62,8 @@ export const postHistory = defineOperation({
 	output: Schema.Struct({
 		slug: Schema.String,
 		beats: Schema.Array(BeatAttempts),
+		/** Every voice-over and music track the post was given, which belong to no beat. */
+		audio: Schema.Array(Attempt),
 		/** The command the user runs to make an attempt the beat's image again. */
 		pick: Schema.String,
 		...NextFields,
@@ -95,7 +97,11 @@ export const postHistory = defineOperation({
 				before: attempt.before === true,
 				...(verdict === undefined ? {} : { verdict: verdict.verdict }),
 				...(verdict?.reason === undefined ? {} : { reason: verdict.reason }),
-				current: beat?.image?.attempt === attempt.id || beat?.clip?.ai?.attempt === attempt.id,
+				current:
+					beat?.image?.attempt === attempt.id ||
+					beat?.clip?.ai?.attempt === attempt.id ||
+					post.audio?.attempt === attempt.id ||
+					post.music?.attempt === attempt.id,
 				file,
 				fileThere: existsSync(file),
 			};
@@ -123,11 +129,20 @@ export const postHistory = defineOperation({
 		return {
 			slug: post.slug,
 			beats,
+			// Asked for some beats, it shows only theirs.
+			audio:
+				only.length > 0
+					? []
+					: made.filter((a) => a.beat === undefined).map((a) => viewOf(a, undefined)),
 			pick: `attempt pick --post ${post.slug} --attempt <id>`,
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
 	render: (o) => {
+		const audio = o.audio.map(
+			(a) =>
+				`  ${a.current ? "*" : " "} ${a.id}  ${a.job} ${a.model}${a.usd === undefined ? "" : `  ${usd(a.usd)}`}${a.verdict === undefined ? "" : `  ${a.verdict}`}${a.fileThere ? "" : "  (file removed)"}`,
+		);
 		const lines = o.beats.flatMap((beat) => [
 			`beat ${beat.beat}${beat.inPlan ? "" : " (an earlier plan)"}${beat.prompt === undefined ? "" : `: ${beat.prompt}`}`,
 			...(beat.earlier === undefined
@@ -149,8 +164,9 @@ export const postHistory = defineOperation({
 			...(beat.attempts.length === 0 && beat.earlier === undefined ? ["  no attempts yet"] : []),
 		]);
 		return [
+			...(audio.length === 0 ? [] : ["voice-over and music", ...audio]),
 			...(lines.length === 0 ? ["No beats yet."] : lines),
-			`* is what the beat shows: its image, and its AI clip. To use another, the user runs: ${o.pick}`,
+			`* is what the post shows and plays now. To use another, the user runs: ${o.pick}`,
 			`Next: ${o.next}`,
 		].join("\n");
 	},

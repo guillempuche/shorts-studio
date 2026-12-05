@@ -121,3 +121,24 @@ export const recordAttempt = (
 			return history.append(postDir(ctx, slug), [...next.lines, line]).pipe(Effect.as(next.post));
 		}),
 	);
+
+/**
+ * Records `line`, an attempt for the whole post such as a voice-over, and applies `change` to the
+ * post in the same update, so the line and what it made current are written together.
+ */
+export const recordPostAttempt = (
+	ctx: Context,
+	slug: string,
+	command: string,
+	line: AttemptLine,
+	change: (post: Post) => Post,
+) =>
+	updatePost(ctx, slug, command, (post) =>
+		AttemptHistory.use((history) =>
+			history.append(postDir(ctx, slug), [line]).pipe(Effect.as(change(post))),
+		),
+	);
+
+/** Where an AI voice-over or music track is kept, relative to the post's folder. */
+export const audioAttemptFile = (kind: "voice" | "music", id: string): string =>
+	join("audio", `${kind}-${id}.m4a`);

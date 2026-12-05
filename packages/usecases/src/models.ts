@@ -13,9 +13,11 @@ import {
 	type Check,
 	ClipMaker,
 	ImageMaker,
+	MusicMaker,
 	type OwnModels,
 	type ProviderInfo,
 	Transcriber,
+	VoiceMaker,
 } from "./ports.ts";
 import { agentStep } from "./steps.ts";
 
@@ -34,6 +36,8 @@ export const jobOffers = Effect.gen(function* () {
 		{ job: "image" as const, offer: yield* ImageMaker },
 		{ job: "transcribe" as const, offer: yield* Transcriber },
 		{ job: "clip" as const, offer: yield* ClipMaker },
+		{ job: "voice" as const, offer: yield* VoiceMaker },
+		{ job: "music" as const, offer: yield* MusicMaker },
 	];
 });
 

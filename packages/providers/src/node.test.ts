@@ -363,7 +363,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has caps, transcribe, image, clip, models, render, providers, download and captions.",
+			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, providers, download and captions.",
 		);
 	});
 
