@@ -7,6 +7,7 @@
 
 import { Runtime, Schema, SchemaIssue } from "effect";
 import { NextStep } from "./next-step.ts";
+import { Problem } from "./problems.ts";
 
 export const ErrorCode = Schema.Literals([
 	"failed",
@@ -21,6 +22,7 @@ export const ErrorCode = Schema.Literals([
 	"missing-key",
 	"provider",
 	"interrupted",
+	"problems",
 ]);
 export type ErrorCode = typeof ErrorCode.Type;
 
@@ -62,6 +64,14 @@ export class RequestEnded extends Schema.TaggedError<RequestEnded>()("RequestEnd
 export class NotSent extends Schema.TaggedError<NotSent>()("NotSent", said) {}
 /** Ctrl-C or a signal stopped the run. Only the CLI builds it, to say how to resume. */
 export class Interrupted extends Schema.TaggedError<Interrupted>()("Interrupted", said) {}
+/**
+ * A check found problems: they're the result, as data, but the run still exits 1 so a script
+ * can tell. Built with `failWithProblems`, which always sets them.
+ */
+export class ChecksFound extends Schema.TaggedError<ChecksFound>()("ChecksFound", {
+	...said,
+	problems: Schema.optionalKey(Schema.Array(Problem)),
+}) {}
 
 export const Reason = Schema.Union([
 	Failed,
@@ -79,6 +89,7 @@ export const Reason = Schema.Union([
 	RequestEnded,
 	NotSent,
 	Interrupted,
+	ChecksFound,
 ]);
 export type Reason = typeof Reason.Type;
 
@@ -98,6 +109,7 @@ const CODE: Readonly<Record<Reason["_tag"], ErrorCode>> = {
 	RequestEnded: "provider",
 	NotSent: "provider",
 	Interrupted: "interrupted",
+	ChecksFound: "problems",
 };
 
 type Said = Schema.Struct.Type<typeof said>;
@@ -120,6 +132,7 @@ const REASON: Readonly<Record<ErrorCode, new (said: Said) => Reason>> = {
 	"missing-key": MissingKey,
 	provider: ProviderFailed,
 	interrupted: Interrupted,
+	problems: ChecksFound,
 };
 
 /** Process exit code per error code; see docs/architecture.md#exit-codes. */
@@ -182,6 +195,13 @@ export const fail = (
 		}),
 	);
 
+/** A check's problems, as the error a script sees (exit 1) and an agent reads as data. */
+export const failWithProblems = (
+	message: string,
+	fix: string,
+	problems: ReadonlyArray<Problem>,
+): ShortsError => failBecause(new ChecksFound({ message, fix, problems }));
+
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 /** What a Schema failure found wrong: each bad field's path, with what's wrong with it. */
@@ -203,12 +223,21 @@ export const issueLine = (error: Schema.SchemaError): string =>
 		.join("; ");
 
 /** The documented error shape: what `--json` prints and what an MCP tool returns. */
-export const ErrorReport = Schema.Struct({ code: ErrorCode, ...said });
-
-/** The error as it's reported; `nextSteps` only when there are some. */
-export const reportOf = (error: ShortsError): typeof ErrorReport.Type => ({
-	code: error.code,
-	message: error.message,
-	fix: error.fix,
-	...(error.nextSteps.length === 0 ? {} : { nextSteps: error.nextSteps }),
+export const ErrorReport = Schema.Struct({
+	code: ErrorCode,
+	...said,
+	/** What a check found, with code `problems`. */
+	problems: Schema.optionalKey(Schema.Array(Problem)),
 });
+
+/** The error as it's reported; `nextSteps` and `problems` only when there are some. */
+export const reportOf = (error: ShortsError): typeof ErrorReport.Type => {
+	const problems = error.reason._tag === "ChecksFound" ? (error.reason.problems ?? []) : [];
+	return {
+		code: error.code,
+		message: error.message,
+		fix: error.fix,
+		...(error.nextSteps.length === 0 ? {} : { nextSteps: error.nextSteps }),
+		...(problems.length === 0 ? {} : { problems }),
+	};
+};

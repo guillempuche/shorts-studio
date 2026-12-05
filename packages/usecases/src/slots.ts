@@ -43,6 +43,57 @@ export type InRenderSlot = <B, E2, R2>(
 ) => Effect.Effect<B, E2 | ShortsError, R2>;
 
 /**
+ * Wraps an effect so it runs holding one render slot, waiting until `startedAt + renderWaitMs` at
+ * most: the wait for the post's render lock, if any, counts toward it.
+ */
+const renderSlotUntil =
+	(
+		ctx: Context,
+		slug: string,
+		command: string,
+		mode: Pick<RunMode, "via">,
+		startedAt: number,
+	): InRenderSlot =>
+	(effect) => {
+		const waitMs = renderWaitMs(mode);
+		const slots = renderSlots(ctx);
+		const again =
+			mode.via === "mcp"
+				? `Wait for it to finish, then call it again; post_show says where ${slug} stands.`
+				: "Wait for it to finish, then run this again.";
+		return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+			Effect.andThen(
+				ensureSlotsDir(ctx),
+				withSlot(
+					slotsDir(ctx),
+					"render",
+					slots,
+					command,
+					(holders) =>
+						fail(
+							"conflict",
+							`Every render slot (${slots}) is still busy after ${waitMs / 1000} s: ${holdersText(holders)}.`,
+							`${again} With memory to spare, a higher render.slots allows more at once.`,
+						),
+					effect,
+					{
+						waitMs: Math.max(0, startedAt + waitMs - now),
+						processStartedAt: ctx.processStartedAt,
+						machine: ctx.machineId(),
+						post: slug,
+						onWait: (holders) =>
+							Effect.sync(() =>
+								ctx.log(
+									`Waiting for a render slot (${slots} on this machine): ${holdersText(holders)}`,
+								),
+							),
+					},
+				),
+			),
+		);
+	};
+
+/**
  * Runs `use` holding the post's render lock for the whole run, so a second render of the same post
  * waits for the first instead of writing the same files. `use` wraps only its ffmpeg work in
  * `inSlot`: the checks before it, and a draft that's already up to date, never wait for a slot
@@ -56,44 +107,9 @@ export const withRender = <A, E, R>(
 	use: (inSlot: InRenderSlot) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ShortsError, R> => {
 	const waitMs = renderWaitMs(mode);
-	const slots = renderSlots(ctx);
-	const again =
-		mode.via === "mcp"
-			? `Wait for it to finish, then call it again; post_show says where ${slug} stands.`
-			: "Wait for it to finish, then run this again.";
 	return Effect.flatMap(Clock.currentTimeMillis, (startedAt) => {
 		// One deadline for both waits: the slot gets what the post's render lock left of it.
-		const inSlot: InRenderSlot = (effect) =>
-			Effect.flatMap(Clock.currentTimeMillis, (now) =>
-				Effect.andThen(
-					ensureSlotsDir(ctx),
-					withSlot(
-						slotsDir(ctx),
-						"render",
-						slots,
-						command,
-						(holders) =>
-							fail(
-								"conflict",
-								`Every render slot (${slots}) is still busy after ${waitMs / 1000} s: ${holdersText(holders)}.`,
-								`${again} With memory to spare, a higher render.slots allows more at once.`,
-							),
-						effect,
-						{
-							waitMs: Math.max(0, startedAt + waitMs - now),
-							processStartedAt: ctx.processStartedAt,
-							machine: ctx.machineId(),
-							post: slug,
-							onWait: (holders) =>
-								Effect.sync(() =>
-									ctx.log(
-										`Waiting for a render slot (${slots} on this machine): ${holdersText(holders)}`,
-									),
-								),
-						},
-					),
-				),
-			);
+		const inSlot = renderSlotUntil(ctx, slug, command, mode, startedAt);
 		return withLock(join(postDir(ctx, slug), "render.lock"), command, busyPost(slug), use(inSlot), {
 			waitMs,
 			processStartedAt: ctx.processStartedAt,
@@ -107,6 +123,21 @@ export const withRender = <A, E, R>(
 		});
 	});
 };
+
+/**
+ * Runs `effect` holding one render slot but not the post's render lock: for work that writes none
+ * of the files a render writes, such as a preview's sheet of beats.
+ */
+export const withRenderSlot = <A, E, R>(
+	ctx: Context,
+	slug: string,
+	command: string,
+	mode: Pick<RunMode, "via">,
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ShortsError, R> =>
+	Effect.flatMap(Clock.currentTimeMillis, (startedAt) =>
+		renderSlotUntil(ctx, slug, command, mode, startedAt)(effect),
+	);
 
 /**
  * Runs `use` holding one of `provider`'s request slots: one request in flight, from reserving it

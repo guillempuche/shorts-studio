@@ -8,13 +8,15 @@
 
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { groupCaptions, toSrt } from "@shorts-studio/domain/captions";
+import { toSrt } from "@shorts-studio/domain/captions";
 import { fail } from "@shorts-studio/domain/errors";
 import { resolveLook } from "@shorts-studio/domain/look";
-import type { Post, Word } from "@shorts-studio/domain/post";
+import type { Post } from "@shorts-studio/domain/post";
+import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
+import { cheapProblems, checkedBeats } from "../draft-problems.ts";
 import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import {
@@ -30,10 +32,10 @@ import {
 import { captionLayoutOf } from "../layouts.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
+import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
-import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { NextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";
@@ -107,26 +109,28 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 	});
 
 /**
- * The text a draft shows: the transcript's words grouped into captions, the brand's look, its
- * caption layout and font files, and the hook. Music has no words to show. The CapCut overlay
- * draws the same text. Fails before anything is drawn when a font or the layout can't be used.
+ * The text a draft shows: the transcript's words grouped into captions with the post's caption
+ * edits, the brand's look, its caption layout and font files, and the hook. Music has no words to
+ * show. The CapCut overlay and previews draw the same text. Fails before anything is drawn when a
+ * font or the layout can't be used.
  */
-export const draftText = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+export const draftText = (ctx: Context, post: Post) =>
+	Effect.map(draftTextAndCaptions(ctx, post), ({ text }) => text);
+
+/** The draft's text, and its captions with each word's number in the transcript, for checks. */
+export const draftTextAndCaptions = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 	const renderer = yield* Renderer;
-	const words: ReadonlyArray<Word> =
-		post.audio?.kind === "speech" && existsSync(join(postDir(ctx, post.slug), TRANSCRIPT_FILE))
-			? (yield* readTranscript(ctx, post.slug)).words
-			: [];
 	const look = resolveLook(ctx.brand.look);
+	const { captions } = yield* postCaptions(ctx, post);
 	const text: DraftText = {
-		groups: groupCaptions(words),
+		groups: captions,
 		style: captionStyle(ctx, look),
 		hook: post.script?.hook,
 		look,
 		layout: yield* captionLayoutOf(ctx, look, renderer.text),
 		fonts: yield* loadTextFonts(ctx, look),
 	};
-	return text;
+	return { text, captions };
 });
 
 /** The look of a draft drawn from `text`: the fonts' bytes as read for this render. */
@@ -214,7 +218,9 @@ const runDraftRender = Effect.fnUntraced(function* (
 		}
 	}
 
-	const text = yield* draftText(ctx, post);
+	const { text, captions } = yield* draftTextAndCaptions(ctx, post);
+	// The same cheap checks as draft check, so every render reports what the edits broke.
+	const problems = cheapProblems(captions, text.hook, checkedBeats(ctx, post), renderer.text);
 	const drawnLook = yield* lookOfText(text);
 	const missingLetters = yield* missingLettersOf(ctx, text);
 	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
@@ -259,6 +265,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		durationSec,
 		skipped: false,
 		...(missingLetters.length > 0 ? { missingLetters } : {}),
+		...(problems.length > 0 ? { problems } : {}),
 		...(yield* nextOf(ctx, updated)),
 	};
 });
@@ -282,6 +289,8 @@ export const draftRender = defineOperation({
 		lookChanged: Schema.optionalKey(Schema.Boolean),
 		/** Letters of the captions and hook no font file has; see the log for how they were drawn. */
 		missingLetters: Schema.optionalKey(Schema.Array(Schema.String)),
+		/** What draft check finds without measuring: the draft rendered anyway, with these in it. */
+		problems: Schema.optionalKey(Schema.Array(Problem)),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -304,6 +313,10 @@ export const draftRender = defineOperation({
 			o.missingLetters === undefined
 				? ""
 				: `\nNo font file has ${o.missingLetters.join(" ")}: add one with them (font add).`;
-		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}\nNext: ${o.next}`;
+		const problems =
+			o.problems === undefined
+				? ""
+				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check lists them all):\n${problemLines(o.problems)}`;
+		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}\nNext: ${o.next}`;
 	},
 });

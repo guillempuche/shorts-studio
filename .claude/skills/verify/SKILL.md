@@ -34,7 +34,7 @@ From the repository root, inside `nix develop`:
 
 ```bash
 . .agents/skills/verify/scripts/sandbox.sh      # scratch folders, fake keys, dead provider ports
-.agents/skills/verify/scripts/sample-media.sh   # tone, click track, test video and image in $SANDBOX/media; `clips` adds phone-like videos
+.agents/skills/verify/scripts/sample-media.sh   # tone, a long tone, click track, test video and image in $SANDBOX/media; `clips` adds phone-like videos
 .agents/skills/verify/scripts/fake-services.sh  # only when a walk needs a paid call: local fakes of FAL, Together, ElevenLabs and Fish Audio
 bin/shorts-studio doctor
 ```
@@ -57,6 +57,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **The `clips` flow** has its own walk: [references/clips.md](references/clips.md). Read it when `pnpm verify:flows` prints `clips`.
 - **The `look` flow** has its own walk: [references/look.md](references/look.md). Read it when `pnpm verify:flows` prints `look`.
 - **The `notes` flow** has its own walk: [references/notes.md](references/notes.md). Read it when `pnpm verify:flows` prints `notes`.
+- **The `preview` flow** has its own walk: [references/preview.md](references/preview.md). Read it when `pnpm verify:flows` prints `preview`.
 
 ## 4. When a step fails
 

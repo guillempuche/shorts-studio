@@ -1,7 +1,9 @@
 // ffmpeg and ffprobe: reading durations, converting audio and rendering videos. The ffmpeg
 // must be built with libass, or captions can't be burned into drafts.
 
-import { join } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { toAss } from "@shorts-studio/domain/captions";
 import { framesOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
@@ -17,9 +19,10 @@ import {
 	type OverlayJob,
 	Renderer,
 	ShippedFonts,
+	type StillJob,
 	type TextRenderer,
 } from "@shorts-studio/usecases/ports";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { assFontsCheck, assFontsFolder } from "./ass-fonts.ts";
 import { ProviderEnv } from "./env.ts";
 import {
@@ -27,6 +30,7 @@ import {
 	overlayArgs,
 	RENDERER_VERSION,
 	renderArgs,
+	stillArgs,
 	type TextInput,
 } from "./ffmpeg-render.ts";
 import type { ProviderContext } from "./node.ts";
@@ -364,6 +368,54 @@ export const makeRenderer = (
 			totalFrames(job.beats),
 		);
 
+	/** A still's ASS goes in a folder of its own: a draft render may be writing the post's. */
+	const stillWithAss = (job: StillJob, draftText: DraftText) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fontsDir = yield* assFontsFolder(ctx.paths.cache, draftText.fonts);
+				const dir = yield* Effect.acquireRelease(
+					Effect.sync(() => mkdtempSync(join(tmpdir(), "shorts-still-"))),
+					(made) => Effect.sync(() => rmSync(made, { recursive: true, force: true })),
+				);
+				const { groups, style, hook, fonts } = draftText;
+				yield* writeFileAtomic(
+					join(dir, CAPTIONS_ASS),
+					toAss(groups, style, hook, fonts.assFamily),
+				);
+				// Run in that folder, so no temporary path goes inside a filter argument.
+				yield* runFfmpeg(
+					ctx,
+					dir,
+					stillArgs(
+						job.picture,
+						{ kind: "ass", file: CAPTIONS_ASS, fontsDir },
+						job.frame,
+						job.width,
+						job.output,
+					),
+					fix,
+				);
+			}),
+		);
+
+	const stillWithTakumi = (job: StillJob, draftText: DraftText) =>
+		Effect.gen(function* () {
+			const band = layers.band(draftText);
+			const pixels = yield* layers.at(draftText, job.frame);
+			const args = stillArgs(
+				job.picture,
+				{ kind: "layer", band },
+				job.frame,
+				job.width,
+				job.output,
+			);
+			const { code, stderrTail } = yield* pipeFrames(
+				startFfmpeg(dirname(job.output), args),
+				Stream.make(pixels),
+			);
+			if (code !== 0) return yield* fail("failed", refusalOf(stderrTail, code), fix);
+		});
+
 	return {
 		provider: "ffmpeg",
 		keys: [],
@@ -374,6 +426,17 @@ export const makeRenderer = (
 		render: Effect.fn("ffmpeg.render")(function* (job: DraftJob) {
 			if (!hasText(job.text)) return yield* run(job, { kind: "none" });
 			return yield* text === "ass" ? drawWithAss(job, job.text) : drawWithTakumi(job, job.text);
+		}),
+		still: Effect.fn("ffmpeg.still")(function* (job: StillJob) {
+			if (!hasText(job.text)) {
+				return yield* runFfmpeg(
+					ctx,
+					dirname(job.output),
+					stillArgs(job.picture, { kind: "none" }, job.frame, job.width, job.output),
+					fix,
+				);
+			}
+			return yield* text === "ass" ? stillWithAss(job, job.text) : stillWithTakumi(job, job.text);
 		}),
 		renderOverlay: Effect.fn("ffmpeg.renderOverlay")(function* (job: OverlayJob) {
 			if (text !== "takumi") {

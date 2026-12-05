@@ -132,6 +132,11 @@ export interface Operation<P extends Params = Params, O = unknown> {
 	run(input: InputOf<P>, ctx: Context, mode: RunMode): Effect.Effect<O, ShortsError, Ports>;
 	/** Human-readable output; JSON is printed when absent or with `--json`. */
 	render?(output: O): string;
+	/**
+	 * The pictures a result names, as absolute paths: an MCP client gets each picture itself next
+	 * to the result, since it may not read files. Full-size pictures are better left out.
+	 */
+	pictures?(output: O): ReadonlyArray<string>;
 }
 
 /**

@@ -668,7 +668,8 @@ const NOUNS: Record<string, string> = {
 	attempt:
 		"Pick or reject the images, AI clips, voice-overs and music a post got, and report on them by model",
 	clip: "Put a video on a beat, in place of its image: your own, or an AI clip of the image",
-	draft: "Render the reviewable draft video",
+	caption: "Fix a caption word's spelling, drop a filler word, or move where a caption breaks",
+	draft: "Preview, check and render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
 	note: "A note per post for your notes app, in the folder notes.dir names",

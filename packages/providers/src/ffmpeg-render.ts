@@ -16,6 +16,7 @@ import {
 	type RenderBeat,
 	type Travel,
 } from "@shorts-studio/domain/direction";
+import type { StillPicture } from "@shorts-studio/usecases/ports";
 import { filterPath } from "./ass-fonts.ts";
 
 /** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
@@ -286,3 +287,92 @@ export const overlayArgs = (
 	String(FRAME.fps),
 	output,
 ];
+
+/** A frame of nothing: what a beat with no image or clip shows. */
+export const NO_PICTURE_COLOUR = "0x3a3a3a";
+
+/** The still's input, and the filter that makes it a 1080×1920 frame as `[pic]`. */
+const stillPicture = (
+	source: StillPicture,
+): { readonly input: ReadonlyArray<string>; readonly filter: string } => {
+	const { width, height } = FRAME;
+	if (source.kind === "image") {
+		const { zoom, x, y } = source.view;
+		// The view zoompan takes of this frame, cropped from the image itself: in RGB, so crop
+		// doesn't round its corner to even pixels as it does on 4:2:0.
+		return {
+			input: ["-i", source.file],
+			filter:
+				`[0:v]format=rgb24,crop=w=iw/${fixed(zoom)}:h=ih/${fixed(zoom)}:` +
+				`x=(iw-ow)*${fixed(x)}:y=(ih-oh)*${fixed(y)},scale=${width}:${height},setsar=1[pic]`,
+		};
+	}
+	if (source.kind === "clip") {
+		return {
+			input: ["-ss", fixed(source.second), "-i", source.file],
+			filter:
+				`[0:v]crop=${width}:${height}:(iw-${width})*${fixed(source.focus.x)}:` +
+				`(ih-${height})*${fixed(source.focus.y)},setsar=1[pic]`,
+		};
+	}
+	return {
+		input: [
+			"-f",
+			"lavfi",
+			"-i",
+			`color=c=${NO_PICTURE_COLOUR}:s=${width}x${height}:r=${FRAME.fps}`,
+		],
+		filter: "[0:v]setsar=1[pic]",
+	};
+};
+
+/** The text over a still: libass at the frame's own time, or the one band picture held over it. */
+const stillText = (text: TextInput, frame: number): string => {
+	// libass gets the time ffmpeg gives each frame of the draft: the frame's number at 1/30 s.
+	const timed = `[pic]settb=1/${FRAME.fps},setpts=${frame}`;
+	if (text.kind === "ass") {
+		return `${timed},subtitles=filename=${text.file}:fontsdir=${filterPath(text.fontsDir)}[shown]`;
+	}
+	if (text.kind === "none") return `${timed}[shown]`;
+	// The band arrives once, at time 0: `repeat` holds it under the later frame, where the
+	// draft's `endall` would end the output before it.
+	return (
+		`${timed}[timed];[1:v]format=rgba[text];` +
+		`[timed][text]overlay=x=0:y=${text.band.top}:eof_action=repeat[shown]`
+	);
+};
+
+/** A picture's height at `width`, keeping 9:16 as the frame does. */
+export const heightAt = (width: number): number => Math.round((width * FRAME.height) / FRAME.width);
+
+/**
+ * The ffmpeg arguments for one frame of the draft as a picture: `source` with `text` drawn as it
+ * shows on `frame`, scaled to `width`. A JPEG or a PNG by `output`'s extension.
+ */
+export const stillArgs = (
+	source: StillPicture,
+	text: TextInput,
+	frame: number,
+	width: number,
+	output: string,
+): ReadonlyArray<string> => {
+	const picture = stillPicture(source);
+	return [
+		"-hide_banner",
+		"-loglevel",
+		"error",
+		"-y",
+		...picture.input,
+		...(text.kind === "layer" ? layerInput(text.band.height) : []),
+		"-filter_complex",
+		`${picture.filter};${stillText(text, frame)};[shown]scale=${width}:${heightAt(width)}[out]`,
+		"-map",
+		"[out]",
+		"-frames:v",
+		"1",
+		...(output.endsWith(".png") ? [] : ["-q:v", "2"]),
+		"-update",
+		"1",
+		output,
+	];
+};

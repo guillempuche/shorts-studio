@@ -6,13 +6,18 @@ import { isClipBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect } from "effect";
-import type { DraftJob, OverlayJob, Renderer, TextRenderer } from "../ports.ts";
+import type { DraftJob, OverlayJob, Renderer, StillJob, TextRenderer } from "../ports.ts";
+
+const hasText = (text: DraftJob["text"]): boolean =>
+	text !== undefined && (text.groups.length > 0 || shownHook(text.hook) !== undefined);
 
 export type FakeRenderer = Renderer["Service"] & {
 	/** Every video asked for, in order. */
 	readonly renders: Array<DraftJob>;
 	/** Every text overlay asked for, in order. */
 	readonly overlays: Array<OverlayJob>;
+	/** Every still asked for, in order. */
+	readonly stills: Array<StillJob>;
 	/** Videos being rendered now, and the most at any one time. */
 	inFlight: number;
 	maxInFlight: number;
@@ -45,6 +50,19 @@ export const fakeRenderer = (
 		textVersion: Effect.succeed(text === "ass" ? "fake-ass-1" : "fake-takumi-1"),
 		renders: [],
 		overlays: [],
+		stills: [],
+		// A still is a small JSON file of what it shows, so a test can read it back.
+		still: (job) =>
+			hasText(job.text) && text === "takumi" && options.takumiLoads !== true
+				? Effect.fail(missing)
+				: Effect.sync(() => {
+						renderer.stills.push(job);
+						mkdirSync(dirname(job.output), { recursive: true });
+						writeFileSync(
+							job.output,
+							JSON.stringify({ picture: job.picture, frame: job.frame, width: job.width }),
+						);
+					}),
 		renderOverlay: (job) =>
 			text !== "takumi" || options.takumiLoads !== true
 				? Effect.fail(missing)
@@ -57,10 +75,7 @@ export const fakeRenderer = (
 		inFlight: 0,
 		maxInFlight: 0,
 		render: (job) =>
-			text === "takumi" &&
-			options.takumiLoads !== true &&
-			job.text !== undefined &&
-			(job.text.groups.length > 0 || shownHook(job.text.hook) !== undefined)
+			text === "takumi" && options.takumiLoads !== true && hasText(job.text)
 				? Effect.fail(missing)
 				: Effect.sync(() => {
 						renderer.renders.push(job);

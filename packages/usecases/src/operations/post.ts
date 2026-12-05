@@ -3,6 +3,7 @@
 
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
+import { staleEdits } from "@shorts-studio/domain/caption-edits";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
@@ -655,6 +656,8 @@ export const postShow = defineOperation({
 		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
 		/** Where the copy goes over a platform's limits (`copy set` saved it all the same). */
 		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
+		/** Caption edits made on an earlier transcript: they aren't applied to the new words. */
+		staleCaptionEdits: Schema.optionalKey(Schema.Int),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -665,6 +668,7 @@ export const postShow = defineOperation({
 		const post = yield* readPost(ctx, input.post);
 		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
 		const warnings = warningsOf(post.copy);
+		const stale = staleEdits(post.captionEdits, post.transcript?.hash ?? "");
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
@@ -672,6 +676,7 @@ export const postShow = defineOperation({
 			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
+			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
 			...(yield* nextOf(ctx, post)),
 			manifest: post,
 		};
@@ -694,6 +699,11 @@ export const postShow = defineOperation({
 				? []
 				: [
 						`  someone else's video on ${o.clipsFromOthers.length === 1 ? "beat" : "beats"} ${o.clipsFromOthers.join(", ")}: publishing it is the user's responsibility`,
+					]),
+			...(o.staleCaptionEdits === undefined
+				? []
+				: [
+						`  ${o.staleCaptionEdits} caption ${o.staleCaptionEdits === 1 ? "edit was" : "edits were"} made on an earlier transcript and ${o.staleCaptionEdits === 1 ? "isn't" : "aren't"} applied`,
 					]),
 			post.script
 				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`

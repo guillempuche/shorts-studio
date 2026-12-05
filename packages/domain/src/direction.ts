@@ -257,6 +257,35 @@ export const TEXT_MOTION = {
 	hookSlideIn: { frames: 8, distance: 40 },
 } as const;
 
+/**
+ * A cut this close to a caption's start or end, while the caption shows across it, makes the
+ * picture change just as the words appear or go: `draft check` reports it.
+ */
+export const CUT_MARGIN_SEC = 0.3;
+
+// --- Previews ----------------------------------------------------------------------------------
+
+/**
+ * Preview pictures, kept small so an agent can look at them often. A sheet stays within about
+ * 1.15 megapixels, the most Claude's API takes before scaling a picture down again, so its
+ * captions stay readable; 12 cells of 9:16 fit in 6 × 2.
+ */
+export const PREVIEW = {
+	width: 540,
+	sheet: {
+		cells: 12,
+		columns: 6,
+		maxPixels: 1_150_000,
+		maxSide: 1568,
+		/** The strip under each cell, and the size of its text: big enough to read at full detail. */
+		label: 28,
+		labelText: 17,
+		gap: 4,
+	},
+	/** JPEG quality of the small pictures; `--full` writes PNG. */
+	jpegQuality: 90,
+} as const;
+
 // --- The brand's look (brand.json `look`; docs/research/captions.md) ----------------------
 
 /**

@@ -19,6 +19,7 @@ import type {
 	FontDownloader,
 	LayoutDrawer,
 	PictureJob,
+	SheetJob,
 	ShippedFont,
 	ShippedFonts,
 	TextFonts,
@@ -70,6 +71,7 @@ const LETTER_EM = 0.6;
 export type FakeLayoutDrawer = LayoutDrawer["Service"] & {
 	readonly measured: Array<PictureJob>;
 	readonly drawn: Array<PictureJob>;
+	readonly sheets: Array<SheetJob>;
 };
 
 /**
@@ -96,6 +98,16 @@ export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {
 	const drawer: FakeLayoutDrawer = {
 		measured: [],
 		drawn: [],
+		sheets: [],
+		// A JPEG signature, then the labels, so a test can read which cells a sheet holds.
+		sheet: (job) =>
+			options.unavailable
+				? Effect.fail(missing)
+				: Effect.sync(() => {
+						drawer.sheets.push(job);
+						const labels = new TextEncoder().encode(job.cells.map((cell) => cell.label).join("\n"));
+						return new Uint8Array([0xff, 0xd8, 0xff, ...labels]);
+					}),
 		measure: (job) =>
 			options.unavailable
 				? Effect.fail(missing)

@@ -8,8 +8,9 @@ import {
 	motionAt,
 	PUNCH,
 } from "@shorts-studio/domain/direction";
+import type { StillPicture } from "@shorts-studio/usecases/ports";
 import { describe, expect, it } from "vitest";
-import { motionExpressions, renderArgs } from "./ffmpeg-render.ts";
+import { motionExpressions, NO_PICTURE_COLOUR, renderArgs, stillArgs } from "./ffmpeg-render.ts";
 
 /** Evaluates a zoompan expression for one frame, the way ffmpeg would. */
 const evaluate = (expression: string, vars: Record<string, number>): number => {
@@ -337,5 +338,91 @@ describe("motionExpressions", () => {
 		// THEN it has already arrived, and stays
 		expect(evaluate(z, { on: 15 })).toBeCloseTo(1 + PUNCH.zoom);
 		expect(evaluate(z, { on: 89 })).toBeCloseTo(1 + PUNCH.zoom);
+	});
+});
+
+describe("stillArgs", () => {
+	const image: StillPicture = {
+		kind: "image",
+		file: "/posts/p/images/beat-01.jpg",
+		view: { zoom: 1.08, x: 0.25, y: 0.5 },
+	};
+	const filterOf = (args: ReadonlyArray<string>) => args[args.indexOf("-filter_complex") + 1] ?? "";
+
+	it("should crop the image to the view zoompan takes, then time the frame for libass", () => {
+		// GIVEN an image at zoom 1.08, its view a quarter across, under ASS captions
+		// WHEN its still at frame 369 is asked for, 540 wide
+		const args = stillArgs(
+			image,
+			{ kind: "ass", file: "captions.ass", fontsDir: "/cache/fonts/abc" },
+			369,
+			540,
+			"/posts/p/previews/frame.jpg",
+		);
+
+		// THEN it crops in RGB to that view and scales to the frame
+		expect(filterOf(args)).toContain(
+			"format=rgb24,crop=w=iw/1.080000:h=ih/1.080000:x=(iw-ow)*0.250000:y=(ih-oh)*0.500000,scale=1080:1920",
+		);
+		// AND libass gets the frame's own time, then the picture is 540×960
+		expect(filterOf(args)).toContain(
+			"settb=1/30,setpts=369,subtitles=filename=captions.ass:fontsdir=",
+		);
+		expect(filterOf(args)).toContain("[shown]scale=540:960[out]");
+		// AND it writes one JPEG frame
+		expect(args.slice(-7)).toEqual([
+			"-frames:v",
+			"1",
+			"-q:v",
+			"2",
+			"-update",
+			"1",
+			"/posts/p/previews/frame.jpg",
+		]);
+	});
+
+	it("should hold the one Takumi band over the frame, where the draft's overlay would end", () => {
+		// GIVEN a text band read from stdin
+		// WHEN a still is asked for, as a PNG
+		const args = stillArgs(
+			image,
+			{ kind: "layer", band: { top: 600, height: 700 } },
+			40,
+			1080,
+			"/out/frame.png",
+		);
+
+		// THEN the band is one raw RGBA picture on stdin, held with eof_action=repeat
+		expect(args).toContain("pipe:0");
+		expect(filterOf(args)).toContain("overlay=x=0:y=600:eof_action=repeat[shown]");
+		expect(filterOf(args)).not.toContain("endall");
+		// AND a PNG takes no JPEG quality
+		expect(args).not.toContain("-q:v");
+	});
+
+	it("should seek a clip to its frame before reading it, and crop at its focus", () => {
+		// GIVEN a clip at 1.5 s, focused low and left
+		const clip: StillPicture = {
+			kind: "clip",
+			file: "/posts/p/clips/c.mp4",
+			second: 1.5,
+			focus: { x: 0.2, y: 0.8 },
+		};
+
+		// WHEN its still is asked for
+		const args = stillArgs(clip, { kind: "none" }, 45, 540, "/out/frame.jpg");
+
+		// THEN it seeks before the input, and crops 1080×1920 at the focus
+		expect(args.slice(4, 8)).toEqual(["-ss", "1.500000", "-i", "/posts/p/clips/c.mp4"]);
+		expect(filterOf(args)).toContain("crop=1080:1920:(iw-1080)*0.200000:(ih-1920)*0.800000");
+	});
+
+	it("should draw a grey frame for a beat with nothing to show", () => {
+		// GIVEN no picture
+		// WHEN its still is asked for
+		const args = stillArgs({ kind: "none" }, { kind: "none" }, 0, 540, "/out/frame.jpg");
+
+		// THEN the input is a grey frame
+		expect(args).toContain(`color=c=${NO_PICTURE_COLOUR}:s=1080x1920:r=30`);
 	});
 });

@@ -6,11 +6,12 @@
 // Takumi build still renders with ASS, and reading a draft's look never starts it. Fonts come
 // from the job, already read by the use case: Takumi never looks a font up by name.
 
-import { FRAME } from "@shorts-studio/domain/direction";
+import { FRAME, PREVIEW } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { emPerAssSize } from "@shorts-studio/domain/font-file";
 import { type Box, LINE_HEIGHT } from "@shorts-studio/domain/layouts";
 import type { FontRole } from "@shorts-studio/domain/look";
+import { cellRect } from "@shorts-studio/domain/preview";
 import {
 	type TextFrame,
 	type TextRun,
@@ -22,6 +23,7 @@ import {
 	type DraftText,
 	LayoutDrawer,
 	type PictureJob,
+	type SheetJob,
 	type TextFonts,
 } from "@shorts-studio/usecases/ports";
 import type { MeasuredNode } from "@takumi-rs/core";
@@ -69,6 +71,8 @@ export class TextLayers extends Context.Service<
 		readonly band: (text: DraftText) => TextBand;
 		/** Exactly `frames` pictures of the band, each 1080 × band height × 4 bytes (straight RGBA). */
 		readonly frames: (text: DraftText, frames: number) => Stream.Stream<Uint8Array, ShortsError>;
+		/** The band on frame `frame` alone, as `frames` draws it there: a preview's text. */
+		readonly at: (text: DraftText, frame: number) => Effect.Effect<Uint8Array, ShortsError>;
 		/** Loads Takumi and draws one small picture: what `doctor` reports. */
 		readonly probe: Effect.Effect<string, ShortsError>;
 		/** Slides, covers and layout checks. */
@@ -129,6 +133,55 @@ const fitOf = (box: Box, design: PictureDesign, measured: MeasuredNode): BoxFit 
 	const allowed = box.maxLines * LINE_HEIGHT * boxFontSize(box, design.look);
 	return { role: box.role, lines, overflow: Math.max(1, Math.ceil(bottom - top - allowed)) };
 };
+
+/** How a sheet's cell picture is named among the render's images. */
+const cellSource = (i: number): string => `cell-${i}.jpg`;
+
+/** Dark, so the cells' own edges show against it. */
+const SHEET_BACKGROUND = "#1c1c1c";
+
+/** A sheet: each cell's picture where `cellRect` puts it, its label in the strip below. */
+const sheetLayout = (job: SheetJob) => ({
+	type: "container" as const,
+	style: {
+		position: "relative" as const,
+		width: job.grid.size.width,
+		height: job.grid.size.height,
+		backgroundColor: SHEET_BACKGROUND,
+	},
+	children: job.cells.map((cell, i) => {
+		const rect = cellRect(job.grid, i);
+		return {
+			type: "container" as const,
+			style: {
+				position: "absolute" as const,
+				left: rect.x,
+				top: rect.y,
+				width: rect.width,
+				display: "flex" as const,
+				flexDirection: "column" as const,
+			},
+			children: [
+				{
+					type: "image" as const,
+					src: cellSource(i),
+					style: { width: rect.width, height: rect.height },
+				},
+				{
+					type: "text" as const,
+					text: cell.label,
+					style: {
+						height: PREVIEW.sheet.label,
+						fontSize: PREVIEW.sheet.labelText,
+						lineHeight: `${PREVIEW.sheet.label}px`,
+						paddingLeft: PREVIEW.sheet.gap * 2,
+						color: "#ffffff",
+					},
+				},
+			],
+		};
+	}),
+});
 
 /**
  * The service over a loader for Takumi. Tests pass a loader that fails, or one that counts what's
@@ -200,25 +253,28 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 			),
 		);
 
+	/** What drawing `text`'s band needs: the engine with its fonts, the caption fonts and the band. */
+	const bandOf = Effect.fnUntraced(function* (text: DraftText) {
+		const engine = yield* engineFor(text.fonts);
+		const layout: LayoutFonts = {
+			families: text.fonts.chains.captions,
+			emPerAssSize: captionEmPerAssSize(text.fonts),
+		};
+		const band = captionBand(text.layout, text.style);
+		const transparent = new Uint8Array(pictureBytes(band));
+		const picture = (state: TextFrame) =>
+			isEmpty(state) ? Effect.succeed(transparent) : drawBand(engine, layout, state, text, band);
+		return { picture, timeline: textTimeline(text.groups, text.style, text.hook) };
+	});
+
 	const frames = (text: DraftText, count: number): Stream.Stream<Uint8Array, ShortsError> =>
 		Stream.unwrap(
 			Effect.gen(function* () {
-				const engine = yield* engineFor(text.fonts);
-				const layout: LayoutFonts = {
-					families: text.fonts.chains.captions,
-					emPerAssSize: captionEmPerAssSize(text.fonts),
-				};
-				const band = captionBand(text.layout, text.style);
-				const transparent = new Uint8Array(pictureBytes(band));
-				const runs = textRuns(textTimeline(text.groups, text.style, text.hook), count);
-				const picture = (run: TextRun) =>
-					isEmpty(run.state)
-						? Effect.succeed(transparent)
-						: drawBand(engine, layout, run.state, text, band);
-				return Stream.fromArray(runs).pipe(
+				const { picture, timeline } = yield* bandOf(text);
+				return Stream.fromArray(textRuns(timeline, count)).pipe(
 					// One picture per run, repeated for its frames, then let go.
-					Stream.mapEffect((run) =>
-						Effect.map(picture(run), (pixels) => ({ pixels, repeats: run.frames })),
+					Stream.mapEffect((run: TextRun) =>
+						Effect.map(picture(run.state), (pixels) => ({ pixels, repeats: run.frames })),
 					),
 					Stream.flatMap(({ pixels, repeats }) =>
 						Stream.make(pixels).pipe(Stream.repeat(Schedule.recurs(repeats - 1))),
@@ -226,6 +282,14 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 				);
 			}),
 		);
+
+	const at = (text: DraftText, frame: number) =>
+		Effect.gen(function* () {
+			const { picture, timeline } = yield* bandOf(text);
+			// The last run up to the frame is the state drawn on it, its entrance settled as `frames` settles it.
+			const state = textRuns(timeline, frame + 1).at(-1)?.state;
+			return yield* picture(state ?? { caption: undefined, hook: undefined });
+		});
 
 	const designOf = (job: PictureJob): PictureDesign => ({
 		layout: job.layout,
@@ -296,6 +360,23 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 				});
 				return new Uint8Array(png);
 			}),
+		sheet: (job) =>
+			Effect.gen(function* () {
+				const engine = yield* engineFor(job.fonts);
+				const jpeg = yield* Effect.tryPromise({
+					try: () =>
+						engine.render(sheetLayout(job), {
+							width: job.grid.size.width,
+							height: job.grid.size.height,
+							format: "jpeg",
+							quality: PREVIEW.jpegQuality,
+							images: job.cells.map((cell, i) => ({ src: cellSource(i), data: cell.picture })),
+							...familiesOption(job.fonts.chains.captions),
+						}),
+					catch: drawFailed,
+				});
+				return new Uint8Array(jpeg);
+			}),
 		missingLetters: (text, fonts, role) =>
 			Effect.gen(function* () {
 				const engine = yield* engineFor(fonts);
@@ -336,6 +417,7 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 		version: `takumi-${TAKUMI_VERSION}+${LAYOUT_STYLES_VERSION}`,
 		band: (text) => captionBand(text.layout, text.style),
 		frames,
+		at,
 		probe,
 		drawer,
 	});

@@ -4,13 +4,14 @@
 
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
-import type { RenderBeat } from "@shorts-studio/domain/direction";
+import type { Focus, RenderBeat } from "@shorts-studio/domain/direction";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
 import type { FontFace } from "@shorts-studio/domain/font-file";
 import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
 import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
+import type { SheetGrid } from "@shorts-studio/domain/preview";
 import { Context, type Effect } from "effect";
 import type { KeySpec } from "./context.ts";
 
@@ -302,6 +303,31 @@ export interface OverlayJob {
 	readonly output: string;
 }
 
+/** What a still shows under its text. Paths are absolute. */
+export type StillPicture =
+	/** An image at one moment of its motion: zoomed by `zoom`, its view at `x`, `y` (0–1) of the room left. */
+	| {
+			readonly kind: "image";
+			readonly file: string;
+			readonly view: { readonly zoom: number; readonly x: number; readonly y: number };
+	  }
+	/** A clip's working copy at `second`, cropped at its focus as the draft crops it. */
+	| { readonly kind: "clip"; readonly file: string; readonly second: number; readonly focus: Focus }
+	/** Nothing to show: a grey frame. */
+	| { readonly kind: "none" };
+
+/** One frame of the draft as a picture, drawn without rendering the draft. */
+export interface StillJob {
+	readonly picture: StillPicture;
+	/** The draft's frame, which sets the text shown and how far it has entered. */
+	readonly frame: number;
+	readonly text: DraftText | undefined;
+	/** The picture's width; its height keeps 9:16. */
+	readonly width: number;
+	/** Absolute; a JPEG or a PNG by its extension. */
+	readonly output: string;
+}
+
 /** Which renderer draws a draft's text, from `render.text` in config.json. */
 export type TextRenderer = "ass" | "takumi";
 
@@ -317,6 +343,8 @@ export class Renderer extends Context.Service<
 		render(job: DraftJob): Effect.Effect<void, ShortsError>;
 		/** Draws `job`'s text alone over transparency. Only a renderer that draws text as a layer can. */
 		renderOverlay(job: OverlayJob): Effect.Effect<void, ShortsError>;
+		/** One frame, its text drawn by this renderer as the draft draws it. */
+		still(job: StillJob): Effect.Effect<void, ShortsError>;
 	}
 >()("shorts-studio/Renderer") {}
 
@@ -408,6 +436,14 @@ export interface BoxFit {
 	readonly overflow: number;
 }
 
+/** Pictures laid out in a grid, each labelled below: a preview's sheet of beats. */
+export interface SheetJob {
+	readonly cells: ReadonlyArray<{ readonly picture: Uint8Array; readonly label: string }>;
+	readonly grid: SheetGrid;
+	/** The labels are drawn in the captions' fonts. */
+	readonly fonts: TextFonts;
+}
+
 /** Draws pictures from layouts (carousel slides, covers, previews) and measures their text. */
 export class LayoutDrawer extends Context.Service<
 	LayoutDrawer,
@@ -420,6 +456,8 @@ export class LayoutDrawer extends Context.Service<
 			photo: PicturePhoto,
 			size: PictureJob["size"],
 		): Effect.Effect<Uint8Array, ShortsError>;
+		/** A JPEG of `job`'s cells in their grid, with their labels. */
+		sheet(job: SheetJob): Effect.Effect<Uint8Array, ShortsError>;
 		/** The letters of `text` no file in `role`'s chain has, each once. */
 		missingLetters(
 			text: string,
