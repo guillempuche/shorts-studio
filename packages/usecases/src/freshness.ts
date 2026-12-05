@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
+import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { coversBeat } from "@shorts-studio/domain/clip";
 import { CAPTION_LIMITS, IMAGE_SIZE, MUSIC, TEXT_MOTION } from "@shorts-studio/domain/direction";
@@ -75,6 +76,9 @@ export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.
 	return style;
 };
 
+/** The caption edits made on the post's transcript as post.json records it; none otherwise. */
+const appliedEdits = (post: Post) => editsFor(post.captionEdits, post.transcript?.hash ?? "");
+
 /**
  * The post's own inputs to its draft: audio, transcript, beats, images, clips, hook and music bed,
  * plus the video renderer's version. Hashed as named fields, so a later input (a clip, a caption
@@ -108,6 +112,8 @@ export const draftInputHash = (post: Post, videoVersion: number): string =>
 			underVoiceLu: MUSIC.underVoiceLu,
 			duck: MUSIC.duck,
 		},
+		// Absent when no edit applies, so a post without edits keeps the hash it had.
+		captionEdits: appliedEdits(post),
 		videoVersion,
 	});
 
@@ -137,9 +143,13 @@ export const ownInputsMatch = (ctx: Context, post: Post, videoVersion: number): 
 	const draft = post.draft;
 	if (draft === undefined) return false;
 	if (draft.look !== undefined) return draft.inputHash === draftInputHash(post, videoVersion);
+	// Its older hash can see neither clips, music beds nor caption edits, all of which came later.
 	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
 	return (
-		!hasClips && post.music === undefined && draft.inputHash === legacyDraftInputHash(ctx, post)
+		!hasClips &&
+		post.music === undefined &&
+		appliedEdits(post) === undefined &&
+		draft.inputHash === legacyDraftInputHash(ctx, post)
 	);
 };
 

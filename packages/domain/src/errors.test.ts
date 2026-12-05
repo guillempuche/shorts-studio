@@ -4,6 +4,7 @@ import {
 	ErrorCode,
 	fail,
 	failBecause,
+	failWithProblems,
 	issueLine,
 	NotSent,
 	RequestEnded,
@@ -159,5 +160,38 @@ describe("reportOf", () => {
 
 		// THEN neither report has the key
 		for (const report of reports) expect(Object.keys(report)).not.toContain("nextSteps");
+	});
+});
+
+describe("failWithProblems", () => {
+	it("should exit 1 with code problems and report every problem as data", () => {
+		// GIVEN a check that found one long caption
+		const problem = {
+			where: "words 41–44 (0:12.4)",
+			what: "too many characters",
+			amount: 6,
+			unit: "characters",
+		};
+
+		// WHEN it fails with it
+		const error = failWithProblems("1 problem.", "Fix it, then check again.", [problem]);
+
+		// THEN it exits 1 with code problems
+		expect(error.code).toBe("problems");
+		expect(error[Runtime.errorExitCode]).toBe(1);
+		// AND its report carries the problem
+		expect(reportOf(error)).toEqual({
+			code: "problems",
+			message: "1 problem.",
+			fix: "Fix it, then check again.",
+			problems: [problem],
+		});
+	});
+
+	it("should leave problems out of every other error's report", () => {
+		// GIVEN a usage error
+		// WHEN it's reported
+		// THEN it has no problems field
+		expect(reportOf(fail("usage", "m", "f"))).not.toHaveProperty("problems");
 	});
 });

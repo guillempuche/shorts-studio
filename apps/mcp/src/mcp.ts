@@ -8,12 +8,13 @@
 // Spending tools take `dryRun` but not `yes`: the MCP client's approval prompt does that job (the
 // repository's .claude/settings.json asks before each one).
 
+import { readFile } from "node:fs/promises";
 import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
 import type { Context } from "@shorts-studio/usecases/context";
 import { type Operation, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { Ports } from "@shorts-studio/usecases/ports";
-import { Effect, Layer, Logger } from "effect";
-import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
+import { Effect, Layer, Logger, Schema } from "effect";
+import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";
 
 export const SERVER_INSTRUCTIONS = [
@@ -58,6 +59,76 @@ const toTool = (op: Operation) =>
 		// Published with `additionalProperties: false`, which toolInputSchema already enforces.
 		.annotate(Tool.Strict, true);
 
+const MIME_TYPES: Readonly<Record<string, string>> = { jpg: "image/jpeg", png: "image/png" };
+
+/** A picture as MCP image content, or nothing when it can't be read: the path is in the result. */
+const imageContent = (file: string) =>
+	Effect.tryPromise(() => readFile(file)).pipe(
+		Effect.map((bytes) => [
+			{
+				type: "image" as const,
+				data: new Uint8Array(bytes),
+				mimeType: MIME_TYPES[file.split(".").at(-1) ?? ""] ?? "application/octet-stream",
+			},
+		]),
+		Effect.orElseSucceed(() => []),
+	);
+
+type AddTool = McpServer.McpServer["Service"]["addTool"];
+type ToolRegistration = Parameters<AddTool>[0];
+
+/** `result` with the pictures `op` names in it after its JSON; `result` as it was if any step fails. */
+const appendPictures = (op: Operation, result: McpSchema.CallToolResult) =>
+	Schema.decodeUnknownEffect(op.output)(result.structuredContent).pipe(
+		Effect.flatMap((output) => Effect.forEach(op.pictures?.(output) ?? [], imageContent)),
+		Effect.map(
+			(images) =>
+				new McpSchema.CallToolResult({
+					...result,
+					content: [...result.content, ...images.flat()],
+				}),
+		),
+		Effect.orElseSucceed(() => result),
+	);
+
+/**
+ * `registration` with the pictures its operation's result names added after the result's JSON, so
+ * an agent sees them without reading files. Errors and input requests are left as they are.
+ */
+const withPictures =
+	(op: Operation) =>
+	(registration: ToolRegistration): ToolRegistration => ({
+		...registration,
+		handle: (payload: unknown) =>
+			Effect.flatMap(registration.handle(payload), (result) =>
+				result instanceof McpSchema.CallToolResult && result.isError !== true
+					? appendPictures(op, result)
+					: Effect.succeed(result),
+			),
+	});
+
+/**
+ * Registers `toolkit` through a server whose `addTool` attaches pictures for the operations that
+ * name them, so those tools keep the toolkit's schemas, decoding and errors.
+ */
+const registerWithPictures = <Tools extends Record<string, Tool.Any>>(
+	toolkit: Toolkit.Toolkit<Tools>,
+	ops: ReadonlyArray<Operation>,
+) =>
+	Layer.effectDiscard(
+		Effect.gen(function* () {
+			const server = yield* McpServer.McpServer;
+			const pictured = new Map(
+				ops.filter((op) => op.pictures !== undefined).map((op) => [op.name, withPictures(op)]),
+			);
+			const addTool: AddTool = (registration) =>
+				server.addTool(pictured.get(registration.tool.name)?.(registration) ?? registration);
+			yield* McpServer.registerToolkit(toolkit).pipe(
+				Effect.provideService(McpServer.McpServer, McpServer.McpServer.of({ ...server, addTool })),
+			);
+		}),
+	);
+
 /**
  * The toolkit and its handlers, and the skills, as one registration layer for any MCP transport.
  * The ports are built once, when the server starts, and every tool call shares them.
@@ -81,7 +152,7 @@ export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Cont
 		);
 	});
 	return Layer.mergeAll(
-		McpServer.toolkit(toolkit).pipe(Layer.provide(toolkit.toLayer(handlers))),
+		registerWithPictures(toolkit, ops).pipe(Layer.provide(toolkit.toLayer(handlers))),
 		skillsLayer,
 	);
 };

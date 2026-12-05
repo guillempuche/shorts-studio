@@ -6,6 +6,7 @@
 // file, never stored: see `stageOf`.
 
 import { Schema, Struct } from "effect";
+import { CaptionEdits } from "./caption-edits.ts";
 import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
@@ -232,6 +233,8 @@ export const Post = Schema.Struct({
 			audioHash: Schema.optionalKey(Schema.String),
 		}),
 	),
+	/** Spelling fixes, dropped words and caption breaks, by word number: `caption fix`, `caption break`. */
+	captionEdits: Schema.optionalKey(CaptionEdits),
 	beats: Schema.optionalKey(
 		Schema.Struct({
 			inputHash: Schema.String,

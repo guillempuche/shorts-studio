@@ -9,11 +9,14 @@ import { audioVoice } from "./audio-voice.ts";
 import { beatPlan, beatSet } from "./beat.ts";
 import { budgetShow } from "./budget.ts";
 import { capcutExport } from "./capcut.ts";
+import { captionBreak, captionFix } from "./caption.ts";
 import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
 import { copySet } from "./copy.ts";
 import { draftRender } from "./draft.ts";
+import { draftCheck } from "./draft-check.ts";
+import { draftPreview } from "./draft-preview.ts";
 import { fontAdd, fontList } from "./font.ts";
 import { imageGenerate } from "./image.ts";
 import { imageImport } from "./image-import.ts";
@@ -63,6 +66,10 @@ const all: Array<Operation> = [
 	clipImport,
 	clipAnimate,
 	clipRemove,
+	captionFix,
+	captionBreak,
+	draftPreview,
+	draftCheck,
 	draftRender,
 	postReview,
 	capcutExport,

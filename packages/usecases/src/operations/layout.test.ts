@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { reportOf } from "@shorts-studio/domain/errors";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -88,9 +89,15 @@ describe("layout check", () => {
 		// WHEN it's checked
 		const error = await runFailure(layoutCheck.run({ name: "quote-card" }, ctx, MODE));
 
-		// THEN it fails naming the box, the size and by how many pixels it overflows
-		expect(error.code).toBe("failed");
-		expect(error.message).toMatch(/quote-card at 1080×1350, title box, Latin text: .* by \d+ px/);
+		// THEN it fails with its problems, naming the box, the size and by how many pixels it overflows
+		expect(error.code).toBe("problems");
+		expect(error.message).toMatch(/quote-card at 1080×1350, title box, Latin text: .* \(\d+ px\)/);
+		expect(reportOf(error).problems).toContainEqual(
+			expect.objectContaining({
+				where: "quote-card at 1080×1350, title box, Latin text",
+				unit: "px",
+			}),
+		);
 		expect(error.fix).toContain("quote-card.json");
 	});
 

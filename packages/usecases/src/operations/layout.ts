@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SLIDE_SIZES } from "@shorts-studio/domain/direction";
-import { fail } from "@shorts-studio/domain/errors";
+import { fail, failWithProblems } from "@shorts-studio/domain/errors";
 import {
 	type BoxRole,
 	type Layout,
@@ -14,7 +14,7 @@ import {
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
-import { Problem } from "@shorts-studio/domain/problems";
+import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { Effect, Schema } from "effect";
 import { fileStep } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
@@ -183,17 +183,12 @@ export const layoutCheck = defineOperation({
 			pictures.push(file);
 		}
 		if (problems.length > 0) {
-			return yield* fail(
-				"failed",
-				`The layout "${layout.name}" doesn't hold its text:\n${problems
-					.map(
-						(problem) =>
-							`- ${problem.where}: ${problem.what}${problem.amount === undefined ? "" : ` by ${problem.amount} ${problem.unit}`}`,
-					)
-					.join("\n")}`,
+			return yield* failWithProblems(
+				`The layout "${layout.name}" doesn't hold its text:\n${problemLines(problems)}`,
 				known.file === undefined
 					? "Report it: a shipped layout should hold its longest text."
 					: `Make the boxes in ${known.file} taller (maxLines) or the text smaller (size), then check again.`,
+				problems,
 			);
 		}
 		return {

@@ -57,6 +57,21 @@ describe("flowsFor", () => {
 		expect(flows).toContain("render");
 	});
 
+	it("should need the preview flow for previews, checks and caption edits", () => {
+		// GIVEN a change to draft preview, draft check and caption fix
+		const paths = [
+			"packages/usecases/src/operations/draft-preview.ts",
+			"packages/usecases/src/operations/draft-check.ts",
+			"packages/usecases/src/operations/caption.ts",
+		];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN the preview flow is walked, on both surfaces
+		expect(flows).toEqual(["cli", "mcp", "preview"]);
+	});
+
 	it("should need the concurrency flow only for the locks and slots themselves", () => {
 		// GIVEN a change to the slots, and another to an operation that only uses them
 		// WHEN the flows are picked

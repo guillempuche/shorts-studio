@@ -14,10 +14,17 @@ const SLUG = "2026-11-04-archived";
 const MODE = { dryRun: false, confirmed: true } as const;
 
 /**
- * Commands that only read a post, archive it, or write its note outside the post (the note follows
- * the post to the end), which an archived post still allows.
+ * Commands that only read a post, look at or check its draft, archive it, or write its note
+ * outside the post (the note follows the post to the end), which an archived post still allows.
  */
-const ALLOWED = new Set(["post_show", "post_history", "post_archive", "note_export"]);
+const ALLOWED = new Set([
+	"post_show",
+	"post_history",
+	"post_archive",
+	"note_export",
+	"draft_check",
+	"draft_preview",
+]);
 
 /** Valid arguments for each operation that takes a post, given the files `files` names. */
 const argumentsFor = (files: { script: string; audio: string; image: string; video: string }) =>
@@ -38,6 +45,8 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		clip_import: { post: SLUG, beat: 0, file: files.video, origin: "mine", hold: false },
 		clip_animate: { post: SLUG, beat: 0, prompt: "slow push in", reroll: false },
 		clip_remove: { post: SLUG, beat: 0 },
+		caption_fix: { post: SLUG, word: 0, text: "Hello", drop: false },
+		caption_break: { post: SLUG, afterWord: 0, join: false },
 		draft_render: { post: SLUG, force: true },
 		post_review: { post: SLUG, decision: "approve" },
 		capcut_export: { post: SLUG, mute: false },

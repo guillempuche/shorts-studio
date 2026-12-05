@@ -43,7 +43,7 @@ const PUNCTUATION_END = /[.!?,;:…]$/;
 /** Captions closer than this to the next one stay up until it appears, to avoid flicker. */
 const BRIDGE_SEC = 0.5;
 
-const textOf = (words: ReadonlyArray<Word>): string => words.map((w) => w.text).join(" ");
+export const textOf = (words: ReadonlyArray<Word>): string => words.map((w) => w.text).join(" ");
 
 /** Whether `after` can follow `before` in one caption: within the limits, with no pause between. */
 const fits = (before: ReadonlyArray<Word>, after: ReadonlyArray<Word>): boolean =>
@@ -51,10 +51,13 @@ const fits = (before: ReadonlyArray<Word>, after: ReadonlyArray<Word>): boolean 
 	textOf([...before, ...after]).length <= CAPTION_LIMITS.maxChars &&
 	(after[0] as Word).start - (before.at(-1) as Word).end < CAPTION_LIMITS.pauseSec;
 
-/** Groups words into captions within the reading limits. */
-export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<CaptionGroup> => {
-	const raw: Array<Array<Word>> = [];
-	let current: Array<Word> = [];
+/**
+ * Groups words into captions within the reading limits, untimed. Generic, so words carrying their
+ * transcript index (caption edits) keep it.
+ */
+export const wordGroups = <W extends Word>(words: ReadonlyArray<W>): Array<Array<W>> => {
+	const raw: Array<Array<W>> = [];
+	let current: Array<W> = [];
 	words.forEach((word, i) => {
 		const next = words[i + 1];
 		// Start a new caption rather than overflow the two lines.
@@ -63,7 +66,7 @@ export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<Caption
 			current = [];
 		}
 		current.push(word);
-		const first = current[0] as Word;
+		const first = current[0] as W;
 		const breakHere =
 			next === undefined ||
 			current.length >= CAPTION_LIMITS.maxWords ||
@@ -78,8 +81,8 @@ export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<Caption
 
 	// A word on its own is hard to follow, unless it ends the audio. It joins a neighbouring
 	// caption only within the limits and without a pause between them, so no caption spans one.
-	const merged: Array<Array<Word>> = [];
-	let carried: Array<Word> = [];
+	const merged: Array<Array<W>> = [];
+	let carried: Array<W> = [];
 	raw.forEach((rawGroup, i) => {
 		const group = [...carried, ...rawGroup];
 		carried = [];
@@ -112,11 +115,20 @@ export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<Caption
 		}
 		merged.push(group);
 	});
+	return merged;
+};
 
-	return merged.map((group, i) => {
+/**
+ * Times each group from the words it shows: long enough to read, bridged to the next caption when
+ * the gap is short, and never overlapping it.
+ */
+export const timeGroups = <W extends Word>(
+	groups: ReadonlyArray<ReadonlyArray<W>>,
+): ReadonlyArray<Omit<CaptionGroup, "words"> & { readonly words: ReadonlyArray<W> }> =>
+	groups.map((group, i) => {
 		const start = (group[0] as Word).start;
 		const spokenEnd = (group.at(-1) as Word).end;
-		const next = merged[i + 1];
+		const next = groups[i + 1];
 		const nextStart = next === undefined ? Number.POSITIVE_INFINITY : (next[0] as Word).start;
 		// Long enough to read (characters per second, and a floor), without overlapping the next.
 		const readable = Math.max(
@@ -128,7 +140,10 @@ export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<Caption
 		end = Math.min(end, nextStart);
 		return { start, end, text: textOf(group), words: group };
 	});
-};
+
+/** Groups words into captions within the reading limits, and times them. */
+export const groupCaptions = (words: ReadonlyArray<Word>): ReadonlyArray<CaptionGroup> =>
+	timeGroups(wordGroups(words));
 
 /** ceil(frame·100/fps) in integers, so no floating-point error moves a frame's start. */
 const frameStartCs = (frame: number): number =>

@@ -3,10 +3,15 @@ import { join } from "node:path";
 import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import type { Ports } from "@shorts-studio/usecases/ports";
-import { readPost } from "@shorts-studio/usecases/post-store";
+import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
-import { readyForImages, seedPost } from "@shorts-studio/usecases/test/posts";
+import {
+	readyForImages,
+	seedPost,
+	seedUpToDate,
+	withDraft,
+} from "@shorts-studio/usecases/test/posts";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { McpTest } from "effect/ai";
 import { describe, expect, it } from "vitest";
@@ -313,6 +318,35 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 
 		// THEN the providers were built once, when the server started
 		expect(builds).toBe(1);
+	});
+
+	it("should return draft_preview's picture itself after its JSON, and none with an error", async () => {
+		// GIVEN a post with two beats and their images
+		const ctx = testContext();
+		await seedUpToDate(ctx, "2026-11-04-look", withDraft());
+
+		// WHEN a client previews 1 s, then a moment past the end
+		const [shown, refused] = await withClient(ctx, fakePorts(), (client) =>
+			Effect.all([
+				client.callTool({ name: "draft_preview", arguments: { post: "2026-11-04-look", at: "1" } }),
+				client.callTool({
+					name: "draft_preview",
+					arguments: { post: "2026-11-04-look", at: "90" },
+				}),
+			]),
+		);
+
+		// THEN the first answer holds its JSON, then the picture as a JPEG
+		expect(shown.content.map((content) => content.type)).toEqual(["text", "image"]);
+		const [, image] = shown.content;
+		const file = join(postDir(ctx, "2026-11-04-look"), "previews", "frame.jpg");
+		expect(image).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+		expect(image?.type === "image" && Buffer.from(image.data).equals(readFileSync(file))).toBe(
+			true,
+		);
+		// AND the refusal is its error alone
+		expect(refused.isError).toBe(true);
+		expect(refused.content.map((content) => content.type)).toEqual(["text"]);
 	});
 });
 
