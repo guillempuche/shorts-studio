@@ -11,6 +11,8 @@ import { fakeFontDownloader, fontBytes } from "./fonts.ts";
 import { historyContract } from "./history.contract.ts";
 import { fakeHistory } from "./history.ts";
 import { imageMakerContract } from "./image-maker.contract.ts";
+import { notesFolderContract } from "./notes-folder.contract.ts";
+import { fakeNotesFolder } from "./notes-folder.ts";
 import { transcriberContract } from "./transcriber.contract.ts";
 
 // Use-case tests rely on these fakes, so the fakes pass the same contracts as real providers.
@@ -72,5 +74,13 @@ musicMakerContract("the in-memory fake", {
 		const maker = fakeMusicMaker();
 		maker.answer = answer === "unknown" ? "dropped" : answer;
 		return maker;
+	},
+});
+
+notesFolderContract("the in-memory fake", {
+	make: async () => {
+		const notes = fakeNotesFolder();
+		notes.addFolder("/notes");
+		return { notes, dir: "/notes", missingDir: "/missing" };
 	},
 });

@@ -24,6 +24,7 @@ import { fishLayer } from "./fish.ts";
 import { googleFontsLayer } from "./google-fonts.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
+import { notesFolderLayer } from "./notes-folder.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { layoutDrawerLayer } from "./takumi.ts";
 import { togetherLayer } from "./together.ts";
@@ -138,6 +139,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			shippedFontsLayer,
 			layoutDrawerLayer,
 			googleFontsLayer,
+			notesFolderLayer,
 		),
 		ctx,
 	);

@@ -16,6 +16,7 @@ import {
 	writeSync,
 } from "node:fs";
 import { hostname, uptime } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Data, Effect, Option, Result, Schema } from "effect";
 import { failWith } from "./attempt.ts";
@@ -68,9 +69,10 @@ export const readText = (file: string, fix: string): Effect.Effect<string, Short
 export const writeFileAtomic = (
 	file: string,
 	data: string | Uint8Array,
+	options: { readonly hiddenTemp?: boolean } = {},
 ): Effect.Effect<void, ShortsError> =>
 	fileStep(
-		() => writeAtomicSync(file, data),
+		() => writeAtomicSync(file, data, options.hiddenTemp === true),
 		`Check that the folder of ${file} exists and can be written, and that the disk isn't full.`,
 	);
 
@@ -191,8 +193,14 @@ export const hashBytes = (bytes: Uint8Array): string =>
 export const hashOf = (...parts: ReadonlyArray<unknown>): string =>
 	createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
-const writeAtomicSync = (file: string, data: string | Uint8Array): void => {
-	const tmp = `${file}.${process.pid}.tmp`;
+/**
+ * `hiddenTemp` starts the temporary file's name with a dot, for folders that notes apps and sync
+ * tools watch: they skip dot files, so they never pick up the half-written one.
+ */
+const writeAtomicSync = (file: string, data: string | Uint8Array, hiddenTemp: boolean): void => {
+	const tmp = hiddenTemp
+		? join(dirname(file), `.${basename(file)}.${process.pid}.tmp`)
+		: `${file}.${process.pid}.tmp`;
 	try {
 		writeFileSync(tmp, data);
 		renameSync(tmp, file);

@@ -23,6 +23,7 @@ import {
 	LayoutDrawer,
 	MediaTools,
 	MusicMaker,
+	NotesFolder,
 	type Ports,
 	Renderer,
 	RhythmFinder,
@@ -35,6 +36,7 @@ import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { sharedHistory } from "./history.ts";
+import { sharedNotes } from "./notes-folder.ts";
 import { fakeRenderer } from "./renderer.ts";
 
 export type FakeImageMaker = ImageMaker["Service"] & {
@@ -363,6 +365,7 @@ export const fakePorts = (
 		readonly shippedFonts?: ShippedFonts["Service"];
 		readonly layoutDrawer?: LayoutDrawer["Service"];
 		readonly fontDownloader?: FontDownloader["Service"];
+		readonly notes?: NotesFolder["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -380,6 +383,7 @@ export const fakePorts = (
 		Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
 		Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
 		Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
+		Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

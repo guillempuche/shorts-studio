@@ -17,7 +17,9 @@
       "!.claude/skills/openspec-*",
       // Biome's Markdown formatter strips the indentation of YAML front matter, which turns this
       // file's nested settings (scopes, gates, roles) into empty keys.
-      "!.claude/git-workflow.md"
+      "!.claude/git-workflow.md",
+      // scripts/skills-sync.ts writes it from .agents/skills/, and --check compares it byte for byte.
+      "!apps/mcp/src/skills.generated.ts"
     ]
   },
   "formatter": {

@@ -670,6 +670,8 @@ const NOUNS: Record<string, string> = {
 	clip: "Put a video on a beat, in place of its image: your own, or an AI clip of the image",
 	draft: "Render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
+	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
+	note: "A note per post for your notes app, in the folder notes.dir names",
 	budget: "Spend against the daily and per-post caps",
 	schema: "JSON Schemas of post.json, the settings, layouts and every command",
 };

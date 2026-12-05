@@ -14,6 +14,7 @@ import { type Operation, toolInputSchema } from "@shorts-studio/usecases/operati
 import type { Ports } from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Logger } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
+import { SERVED_SKILLS } from "./skills.generated.ts";
 
 export const SERVER_INSTRUCTIONS = [
 	"shorts-studio turns audio into vertical short videos (Reels, TikTok, Shorts) from AI images timed to the audio.",
@@ -21,7 +22,20 @@ export const SERVER_INSTRUCTIONS = [
 	"Approving a script or a draft is the user's decision and isn't available as a tool.",
 	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate.",
 	"Fixes name CLI commands: `noun verb --some-flag` is the tool noun_verb with someFlag. An error's `nextSteps` give the tool and its arguments; a step by `user` is the user's to take, so ask them.",
+	"The daily loop, step by step, is the skill at skill://shorts-studio/make-shorts/SKILL.md: read it as a resource if your client doesn't list skills.",
 ].join(" ");
+
+/** Where each skill's files are served: `shorts-studio/` first, so links between skills resolve. */
+export const skillUri = (name: string): string => `skill://shorts-studio/${name}/SKILL.md`;
+
+/** The skills the server publishes (MCP Skills extension), each file also a plain resource. */
+const skillsLayer = Layer.effectDiscard(
+	Effect.forEach(
+		SERVED_SKILLS,
+		({ name, files }) => McpServer.registerSkill({ uri: skillUri(name), files }),
+		{ discard: true },
+	),
+);
 
 export const mcpOperations = (operations: ReadonlyArray<Operation>): ReadonlyArray<Operation> =>
 	operations.filter((op) => op.surface === "cli-and-mcp");
@@ -45,8 +59,8 @@ const toTool = (op: Operation) =>
 		.annotate(Tool.Strict, true);
 
 /**
- * The toolkit and its handlers, as one registration layer for any MCP transport. The ports are
- * built once, when the server starts, and every tool call shares them.
+ * The toolkit and its handlers, and the skills, as one registration layer for any MCP transport.
+ * The ports are built once, when the server starts, and every tool call shares them.
  */
 export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Context) => {
 	const ops = mcpOperations(operations);
@@ -66,7 +80,10 @@ export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Cont
 			),
 		);
 	});
-	return McpServer.toolkit(toolkit).pipe(Layer.provide(toolkit.toLayer(handlers)));
+	return Layer.mergeAll(
+		McpServer.toolkit(toolkit).pipe(Layer.provide(toolkit.toLayer(handlers))),
+		skillsLayer,
+	);
 };
 
 /**
