@@ -22,7 +22,7 @@ export const AiClip = Schema.Struct({
 	/** Its line in the post's history.jsonl. */
 	attempt: Schema.String,
 	/** The length the model was asked for, in seconds: what was paid for. */
-	askedSec: Schema.Int,
+	askedSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 	/** Its image, model, prompt and length: the same again is already made. */
 	inputHash: Schema.String,
 });

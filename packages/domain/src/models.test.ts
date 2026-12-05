@@ -109,6 +109,35 @@ describe("Model", () => {
 		expect(Result.isFailure(decode({ ...flux, priceChecked: day }))).toBe(true);
 	});
 
+	it("should refuse a clip model without its request shape, or with an empty image field", () => {
+		// GIVEN a clip model with no clip settings, one whose image field is empty, and an image
+		// model that has clip settings
+		const kling = {
+			provider: "fal",
+			job: "clip",
+			endpoint: "fal-ai/kling-video/v3/standard/image-to-video",
+			billedBy: "second",
+			usdPerUnit: 0.084,
+			priceChecked: "2026-12-05",
+		};
+		const shape = { lengths: [5, 10], imageField: "start_image_url", lengthAs: "text" };
+
+		// WHEN each is read
+		const bare = decode(kling);
+		const emptyField = decode({ ...kling, clip: { ...shape, imageField: "" } });
+		const imageWithShape = decode({ ...flux, clip: shape });
+
+		// THEN each is refused, the first saying what a clip model needs
+		expect(Result.isFailure(emptyField)).toBe(true);
+		expect(Result.isFailure(imageWithShape)).toBe(true);
+		expect(Result.isFailure(bare)).toBe(true);
+		if (Result.isFailure(bare)) {
+			expect(bare.failure.message).toContain("a clip model needs clip");
+		}
+		// AND the whole model reads
+		expect(Result.isSuccess(decode({ ...kling, clip: shape }))).toBe(true);
+	});
+
 	it("should refuse a negative price and a date that isn't YYYY-MM-DD", () => {
 		// GIVEN a model with a negative price, and one checked on "last week"
 		// WHEN each is read

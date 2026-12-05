@@ -7,6 +7,7 @@ import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
 import type { RunMode } from "../operation.ts";
+import { AttemptHistory } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { fakeClipMaker } from "../test/clip-maker.ts";
 import { beatClip, fakeClipTools } from "../test/clip-tools.ts";
@@ -499,5 +500,31 @@ describe("AI clips in the history", () => {
 		// THEN nothing is picked
 		expect(error.code).toBe("conflict");
 		expect(error.message).toContain("no longer shows");
+	});
+
+	it("should refuse to pick a clip whose line doesn't record its image, motion and length", async () => {
+		// GIVEN beat 0 animated, and a clip line written by hand without its image or length
+		const ctx = testContext();
+		const { ports } = await ready(ctx);
+		await run(animate(ctx), ports);
+		const [made] = await run(readHistory(ctx, SLUG), ports);
+		if (made?.type !== "attempt") throw new Error("no attempt");
+		const { image: _image, seconds: _seconds, ...bare } = made;
+		await run(
+			AttemptHistory.use((history) =>
+				history.append(postDir(ctx, SLUG), [{ ...bare, id: "0123456789ab" }]),
+			),
+			ports,
+		);
+
+		// WHEN the user picks that hand-written clip
+		const error = await runFailure(
+			attemptPick.run({ post: SLUG, attempt: "0123456789ab" }, ctx, REAL),
+			ports,
+		);
+
+		// THEN nothing is picked, and it says to animate the beat again
+		expect(error.code).toBe("conflict");
+		expect(error.fix).toContain("clip animate");
 	});
 });

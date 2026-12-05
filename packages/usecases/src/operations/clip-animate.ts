@@ -56,14 +56,20 @@ type Maker = ClipMaker["Service"];
 const Action = Schema.Literals(["generate", "resume", "convert", "skip"]);
 type Action = typeof Action.Type;
 
-interface Plan {
+/** The beat's image, as a new request sends it and its clip records it. */
+type BeatImage = NonNullable<Beat["image"]>;
+
+/** What a run does with the beat. Only a new request needs the beat's image. */
+type Plan = {
 	readonly beat: Beat;
 	readonly model: NamedModel;
 	readonly seconds: number;
 	readonly prompt: string;
 	readonly inputHash: string;
-	readonly action: Action;
-}
+} & (
+	| { readonly action: "generate"; readonly image: BeatImage }
+	| { readonly action: Exclude<Action, "generate"> }
+);
 
 const seconds = (s: number): string => `${Number(s.toFixed(2))} s`;
 
@@ -95,7 +101,11 @@ const checkMarked = (post: Post, beat: Beat): Effect.Effect<void, ShortsError> =
 			);
 
 /** Fails unless `beat` shows an image of its own, fetched and on disk, to animate. */
-const checkImage = (ctx: Context, post: Post, beat: Beat): Effect.Effect<void, ShortsError> => {
+const checkImage = (
+	ctx: Context,
+	post: Post,
+	beat: Beat,
+): Effect.Effect<BeatImage, ShortsError> => {
 	if (beat.clip !== undefined && beat.clip.ai === undefined) {
 		return Effect.fail(
 			fail(
@@ -125,7 +135,7 @@ const checkImage = (ctx: Context, post: Post, beat: Beat): Effect.Effect<void, S
 			),
 		);
 	}
-	return Effect.void;
+	return Effect.succeed(image);
 };
 
 /** The model's shortest length that covers the beat, or a refusal naming the longest. */
@@ -167,7 +177,7 @@ const planFor = Effect.fnUntraced(function* (
 		} satisfies Plan;
 	}
 	yield* checkMarked(post, beat);
-	yield* checkImage(ctx, post, beat);
+	const image = yield* checkImage(ctx, post, beat);
 	const prompt = input.prompt?.trim() ?? "";
 	if (prompt === "") {
 		return yield* fail(
@@ -177,18 +187,14 @@ const planFor = Effect.fnUntraced(function* (
 		);
 	}
 	const length = yield* lengthOf(model, beat);
-	const inputHash = clipInputHash(beat.image?.hash ?? "", model.name, prompt, length);
+	const inputHash = clipInputHash(image.hash, model.name, prompt, length);
 	const alreadyMade =
 		beat.clip?.ai?.inputHash === inputHash &&
 		existsSync(join(postDir(ctx, post.slug), beat.clip.file));
-	return {
-		beat,
-		model,
-		seconds: length,
-		prompt,
-		inputHash,
-		action: alreadyMade && !input.reroll ? "skip" : "generate",
-	} satisfies Plan;
+	const planned = { beat, model, seconds: length, prompt, inputHash };
+	return alreadyMade && !input.reroll
+		? ({ ...planned, action: "skip" } satisfies Plan)
+		: ({ ...planned, action: "generate", image } satisfies Plan);
 });
 
 /**
@@ -231,13 +237,13 @@ const sendClipRequest = Effect.fnUntraced(function* (
 	ctx: Context,
 	maker: Maker,
 	slug: string,
-	plan: Plan,
+	plan: Plan & { readonly action: "generate" },
 ) {
-	const { beat, model } = plan;
+	const { beat, model, image } = plan;
 	const dir = postDir(ctx, slug);
 	const still = join(dir, CLIPS_DIR, `still-beat-${beat.index}.jpg`);
 	yield* ensureDir(join(dir, CLIPS_DIR));
-	yield* (yield* ClipTools).still(join(dir, beat.image?.file ?? ""), still);
+	yield* (yield* ClipTools).still(join(dir, image.file), still);
 	const cost = costOf(model, plan.seconds);
 	const sent = sendUninterrupted(
 		ctx,
@@ -259,7 +265,7 @@ const sendClipRequest = Effect.fnUntraced(function* (
 				ledgerId,
 				usd: cost.usd,
 				prompt: plan.prompt,
-				image: beat.image?.hash ?? "",
+				image: image.hash,
 				askedSec: plan.seconds,
 				inputHash: plan.inputHash,
 			};
