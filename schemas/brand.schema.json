@@ -122,7 +122,8 @@
             },
             "preview": {
               "type": "string",
-              "description": "Where its sample is, for voice preview."
+              "pattern": "^https:\\/\\/",
+              "description": "Where its sample is, for voice preview: an https address."
             },
             "model": {
               "type": "string",

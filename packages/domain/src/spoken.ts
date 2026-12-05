@@ -51,6 +51,11 @@ const splitHeader = (lines: ReadonlyArray<string>) => {
 	let first = 0;
 	for (const line of lines) {
 		const match = HEADER.exec(line.trim());
+		// A title heading may come before the header; it isn't read aloud either way.
+		if (match === null && line.trim().startsWith("#")) {
+			first++;
+			continue;
+		}
 		if (match === null) {
 			if (line.trim() !== "") break;
 		} else {

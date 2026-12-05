@@ -32,7 +32,7 @@ import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
 import { withImagesLock } from "./image-requests.ts";
-import { checkCanPay, checkScriptApproved, refuseSilent } from "./paid-audio.ts";
+import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 import { voiceKeyOf } from "./script.ts";
 
@@ -258,7 +258,8 @@ const joinAndKeep = Effect.fnUntraced(function* (
 	const media = yield* MediaTools;
 	const id = voiceIdOf(steps);
 	const file = audioAttemptFile("voice", id);
-	if (post.audio?.attempt === id && existsSync(join(dir, file))) return post;
+	if (post.audio?.attempt === id && existsSync(join(dir, file)))
+		return yield* markFromScript(ctx, post, "audio");
 	yield* media.joinAudio({
 		parts: steps.map((step) =>
 			step.kind === "pause" ? { silenceSec: step.seconds } : { file: join(dir, step.file) },

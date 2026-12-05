@@ -102,6 +102,39 @@ describe("voice add", () => {
 	});
 });
 
+describe("voice add and a brand.json it can't read", () => {
+	it("should refuse a brand.json whose voices aren't an object, leaving it as it is", async () => {
+		// GIVEN a brand.json whose voices a hand edit made a list
+		const ctx = testContext();
+		mkdirSync(ctx.paths.data, { recursive: true });
+		const file = join(ctx.paths.data, "brand.json");
+		writeFileSync(file, JSON.stringify({ voices: ["x"] }));
+
+		// WHEN a voice is saved
+		const error = await runFailure(add(ctx), fakePorts({ voiceMaker: fakeVoiceMaker() }));
+
+		// THEN it's refused, naming the file, and the file is untouched
+		expect(error.code).toBe("failed");
+		expect(error.message).toContain("voices");
+		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ voices: ["x"] });
+	});
+
+	it("should refuse a sample address that isn't https", async () => {
+		// GIVEN no library yet
+		const ctx = testContext();
+
+		// WHEN a voice is saved with an http sample
+		const error = await runFailure(
+			add(ctx, { preview: "http://voices.example/a.mp3" }),
+			fakePorts(),
+		);
+
+		// THEN it says the address must be https
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("https://");
+	});
+});
+
 describe("voice preview", () => {
 	it("should fetch a sample once and play it", async () => {
 		// GIVEN a sample address

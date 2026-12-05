@@ -238,6 +238,67 @@ describe("audio voice", () => {
 	});
 });
 
+describe("a voice-over after the script changes", () => {
+	it("should offer the voice-over again once the user approves a changed script, then move on", async () => {
+		// GIVEN a voice-over, then a line changed with script set and approved again
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+		await run(voice(ctx), ports);
+		await run(
+			scriptSet.run(
+				{
+					post: SLUG,
+					text: TWO_SPEAKERS.replace("I believed it.", "I believed it once."),
+					file: undefined,
+					hook: undefined,
+				},
+				ctx,
+				REAL,
+			),
+		);
+		await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
+
+		// WHEN the post is shown, then the voice-over is made again
+		const before = await run(postShow.run({ post: SLUG }, ctx, REAL), ports);
+		await run(voice(ctx), ports);
+		const after = await run(postShow.run({ post: SLUG }, ctx, REAL), ports);
+
+		// THEN it offered the voice-over first, which spoke only the changed line
+		expect(before.nextSteps[0]).toMatchObject({ tool: "audio_voice" });
+		expect(maker.spoken.at(-1)?.text).toBe("I believed it once.");
+		// AND then it moves on to transcribing it
+		expect(after.nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+
+	it("should make nothing new for a change outside what's spoken, and not ask for it again", async () => {
+		// GIVEN a voice-over, then only a note added to the script, approved again
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+		await run(voice(ctx), ports);
+		await run(
+			scriptSet.run(
+				{
+					post: SLUG,
+					text: `${TWO_SPEAKERS}\n<!-- a note for the user -->`,
+					file: undefined,
+					hook: undefined,
+				},
+				ctx,
+				REAL,
+			),
+		);
+		await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
+
+		// WHEN the voice-over is made again
+		await run(voice(ctx), ports);
+
+		// THEN nothing was spoken, and the post moves on to transcription
+		expect(maker.spoken).toHaveLength(2);
+		const { nextSteps } = await run(postShow.run({ post: SLUG }, ctx, REAL), ports);
+		expect(nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+});
+
 describe("voice-overs in the history", () => {
 	/** Two voice-overs: the first, then one of a script changed and approved again. */
 	const twoVoiceOvers = async (ctx: Context) => {
