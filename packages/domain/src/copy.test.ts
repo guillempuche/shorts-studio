@@ -1,3 +1,4 @@
+import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
 	captionOf,
@@ -6,7 +7,21 @@ import {
 	copyWarnings,
 	lengthOf,
 	type PlatformCopy,
+	PostCopy,
 } from "./copy.ts";
+
+describe("PostCopy", () => {
+	it("should say what a hashtag is when a hand edit stores one with #", () => {
+		// GIVEN post.json copy whose hashtag kept its #
+		// WHEN it's read
+		const result = Schema.decodeUnknownResult(PostCopy)({ tiktok: { hashtags: ["#travel"] } });
+
+		// THEN the error says what a hashtag is
+		expect(Result.isFailure(result) ? String(result.failure) : "").toContain(
+			"a hashtag is one word of letters, digits and _, stored without its #",
+		);
+	});
+});
 
 describe("cleanHashtags", () => {
 	it("should drop the # and repeats that differ only in case, keeping the first", () => {

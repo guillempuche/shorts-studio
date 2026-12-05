@@ -13,7 +13,11 @@ export const CopyPlatform = Schema.Literals(["instagram", "tiktok", "youtube"]);
 export type CopyPlatform = typeof CopyPlatform.Type;
 
 /** A hashtag without its `#`: letters, marks, digits and underscores, as the platforms link them. */
-export const Hashtag = Schema.String.check(Schema.isPattern(/^[\p{L}\p{M}\p{N}_]+$/u));
+export const Hashtag = Schema.String.check(
+	Schema.isPattern(/^[\p{L}\p{M}\p{N}_]+$/u, {
+		message: "a hashtag is one word of letters, digits and _, stored without its #",
+	}),
+);
 
 const sharedFields = {
 	/** The cover's text; the `cover` change reads it. Not the draft's title (`script.hook`). */
