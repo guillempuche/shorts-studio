@@ -55,7 +55,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/usecases/src/operations/clip.ts",
 			"packages/providers/src/ffmpeg-clip.ts",
 		],
-		walk: "sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool.",
+		walk: "Walk .agents/skills/verify/references/clips.md: sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool.",
 	},
 	{
 		id: "schema",

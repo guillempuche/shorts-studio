@@ -38,11 +38,12 @@ clip() {
 		"$out/clips/$name.mp4"
 }
 
-# 10-bit HEVC, wide gamut, with the transfer $2: arib-std-b67 (HLG) or smpte2084 (PQ).
+# 10-bit HEVC, wide gamut, with the transfer $2: arib-std-b67 (HLG) or smpte2084 (PQ). SDR white
+# lands at 100 nits. crf 16, since x265's default blurs the bars and smears the colours to look at.
 hdr() {
 	clip "$1" 1920x1080 60 \
 		"zscale=tin=bt709:t=$2:pin=bt709:p=bt2020:min=bt709:m=bt2020nc:r=tv:npl=100,format=yuv420p10le" \
-		-c:v libx265 -x265-params "log-level=error:colorprim=bt2020:transfer=$2:colormatrix=bt2020nc" \
+		-c:v libx265 -crf 16 -x265-params "log-level=error:colorprim=bt2020:transfer=$2:colormatrix=bt2020nc" \
 		-color_primaries bt2020 -color_trc "$2" -colorspace bt2020nc
 }
 
@@ -64,7 +65,10 @@ clips | clips-4k)
 	mkdir -p "$out/clips/no-zscale"
 	clip portrait 1080x1920 30
 	clip sixty 1080x1920 60
-	clip variable 1080x1920 60 "setpts='PTS+0.004*sin(N)/TB'" -fps_mode vfr
+	# A phone's variable rate: every 7th frame dropped, and the rest a few ms off the grid, on a
+	# 1/90000 time base, since on the encoder's default 1/60 the jitter rounds away.
+	clip variable 1080x1920 60 "select='not(eq(mod(n\\,7)\\,3))',settb=1/90000,setpts='PTS+0.004*sin(N)/TB'" \
+		-fps_mode vfr -enc_time_base 1/90000 -video_track_timescale 90000
 	clip landscape 1920x1080 30
 	clip small 720x1280 30
 	clip stored 1920x1080 30
