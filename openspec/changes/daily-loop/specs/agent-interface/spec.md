@@ -68,7 +68,7 @@ Every `copy set` SHALL write `copy.md` in the post's folder: one section per pla
 
 ### Requirement: Posts SHALL be reported as rows
 
-`post report` SHALL list one row per post (slug, created, stage, experiments, hook, attempts, spend, one URL column per platform), filtered by `--stage`, `--day`, `--since` and `--experiment`, as `--format md`, `csv` or `json`, printed or written to `--out`. CSV SHALL quote cells as RFC 4180 does. It SHALL change nothing.
+`post report` SHALL list one row per post (slug, created, stage, experiments, hook, attempts, spend, one URL column per platform), filtered by `--stage`, `--day`, `--since` and `--experiment`, as `--format md`, `csv` or `json`, printed or written to `--out`, replacing a file already there only with `--force`. CSV SHALL quote cells as RFC 4180 does. It SHALL change no post.
 
 #### Scenario: A hook with a comma
 

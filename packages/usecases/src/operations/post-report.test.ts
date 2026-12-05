@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,7 @@ const NO_FILTERS = {
 	experiment: undefined,
 	format: undefined,
 	out: undefined,
+	force: false,
 } as const;
 
 const report = (ctx: Context, fields: Partial<Parameters<typeof postReport.run>[0]> = {}) =>
@@ -109,6 +110,27 @@ describe("post report", () => {
 		expect(csv).toContain("https://tiktok.com/@a/video/1");
 		expect(result.file).toBe(out);
 		expect(result.text).toBeUndefined();
+	});
+
+	it("should leave a file already there, and replace it only with force", async () => {
+		// GIVEN a post, and a file of the user's at the report's path
+		const ctx = testContext();
+		await threePosts(ctx);
+		const dir = join(ctx.paths.data, "reports");
+		mkdirSync(dir, { recursive: true });
+		const out = join(dir, "notes.txt");
+		writeFileSync(out, "the user's own file");
+
+		// WHEN the report is written there, without and then with force
+		const error = await runFailure(report(ctx, { format: "csv", out }));
+		const kept = readFileSync(out, "utf8");
+		await run(report(ctx, { format: "csv", out, force: true }));
+
+		// THEN the first refuses with conflict and leaves the file, the second replaces it
+		expect(error.code).toBe("conflict");
+		expect(error.fix).toContain("--force");
+		expect(kept).toBe("the user's own file");
+		expect(readFileSync(out, "utf8")).toContain("post,title,created");
 	});
 
 	it("should give JSON that reads back as the rows", async () => {

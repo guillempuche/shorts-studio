@@ -116,6 +116,8 @@ describe("note export", () => {
 
 		// THEN nothing was written the second time
 		expect(result.unchanged).toBe(true);
+		// AND the note isn't offered again as a next step
+		expect(result.nextSteps.map((step) => step.tool)).not.toContain("note_export");
 		expect(folder.writes()).toBe(1);
 	});
 

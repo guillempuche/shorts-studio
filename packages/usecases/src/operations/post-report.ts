@@ -2,6 +2,7 @@
 // published) as a Markdown table, CSV or JSON, so the user can compare posts in a spreadsheet or
 // a database. It changes nothing.
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { fail } from "@shorts-studio/domain/errors";
@@ -68,10 +69,25 @@ const textOf = (format: Format, rows: ReadonlyArray<ReportRow>): string =>
 			? `${JSON.stringify(rows, null, 2)}\n`
 			: toMarkdownTable(rows);
 
+/**
+ * Writes the report to `file`. A file already there is replaced only with `force`: the path comes
+ * from the caller, an agent's included, and may name anything the user can write.
+ */
+const writeReport = (file: string, text: string, force: boolean) =>
+	existsSync(file) && !force
+		? Effect.fail(
+				fail(
+					"conflict",
+					`${file} is already there, so the report wasn't written.`,
+					"Pass --force to replace it, or write the report to another file.",
+				),
+			)
+		: writeFileAtomic(file, text);
+
 export const postReport = defineOperation({
 	name: "post_report",
 	description:
-		"One row per post: stage, experiments, the draft's hook, attempts, spend and each platform's URL, as a Markdown table, CSV or JSON. Filter by stage, day, a first day (since) or experiment. Archived posts are listed only by stage archived, as in post list. Written to out when given, else printed. Changes nothing.",
+		"One row per post: stage, experiments, the draft's hook, attempts, spend and each platform's URL, as a Markdown table, CSV or JSON. Filter by stage, day, a first day (since) or experiment. Archived posts are listed only by stage archived, as in post list. Written to out when given (a file already there only with force), else printed. Changes no post.",
 	params: {
 		stage: p.optional(p.literals(Stage.literals, "Only posts at this stage")),
 		day: p.optional(p.string("Only posts of this day: today or YYYY-MM-DD")),
@@ -81,6 +97,7 @@ export const postReport = defineOperation({
 		out: p.optional(
 			p.string(`File to write the report to, instead of printing it; ${RELATIVE_PATH}`),
 		),
+		force: p.boolean("Replace the file --out names when it's already there"),
 	},
 	output: Schema.Struct({
 		format: Schema.Literals(FORMATS),
@@ -116,7 +133,7 @@ export const postReport = defineOperation({
 		}
 		const text = textOf(format, rows);
 		const file = input.out === undefined ? undefined : resolve(input.out);
-		if (file !== undefined) yield* writeFileAtomic(file, text);
+		if (file !== undefined) yield* writeReport(file, text, input.force);
 		return {
 			format,
 			rows,
