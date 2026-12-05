@@ -58,6 +58,21 @@
       "additionalProperties": true,
       "description": "One image per beat."
     },
+    "clip": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that animates beats, e.g. \"fal\". Unset: the default."
+        },
+        "model": {
+          "type": "string",
+          "description": "One of the provider's models. Unset: the provider's default."
+        }
+      },
+      "additionalProperties": true,
+      "description": "AI video from a beat's image, for beats the user marked in review (clip animate)."
+    },
     "models": {
       "type": "object",
       "additionalProperties": {
@@ -69,7 +84,7 @@
           },
           "job": {
             "type": "string",
-            "enum": ["image", "transcribe"],
+            "enum": ["image", "transcribe", "clip"],
             "description": "The job it does."
           },
           "endpoint": {
@@ -111,6 +126,40 @@
               ]
             },
             "description": "Fields sent with every request, e.g. FAL's num_inference_steps."
+          },
+          "clip": {
+            "type": "object",
+            "properties": {
+              "lengths": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "description": "The lengths it can make, in whole seconds, e.g. [5, 10]."
+              },
+              "imageField": {
+                "type": "string",
+                "description": "The request field that takes the image, e.g. \"image_url\" or \"start_image_url\"."
+              },
+              "lengthAs": {
+                "type": "string",
+                "enum": ["number", "text", "seconds"],
+                "description": "How `duration` is written: 5, \"5\" or \"5s\"."
+              }
+            },
+            "required": ["lengths", "imageField", "lengthAs"],
+            "additionalProperties": true,
+            "description": "For a clip model: how it's asked for a video."
           }
         },
         "additionalProperties": true

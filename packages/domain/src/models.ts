@@ -5,7 +5,7 @@
 import { Schema, Struct } from "effect";
 import { IMAGE_SIZE } from "./direction.ts";
 
-export const Job = Schema.Literals(["image", "transcribe"]);
+export const Job = Schema.Literals(["image", "transcribe", "clip"]);
 export type Job = typeof Job.Type;
 
 /** What a provider bills a call by. */
@@ -16,15 +16,34 @@ export type Unit = typeof Unit.Type;
 export const UNITS_BY_JOB: Readonly<Record<Job, ReadonlyArray<Unit>>> = {
 	image: ["megapixel", "image"],
 	transcribe: ["minute", "second"],
+	clip: ["second"],
 };
 
 const JOB_NAMES: Readonly<Record<Job, string>> = {
 	image: "an image model",
 	transcribe: "a transcription model",
+	clip: "a clip model",
 };
 
 /** A value sent with every request to a model, such as FAL's `num_inference_steps`. */
 const OptionValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
+
+/**
+ * How a clip model is asked for its video. Image-to-video models differ in the field that takes the
+ * image and in how they write a length, and each makes only some lengths.
+ */
+export const ClipRequestShape = Schema.Struct({
+	lengths: Schema.NonEmptyArray(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+		description: "The lengths it can make, in whole seconds, e.g. [5, 10].",
+	}),
+	imageField: Schema.String.annotate({
+		description: 'The request field that takes the image, e.g. "image_url" or "start_image_url".',
+	}),
+	lengthAs: Schema.Literals(["number", "text", "seconds"]).annotate({
+		description: 'How `duration` is written: 5, "5" or "5s".',
+	}),
+});
+export type ClipRequestShape = typeof ClipRequestShape.Type;
 
 // The fields without the unit check, so `ModelSettings` can make each one optional.
 const ModelFields = Schema.Struct({
@@ -60,6 +79,9 @@ const ModelFields = Schema.Struct({
 			description: "Fields sent with every request, e.g. FAL's num_inference_steps.",
 		}),
 	),
+	clip: Schema.optionalKey(
+		ClipRequestShape.annotate({ description: "For a clip model: how it's asked for a video." }),
+	),
 });
 
 export const Model = ModelFields.check(
@@ -72,6 +94,18 @@ export const Model = ModelFields.check(
 					issue: `${JOB_NAMES[model.job]} is billed by ${allowedUnits.join(" or ")}`,
 				};
 	}),
+	// Without them a clip can't be asked for, nor its length chosen before it's paid for.
+	Schema.makeFilter((model) =>
+		(model.job === "clip") === (model.clip !== undefined)
+			? undefined
+			: {
+					path: ["clip"],
+					issue:
+						model.job === "clip"
+							? "a clip model needs clip: its lengths, imageField and lengthAs"
+							: "only a clip model takes clip",
+				},
+	),
 );
 export type Model = typeof Model.Type;
 

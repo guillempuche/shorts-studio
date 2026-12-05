@@ -12,6 +12,7 @@ import type { KeySpec } from "../context.ts";
 import {
 	AttemptHistory,
 	type Check,
+	ClipMaker,
 	ClipTools,
 	Downloader,
 	type DownloadResult,
@@ -22,6 +23,7 @@ import {
 	Renderer,
 	Transcriber,
 } from "../ports.ts";
+import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { sharedHistory } from "./history.ts";
 import { fakeRenderer } from "./renderer.ts";
@@ -60,7 +62,7 @@ export type FakeImageMaker = ImageMaker["Service"] & {
  * How a fake fails a paid request: refused (a 4xx, nothing billed), dropped (unknown), or
  * unreachable (never sent, nothing billed).
  */
-const paidCallFailure = (answer: "refused" | "dropped" | "unreachable") => {
+export const paidCallFailure = (answer: "refused" | "dropped" | "unreachable") => {
 	switch (answer) {
 		case "refused":
 			return failBecause(
@@ -317,6 +319,7 @@ export const fakePorts = (
 	services: {
 		readonly transcriber?: Transcriber["Service"];
 		readonly imageMaker?: ImageMaker["Service"];
+		readonly clipMaker?: ClipMaker["Service"];
 		readonly mediaTools?: MediaTools["Service"];
 		readonly clipTools?: ClipTools["Service"];
 		readonly renderer?: Renderer["Service"];
@@ -327,6 +330,7 @@ export const fakePorts = (
 	Layer.mergeAll(
 		Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
 		Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
+		Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
 		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
 		Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),

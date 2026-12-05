@@ -8,6 +8,7 @@ import { beatPlan, beatSet } from "./beat.ts";
 import { budgetShow } from "./budget.ts";
 import { capcutExport } from "./capcut.ts";
 import { clipImport, clipRemove } from "./clip.ts";
+import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
 import { draftRender } from "./draft.ts";
 import { imageGenerate } from "./image.ts";
@@ -43,6 +44,7 @@ const all: Array<Operation> = [
 	attemptReject,
 	attemptReport,
 	clipImport,
+	clipAnimate,
 	clipRemove,
 	draftRender,
 	postReview,

@@ -26,6 +26,10 @@ export const newAttemptId = (): string => attemptIdOf(randomUUID());
 export const attemptFile = (beat: number, id: string, extension: string): string =>
 	join("images", `beat-${String(beat).padStart(2, "0")}-${id}${extension}`);
 
+/** Where an AI clip's video is kept as it came, relative to the post's folder: `clips/ai-beat-03-<id>.mp4`. */
+export const clipAttemptFile = (beat: number, id: string): string =>
+	join("clips", `ai-beat-${String(beat).padStart(2, "0")}-${id}.mp4`);
+
 /** The brand's style as `fullPrompt` adds it, for the record. */
 export const styleOf = (ctx: Context): string | undefined =>
 	ctx.brand.imagePrompt?.suffix?.trim() || undefined;

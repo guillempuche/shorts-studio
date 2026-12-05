@@ -342,6 +342,25 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 		return { frames: yield* frames(job.output) };
 	});
 
+	/**
+	 * A 1080×1920 JPEG of an image, cropped to fill the frame: a beat's image is 9:16 already, and
+	 * a smaller file goes inline to a clip model.
+	 */
+	const still = (input: string, output: string) =>
+		runFfmpeg(
+			ctx,
+			undefined,
+			[
+				...["-hide_banner", "-loglevel", "error", "-y", "-i", input],
+				...[
+					"-vf",
+					`scale=${FRAME.width}:${FRAME.height}:force_original_aspect_ratio=increase,crop=${FRAME.width}:${FRAME.height}`,
+				],
+				...["-frames:v", "1", "-q:v", "3", output],
+			],
+			"Check that the beat's image is a JPEG, PNG or WebP ffmpeg can read, and ffmpeg with doctor.",
+		);
+
 	return {
 		provider: "ffmpeg",
 		keys: [],
@@ -350,6 +369,7 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 		probe,
 		convert,
 		frames,
+		still,
 	};
 };
 

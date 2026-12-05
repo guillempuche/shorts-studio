@@ -4,7 +4,8 @@
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { commandPath, flagName } from "./operation.ts";
 
-type Arg = string | boolean;
+/** A tool argument: a beat number goes to MCP as a number, and to the terminal as a word. */
+type Arg = string | number | boolean;
 
 /** A value the agent fills in before running the step, such as `<final.mp4>`. */
 const PLACEHOLDER = /^<[^<>]+>$/;
@@ -27,7 +28,7 @@ export const cliOf = (tool: string, args: Readonly<Record<string, Arg>>, yes = f
 				? [`--${flagName(key)}`]
 				: value === false
 					? []
-					: [`--${flagName(key)}`, shellWord(value)],
+					: [`--${flagName(key)}`, shellWord(String(value))],
 		),
 		...(yes ? ["--yes"] : []),
 	].join(" ");

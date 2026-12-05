@@ -18,7 +18,7 @@ import {
 	type Post,
 	withoutPending,
 } from "@shorts-studio/domain/post";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { fullPrompt, imageInputHash, seedOf } from "../freshness.ts";
@@ -28,6 +28,7 @@ import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } fro
 import { busyPost, withLock } from "../lock.ts";
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
+import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import type { ImageMaker, ImageRequest } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
@@ -38,9 +39,6 @@ export type Maker = ImageMaker["Service"];
 
 /** How many beats are generated at once. */
 export const CONCURRENCY = 3;
-
-/** How long sending one request may take. A Ctrl-C waits up to this for the answer to save. */
-const SUBMIT_DEADLINE = "60 seconds";
 
 /** What one image at `IMAGE_SIZE` costs with `model`. */
 export const imageCost = (model: NamedModel) => costOf(model, imageAmount(model));
@@ -185,12 +183,8 @@ export interface RequestFor {
 }
 
 /**
- * Sends one beat's request and saves it, with the new seed of a reroll, in the same write.
- *
- * Reserving, sending and saving finish together, in a fiber nothing interrupts: stopped mid-send,
- * the request would be paid for and lost. On Ctrl-C the run says it waits for the provider's
- * answer, then saves it, so the next run resumes the request instead of paying for it again. The
- * deadline keeps that wait short if the provider never answers.
+ * Sends one beat's request and saves it, with the new seed of a reroll, in the same write. Nothing
+ * interrupts it (`sendUninterrupted`): stopped mid-send, the request would be paid for and lost.
  */
 export const sendRequest = Effect.fn("sendRequest")(function* (
 	ctx: Context,
@@ -202,27 +196,19 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	const cost = imageCost(model);
 	const style = styleOf(ctx);
 	const again = againOf(slug, beat, { tried, model: model.name, seed });
-	const sending = yield* Effect.forkChild(
+	return yield* sendUninterrupted(
+		ctx,
+		`beat ${beat.index}`,
 		Effect.gen(function* () {
 			const ledgerId = yield* reserve(ctx, {
 				...cost,
 				post: slug,
 				note: `beat ${beat.index}`,
 			});
-			const submitted = yield* maker.submit(model, fullPrompt(ctx, beat.prompt ?? ""), seed).pipe(
-				Effect.timeoutOrElse({
-					duration: SUBMIT_DEADLINE,
-					orElse: () =>
-						Effect.fail(
-							fail(
-								"provider",
-								`The image provider didn't answer beat ${beat.index}'s request within ${SUBMIT_DEADLINE}.`,
-								`The request may have been taken, so its cost stays counted, and running it again pays for a new one. Run ${again} again later.`,
-							),
-						),
-				}),
-				Effect.tapError((error) => releaseIfNothingBilled(ctx, ledgerId, error)),
-			);
+			const submitted = yield* withSubmitDeadline(
+				maker.submit(model, fullPrompt(ctx, beat.prompt ?? ""), seed),
+				{ what: `beat ${beat.index}'s request`, again },
+			).pipe(Effect.tapError((error) => releaseIfNothingBilled(ctx, ledgerId, error)));
 			const sent = { ...submitted, ledgerId };
 			// The seed is saved only with its request: a reroll stopped before sending keeps the old
 			// one. A try never changes the beat's seed.
@@ -249,16 +235,6 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 			ctx.log(`beat ${beat.index}: submitted (${submitted.requestId})`);
 			return sent;
 		}),
-		{ uninterruptible: true },
-	);
-	return yield* Fiber.join(sending).pipe(
-		Effect.onInterrupt(() =>
-			Effect.sync(() =>
-				ctx.log(
-					`beat ${beat.index}: waiting up to ${SUBMIT_DEADLINE} for the provider's answer, so its request is saved and not paid for twice`,
-				),
-			).pipe(Effect.andThen(Fiber.await(sending)), Effect.asVoid),
-		),
 	);
 });
 

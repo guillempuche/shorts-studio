@@ -50,7 +50,7 @@ export const planTries = (
 	{ reroll, history }: { readonly reroll: boolean; readonly history: ReadonlyArray<HistoryLine> },
 ): ReadonlyArray<Step> => {
 	const fileThere = (file: string) => existsSync(join(postDir(ctx, post.slug), file));
-	const made = attemptsOf(history);
+	const made = attemptsOf(history).filter((attempt) => attempt.job === "image");
 	return chosen
 		.filter((beat) => beat.prompt !== undefined)
 		.flatMap((beat) => {

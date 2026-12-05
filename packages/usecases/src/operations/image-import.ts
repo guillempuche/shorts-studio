@@ -11,6 +11,7 @@ import { attemptFile, newAttemptId, recordAttempt } from "../history.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { refuseClipRequest } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -82,6 +83,8 @@ export const imageImport = defineOperation({
 						`See them with: post show --post ${input.post}`,
 					);
 				}
+				// An AI clip paid for is made from the image the beat shows now.
+				yield* refuseClipRequest(input.post, beat, "image import");
 				// The saved request's image is paid for: replacing it now would lose it.
 				if (beat.pending !== undefined) {
 					const fetch = fetchSavedFix(ctx, input.post, [beat]);

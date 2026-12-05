@@ -181,8 +181,11 @@ export const draftLook = (ctx: Context) =>
 /** Why a beat's image needs work: none yet, made from another prompt or seed, in flight, or lost. */
 export type ImageWhy = "none" | "changed" | "pending" | "file-gone";
 
-/** Why a beat's clip can't be shown: its working copy is gone, or the beat outgrew it. */
-export type ClipWhy = "file-gone" | "too-short";
+/**
+ * Why a beat's clip can't be shown: its working copy is gone, the beat outgrew it, or it's an AI
+ * clip of an image the beat no longer shows.
+ */
+export type ClipWhy = "file-gone" | "too-short" | "image-changed";
 
 export interface Freshness {
 	/** For speech only: music is always `none`, since nothing uses its transcript. */
@@ -198,6 +201,8 @@ export interface Freshness {
 	}>;
 	/** Only the beats whose clip can't be shown as it is. */
 	readonly clips: ReadonlyArray<{ readonly beat: number; readonly why: ClipWhy }>;
+	/** Beats with an AI clip paid for and not on the beat yet: finishing it costs nothing. */
+	readonly clipRequests: ReadonlyArray<number>;
 	/**
 	 * What `draft render` would do: nothing while `current`; render again when `stale` (the
 	 * post's own inputs changed, or the file is gone) or `look` (only the look changed, which
@@ -215,6 +220,7 @@ export const UP_TO_DATE: Freshness = {
 	recut: false,
 	images: [],
 	clips: [],
+	clipRequests: [],
 	draft: "current",
 	exportMatches: true,
 };
@@ -273,7 +279,12 @@ const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
 	const clip = beat.clip;
 	if (clip === undefined) return undefined;
 	if (!existsSync(join(postDir(ctx, post.slug), clip.file))) return "file-gone";
-	return coversBeat(clip, beat) ? undefined : "too-short";
+	if (!coversBeat(clip, beat)) return "too-short";
+	// A beat re-cut with no image yet keeps its clip: it still shows the image it was made from.
+	const image = beat.image?.hash;
+	return clip.ai !== undefined && image !== undefined && image !== clip.ai.image
+		? "image-changed"
+		: undefined;
 };
 
 /** Whether each of `post`'s outputs still matches the post's own inputs. */
@@ -304,6 +315,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			...beatsOf(post),
 			images,
 			clips,
+			clipRequests: beats.flatMap((beat) => (beat.clipRequest === undefined ? [] : [beat.index])),
 			draft: draftFreshness(),
 			exportMatches,
 		};

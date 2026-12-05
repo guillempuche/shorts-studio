@@ -290,6 +290,12 @@ export const CLIP = {
 	maxSec: 60,
 	/** A clip's own sound under the post's audio, in dB: there, but never over the voice. */
 	underDb: -14,
+	/**
+	 * How much shorter than its beat an AI clip may come back and still be used, holding its last
+	 * frame: models make fixed lengths, and a clip already paid for shouldn't be thrown away over
+	 * a few frames.
+	 */
+	aiShortSec: 0.5,
 } as const;
 
 /**

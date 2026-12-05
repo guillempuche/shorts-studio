@@ -1,9 +1,10 @@
 // The user's verdicts on attempts, and what they add up to.
 //
-// `attempt pick` makes an earlier attempt the beat's image again, and `attempt reject` records
-// why one doesn't work. Both are the user's judgement, so they run only in the user's terminal,
-// like `post review`. `attempt report` counts, per job and model, how many attempts were made,
-// how many the user kept and what each kept one cost, across posts or one experiment.
+// `attempt pick` makes an earlier attempt the beat's image (or AI clip, `clip-pick.ts`) again, and
+// `attempt reject` records why one doesn't work. Both are the user's judgement, so they run only
+// in the user's terminal, like `post review`. `attempt report` counts, per job and model, how many
+// attempts were made, how many the user kept and what each kept one cost, across posts or one
+// experiment.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +34,8 @@ import {
 	withPostLock,
 } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { clipRequestHeld } from "./clip.ts";
+import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -90,6 +93,9 @@ const checkPickable = (
 			),
 		);
 	}
+	// An AI clip paid for is made from the image the beat shows now.
+	if (beat.clipRequest !== undefined)
+		return Effect.fail(clipRequestHeld(slug, beat, "attempt pick"));
 	if (beat.pending !== undefined) {
 		const fetch = fetchSavedFix(ctx, slug, [beat]);
 		return Effect.fail(
@@ -138,7 +144,7 @@ const checkPickable = (
 export const attemptPick = defineOperation({
 	name: "attempt_pick",
 	description:
-		"Make an earlier attempt the beat's image again, and record that the user kept it. CLI only: judging the images is the user's.",
+		"Make an earlier attempt the beat's image, or AI clip, again, and record that the user kept it. CLI only: judging them is the user's.",
 	params: {
 		post: p.string("Post slug"),
 		attempt: p.string("The attempt's id, as post history shows it"),
@@ -152,10 +158,25 @@ export const attemptPick = defineOperation({
 	surface: "cli-only",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
-	run: Effect.fn("attempt_pick")(function* (input, ctx) {
+	run: Effect.fn("attempt_pick")(function* (input, ctx, mode) {
 		yield* requireUser(ctx, `attempt pick --post ${input.post} --attempt ${input.attempt}`);
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* refuseArchived(yield* readPost(ctx, input.post), "attempt pick");
+		const chosen = yield* findAttempt(
+			yield* readHistory(ctx, input.post),
+			input.post,
+			input.attempt,
+		);
+		if (chosen.job === "clip") {
+			const post = yield* pickClip(ctx, input.post, chosen, mode);
+			const clip = post.beats?.items.find((b) => b.clip?.ai?.attempt === chosen.id)?.clip;
+			return {
+				beat: chosen.beat ?? -1,
+				attempt: chosen.id,
+				file: join(postDir(ctx, input.post), clip?.file ?? ""),
+				...(yield* nextOf(ctx, post)),
+			};
+		}
 		// Under the images lock, so no run is making this beat's image meanwhile.
 		const post = yield* withImagesLock(
 			ctx,
@@ -256,7 +277,7 @@ export const attemptReject = defineOperation({
 		return {
 			beat: attempt.beat ?? -1,
 			attempt: attempt.id,
-			current: beat?.image?.attempt === attempt.id,
+			current: beat?.image?.attempt === attempt.id || beat?.clip?.ai?.attempt === attempt.id,
 			...(yield* nextOf(ctx, post)),
 		};
 	}),

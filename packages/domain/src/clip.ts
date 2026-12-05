@@ -11,6 +11,23 @@ import { CLIP, ClipSound, Focus, FRAME, frameOf, framesOf } from "./direction.ts
 import { Origin } from "./origin.ts";
 import type { Beat } from "./post.ts";
 
+/** What `clip animate` made a clip from, so a new image of the beat shows it's out of date. */
+export const AiClip = Schema.Struct({
+	provider: Schema.String,
+	model: Schema.String,
+	/** The motion prompt it was asked with. */
+	prompt: Schema.String,
+	/** The hash of the beat's image it was made from. */
+	image: Schema.String,
+	/** Its line in the post's history.jsonl. */
+	attempt: Schema.String,
+	/** The length the model was asked for, in seconds: what was paid for. */
+	askedSec: Schema.Int,
+	/** Its image, model, prompt and length: the same again is already made. */
+	inputHash: Schema.String,
+});
+export type AiClip = typeof AiClip.Type;
+
 export const BeatClip = Schema.Struct({
 	/** The working copy, relative to the post folder. */
 	file: Schema.String,
@@ -31,6 +48,8 @@ export const BeatClip = Schema.Struct({
 	/** Keep the last frame still for the rest of a beat longer than the clip. */
 	hold: Schema.optionalKey(Schema.Boolean),
 	origin: Origin,
+	/** Made by `clip animate` from the beat's image. A clip imported with origin `ai` has none. */
+	ai: Schema.optionalKey(AiClip),
 });
 export type BeatClip = typeof BeatClip.Type;
 
@@ -136,4 +155,30 @@ export const carryClips = (
 			: [{ beat: b.index, file: b.clip.file }],
 	);
 	return { items, dropped };
+};
+
+/**
+ * The shortest of a model's `lengths` that covers `beat` and one frame more, in seconds, or
+ * undefined when even the longest is too short.
+ */
+export const lengthFor = (
+	lengths: ReadonlyArray<number>,
+	beat: { readonly start: number; readonly end: number },
+): number | undefined => {
+	// One frame spare: a video converted at a steady 30 fps can come out a frame short of its length.
+	const needed = framesOf(beat) + 1;
+	return [...lengths].sort((a, b) => a - b).find((seconds) => seconds * FRAME.fps >= needed);
+};
+
+/**
+ * How an AI clip of `frames` frames fills `beat`: whole, holding its last frame when it's at most
+ * `CLIP.aiShortSec` short, or not at all.
+ */
+export const aiClipFit = (
+	frames: number,
+	beat: { readonly start: number; readonly end: number },
+): "whole" | "hold" | "too-short" => {
+	const missing = framesOf(beat) - frames;
+	if (missing <= 0) return "whole";
+	return missing <= CLIP.aiShortSec * FRAME.fps ? "hold" : "too-short";
 };

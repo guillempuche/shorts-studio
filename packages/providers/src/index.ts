@@ -2,11 +2,18 @@
 // and adding one line to the list for each job it does.
 
 import { fail } from "@shorts-studio/domain/errors";
-import { type Check, ImageMaker, type Ports, Transcriber } from "@shorts-studio/usecases/ports";
+import {
+	type Check,
+	ClipMaker,
+	ImageMaker,
+	type Ports,
+	Transcriber,
+} from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "./env.ts";
 import { falLayer } from "./fal.ts";
+import { falVideoLayer } from "./fal-video.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
 import { historyFilesLayer } from "./history.ts";
@@ -22,6 +29,10 @@ const TRANSCRIBERS: Readonly<Record<string, ProviderLayer<Transcriber>>> = {
 
 const IMAGE_MAKERS: Readonly<Record<string, ProviderLayer<ImageMaker>>> = {
 	fal: falLayer,
+};
+
+const CLIP_MAKERS: Readonly<Record<string, ProviderLayer<ClipMaker>>> = {
+	fal: falVideoLayer,
 };
 
 /**
@@ -66,12 +77,20 @@ const imageMakerLayer = (name: string): ProviderLayer<ImageMaker> => {
 	return Layer.succeed(ImageMaker, { ...info, submit: () => failing, collect: () => failing });
 };
 
+const clipMakerLayer = (name: string): ProviderLayer<ClipMaker> => {
+	const layer = CLIP_MAKERS[name];
+	if (layer !== undefined) return layer;
+	const { info, failing } = unknownProvider("clip", name, CLIP_MAKERS);
+	return Layer.succeed(ClipMaker, { ...info, submit: () => failing, collect: () => failing });
+};
+
 /** Every port, each from the provider the settings choose. */
 export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 	withEnv(
 		Layer.mergeAll(
 			transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
 			imageMakerLayer(ctx.config.image?.provider ?? "fal"),
+			clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
 			ffmpegLayer,
 			ffmpegClipLayer,
 			ffmpegRendererLayer,

@@ -27,6 +27,7 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { clipRequestHeld } from "./clip.ts";
 import {
 	beatsNamed,
 	callsProvider,
@@ -265,6 +266,13 @@ export const imageGenerate = defineOperation({
 						history: yield* readHistory(ctx, input.post),
 					})
 				: planOf(ctx, models[0] as NamedModel, current, chosen, input.reroll);
+			// A clip paid for is made from the image the beat shows now: replacing it would waste it.
+			const animating = steps.find(
+				(step) => step.action === "generate" && !step.tried && step.beat.clipRequest !== undefined,
+			);
+			if (animating !== undefined) {
+				return yield* clipRequestHeld(input.post, animating.beat, "image generate");
+			}
 			// A dry run reports these in its budget instead.
 			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, steps, mode);
 			return steps;

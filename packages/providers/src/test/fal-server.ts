@@ -1,14 +1,16 @@
-// A local stand-in for FAL's queue API (submit → status → result → image download), so the FAL
-// provider's tests and the verify skill run without a key or spending anything. It records each
-// submit, which is how its tests check what was sent.
+// A local stand-in for FAL's queue API (submit → status → result → image or video download), so
+// the FAL providers' tests and the verify skill run without a key or spending anything. It records
+// each submit, which is how its tests check what was sent. An endpoint ending in `-to-video`
+// answers with a video.
 //
 // Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
-// are colour cards made by ffmpeg, a new hue per request (see standalone.ts).
+// are colour cards made by ffmpeg, a new hue per request, and its videos ffmpeg's test pattern for
+// the length asked (see standalone.ts).
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
+import { FRAME, IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { answerIdentity, runStandalone, type Standalone } from "./standalone.ts";
 
 export interface FakeFal {
@@ -18,8 +20,9 @@ export interface FakeFal {
 		readonly endpoint: string;
 		readonly authorization: string | undefined;
 		readonly prompt: string;
-		readonly seed: number;
-		readonly imageSize: { readonly width: number; readonly height: number };
+		/** Undefined for a video. */
+		readonly seed: number | undefined;
+		readonly imageSize: { readonly width: number; readonly height: number } | undefined;
 		/** Every other field of the request, such as the model's options. */
 		readonly extra: Readonly<Record<string, unknown>>;
 	}>;
@@ -31,6 +34,8 @@ export interface FakeFalOptions {
 	pollsBeforeDone?: number;
 	/** Bytes served as the image for a request. */
 	readonly image?: (prompt: string, index: number) => Uint8Array;
+	/** Bytes served as the video for a request, asked for `duration` as sent (5, "5" or "5s"). */
+	readonly video?: (duration: unknown, index: number) => Uint8Array;
 	/** Status to end with instead of COMPLETED, to test failed requests. */
 	readonly finalStatus?: string;
 	/** HTTP status to answer every submit with instead of queueing it, to test refusals. */
@@ -44,7 +49,8 @@ const PLACEHOLDER = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => {
 	const submits: FakeFal["submits"] = [];
 	const polls = new Map<string, number>();
-	const prompts = new Map<string, { prompt: string; index: number }>();
+	const videoIds = new Set<string>();
+	const prompts = new Map<string, { prompt: string; index: number; duration: unknown }>();
 	let base = "";
 
 	const server: Server = createServer((req, res) => {
@@ -62,13 +68,15 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 			req.on("end", () => {
 				const { prompt, seed, image_size, ...extra } = JSON.parse(body) as {
 					prompt: string;
-					seed: number;
-					image_size: { width: number; height: number };
+					seed?: number;
+					image_size?: { width: number; height: number };
+					duration?: unknown;
 				};
 				if (options.submitStatus !== undefined) {
 					return json(options.submitStatus, { detail: "not taken" });
 				}
 				const id = `req-${submits.length + 1}`;
+				if (path.endsWith("-to-video")) videoIds.add(id);
 				submits.push({
 					endpoint: path.slice(1),
 					authorization: req.headers.authorization,
@@ -77,7 +85,7 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 					imageSize: image_size,
 					extra,
 				});
-				prompts.set(id, { prompt, index: submits.length - 1 });
+				prompts.set(id, { prompt, index: submits.length - 1, duration: extra.duration });
 				json(200, {
 					request_id: id,
 					status_url: `${base}/requests/${id}/status`,
@@ -96,7 +104,19 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 		}
 		const resultMatch = /^\/requests\/([^/]+)$/.exec(path);
 		if (resultMatch?.[1] !== undefined) {
-			return json(200, { images: [{ url: `${base}/images/${resultMatch[1]}.jpg` }] });
+			const id = resultMatch[1];
+			return videoIds.has(id)
+				? json(200, { video: { url: `${base}/videos/${id}.mp4` } })
+				: json(200, { images: [{ url: `${base}/images/${id}.jpg` }] });
+		}
+		const videoMatch = /^\/videos\/([^/]+)\.mp4$/.exec(path);
+		if (videoMatch?.[1] !== undefined) {
+			const request = prompts.get(videoMatch[1]);
+			res.writeHead(200, { "content-type": "video/mp4" });
+			res.end(
+				request && options.video ? options.video(request.duration, request.index) : PLACEHOLDER,
+			);
+			return;
 		}
 		const imageMatch = /^\/images\/([^/]+)\.jpg$/.exec(path);
 		if (imageMatch?.[1] !== undefined) {
@@ -141,6 +161,23 @@ export const colourCard = (_prompt: string, index: number): Uint8Array => {
 	]);
 };
 
+/** ffmpeg's test pattern at the frame size, 30 fps, for the length a clip model was asked for. */
+export const testPattern = (duration: unknown, _index: number): Uint8Array => {
+	const seconds = Number.parseFloat(String(duration)) || 5;
+	return execFileSync(
+		"ffmpeg",
+		[
+			...["-hide_banner", "-loglevel", "error", "-f", "lavfi"],
+			...["-i", `testsrc2=s=${FRAME.width}x${FRAME.height}:r=${FRAME.fps}:d=${seconds}`],
+			...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"],
+			...["-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"],
+		],
+		{ maxBuffer: 256 * 1024 * 1024 },
+	);
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-	await runStandalone((standalone) => startFakeFal({ image: colourCard, standalone }));
+	await runStandalone((standalone) =>
+		startFakeFal({ image: colourCard, video: testPattern, standalone }),
+	);
 }

@@ -9,7 +9,14 @@ import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { daysBetween, daysNow } from "./days.ts";
 import type { PaidCall } from "./ledger.ts";
-import { type Check, ImageMaker, type OwnModels, type ProviderInfo, Transcriber } from "./ports.ts";
+import {
+	type Check,
+	ClipMaker,
+	ImageMaker,
+	type OwnModels,
+	type ProviderInfo,
+	Transcriber,
+} from "./ports.ts";
 import { agentStep } from "./steps.ts";
 
 /** A model and the name it was chosen by, which is what post.json and the ledger record. */
@@ -26,6 +33,7 @@ export const jobOffers = Effect.gen(function* () {
 	return [
 		{ job: "image" as const, offer: yield* ImageMaker },
 		{ job: "transcribe" as const, offer: yield* Transcriber },
+		{ job: "clip" as const, offer: yield* ClipMaker },
 	];
 });
 

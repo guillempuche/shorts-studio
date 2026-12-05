@@ -48,7 +48,13 @@ describe("models list", () => {
 		const result = await run(modelsList.run({}, ctx, MODE));
 
 		// THEN every whole model is still listed
-		expect(result.models.map((m) => m.name)).toEqual(["fake-fast", "fake-fine", "fake-whisper"]);
+		expect(result.models.map((m) => m.name)).toEqual([
+			"fake-fast",
+			"fake-fine",
+			"fake-whisper",
+			"fake-motion",
+			"fake-short",
+		]);
 		// AND the bad entry is named once, with its missing field and the fix
 		expect(result.problems).toHaveLength(1);
 		expect(result.problems[0]?.message).toContain("models.fake-pro");
@@ -69,6 +75,8 @@ describe("models list", () => {
 			["image", "fake-fast", 0.01, 3, true],
 			["image", "fake-fine", 0.05, 3, false],
 			["transcribe", "fake-whisper", 0.006, 3, true],
+			["clip", "fake-motion", 0.1, 3, true],
+			["clip", "fake-short", 0.05, 3, false],
 		]);
 		expect(result.staleAfterDays).toBe(90);
 	});

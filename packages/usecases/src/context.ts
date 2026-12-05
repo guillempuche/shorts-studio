@@ -69,6 +69,10 @@ export const Config = Schema.Struct({
 	),
 	transcribe: setting(ProviderChoice("transcribes audio"), "Transcription with word timings."),
 	image: setting(ProviderChoice("makes the images"), "One image per beat."),
+	clip: setting(
+		ProviderChoice("animates beats"),
+		"AI video from a beat's image, for beats the user marked in review (clip animate).",
+	),
 	models: setting(
 		Schema.Record(Schema.String, ModelSettings),
 		"Models by name: a new one with every field, or a provider's own one with only what changes, such as its price.",

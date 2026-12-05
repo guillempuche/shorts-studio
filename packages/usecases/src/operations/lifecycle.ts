@@ -6,11 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { attemptsOf, keptIds } from "@shorts-studio/domain/attempts";
+import { attemptsOf, currentIds, keptIds } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	currentReview,
 	Decision,
+	type Mark,
+	markOf,
 	Platform,
 	type Post,
 	Stage,
@@ -24,6 +26,7 @@ import { inputFile, parseBeatList, RELATIVE_PATH, requireUser } from "../inputs.
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
@@ -78,6 +81,21 @@ const changedMeanwhile = (
 			);
 };
 
+/**
+ * `post` with a mark for each of `beats` as they're cut now, added to the marks it has. A beat
+ * marked again with the same frames keeps one mark.
+ */
+const withMarks = (post: Post, beats: ReadonlyArray<number>, at: string): Post => {
+	if (beats.length === 0) return post;
+	const added = (post.beats?.items ?? [])
+		.filter((beat) => beats.includes(beat.index))
+		.map((beat) => markOf(beat, at));
+	const sameFrames = (a: Mark, b: Mark) =>
+		a.firstFrame === b.firstFrame && a.lastFrame === b.lastFrame;
+	const kept = (post.marks ?? []).filter((mark) => !added.some((m) => sameFrames(m, mark)));
+	return { ...post, marks: [...kept, ...added] };
+};
+
 export const postReview = defineOperation({
 	name: "post_review",
 	description:
@@ -87,7 +105,11 @@ export const postReview = defineOperation({
 		decision: p.literals(Decision.literals, "approve, fix or reject"),
 		note: p.optional(p.string("What to change, or why")),
 		beatNotes: p.optional(p.string('Notes per beat: "3:too dark;5:wrong face"')),
-		animate: p.optional(p.string("Beats to turn into AI video later, comma-separated (e.g. 0,7)")),
+		animate: p.optional(
+			p.string(
+				"Beats to turn into AI video with clip animate, comma-separated (e.g. 0,7); kept while each beat keeps its frames",
+			),
+		),
 	},
 	output: Schema.Struct({ stage: Stage, ...NextFields }),
 	surface: "cli-only",
@@ -118,15 +140,15 @@ export const postReview = defineOperation({
 					),
 				);
 			}
+			const at = ctx.now().toISOString();
 			return Effect.succeed({
-				...current,
+				...withMarks(current, animate, at),
 				review: {
 					decision: input.decision,
-					at: ctx.now().toISOString(),
+					at,
 					draftHash: current.draft.hash,
 					...(input.note !== undefined ? { note: input.note } : {}),
 					...(beatNotes.length > 0 ? { beatNotes } : {}),
-					...(animate.length > 0 ? { animate } : {}),
 				},
 			});
 		});
@@ -252,11 +274,14 @@ export const postPublish = defineOperation({
 const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Post) {
 	const lines = yield* readHistory(ctx, post.slug);
 	const kept = keptIds(lines, post);
+	// What the beats show now: their images, and the videos their AI clips were made from.
+	const current = currentIds(post);
 	const shown = new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.file ?? []));
 	const removed: Array<string> = [];
 	for (const attempt of attemptsOf(lines)) {
 		const file = join(postDir(ctx, post.slug), attempt.file);
-		if (kept.has(attempt.id) || shown.has(attempt.file) || !existsSync(file)) continue;
+		if (kept.has(attempt.id) || current.has(attempt.id) || shown.has(attempt.file)) continue;
+		if (!existsSync(file)) continue;
 		try {
 			rmSync(file);
 			removed.push(attempt.file);
@@ -272,8 +297,14 @@ const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Po
  * A post archived already is left as it is.
  */
 const refuseSavedRequests = (ctx: Context, post: Post): Effect.Effect<void, ShortsError> => {
-	const waiting = (post.beats?.items ?? []).filter((beat) => beat.pending !== undefined);
-	if (post.archivedAt !== undefined || waiting.length === 0) return Effect.void;
+	if (post.archivedAt !== undefined) return Effect.void;
+	const beats = post.beats?.items ?? [];
+	const animating = beats.find((beat) => beat.clipRequest !== undefined);
+	if (animating !== undefined) {
+		return Effect.fail(clipRequestHeld(post.slug, animating, "post archive"));
+	}
+	const waiting = beats.filter((beat) => beat.pending !== undefined);
+	if (waiting.length === 0) return Effect.void;
 	const fetch = fetchSavedFix(ctx, post.slug, waiting);
 	return Effect.fail(
 		fail(

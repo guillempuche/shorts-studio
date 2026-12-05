@@ -325,6 +325,44 @@
                   "origin": {
                     "type": "string",
                     "enum": ["mine", "others", "ai"]
+                  },
+                  "ai": {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "prompt": {
+                        "type": "string"
+                      },
+                      "image": {
+                        "type": "string"
+                      },
+                      "attempt": {
+                        "type": "string"
+                      },
+                      "askedSec": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "inputHash": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "model",
+                      "prompt",
+                      "image",
+                      "attempt",
+                      "askedSec",
+                      "inputHash"
+                    ],
+                    "additionalProperties": true
                   }
                 },
                 "required": [
@@ -338,6 +376,63 @@
                   "focus",
                   "sound",
                   "origin"
+                ],
+                "additionalProperties": true
+              },
+              "clipRequest": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "statusUrl": {
+                    "type": "string"
+                  },
+                  "responseUrl": {
+                    "type": "string"
+                  },
+                  "ledgerId": {
+                    "type": "string"
+                  },
+                  "usd": {
+                    "type": "number"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "image": {
+                    "type": "string"
+                  },
+                  "askedSec": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "inputHash": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "model",
+                  "requestId",
+                  "statusUrl",
+                  "responseUrl",
+                  "ledgerId",
+                  "usd",
+                  "prompt",
+                  "image",
+                  "askedSec",
+                  "inputHash"
                 ],
                 "additionalProperties": true
               }
@@ -439,6 +534,34 @@
       },
       "required": ["decision", "at", "draftHash"],
       "additionalProperties": true
+    },
+    "marks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "beat": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "firstFrame": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lastFrame": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": ["beat", "firstFrame", "lastFrame", "at"],
+        "additionalProperties": true
+      }
     },
     "final": {
       "type": "object",
