@@ -24,7 +24,7 @@ const alive = (pid: number): boolean => {
 };
 
 describe("fake-services.sh", () => {
-	it("should start both fakes in the run's folder, and stop them and their files", async () => {
+	it("should start every fake in the run's folder, and stop them and their files", async () => {
 		// GIVEN a verify run's scratch folder
 		const sandbox = join(tempFolder(), "verify run");
 		onTestFinished(() => {
@@ -36,7 +36,7 @@ describe("fake-services.sh", () => {
 
 		// THEN each has its address file, and answers its token there
 		expect(started.status, started.stderr).toBe(0);
-		for (const id of ["fal", "together"]) {
+		for (const id of ["fal", "together", "elevenlabs", "fish-audio"]) {
 			const [url = "", token = ""] = readFileSync(
 				join(sandbox, "fakes", `${id}.url`),
 				"utf8",
@@ -44,7 +44,7 @@ describe("fake-services.sh", () => {
 			expect(await (await fetch(`${url}/.well-known/shorts-fake`)).text()).toBe(token);
 		}
 		const pids = readFileSync(join(sandbox, "fakes.pid"), "utf8").trim().split("\n").map(Number);
-		expect(pids).toHaveLength(2);
+		expect(pids).toHaveLength(4);
 
 		// WHEN they're stopped
 		const stopped = run({ SHORTS_SANDBOX_DIR: sandbox }, ["stop"]);
@@ -71,7 +71,7 @@ describe("fake-services.sh", () => {
 		// THEN the running fakes are kept, with the same address and token, and none is added
 		expect(again.stdout).toContain("(already running)");
 		expect(readFileSync(join(sandbox, "fakes", "together.url"), "utf8")).toBe(before);
-		expect(readFileSync(join(sandbox, "fakes.pid"), "utf8").trim().split("\n")).toHaveLength(2);
+		expect(readFileSync(join(sandbox, "fakes.pid"), "utf8").trim().split("\n")).toHaveLength(4);
 	});
 
 	it("should refuse without a scratch folder, or with a checkout's own sandbox", () => {
