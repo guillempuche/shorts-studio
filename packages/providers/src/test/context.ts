@@ -1,8 +1,6 @@
-/**
- * Test helpers for the providers: a `ProviderContext` in a temporary folder, and a provider's
- * service built over it. Paid services point at a closed local port unless a test gives their
- * URL, so nothing reaches the real ones. Only tests import this file.
- */
+// Test helpers for the providers: a `ProviderContext` in a temporary folder, and a provider's
+// service built over it. Paid services point at a closed local port unless a test gives their
+// URL, so nothing reaches the real ones. Only tests import this file.
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,19 +10,20 @@ import { Effect, type Layer, type Context as Services } from "effect";
 import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "../env.ts";
 import type { ProviderContext } from "../node.ts";
-import { runProcess } from "../process.ts";
+import { runProcess, startPiped } from "../process.ts";
 
 export const providerContext = (
 	overrides: Partial<ProviderContext> & {
 		readonly secrets?: Readonly<Record<string, string>>;
 	} = {},
 ): ProviderContext => {
-	const { endpoints, run, secrets, ...rest } = overrides;
+	const { endpoints, run, startPiped: piped, secrets, ...rest } = overrides;
 	const ctx: Context = testContext({ ...rest, ...(secrets !== undefined ? { secrets } : {}) });
 	return {
 		...ctx,
 		endpoints: endpoints ?? { fal: "http://127.0.0.1:1", together: "http://127.0.0.1:1" },
 		run: run ?? runProcess,
+		startPiped: piped ?? startPiped,
 	};
 };
 

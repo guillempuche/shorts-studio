@@ -1,7 +1,5 @@
-/**
- * The Node side of `Context`: folders from the environment, settings files, API keys from the
- * environment or the macOS Keychain, and what providers need to reach the outside world.
- */
+// The Node side of `Context`: folders from the environment, settings files, API keys from the
+// environment or the macOS Keychain, and what providers need to reach the outside world.
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,7 +24,7 @@ import {
 	type SchemaAST,
 	type SchemaIssue,
 } from "effect";
-import { runProcess, tryRun } from "./process.ts";
+import { runProcess, startPiped, tryRun } from "./process.ts";
 
 /** Base URLs of the paid services, by provider. Tests and local fakes override them. */
 export type Endpoints = Readonly<Record<string, string>>;
@@ -36,6 +34,8 @@ export interface ProviderContext extends Context {
 	readonly endpoints: Endpoints;
 	/** Runs an external program (ffmpeg, ffprobe, yt-dlp); stops it when `signal` aborts. */
 	readonly run: typeof runProcess;
+	/** Starts a program that reads frames from its stdin (ffmpeg drawing a text layer). */
+	readonly startPiped: typeof startPiped;
 }
 
 /** The OS's per-user application data folder. */
@@ -600,6 +600,7 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 			return value === undefined ? undefined : Redacted.make(value);
 		},
 		run: runProcess,
+		startPiped,
 		now: () => new Date(),
 		processStartedAt: (pid) => processStartedAt(pid),
 		timeZone: timeZoneFrom(env, settingsWarnings),

@@ -1,8 +1,6 @@
-/**
- * The jobs the use cases hand to the outside world. Each port is an Effect service; each
- * provider (FAL, Together, ffmpeg, yt-dlp, or one a fork adds) is a layer that implements one or
- * more of them. Settings choose the layer, so a use case never names a provider.
- */
+// The jobs the use cases hand to the outside world. Each port is an Effect service; each
+// provider (FAL, Together, ffmpeg, yt-dlp, or one a fork adds) is a layer that implements one or
+// more of them. Settings choose the layer, so a use case never names a provider.
 
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
 import type { RenderBeat } from "@shorts-studio/domain/direction";
@@ -105,6 +103,14 @@ export interface DraftJob {
 	readonly output: string;
 }
 
+/** The captions and hook alone, for CapCut: `frames` frames, transparent but for the text. */
+export interface OverlayJob {
+	readonly cwd: string;
+	readonly text: DraftText;
+	readonly frames: number;
+	readonly output: string;
+}
+
 /** Which renderer draws a draft's text, from `render.text` in config.json. */
 export type TextRenderer = "ass" | "takumi";
 
@@ -116,8 +122,15 @@ export class Renderer extends Context.Service<
 		readonly text: TextRenderer;
 		/** In the draft's look, which never blocks an export; fails when the renderer won't load. */
 		readonly textVersion: Effect.Effect<string, ShortsError>;
+		/**
+		 * In the look too: one hash of the font files the text can use. Fails when the fonts the
+		 * settings name can't be read.
+		 */
+		readonly fontsHash: Effect.Effect<string, ShortsError>;
 		/** Renders `job`. A job with no text never needs the text renderer. */
 		render(job: DraftJob): Effect.Effect<void, ShortsError>;
+		/** Draws `job`'s text alone over transparency. Only a renderer that draws text as a layer can. */
+		renderOverlay(job: OverlayJob): Effect.Effect<void, ShortsError>;
 	}
 >()("shorts-studio/Renderer") {}
 

@@ -1,11 +1,9 @@
-/**
- * What text a draft shows on each frame: which caption, which of its words are highlighted, and
- * the hook title. Every renderer reads its timing from here, in whole frames (`frameOf`), so ASS
- * and Takumi show each caption from the same frame.
- */
+// What text a draft shows on each frame: which caption, which of its words are highlighted, and
+// the hook title. Every renderer reads its timing from here, in whole frames (`frameOf`), so ASS
+// and Takumi show each caption from the same frame.
 
 import type { CaptionGroup } from "./captions.ts";
-import { frameOf, hookDuration } from "./direction.ts";
+import { frameOf, hookDuration, TEXT_MOTION } from "./direction.ts";
 
 /**
  * Characters ASS reads as commands (braces start override tags, a backslash an escape) or can't
@@ -79,6 +77,46 @@ export interface TextFrame {
 		| undefined;
 	readonly hook: { readonly text: string; readonly age: number } | undefined;
 }
+
+/** A text state and how many frames in a row show it. */
+export interface TextRun {
+	readonly state: TextFrame;
+	readonly frames: number;
+}
+
+/** Ages past the end of an entrance animation look the same, so they share one state. */
+const settled = (frame: TextFrame): TextFrame => ({
+	caption:
+		frame.caption === undefined
+			? undefined
+			: { ...frame.caption, age: Math.min(frame.caption.age, TEXT_MOTION.popIn.frames) },
+	hook:
+		frame.hook === undefined
+			? undefined
+			: { ...frame.hook, age: Math.min(frame.hook.age, TEXT_MOTION.hookSlideIn.frames) },
+});
+
+// In one timeline a caption's index fixes its words and the hook's text never changes.
+const sameState = (a: TextFrame, b: TextFrame): boolean =>
+	a.caption?.index === b.caption?.index &&
+	a.caption?.spoken === b.caption?.spoken &&
+	a.caption?.age === b.caption?.age &&
+	a.hook?.age === b.hook?.age;
+
+/**
+ * The text of frames 0 to `frames` − 1 as runs of one state each, so a renderer draws each state
+ * once. Text past the last frame is cut. Two runs side by side never show the same state.
+ */
+export const textRuns = (timeline: TextTimeline, frames: number): ReadonlyArray<TextRun> => {
+	const runs: Array<{ state: TextFrame; frames: number }> = [];
+	for (let frame = 0; frame < frames; frame++) {
+		const state = settled(textAt(timeline, frame));
+		const last = runs.at(-1);
+		if (last !== undefined && sameState(last.state, state)) last.frames++;
+		else runs.push({ state, frames: 1 });
+	}
+	return runs;
+};
 
 /** The text on frame `frame` (0 = the draft's first). Captions never overlap, so at most one shows. */
 export const textAt = (timeline: TextTimeline, frame: number): TextFrame => {

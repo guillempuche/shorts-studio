@@ -1,4 +1,4 @@
-/** Posts seeded at a given stage, as if the commands that record each step had already run. */
+// Posts seeded at a given stage, as if the commands that record each step had already run.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -9,7 +9,7 @@ import { draftInputHash, draftLook, planInputHash } from "../freshness.ts";
 import { Renderer } from "../ports.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
 import { NOW } from "./context.ts";
-import { fakeRenderer } from "./renderer.ts";
+import { type FakeRenderer, fakeRenderer } from "./renderer.ts";
 
 export type PostFields = Partial<Omit<Post, "slug" | "manifestVersion" | "revision">>;
 
@@ -119,6 +119,8 @@ export const seedUpToDate = async (
 	ctx: Context,
 	slug: string,
 	fields: PostFields = {},
+	/** What rendered the draft, which sets its look. */
+	renderer: FakeRenderer = fakeRenderer(),
 ): Promise<Post> => {
 	await seedPost(ctx, slug, fields);
 	return Effect.runPromise(
@@ -155,7 +157,6 @@ export const seedUpToDate = async (
 			const draft = planned.draft;
 			if (draft === undefined) return Effect.succeed(planned);
 			placeFile(ctx, slug, draft.file);
-			const renderer = fakeRenderer();
 			const inputHash = draftInputHash(planned, renderer.videoVersion);
 			return draftLook(ctx).pipe(
 				Effect.provideService(Renderer, renderer),

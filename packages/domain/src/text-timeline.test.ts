@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CaptionGroup } from "./captions.ts";
-import { shownHook, textAt, textTimeline } from "./text-timeline.ts";
+import { TEXT_MOTION } from "./direction.ts";
+import { shownHook, textAt, textRuns, textTimeline } from "./text-timeline.ts";
 
 const caption = (start: number, end: number, words: ReadonlyArray<[string, number]>) =>
 	({
@@ -104,6 +105,72 @@ describe("textAt", () => {
 		// WHEN its frame is read
 		// THEN the text is unchanged
 		expect(textAt(timeline, 0).caption?.text).toBe("R&D <now>");
+	});
+});
+
+describe("textRuns", () => {
+	it("should draw a highlighted caption once per pop-in frame and once per word after it", () => {
+		// GIVEN a 3-word caption on frames 0–89, words on frames 0, 30 and 60, highlight on
+		const timeline = textTimeline(
+			[
+				caption(0, 3, [
+					["one", 0],
+					["two", 1],
+					["three", 2],
+				]),
+			],
+			{ highlight: true },
+			undefined,
+		);
+
+		// WHEN its 90 frames are split into runs
+		const runs = textRuns(timeline, 90);
+
+		// THEN each pop-in frame is its own state, then one state per word
+		expect(runs).toHaveLength(TEXT_MOTION.popIn.frames + 3);
+		expect(runs.map((run) => run.state.caption?.spoken)).toEqual([1, 1, 1, 1, 1, 2, 3]);
+		// AND the runs cover exactly the 90 frames
+		expect(runs.reduce((sum, run) => sum + run.frames, 0)).toBe(90);
+	});
+
+	it("should show the hook alone again in a gap between two captions", () => {
+		// GIVEN a hook shown for 2 s and captions on frames 0–14 and 45–74
+		const timeline = textTimeline(
+			[caption(0, 0.5, [["first", 0]]), caption(1.5, 2.5, [["second", 1.5]])],
+			plain,
+			"A hook to read first",
+		);
+
+		// WHEN 75 frames are split into runs
+		const runs = textRuns(timeline, 75);
+
+		// THEN the gap from frame 15 shows the settled hook and no caption
+		const gap = runs.find((run) => run.state.caption === undefined);
+		expect(gap?.state.hook).toEqual({
+			text: "A hook to read first",
+			age: TEXT_MOTION.hookSlideIn.frames,
+		});
+		expect(gap?.frames).toBe(30);
+	});
+
+	it("should cut text that runs past the last frame", () => {
+		// GIVEN a caption from frame 0 to frame 60
+		const timeline = textTimeline([caption(0, 2, [["long", 0]])], plain, undefined);
+
+		// WHEN only 10 frames are asked for
+		const runs = textRuns(timeline, 10);
+
+		// THEN the runs stop at frame 10
+		expect(runs.reduce((sum, run) => sum + run.frames, 0)).toBe(10);
+	});
+
+	it("should give one empty run when there is no text", () => {
+		// GIVEN no captions and no hook
+		// WHEN 30 frames are split
+		// THEN one run shows nothing for all of them
+		expect(textRuns(textTimeline([], plain, undefined), 30)).toEqual([
+			{ state: { caption: undefined, hook: undefined }, frames: 30 },
+		]);
 	});
 });
 

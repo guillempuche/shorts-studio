@@ -7,7 +7,7 @@ import { postDir, updatePost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
-import { fakeRenderer } from "../test/renderer.ts";
+import { type FakeRenderer, fakeRenderer } from "../test/renderer.ts";
 import { capcutExport } from "./capcut.ts";
 import { postReview } from "./lifecycle.ts";
 
@@ -18,15 +18,27 @@ const MODE = { dryRun: false, confirmed: true } as const;
 const reviewed = async (
 	ctx: Context,
 	decision: "approve" | "fix" | undefined,
-	origin: "mine" | "others" = "mine",
-	beatNotes?: string,
+	options: {
+		readonly origin?: "mine" | "others";
+		readonly beatNotes?: string;
+		/** What rendered the draft, which sets its look. */
+		readonly renderer?: FakeRenderer;
+		readonly hook?: string;
+	} = {},
 ) => {
+	const { origin = "mine", beatNotes, renderer, hook } = options;
 	const fields = withDraft();
 	// The draft was rendered from the beats as they are, as draft render records it.
-	await seedUpToDate(ctx, SLUG, {
-		...fields,
-		...(fields.audio && { audio: { ...fields.audio, origin } }),
-	});
+	await seedUpToDate(
+		ctx,
+		SLUG,
+		{
+			...fields,
+			...(fields.audio && { audio: { ...fields.audio, origin } }),
+			...(fields.script && hook !== undefined && { script: { ...fields.script, hook } }),
+		},
+		renderer,
+	);
 	const dir = postDir(ctx, SLUG);
 	mkdirSync(join(dir, "audio"), { recursive: true });
 	writeFileSync(join(dir, "audio", "audio.m4a"), "voice");
@@ -75,7 +87,7 @@ describe("capcut export", () => {
 	it("should refuse to export a draft that needs fixes, naming each note and draft render", async () => {
 		// GIVEN a draft the user asked to fix, with a note on beat 1
 		const ctx = testContext();
-		const dir = await reviewed(ctx, "fix", "mine", "1:too dark");
+		const dir = await reviewed(ctx, "fix", { beatNotes: "1:too dark" });
 
 		// WHEN it is exported
 		const error = await runFailure(capcutExport.run({ post: SLUG, mute: false }, ctx, MODE));
@@ -183,7 +195,7 @@ describe("capcut export", () => {
 	it("should leave out audio from someone else's reel", async () => {
 		// GIVEN an approved draft over audio from someone else's reel
 		const ctx = testContext();
-		const dir = await reviewed(ctx, "approve", "others");
+		const dir = await reviewed(ctx, "approve", { origin: "others" });
 		const renderer = fakeRenderer();
 
 		// WHEN it is exported
@@ -225,5 +237,132 @@ describe("capcut export", () => {
 		expect(error.code).toBe("stale");
 		expect(error.fix).toContain("draft render");
 		expect(existsSync(join(dir, "capcut"))).toBe(false);
+	});
+
+	describe("the styled-caption overlay", () => {
+		const HOOK = "Wake before the sun";
+		const takumiCtx = () => testContext({ config: { render: { text: "takumi" } } });
+		const takumi = (fontsHash?: string) =>
+			fakeRenderer({
+				text: "takumi",
+				takumiLoads: true,
+				...(fontsHash === undefined ? {} : { fontsHash }),
+			});
+
+		it("should write the overlay when Takumi drew the draft and the look still matches", async () => {
+			// GIVEN an approved draft whose text Takumi drew, and the same look now
+			const ctx = takumiCtx();
+			const dir = await reviewed(ctx, "approve", { renderer: takumi(), hook: HOOK });
+			const renderer = takumi();
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN the overlay is written, as long as the clips laid end to end
+			expect(result.textOverlay).toBe(join(dir, "capcut", "text-overlay.mov"));
+			expect(result.textOverlayLeftOut).toBeUndefined();
+			const clipFrames = renderer.renders
+				.filter((job) => job.output.includes("clips"))
+				.reduce((sum, job) => sum + Math.round((job.beats[0]?.end ?? 0) * 30), 0);
+			expect(renderer.overlays[0]?.frames).toBe(clipFrames);
+			// AND the steps say how to use it
+			expect(readFileSync(join(dir, "capcut", "README.txt"), "utf8")).toContain("text-overlay.mov");
+		});
+
+		it("should leave the overlay out, saying why, when a font changed after the draft", async () => {
+			// GIVEN an approved Takumi draft, then a font file replaced
+			const ctx = takumiCtx();
+			const dir = await reviewed(ctx, "approve", { renderer: takumi("fonts-before"), hook: HOOK });
+			const renderer = takumi("fonts-after");
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN everything else is exported, without an overlay that wouldn't match the draft
+			expect(result.clips).toBe(2);
+			expect(renderer.overlays).toHaveLength(0);
+			expect(existsSync(join(dir, "capcut", "text-overlay.mov"))).toBe(false);
+			expect(result.textOverlayLeftOut).toContain("look");
+		});
+
+		it("should leave the overlay out, naming the fix, on a machine without Takumi", async () => {
+			// GIVEN an approved Takumi draft, exported where Takumi doesn't load
+			const ctx = takumiCtx();
+			await reviewed(ctx, "approve", { renderer: takumi(), hook: HOOK });
+			const renderer = fakeRenderer({ text: "takumi" });
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN the rest is exported, and the reason is Takumi itself
+			expect(result.clips).toBe(2);
+			expect(result.textOverlayLeftOut).toContain("ass");
+		});
+
+		it("should name an unreadable fonts folder, not a changed look, as the reason", async () => {
+			// GIVEN an approved Takumi draft, exported while the fonts folder can't be read
+			const ctx = takumiCtx();
+			await reviewed(ctx, "approve", { renderer: takumi(), hook: HOOK });
+			const renderer = fakeRenderer({
+				text: "takumi",
+				takumiLoads: true,
+				fontsProblem: "captions.fontsDir /fonts can't be read",
+			});
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN the overlay is left out, naming the folder
+			expect(result.textOverlayLeftOut).toContain("captions.fontsDir");
+			expect(result.textOverlayLeftOut).not.toContain("look");
+		});
+
+		it("should write no overlay for a Takumi draft with no captions and no hook", async () => {
+			// GIVEN an approved Takumi draft with no transcript words and no hook
+			const ctx = takumiCtx();
+			await reviewed(ctx, "approve", { renderer: takumi() });
+			const renderer = takumi();
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN nothing was drawn, and nothing needs explaining
+			expect(renderer.overlays).toHaveLength(0);
+			expect(result.textOverlay).toBeUndefined();
+			expect(result.textOverlayLeftOut).toBeUndefined();
+		});
+
+		it("should say nothing about an overlay for a draft ASS drew", async () => {
+			// GIVEN an approved draft whose captions ASS burned in, with Takumi chosen since
+			const ctx = takumiCtx();
+			await reviewed(ctx, "approve");
+			const renderer = takumi();
+
+			// WHEN it is exported
+			const result = await run(
+				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
+				fakePorts({ renderer }),
+			);
+
+			// THEN there's no overlay and nothing to explain
+			expect(result.textOverlay).toBeUndefined();
+			expect(result.textOverlayLeftOut).toBeUndefined();
+			expect(renderer.overlays).toHaveLength(0);
+		});
 	});
 });

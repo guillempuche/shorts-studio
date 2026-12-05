@@ -1,10 +1,9 @@
-/**
- * ffmpeg and ffprobe: reading durations, converting audio and rendering videos. The ffmpeg
- * must be built with libass, or captions can't be burned into drafts.
- */
+// ffmpeg and ffprobe: reading durations, converting audio and rendering videos. The ffmpeg
+// must be built with libass, or captions can't be burned into drafts.
 
 import { join } from "node:path";
 import { toAss } from "@shorts-studio/domain/captions";
+import { framesOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
@@ -14,14 +13,23 @@ import {
 	type DraftJob,
 	type DraftText,
 	MediaTools,
+	type OverlayJob,
 	Renderer,
 	type TextRenderer,
 } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
-import { ASS_VERSION, RENDERER_VERSION, renderArgs } from "./ffmpeg-render.ts";
+import {
+	ASS_VERSION,
+	overlayArgs,
+	RENDERER_VERSION,
+	renderArgs,
+	type TextInput,
+} from "./ffmpeg-render.ts";
 import type { ProviderContext } from "./node.ts";
+import { pipeFrames } from "./piped.ts";
 import { firstLine, tryRun } from "./process.ts";
+import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
 
 /**
  * Runs ffmpeg or ffprobe to the end, in `cwd` when given. Only a tool that can't start fails
@@ -38,6 +46,10 @@ const runTool = (
 		failWith("missing-tool", "Check that ffmpeg and ffprobe work: doctor"),
 	);
 
+/** What ffmpeg said when it refused a job: the last lines of its stderr, where the reason is. */
+const refusalOf = (stderr: string, code: number | null): string =>
+	stderr.trim().split("\n").slice(-5).join("\n") || `ffmpeg exited with ${code}`;
+
 /**
  * Runs ffmpeg, in `cwd` when given (relative paths resolve there). A refusal is `failed`, with
  * the last lines of its stderr, where the reason is.
@@ -50,11 +62,7 @@ const runFfmpeg = Effect.fnUntraced(function* (
 ) {
 	const result = yield* runTool(ctx, "ffmpeg", args, cwd);
 	if (result.code !== 0) {
-		return yield* fail(
-			"failed",
-			result.stderr.trim().split("\n").slice(-5).join("\n") || `ffmpeg exited with ${result.code}`,
-			fix,
-		);
+		return yield* fail("failed", refusalOf(result.stderr, result.code), fix);
 	}
 });
 
@@ -201,61 +209,127 @@ export const ffmpegLayer = Layer.effect(MediaTools, ProviderEnv.useSync(mediaToo
 /** The ASS file the captions are burned in from, written into the post folder. */
 const CAPTIONS_ASS = "captions.ass";
 
-/** Takumi comes in a later version; until then `render.text: "takumi"` can't draw text. */
-const takumiMissing = fail(
-	"missing-tool",
-	"This build of shorts-studio has no Takumi, so render.text \"takumi\" can't draw a draft's captions.",
-	'Set render.text to "ass" in config.json, or unset SHORTS_RENDER_TEXT.',
-);
-
 /** Whether a job draws anything over the beats. */
 const hasText = (text: DraftText | undefined): text is DraftText =>
 	text !== undefined && (text.groups.length > 0 || shownHook(text.hook) !== undefined);
 
+const totalFrames = (beats: DraftJob["beats"]): number =>
+	beats.reduce((sum, beat) => sum + framesOf(beat), 0);
+
+/**
+ * `doctor`'s Takumi row. Slides, covers and previews need Takumi whatever draws the captions, so
+ * it's always checked: a failure when it draws them, a warning otherwise.
+ */
+const takumiCheck = (layers: TextLayers["Service"], text: TextRenderer): Effect.Effect<Check> =>
+	layers.probe.pipe(
+		Effect.map((detail): Check => ({ name: "takumi", status: "ok", detail })),
+		Effect.catch((error) =>
+			Effect.succeed<Check>(
+				text === "takumi"
+					? {
+							name: "takumi",
+							status: "fail",
+							detail: error.message,
+							fix: error.fix,
+							code: "missing-tool",
+						}
+					: {
+							name: "takumi",
+							status: "warn",
+							detail: `${error.message} Captions use ASS, but slides, covers and previews can't be drawn.`,
+							// Setting render.text to ass, the fix for drawing captions, is done already.
+							fix:
+								error.fix === MISSING_TAKUMI_FIX
+									? "Use a machine Takumi ships a build for (macOS, Linux or Windows on x64 or arm64)."
+									: error.fix,
+						},
+			),
+		),
+	);
+
 /**
  * ffmpeg renders every draft and clip: the beats, their motion and the audio. With `ass`, libass
- * burns in the captions in the same run, from a `captions.ass` written beside the post. A job
- * with no text needs no text renderer, so CapCut clips render whatever `render.text` says.
+ * burns in the captions in the same run, from a `captions.ass` written beside the post. With
+ * `takumi`, Takumi draws the text band frame by frame into the same run's stdin. A job with no
+ * text needs no text renderer, so CapCut clips render whatever `render.text` says.
  */
-const renderer = (ctx: ProviderContext, text: TextRenderer): Renderer["Service"] => {
-	const run = (job: DraftJob, captionsAss: string | undefined) =>
-		runFfmpeg(
-			ctx,
-			job.cwd,
-			renderArgs(job.beats, job.audio, captionsAss, job.output),
-			"Check ffmpeg with doctor (it needs libass), then run it again.",
+export const makeRenderer = (
+	ctx: ProviderContext,
+	text: TextRenderer,
+	layers: TextLayers["Service"],
+): Renderer["Service"] => {
+	const fix = "Check ffmpeg with doctor (it needs libass), then run it again.";
+	const run = (job: DraftJob, input: TextInput) =>
+		runFfmpeg(ctx, job.cwd, renderArgs(job.beats, job.audio, input, job.output), fix);
+
+	const startFfmpeg = (cwd: string, args: ReadonlyArray<string>) =>
+		Effect.tryPromise({
+			try: () => ctx.startPiped("ffmpeg", args, { cwd }),
+			catch: () => fail("missing-tool", "ffmpeg didn't start.", "Check that ffmpeg works: doctor"),
+		});
+
+	/** Runs ffmpeg with the text layer on its stdin. Exit 0 is success, even before the last frame. */
+	const runWithLayer = (
+		cwd: string,
+		args: ReadonlyArray<string>,
+		layerText: DraftText,
+		frames: number,
+	) =>
+		pipeFrames(startFfmpeg(cwd, args), layers.frames(layerText, frames)).pipe(
+			Effect.flatMap(({ code, stderrTail }) =>
+				code === 0 ? Effect.void : Effect.fail(fail("failed", refusalOf(stderrTail, code), fix)),
+			),
 		);
+
+	const drawWithAss = (job: DraftJob, { groups, style, hook }: DraftText) =>
+		writeFileAtomic(join(job.cwd, CAPTIONS_ASS), toAss(groups, style, hook)).pipe(
+			Effect.andThen(run(job, { kind: "ass", file: CAPTIONS_ASS })),
+		);
+
+	const drawWithTakumi = (job: DraftJob, draftText: DraftText) =>
+		runWithLayer(
+			job.cwd,
+			renderArgs(job.beats, job.audio, { kind: "layer", band: layers.band(draftText) }, job.output),
+			draftText,
+			totalFrames(job.beats),
+		);
+
 	return {
 		provider: "ffmpeg",
 		keys: [],
-		checks: Effect.succeed(
-			text === "takumi"
-				? [
-						{
-							name: "takumi",
-							status: "fail",
-							detail: takumiMissing.message,
-							fix: takumiMissing.fix,
-							code: "missing-tool",
-						},
-					]
-				: [],
-		),
+		checks: Effect.map(takumiCheck(layers, text), (row) => [row]),
 		videoVersion: RENDERER_VERSION,
 		text,
-		textVersion: text === "ass" ? Effect.succeed(ASS_VERSION) : Effect.fail(takumiMissing),
-		render: (job) => {
-			if (!hasText(job.text)) return run(job, undefined);
-			if (text === "takumi") return Effect.fail(takumiMissing);
-			const { groups, style, hook } = job.text;
-			return writeFileAtomic(join(job.cwd, CAPTIONS_ASS), toAss(groups, style, hook)).pipe(
-				Effect.andThen(run(job, CAPTIONS_ASS)),
+		textVersion: Effect.succeed(text === "ass" ? ASS_VERSION : layers.version),
+		// ASS draws fonts by name; brand-look gives it font files too.
+		fontsHash: text === "ass" ? Effect.succeed("") : layers.fontsHash,
+		render: Effect.fn("ffmpeg.render")(function* (job: DraftJob) {
+			if (!hasText(job.text)) return yield* run(job, { kind: "none" });
+			return yield* text === "ass" ? drawWithAss(job, job.text) : drawWithTakumi(job, job.text);
+		}),
+		renderOverlay: Effect.fn("ffmpeg.renderOverlay")(function* (job: OverlayJob) {
+			if (text !== "takumi") {
+				return yield* fail(
+					"usage",
+					"Only Takumi draws the text as a layer of its own.",
+					'Set render.text to "takumi" and render the draft again.',
+				);
+			}
+			return yield* runWithLayer(
+				job.cwd,
+				overlayArgs(layers.band(job.text), job.output),
+				job.text,
+				job.frames,
 			);
-		},
+		}),
 	};
 };
 
 export const ffmpegRendererLayer = Layer.effect(
 	Renderer,
-	ProviderEnv.useSync((ctx) => renderer(ctx, ctx.config.render?.text ?? "ass")),
-);
+	Effect.gen(function* () {
+		const ctx = yield* ProviderEnv;
+		const layers = yield* TextLayers;
+		return makeRenderer(ctx, ctx.config.render?.text ?? "ass", layers);
+	}),
+).pipe(Layer.provide(takumiLayer));

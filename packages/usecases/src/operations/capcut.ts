@@ -1,30 +1,33 @@
-/**
- * `capcut export`: everything needed to rebuild the approved draft in CapCut desktop without
- * re-timing a single beat.
- *
- * CapCut has no import format for a whole timeline, and its project files are an unofficial
- * format that breaks between versions. So the hand-off is plain media: one clip per beat, in
- * order, with its motion already applied; the audio; the captions as SRT; and a clean draft to
- * line the clips up against. CapCut desktop imports SRT; the mobile app can't.
- */
+// `capcut export`: everything needed to rebuild the approved draft in CapCut desktop without
+// re-timing a single beat.
+//
+// CapCut has no import format for a whole timeline, and its project files are an unofficial
+// format that breaks between versions. So the hand-off is plain media: one clip per beat, in
+// order, with its motion already applied; the audio; the captions as SRT; and a clean draft to
+// line the clips up against. CapCut desktop imports SRT; the mobile app can't.
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { FRAME, framesOf, motionOf, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
+import type { Post } from "@shorts-studio/domain/post";
+import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
-import { freshnessOf, ownInputsMatch } from "../freshness.ts";
+import { draftLook, freshnessOf, ownInputsMatch } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
+import { draftText } from "./draft.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 const FOLDER = "capcut";
 
-const instructions = (clips: number, muted: boolean): string =>
+const OVERLAY_FILE = "text-overlay.mov";
+
+const instructions = (clips: number, muted: boolean, overlay: boolean): string =>
 	[
 		"Rebuilding this draft in CapCut desktop",
 		"",
@@ -34,8 +37,42 @@ const instructions = (clips: number, muted: boolean): string =>
 			: "2. Import audio.m4a onto the audio track, starting at 0.",
 		"3. Captions: Text > Captions > Import, and choose captions.srt.",
 		"4. draft-clean.mp4 is the whole draft without captions: put it on a track below to check timing, then remove it.",
+		...(overlay
+			? [
+					`5. ${OVERLAY_FILE} is the styled captions and hook alone, with transparency: put it on a track above the clips, at 0, instead of importing captions.srt.`,
+				]
+			: []),
 		"",
 	].join("\n");
+
+/**
+ * Whether the export can carry the draft's styled text: only text Takumi drew, and only while it
+ * would come out the same, or the overlay wouldn't match the approved draft. The reason when not.
+ */
+const overlayPlan = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const drawn = post.draft?.look;
+	if (drawn?.text !== "takumi") return { draw: false } as const;
+	const text = yield* draftText(ctx, post);
+	// Music with no hook: Takumi drew nothing, so there's nothing to carry over.
+	if (text.groups.length === 0 && shownHook(text.hook) === undefined) {
+		return { draw: false } as const;
+	}
+	// Fonts that can't be read would read as a changed look; say what's really wrong.
+	const fontsProblem = yield* (yield* Renderer).fontsHash.pipe(
+		Effect.as(undefined),
+		Effect.catch((error) => Effect.succeed(`${error.message} ${error.fix}`)),
+	);
+	if (fontsProblem !== undefined) return { draw: false, why: fontsProblem } as const;
+	const now = yield* draftLook(ctx);
+	if (now.hash === drawn.hash) return { draw: true, text } as const;
+	return {
+		draw: false,
+		why:
+			now.text === drawn.text
+				? "the caption look (fonts, colours, layout or Takumi's version) changed since the draft, so a new overlay wouldn't match it"
+				: `render.text is now ${now.text}, and the draft's text was drawn by ${drawn.text}`,
+	} as const;
+});
 
 /**
  * The run itself, under the post's render lock: it reads the post again there, and holds a render
@@ -127,7 +164,27 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	const audio = muted
 		? Effect.void
 		: media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
-	yield* inSlot(Effect.andThen(clips, clean).pipe(Effect.andThen(audio)));
+	const plan = yield* overlayPlan(ctx, post);
+	const overlay = plan.draw
+		? renderer
+				.renderOverlay({
+					cwd: dir,
+					text: plan.text,
+					frames: renderBeats.reduce((sum, beat) => sum + framesOf(beat), 0),
+					output: join(FOLDER, OVERLAY_FILE),
+				})
+				.pipe(
+					Effect.as<string | undefined>(undefined),
+					// A machine without Takumi still exports everything else.
+					Effect.catchReason("ShortsError", "MissingTool", (reason) =>
+						Effect.succeed(`${reason.message} ${reason.fix}`),
+					),
+				)
+		: Effect.succeed(plan.why);
+	// One slot for every ffmpeg run of the export, the overlay included, never two.
+	const leftOut = yield* inSlot(
+		Effect.andThen(clips, clean).pipe(Effect.andThen(audio), Effect.andThen(overlay)),
+	);
 	// Copy the captions from the last render, so the SRT matches what was approved.
 	yield* Effect.try({
 		try: () => copyFileSync(join(dir, "captions.srt"), join(out, "captions.srt")),
@@ -138,11 +195,14 @@ const runCapcutExport = Effect.fnUntraced(function* (
 				`Render the draft again: draft render --post ${input.post} --force`,
 			),
 	});
-	yield* writeFileAtomic(join(out, "README.txt"), instructions(beats.length, muted));
+	const withOverlay = plan.draw && leftOut === undefined;
+	yield* writeFileAtomic(join(out, "README.txt"), instructions(beats.length, muted, withOverlay));
 	return {
 		dir: out,
 		clips: beats.length,
 		muted,
+		...(withOverlay ? { textOverlay: join(out, OVERLAY_FILE) } : {}),
+		...(leftOut === undefined ? {} : { textOverlayLeftOut: leftOut }),
 		...(yield* nextOf(ctx, post, { exported: true })),
 	};
 });
@@ -159,6 +219,10 @@ export const capcutExport = defineOperation({
 		dir: Schema.String,
 		clips: Schema.Int,
 		muted: Schema.Boolean,
+		/** The styled captions and hook alone, when Takumi drew the draft's text. */
+		textOverlay: Schema.optionalKey(Schema.String),
+		/** Why a draft whose text Takumi drew has no overlay this time. */
+		textOverlayLeftOut: Schema.optionalKey(Schema.String),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -172,5 +236,13 @@ export const capcutExport = defineOperation({
 		);
 	}),
 	render: (o) =>
-		`Exported ${o.clips} clips${o.muted ? " (no audio: use the platform's sound)" : ""} to ${o.dir}\nSee README.txt there for the CapCut steps.\nNext: ${o.next}`,
+		[
+			`Exported ${o.clips} clips${o.muted ? " (no audio: use the platform's sound)" : ""} to ${o.dir}`,
+			...(o.textOverlay === undefined ? [] : [`Styled captions: ${o.textOverlay}`]),
+			...(o.textOverlayLeftOut === undefined
+				? []
+				: [`No styled-caption overlay: ${o.textOverlayLeftOut}.`]),
+			"See README.txt there for the CapCut steps.",
+			`Next: ${o.next}`,
+		].join("\n"),
 });

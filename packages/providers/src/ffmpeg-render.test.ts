@@ -30,7 +30,12 @@ describe("renderArgs", () => {
 	it("should burn the captions and keep the post's audio", () => {
 		// GIVEN two beats, the post's audio and captions
 		// WHEN the ffmpeg arguments are built
-		const args = renderArgs(twoBeats, "audio/audio.m4a", "captions.ass", "out.mp4");
+		const args = renderArgs(
+			twoBeats,
+			"audio/audio.m4a",
+			{ kind: "ass", file: "captions.ass" },
+			"out.mp4",
+		);
 
 		// THEN the beats are joined and the captions filter runs last
 		const filter = filterOf(args);
@@ -44,7 +49,7 @@ describe("renderArgs", () => {
 	it("should make a silent video without captions when neither is given", () => {
 		// GIVEN two beats and no audio or captions, as for a CapCut clip
 		// WHEN the ffmpeg arguments are built
-		const args = renderArgs(twoBeats, undefined, undefined, "clip.mp4");
+		const args = renderArgs(twoBeats, undefined, { kind: "none" }, "clip.mp4");
 
 		// THEN nothing is burned in and the output has no audio track
 		expect(filterOf(args).endsWith("[vcat]null[vout]")).toBe(true);
@@ -56,7 +61,7 @@ describe("renderArgs", () => {
 		// GIVEN a beat from 0 to 1.234 s
 		// WHEN the ffmpeg arguments are built
 		const beat = { start: 0, end: 1.234, image: "a.jpg", motion: DEFAULT_MOTION };
-		const args = renderArgs([beat], undefined, undefined, "o.mp4");
+		const args = renderArgs([beat], undefined, { kind: "none" }, "o.mp4");
 
 		// THEN the beat's video ends after round(1.234 × 30) = 37 frames
 		expect(filterOf(args)).toContain("trim=end_frame=37");
