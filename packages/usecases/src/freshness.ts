@@ -1,11 +1,9 @@
-/**
- * Whether each output of a post still matches the post's own inputs: the audio for a transcript,
- * the transcript (or the audio, for music) for beats, a beat's prompt and seed for its image, and
- * `draft render`'s own rule for the draft. Next steps and the commands that use an output ask here.
- *
- * A new provider, model or brand style doesn't count: the commands that make outputs keep their
- * own hash rules, so nothing already paid for is sent back to be made again.
- */
+// Whether each output of a post still matches the post's own inputs: the audio for a transcript,
+// the transcript (or the audio, for music) for beats, a beat's prompt and seed for its image, and
+// `draft render`'s own rule for the draft. Next steps and the commands that use an output ask here.
+//
+// A new provider, model or brand style doesn't count: the commands that make outputs keep their
+// own hash rules, so nothing already paid for is sent back to be made again.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +14,7 @@ import {
 	CAPTION_LIMITS,
 	HOOK_LAYOUT,
 	IMAGE_SIZE,
+	TEXT_MOTION,
 } from "@shorts-studio/domain/direction";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -140,6 +139,15 @@ export const draftLook = (ctx: Context) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
 		const textVersion = yield* renderer.textVersion.pipe(Effect.orElseSucceed(() => "unavailable"));
+		// Takumi draws from font files and animates the text; ASS draws fonts by name, at once.
+		// Keeping these out of ASS's hash leaves every ASS draft's look as it was.
+		const takumiOnly =
+			renderer.text === "takumi"
+				? {
+						fonts: yield* renderer.fontsHash.pipe(Effect.orElseSucceed(() => "unavailable")),
+						textMotion: TEXT_MOTION,
+					}
+				: {};
 		const look: DraftLook = {
 			text: renderer.text,
 			textVersion,
@@ -150,6 +158,7 @@ export const draftLook = (ctx: Context) =>
 				captionLayout: CAPTION_LAYOUT,
 				captionLimits: CAPTION_LIMITS,
 				hookLayout: HOOK_LAYOUT,
+				...takumiOnly,
 			}),
 		};
 		return look;

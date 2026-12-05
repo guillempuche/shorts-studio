@@ -1,12 +1,10 @@
-/**
- * `draft render`: the draft video the user reviews, as a 1080×1920 MP4. Each beat shows its
- * image, which moves the way its story moment calls for. Captions timed to the words are burned
- * in, over the post's audio.
- *
- * It also writes `captions.srt` for CapCut desktop. It skips the work when the draft is up to
- * date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
- * alone changed, since rendering again would need a new review.
- */
+// `draft render`: the draft video the user reviews, as a 1080×1920 MP4. Each beat shows its
+// image, which moves the way its story moment calls for. Captions timed to the words are burned
+// in, over the post's audio.
+//
+// It also writes `captions.srt` for CapCut desktop. It skips the work when the draft is up to
+// date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
+// alone changed, since rendering again would need a new review.
 
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +24,7 @@ import {
 	ownInputsMatch,
 } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools, Renderer } from "../ports.ts";
+import { type DraftText, MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
@@ -85,6 +83,23 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 	});
 
 /**
+ * The text a draft shows: the transcript's words grouped into captions, how they look, and the
+ * hook. Music has no words to show. The CapCut overlay draws the same text.
+ */
+export const draftText = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const words: ReadonlyArray<Word> =
+		post.audio?.kind === "speech" && existsSync(join(postDir(ctx, post.slug), TRANSCRIPT_FILE))
+			? (yield* readTranscript(ctx, post.slug)).words
+			: [];
+	const text: DraftText = {
+		groups: groupCaptions(words),
+		style: captionStyle(ctx),
+		hook: post.script?.hook,
+	};
+	return text;
+});
+
+/**
  * The run itself, under the post's render lock: it reads the post again there, and holds a render
  * slot only while ffmpeg runs.
  */
@@ -129,12 +144,8 @@ const runDraftRender = Effect.fnUntraced(function* (
 		}
 	}
 
-	const words: ReadonlyArray<Word> =
-		post.audio.kind === "speech" && existsSync(join(dir, TRANSCRIPT_FILE))
-			? (yield* readTranscript(ctx, input.post)).words
-			: [];
-	const groups = groupCaptions(words);
-	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(groups));
+	const text = yield* draftText(ctx, post);
+	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
 
 	const tmp = "draft.rendering.mp4";
 	ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
@@ -150,7 +161,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 					motion: motionOf(b.moment, b.motion),
 				})),
 				audio: post.audio?.file,
-				text: { groups, style: captionStyle(ctx), hook: post.script?.hook },
+				text,
 				output: tmp,
 			});
 			yield* fileStep(

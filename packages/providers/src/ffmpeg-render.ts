@@ -1,8 +1,6 @@
-/**
- * The ffmpeg command for a draft: one still per beat moving the way its story moment calls for,
- * cut exactly on the beat boundaries, captions burned in, and the post's audio underneath.
- * 1080×1920 at 30 fps.
- */
+// The ffmpeg command for a draft: one still per beat moving the way its story moment calls for,
+// cut exactly on the beat boundaries, captions burned in, and the post's audio underneath.
+// 1080×1920 at 30 fps.
 
 import {
 	FRAME,
@@ -54,14 +52,48 @@ export const motionExpressions = (
 	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
 };
 
+/** What is drawn over the beats: nothing, an ASS file (libass), or a text layer read from stdin. */
+export type TextInput =
+	| { readonly kind: "none" }
+	| { readonly kind: "ass"; readonly file: string }
+	| { readonly kind: "layer"; readonly band: { readonly top: number; readonly height: number } };
+
+/** A text layer arrives as raw RGBA pictures of its band on stdin, one per frame. */
+const layerInput = (height: number): ReadonlyArray<string> => [
+	"-f",
+	"rawvideo",
+	"-pix_fmt",
+	"rgba",
+	"-s",
+	`${FRAME.width}x${height}`,
+	"-framerate",
+	String(FRAME.fps),
+	"-i",
+	"pipe:0",
+];
+
 /**
- * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent; without
- * `captionsAss` (an ASS file) nothing is burned in, as for CapCut clips and a draft with no text.
+ * The filter that draws the text over `[vcat]`. The layer is blended in the video's own 4:2:0
+ * format and only over its band: blending whole RGBA frames added 26–35 s to a 66 s draft. When
+ * the layer ends early, the video ends with it (`endall`) rather than going on without text.
+ */
+const textFilter = (text: TextInput, layerIndex: number): string => {
+	if (text.kind === "ass") return `[vcat]subtitles=filename=${text.file}[vout]`;
+	if (text.kind === "none") return "[vcat]null[vout]";
+	return (
+		`[${layerIndex}:v]format=yuva420p[text];` +
+		`[vcat][text]overlay=x=0:y=${text.band.top}:format=yuv420:eof_action=endall[vout]`
+	);
+};
+
+/**
+ * The ffmpeg arguments for a sequence of beats. Without `audio` the output is silent. `text` says
+ * what is drawn over them: nothing for CapCut clips and a draft with no text.
  */
 export const renderArgs = (
 	beats: ReadonlyArray<RenderBeat>,
 	audio: string | undefined,
-	captionsAss: string | undefined,
+	text: TextInput,
 	output: string,
 ): ReadonlyArray<string> => {
 	const inputs = beats.flatMap((beat) => [
@@ -84,10 +116,9 @@ export const renderArgs = (
 		);
 	});
 	const concat = `${beats.map((_, i) => `[v${i}]`).join("")}concat=n=${beats.length}:v=1:a=0[vcat]`;
-	const captions =
-		captionsAss === undefined
-			? "[vcat]null[vout]"
-			: `[vcat]subtitles=filename=${captionsAss}[vout]`;
+	// Inputs are numbered in order: the beats, then the audio, then the text layer.
+	const audioIndex = beats.length;
+	const layerIndex = beats.length + (audio === undefined ? 0 : 1);
 	return [
 		"-hide_banner",
 		"-loglevel",
@@ -95,11 +126,12 @@ export const renderArgs = (
 		"-y",
 		...inputs,
 		...(audio === undefined ? [] : ["-i", audio]),
+		...(text.kind === "layer" ? layerInput(text.band.height) : []),
 		"-filter_complex",
-		[...zoomed, concat, captions].join(";"),
+		[...zoomed, concat, textFilter(text, layerIndex)].join(";"),
 		"-map",
 		"[vout]",
-		...(audio === undefined ? ["-an"] : ["-map", `${beats.length}:a`]),
+		...(audio === undefined ? ["-an"] : ["-map", `${audioIndex}:a`]),
 		"-c:v",
 		"libx264",
 		"-preset",
@@ -116,3 +148,29 @@ export const renderArgs = (
 		output,
 	];
 };
+
+/**
+ * The captions and hook alone, for CapCut: the text layer padded to the full frame, everything
+ * but the text transparent, in ProRes 4444, which keeps the alpha. As many frames as are written.
+ */
+export const overlayArgs = (
+	band: { readonly top: number; readonly height: number },
+	output: string,
+): ReadonlyArray<string> => [
+	"-hide_banner",
+	"-loglevel",
+	"error",
+	"-y",
+	...layerInput(band.height),
+	"-vf",
+	`pad=${FRAME.width}:${FRAME.height}:0:${band.top}:color=black@0`,
+	"-c:v",
+	"prores_ks",
+	"-profile:v",
+	"4444",
+	"-pix_fmt",
+	"yuva444p10le",
+	"-r",
+	String(FRAME.fps),
+	output,
+];

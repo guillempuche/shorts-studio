@@ -225,4 +225,38 @@ describe("draft render", () => {
 		expect(error.code).toBe("missing-tool");
 		expect(error.fix).toContain('"ass"');
 	});
+
+	it("should record Takumi and its version in the look when Takumi draws the text", async () => {
+		// GIVEN render.text set to takumi on a machine with it
+		const ctx = testContext({ config: { render: { text: "takumi" } } });
+		await ready(ctx);
+		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true });
+
+		// WHEN the draft is rendered
+		await run(render(ctx), fakePorts({ renderer }));
+
+		// THEN the renderer got the text, the SRT is written, and the look names Takumi
+		expect(renderer.renders[0]?.text).toBeDefined();
+		expect(readFileSync(join(postDir(ctx, SLUG), "captions.srt"), "utf8")).toBeDefined();
+		const post = JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"));
+		expect(post.draft.look).toMatchObject({ text: "takumi", textVersion: "fake-takumi-1" });
+	});
+
+	it("should render a draft awaiting review again when a Takumi font file changed", async () => {
+		// GIVEN a draft Takumi drew, not reviewed yet
+		const ctx = testContext({ config: { render: { text: "takumi" } } });
+		await ready(ctx);
+		await run(
+			render(ctx),
+			fakePorts({ renderer: fakeRenderer({ text: "takumi", takumiLoads: true }) }),
+		);
+
+		// WHEN a font file changes and it's rendered again
+		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true, fontsHash: "replaced" });
+		const result = await run(render(ctx), fakePorts({ renderer }));
+
+		// THEN it renders with the new font, for the user to review
+		expect(result.skipped).toBe(false);
+		expect(renderer.renders).toHaveLength(1);
+	});
 });

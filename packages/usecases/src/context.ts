@@ -1,8 +1,6 @@
-/**
- * What every use case receives besides its ports: where files live, the user's settings, API
- * keys, the clock and the log. Plain values only; outside services and tools are ports
- * (ports.ts), so a fork swaps a provider without touching a use case.
- */
+// What every use case receives besides its ports: where files live, the user's settings, API
+// keys, the clock and the log. Plain values only; outside services and tools are ports
+// (ports.ts), so a fork swaps a provider without touching a use case.
 
 import { ModelSettings } from "@shorts-studio/domain/models";
 import { type DateTime, type Redacted, Schema } from "effect";
@@ -111,8 +109,14 @@ export const Config = Schema.Struct({
 	),
 	captions: setting(
 		Schema.Struct({
-			font: setting(Schema.String, 'Font family for burned-in captions. Default "Arial".'),
-			fontsDir: setting(Schema.String, "Folder with the font files, if it isn't installed."),
+			font: setting(
+				Schema.String,
+				'Font family for burned-in captions and the hook. Default "Arial". With render.text "takumi", it must be a family in captions.fontsDir, when that is set.',
+			),
+			fontsDir: setting(
+				Schema.String,
+				'Folder of font files (.ttf, .otf, .woff2), absolute or relative to the data folder. With render.text "takumi", the text is drawn in these: captions.font first, the others for letters it lacks. Unset: Takumi\'s built-in Latin font.',
+			),
 			fontSize: setting(Schema.Finite, "Caption size in pixels on the 1080×1920 frame."),
 			highlight: setting(
 				Schema.Boolean,

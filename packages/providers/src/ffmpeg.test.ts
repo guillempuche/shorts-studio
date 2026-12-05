@@ -1,14 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_MOTION } from "@shorts-studio/domain/direction";
-import { type DraftText, MediaTools, Renderer } from "@shorts-studio/usecases/ports";
+import { DEFAULT_MOTION, FRAME } from "@shorts-studio/domain/direction";
+import { type DraftText, MediaTools } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
-import { ffmpegLayer, ffmpegRendererLayer, peakOf } from "./ffmpeg.ts";
+import { ffmpegLayer, makeRenderer, peakOf } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
+import { makeTextLayers, type TakumiModule } from "./takumi.ts";
+import { textBand } from "./takumi-layout.ts";
 import { providerContext, providerOf } from "./test/context.ts";
+import { type FakeFfmpeg, fakeFfmpeg, fakeTakumi, missingTakumi } from "./test/takumi.ts";
 
 /** ffmpeg's MediaTools with a stand-in for running ffprobe and ffmpeg. */
 const mediaToolsWith = (run: ProviderContext["run"]) =>
@@ -130,8 +132,15 @@ describe("ffmpeg renderer", () => {
 		output: "out.mp4",
 	});
 
-	/** The renderer for `render.text`, with an ffmpeg that records its arguments and succeeds. */
-	const rendererWith = (text: "ass" | "takumi") => {
+	/**
+	 * The renderer for `render.text`, with an ffmpeg that records its arguments and succeeds, and
+	 * the given Takumi (by default, one this machine has no build of).
+	 */
+	const rendererWith = (
+		text: "ass" | "takumi",
+		takumi: () => Promise<TakumiModule> = missingTakumi,
+		piped: FakeFfmpeg = fakeFfmpeg(),
+	) => {
 		const calls: Array<ReadonlyArray<string>> = [];
 		const ctx = providerContext({
 			config: { render: { text } },
@@ -139,13 +148,18 @@ describe("ffmpeg renderer", () => {
 				calls.push(args);
 				return { code: 0, stdout: "", stderr: "" };
 			},
+			startPiped: piped.start,
 		});
 		const renderer = Effect.runSync(
-			Effect.gen(function* () {
-				return yield* Renderer;
-			}).pipe(Effect.provide(withEnv(ffmpegRendererLayer, ctx))),
+			Effect.map(makeTextLayers(ctx, takumi), (layers) => makeRenderer(ctx, text, layers)),
 		);
-		return { renderer, calls };
+		return { renderer, calls, piped };
+	};
+
+	/** Bytes of `frames` pictures of the text band for `text`. */
+	const layerBytes = (text: DraftText, frames: number) => {
+		const band = textBand(text.style);
+		return frames * FRAME.width * band.height * 4;
 	};
 
 	it("should burn in captions from a captions.ass written beside the post", async () => {
@@ -162,20 +176,86 @@ describe("ffmpeg renderer", () => {
 	});
 
 	it("should draw nothing over the beats when there are no captions and no hook", async () => {
-		// GIVEN a job whose text is empty, as for music with no hook
-		const { renderer, calls } = rendererWith("ass");
+		// GIVEN a job whose text is empty, as for music with no hook, with Takumi chosen
+		const takumi = fakeTakumi();
+		const { renderer, calls } = rendererWith("takumi", takumi.load);
 		const draft = job({ ...captions, groups: [], hook: "  " });
 
 		// WHEN it renders
 		await Effect.runPromise(renderer.render(draft));
 
-		// THEN no captions file is written and no subtitles filter runs
-		expect(existsSync(join(draft.cwd, "captions.ass"))).toBe(false);
-		expect(calls[0]?.join(" ")).not.toContain("subtitles");
+		// THEN ffmpeg runs without a text layer, and Takumi draws nothing
+		expect(calls[0]?.join(" ")).toContain("[vcat]null[vout]");
+		expect(takumi.drawn.count).toBe(0);
 	});
 
-	it("should fail with the fix for text with takumi, and still render jobs without text", async () => {
-		// GIVEN render.text set to takumi, which this build doesn't have
+	it("should pipe exactly the draft's frames into ffmpeg, drawing each text state once", async () => {
+		// GIVEN Takumi and a 1 s job with one caption
+		const takumi = fakeTakumi();
+		const { renderer, piped } = rendererWith("takumi", takumi.load);
+
+		// WHEN it renders
+		await Effect.runPromise(renderer.render(job(captions)));
+
+		// THEN ffmpeg reads 30 frames of the band from its stdin, blended over the beats
+		expect(piped.runs[0]?.bytes).toBe(layerBytes(captions, 30));
+		expect(piped.runs[0]?.args.join(" ")).toContain("-i pipe:0");
+		expect(piped.runs[0]?.args.join(" ")).toContain("overlay=x=0:y=");
+		// AND Takumi drew the pop-in frames and the settled caption, not every frame
+		expect(takumi.drawn.count).toBe(5);
+	});
+
+	it("should succeed when ffmpeg ends before reading every frame, as -shortest does", async () => {
+		// GIVEN an ffmpeg that stops reading after 10 frames and exits 0
+		const piped = fakeFfmpeg({ readBytes: layerBytes(captions, 10) });
+		const { renderer } = rendererWith("takumi", fakeTakumi().load, piped);
+
+		// WHEN it renders
+		// THEN the render succeeds
+		await Effect.runPromise(renderer.render(job(captions)));
+		expect(piped.runs[0]?.stopped).toBe(false);
+	});
+
+	it("should fail and stop ffmpeg when Takumi stops drawing part-way", async () => {
+		// GIVEN a Takumi that fails on its third picture
+		const { renderer, piped } = rendererWith("takumi", fakeTakumi({ failAt: 3 }).load);
+
+		// WHEN it renders
+		const error = await Effect.runPromise(Effect.flip(renderer.render(job(captions))));
+
+		// THEN it fails, and ffmpeg was stopped rather than left to finish a draft without text
+		expect(error.code).toBe("failed");
+		expect(error.message).toContain("glyph cache poisoned");
+		expect(piped.runs[0]?.stopped).toBe(true);
+	});
+
+	it("should fail when Takumi draws a picture of the wrong size", async () => {
+		// GIVEN a Takumi whose pictures are a byte short
+		const { renderer, piped } = rendererWith("takumi", fakeTakumi({ wrongSize: true }).load);
+
+		// WHEN it renders
+		const error = await Effect.runPromise(Effect.flip(renderer.render(job(captions))));
+
+		// THEN it fails before writing anything that would shift every later frame
+		expect(error.code).toBe("failed");
+		expect(piped.runs[0]?.bytes).toBe(0);
+	});
+
+	it("should fail with ffmpeg's own words when it exits with an error", async () => {
+		// GIVEN an ffmpeg that exits 1 with a reason
+		const piped = fakeFfmpeg({ code: 1, stderr: "frame=1\nNo space left on device\n" });
+		const { renderer } = rendererWith("takumi", fakeTakumi().load, piped);
+
+		// WHEN it renders
+		const error = await Effect.runPromise(Effect.flip(renderer.render(job(captions))));
+
+		// THEN the error carries the reason
+		expect(error.code).toBe("failed");
+		expect(error.message).toContain("No space left on device");
+	});
+
+	it("should fail with the fix for text when Takumi doesn't load, and still render jobs without text", async () => {
+		// GIVEN render.text set to takumi on a machine without a Takumi build
 		const { renderer, calls } = rendererWith("takumi");
 
 		// WHEN a job with captions and a job without text render
@@ -187,8 +267,65 @@ describe("ffmpeg renderer", () => {
 		expect(error.fix).toContain('"ass"');
 		// AND the one without text renders, as CapCut clips do
 		expect(calls).toHaveLength(1);
-		// AND doctor shows the same problem
+		// AND doctor fails on it
 		const checks = await Effect.runPromise(renderer.checks);
 		expect(checks).toMatchObject([{ name: "takumi", status: "fail", code: "missing-tool" }]);
+	});
+
+	it("should only warn in doctor about a missing Takumi while captions use ASS", async () => {
+		// GIVEN render.text left at ass on a machine without a Takumi build
+		const { renderer } = rendererWith("ass");
+
+		// WHEN doctor checks it
+		const checks = await Effect.runPromise(renderer.checks);
+
+		// THEN it's a warning naming what can't be drawn
+		expect(checks).toMatchObject([{ name: "takumi", status: "warn" }]);
+		expect(checks[0]?.detail).toContain("slides, covers and previews");
+	});
+
+	it("should give a font problem its own fix in doctor, while captions use ASS", async () => {
+		// GIVEN Takumi, and captions.fontsDir pointing at a folder with no fonts
+		const dir = tempDir();
+		const ctx = providerContext({
+			config: { render: { text: "ass" }, captions: { fontsDir: dir } },
+		});
+		const renderer = Effect.runSync(
+			Effect.map(makeTextLayers(ctx, fakeTakumi().load), (layers) =>
+				makeRenderer(ctx, "ass", layers),
+			),
+		);
+
+		// WHEN doctor checks it
+		const [row] = await Effect.runPromise(renderer.checks);
+
+		// THEN it warns with the fonts folder's fix, not a machine's
+		expect(row).toMatchObject({ name: "takumi", status: "warn" });
+		expect(row?.fix).toContain("captions.fontsDir");
+	});
+
+	it("should report Takumi as working in doctor when it loads", async () => {
+		// GIVEN a machine with Takumi
+		const { renderer } = rendererWith("ass", fakeTakumi().load);
+
+		// WHEN doctor checks it
+		// THEN the row is ok
+		expect(await Effect.runPromise(renderer.checks)).toMatchObject([
+			{ name: "takumi", status: "ok" },
+		]);
+	});
+
+	it("should draw the CapCut overlay as ProRes 4444 from the same frames", async () => {
+		// GIVEN Takumi
+		const { renderer, piped } = rendererWith("takumi", fakeTakumi().load);
+
+		// WHEN a 30-frame overlay is drawn
+		await Effect.runPromise(
+			renderer.renderOverlay({ cwd: tempDir(), text: captions, frames: 30, output: "o.mov" }),
+		);
+
+		// THEN ffmpeg reads 30 frames and writes them with transparency
+		expect(piped.runs[0]?.bytes).toBe(layerBytes(captions, 30));
+		expect(piped.runs[0]?.args.join(" ")).toContain("-profile:v 4444");
 	});
 });

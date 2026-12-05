@@ -1,10 +1,8 @@
-/**
- * Story direction: how long beats hold, how images move and how captions read, by story moment.
- *
- * Every number shorts-studio uses for these lives here. The evidence for each, and how strong
- * it is, is in docs/research/. How an agent picks moments is in the story-direction skill. Most
- * numbers are well-supported starting points, not values proven best for 60-second shorts.
- */
+// Story direction: how long beats hold, how images move and how captions read, by story moment.
+//
+// Every number shorts-studio uses for these lives here. The evidence for each, and how strong
+// it is, is in docs/research/. How an agent picks moments is in the story-direction skill. Most
+// numbers are well-supported starting points, not values proven best for 60-second shorts.
 
 import { Number as N, Schema } from "effect";
 
@@ -248,6 +246,17 @@ export const HOOK_LAYOUT = {
 	/** A hook short enough to read in its 2–3 seconds, and long enough to say something. */
 	minWords: 3,
 	maxWords: 7,
+} as const;
+
+/**
+ * How text enters when Takumi draws it; ASS shows it at once. Both are a few frames, short
+ * enough that the words are readable from their first spoken frame.
+ */
+export const TEXT_MOTION = {
+	/** A caption grows to full size from this scale over its first frames. */
+	popIn: { frames: 4, fromScale: 0.85 },
+	/** The hook fades in while sliding down this many pixels into place. */
+	hookSlideIn: { frames: 8, distance: 40 },
 } as const;
 
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
