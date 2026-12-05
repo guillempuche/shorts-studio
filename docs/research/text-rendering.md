@@ -4,7 +4,7 @@ How the two text renderers (`render.text`: `ass` or `takumi`) draw the same capt
 
 ## Five languages
 
-Both renderers drew one highlighted caption per language from the same font file (Arial Unicode, through `captions.fontsDir`), half its words spoken. The test also checks where the spoken (highlighted) words land: at the start of the line, which is the right for Arabic.
+Both renderers drew one highlighted caption per language from the same font file (Arial Unicode, in the brand's `fonts/`), half its words spoken. The test also checks where the spoken (highlighted) words land: at the start of the line, which is the right for Arabic.
 
 | Language               | Sample                             | libass                                          | Takumi |
 | ---------------------- | ---------------------------------- | ----------------------------------------------- | ------ |
@@ -19,11 +19,11 @@ What Takumi gets wrong, and how the layout works around it:
 - **Right-to-left order across runs.** Takumi shapes each Arabic word (letters joined, right to left), but lays separate text nodes out left to right, as inline runs and as flex items, whatever `direction` or `unicode-bidi` says. Each word is its own node, so it can take the highlight colour; the `bold-outline` layout reverses the row (`row-reverse`) when the text's first letter is in a right-to-left script, so the first word sits on the right and lines still fill from the top.
 - **Balanced lines.** libass wraps a two-line hook into lines of even length ("Wake before / the sun rises"). Takumi can do that for inline runs (`text-wrap: balance`), but not for flex items, so its lines fill greedily ("Wake before the sun / rises"). Inline runs would break right-to-left order (above), so the layout keeps flex items.
 
-What still needs a font file: Takumi's built-in font (Geist) covers Latin text only. With no `captions.fontsDir`, Arabic, Devanagari, Japanese and emoji show as boxes, and `draft render` says which characters no font draws.
+What still needs a font file: the shipped Inter covers Latin, Greek and Cyrillic, and Noto Color Emoji the emoji. Arabic, Devanagari and Japanese need a font added to `fonts/` and named in the look; until then Takumi draws them as boxes, and `draft render` names the letters no font file has (`missingLetters`).
 
 ## Sizes
 
-libass sizes a font so its OS/2 win ascent plus descent fill the font size, as VSFilter did; CSS, and so Takumi, sizes it by its em. The same `captions.fontSize` came out about 20% larger in Takumi with Arial Unicode until the layout read each font's own ratio (`emPerAssSize` in `packages/providers/src/fonts.ts`). With it, both renderers draw the same size and wrap at the same words. Takumi's built-in font has no file to read, so it uses Arial's ratio (2048 / 2288).
+libass sizes a font so its OS/2 win ascent plus descent fill the font size, as VSFilter did; CSS, and so Takumi, sizes it by its em. The same `captions.fontSize` came out about 20% larger in Takumi with Arial Unicode until the layout read each font's own ratio (`emPerAssSize` in `packages/domain/src/font-file.ts`). With it, both renderers draw the same size and wrap at the same words. Takumi's built-in font has no file to read, so it uses Arial's ratio (2048 / 2288).
 
 ## libass and the karaoke highlight
 
@@ -34,4 +34,13 @@ Both are follow-ups for the ASS renderer, and only show with `captions.highlight
 
 ## Emoji
 
-libass can't draw colour emoji (🔥 came out as an empty box and ❤️ as a plain white shape with ffmpeg-full 9.0.2). Takumi with a colour emoji font in `captions.fontsDir` wasn't tested here: the only one on the test machine is a `.ttc` collection, which `captions.fontsDir` doesn't read. brand-look ships Noto Color Emoji and tests it.
+libass can't draw colour emoji (🔥 came out as an empty box and ❤️ as a plain white shape with ffmpeg-full 9.0.2; with a `fontsdir` it drew nothing). Takumi 2.22.1 draws the shipped Noto Color Emoji (CBDT bitmaps) in colour, on 2026-12-05 (reference picture `markup-and-emoji.png`).
+
+## Fonts in libass
+
+Measured on 2026-12-05, macOS, ffmpeg-full 9.0.2:
+
+- **A name not on the system** becomes a system sans (Helvetica) without a word, unless the font's file is in ffmpeg's `fontsdir`. With it, libass draws the file.
+- **Letters the file lacks** still come from system fonts (日本 from PingFang through CoreText), so with ASS the fallback list is only the brand's file, then whatever the machine has. Takumi falls back through the look's own files.
+- **The family name.** libass matches the legacy family name (name ID 1); Takumi and the look use the typographic one (ID 16) when there is one. They differ for weights outside regular and bold: "Lora SemiBold" against "Lora". The ASS file names the face's ID-1 name.
+- **What it picked** shows in ffmpeg's verbose log: `fontselect: (Inter, 700, 0) -> Inter-Bold, 0, Inter-Bold` for a file from `fontsdir`, a path for a system font. `doctor`'s `ass fonts` row reads it.
