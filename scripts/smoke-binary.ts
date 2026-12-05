@@ -40,8 +40,12 @@ interface Run {
 	readonly stderr: string;
 }
 
-const run = (args: ReadonlyArray<string>): Run => {
-	const result = spawnSync(binary, args, { env, encoding: "utf8", timeout: 60_000 });
+const run = (args: ReadonlyArray<string>, extraEnv: NodeJS.ProcessEnv = {}): Run => {
+	const result = spawnSync(binary, args, {
+		env: { ...env, ...extraEnv },
+		encoding: "utf8",
+		timeout: 60_000,
+	});
 	return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 };
 
@@ -136,6 +140,15 @@ check(
 	(doctor.status === 0 && field(jsonOf(doctor), ["ok"]) === true) ||
 		(doctor.status === 1 && (doctorCode === "missing-key" || doctorCode === "missing-tool")),
 	doctor,
+);
+
+// Bun can't load Takumi's native file the way Node does, so the binary embeds it
+// (scripts/build-binary.ts). Drawing text through it, with no ffmpeg needed, proves it loads.
+const takumiShow = run(["config", "show", "--json"], { SHORTS_RENDER_TEXT: "takumi" });
+check(
+	"Takumi loads and draws text inside the binary",
+	takumiShow.stdout.includes('"name":"takumi","status":"ok"'),
+	takumiShow,
 );
 
 const created = runAroundDay(["post", "create", "--post", "smoke", "--json"]);
