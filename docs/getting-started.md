@@ -36,6 +36,7 @@ images/
 audio/
 clips/
 capcut/
+previews/
 *.mp4
 *.lock
 *.tmp
