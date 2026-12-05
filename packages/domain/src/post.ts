@@ -76,13 +76,13 @@ export const ClipRequest = Schema.Struct({
 	statusUrl: Schema.String,
 	responseUrl: Schema.String,
 	ledgerId: Schema.String,
-	usd: Schema.Finite,
+	usd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
 	/** The motion prompt it was sent with. */
 	prompt: Schema.String,
 	/** The hash of the beat's image it was sent with. */
 	image: Schema.String,
 	/** The length asked for, in seconds: what's reserved and paid for. */
-	askedSec: Schema.Int,
+	askedSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 	/** As `AiClip.inputHash`: what the clip on the beat will be matched by. */
 	inputHash: Schema.String,
 	/** Set once the video is downloaded and recorded: only converting it is left. */
@@ -98,10 +98,16 @@ export type ClipRequest = typeof ClipRequest.Type;
 export const Mark = Schema.Struct({
 	/** The beat's number when it was marked, for messages. */
 	beat: Schema.Int,
-	firstFrame: Schema.Int,
+	firstFrame: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	lastFrame: Schema.Int,
 	at: Schema.String,
-});
+}).check(
+	Schema.makeFilter((mark) =>
+		mark.lastFrame >= mark.firstFrame
+			? undefined
+			: { path: ["lastFrame"], issue: "a beat's last frame can't come before its first" },
+	),
+);
 export type Mark = typeof Mark.Type;
 
 export const BeatImage = Schema.Struct({

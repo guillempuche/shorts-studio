@@ -1,6 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { approvalOf, changesSinceApproval, Post, stageOf } from "./post.ts";
+import { approvalOf, changesSinceApproval, Mark, Post, stageOf } from "./post.ts";
 
 const post = (fields: Partial<Post> = {}): Post => ({
 	manifestVersion: 1,
@@ -139,5 +139,24 @@ describe("Post", () => {
 		// WHEN it is decoded
 		// THEN it decodes all the same
 		expect(Result.isSuccess(decode(withBeats({})))).toBe(true);
+	});
+});
+
+describe("Mark", () => {
+	it("should refuse a mark whose last frame comes before its first", () => {
+		// GIVEN a hand-edited mark from frame 60 back to frame 30, and a mark from 60 to 119
+		const decode = Schema.decodeUnknownResult(Mark);
+		const at = "2026-12-05T09:00:00.000Z";
+
+		// WHEN each is read
+		const backwards = decode({ beat: 1, firstFrame: 60, lastFrame: 30, at });
+		const forwards = decode({ beat: 1, firstFrame: 60, lastFrame: 119, at });
+
+		// THEN the backwards one is refused, naming its last frame
+		expect(Result.isFailure(backwards)).toBe(true);
+		if (Result.isFailure(backwards)) {
+			expect(backwards.failure.message).toContain("last frame can't come before its first");
+		}
+		expect(Result.isSuccess(forwards)).toBe(true);
 	});
 });

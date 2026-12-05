@@ -21,11 +21,19 @@ import { aiBeatClip, clipLengthAgainst, convertAiVideo } from "./clip-animate.ts
  * there, waits for no other clip, shows no video of the user's, still shows the image the clip was
  * made from, and the clip's video is still there.
  */
+/** A clip that can go back on its beat, with the image, motion and length its line records. */
+interface PickableClip {
+	readonly beat: Beat;
+	readonly image: string;
+	readonly seconds: number;
+	readonly prompt: string;
+}
+
 const checkClipPickable = (
 	ctx: Context,
 	post: Post,
 	attempt: AttemptLine,
-): Effect.Effect<Beat, ShortsError> => {
+): Effect.Effect<PickableClip, ShortsError> => {
 	const slug = post.slug;
 	const beat = post.beats?.items.find((b) => b.index === attempt.beat);
 	if (beat === undefined) {
@@ -49,6 +57,19 @@ const checkClipPickable = (
 			),
 		);
 	}
+	if (
+		attempt.image === undefined ||
+		attempt.seconds === undefined ||
+		attempt.prompt === undefined
+	) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Clip ${attempt.id}'s line in history.jsonl doesn't say which image, motion or length it was made from, so nothing was picked.`,
+				`Animate the beat again instead: clip animate --post ${slug} --beat ${beat.index} --dry-run`,
+			),
+		);
+	}
 	if (attempt.image !== beat.image?.hash) {
 		return Effect.fail(
 			fail(
@@ -67,7 +88,12 @@ const checkClipPickable = (
 			),
 		);
 	}
-	return Effect.succeed(beat);
+	return Effect.succeed({
+		beat,
+		image: attempt.image,
+		seconds: attempt.seconds,
+		prompt: attempt.prompt,
+	});
 };
 
 /** Puts AI clip `attempt` back on its beat and records that the user kept it. */
@@ -76,7 +102,7 @@ export const pickClip = (ctx: Context, slug: string, attempt: AttemptLine, mode:
 		Effect.gen(function* () {
 			const post = yield* readPost(ctx, slug);
 			yield* refuseArchived(post, "attempt pick");
-			const beat = yield* checkClipPickable(ctx, post, attempt);
+			const { beat, image, seconds, prompt } = yield* checkClipPickable(ctx, post, attempt);
 			const { copy, fit } = yield* convertAiVideo(ctx, slug, beat, attempt.file, inSlot);
 			if (fit === "too-short") {
 				return yield* fail(
@@ -88,16 +114,16 @@ export const pickClip = (ctx: Context, slug: string, attempt: AttemptLine, mode:
 			const clip = aiBeatClip(attempt.file, copy, fit === "hold", {
 				provider: attempt.provider,
 				model: attempt.model,
-				prompt: attempt.prompt ?? "",
-				image: attempt.image ?? "",
+				prompt,
+				image,
 				attempt: attempt.id,
-				askedSec: attempt.seconds ?? 0,
+				askedSec: seconds,
 				inputHash: attempt.inputHash,
 			});
 			return yield* updatePost(ctx, slug, "attempt pick", (current) =>
 				Effect.gen(function* () {
 					// Checked again under post.json's lock: the beats may have changed while converting.
-					const now = yield* checkClipPickable(ctx, current, attempt);
+					const now = (yield* checkClipPickable(ctx, current, attempt)).beat;
 					if (now.start !== beat.start || now.end !== beat.end) {
 						return yield* fail(
 							"conflict",

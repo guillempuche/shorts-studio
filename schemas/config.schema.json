@@ -149,6 +149,7 @@
               },
               "imageField": {
                 "type": "string",
+                "minLength": 1,
                 "description": "The request field that takes the image, e.g. \"image_url\" or \"start_image_url\"."
               },
               "lengthAs": {

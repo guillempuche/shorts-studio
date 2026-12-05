@@ -36,7 +36,7 @@ export const ClipRequestShape = Schema.Struct({
 	lengths: Schema.NonEmptyArray(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
 		description: "The lengths it can make, in whole seconds, e.g. [5, 10].",
 	}),
-	imageField: Schema.String.annotate({
+	imageField: Schema.NonEmptyString.annotate({
 		description: 'The request field that takes the image, e.g. "image_url" or "start_image_url".',
 	}),
 	lengthAs: Schema.Literals(["number", "text", "seconds"]).annotate({

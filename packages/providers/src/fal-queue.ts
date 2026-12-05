@@ -160,7 +160,7 @@ export const falQueue = Effect.gen(function* () {
 						error instanceof ShortsError ? Effect.fail(error) : readFailure(FAL)(error),
 					),
 				),
-			(file) => Effect.promise(() => file.close()),
+			(file) => fileStepAsync(() => file.close(), output),
 		);
 
 	return { env, submit, result, download, downloadTo };
