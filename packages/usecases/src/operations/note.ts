@@ -54,7 +54,7 @@ export const noteExport = defineOperation({
 		const text = noteOf(row, post, ctx.now().toISOString());
 		const unchanged = existing !== undefined && withoutSyncTime(existing) === withoutSyncTime(text);
 		if (!unchanged) yield* notes.write(dir, post.slug, text);
-		return { file, unchanged, ...(yield* nextOf(ctx, post)) };
+		return { file, unchanged, ...(yield* nextOf(ctx, post, { noted: true })) };
 	}),
 	render: (o) =>
 		[o.unchanged ? `Note up to date: ${o.file}` : `Wrote ${o.file}`, `Next: ${o.next}`].join("\n"),

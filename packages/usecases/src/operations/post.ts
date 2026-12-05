@@ -362,14 +362,21 @@ const nextFields = (
 
 /**
  * `next` and `nextSteps` for a post, as every output that moves a post on returns them. After the
- * CapCut export (`exported`), the steps start at polishing: exporting again isn't a step.
+ * CapCut export (`exported`), the steps start at polishing: exporting again isn't a step; after the
+ * note export (`noted`), the note is current, so writing it again isn't either.
  */
-export const nextOf = (ctx: Context, post: Post, options: { readonly exported?: boolean } = {}) =>
+export const nextOf = (
+	ctx: Context,
+	post: Post,
+	options: { readonly exported?: boolean; readonly noted?: boolean } = {},
+) =>
 	Effect.map(freshnessOf(ctx, post), (fresh) => {
+		const done = [
+			...(options.exported ? ["capcut_export"] : []),
+			...(options.noted ? ["note_export"] : []),
+		];
 		const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
-		return nextFields(
-			options.exported ? steps.filter((step) => step.tool !== "capcut_export") : steps,
-		);
+		return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
 	});
 
 /**
@@ -490,8 +497,13 @@ export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
 /** One line per platform with copy: its cover hook and how long its caption is. */
 const copyLines = (post: Post): ReadonlyArray<string> =>
 	platformsOf(post.copy ?? {}).map(([platform, copy]) => {
-		const hook = copy.hook === undefined ? "no hook" : `hook "${copy.hook}"`;
-		return `  ${platform} copy: ${hook}, caption ${lengthOf(captionOf(copy))} characters`;
+		const caption = lengthOf(captionOf(copy));
+		const parts = [
+			...(copy.title === undefined ? [] : [`title "${copy.title}"`]),
+			copy.hook === undefined ? "no hook" : `hook "${copy.hook}"`,
+			caption === 0 ? "no caption" : `caption ${caption} characters`,
+		];
+		return `  ${platform} copy: ${parts.join(", ")}`;
 	});
 
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */

@@ -248,4 +248,18 @@ describe("post show", () => {
 		expect(text).toContain('instagram copy: hook "Paris?", caption 17 characters');
 		expect(text).toContain("warning: Instagram gets 6 hashtags");
 	});
+
+	it("should name a YouTube title, and say when there's no caption", async () => {
+		// GIVEN a post whose YouTube copy is only a title
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { copy: { youtube: { title: "A city for 40 a day" } } });
+
+		// WHEN it's shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN its line names the title and says there's no caption
+		expect(postShow.render?.(shown) ?? "").toContain(
+			'youtube copy: title "A city for 40 a day", no hook, no caption',
+		);
+	});
 });
