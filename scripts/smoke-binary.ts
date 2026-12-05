@@ -239,7 +239,8 @@ send({
 	method: "initialize",
 	params: {
 		protocolVersion: "2025-06-18",
-		capabilities: {},
+		// The Skills extension, so the server's skills can be listed below.
+		capabilities: { extensions: { "io.modelcontextprotocol/skills": {} } },
 		clientInfo: { name: "smoke-test", version: "1" },
 	},
 });
@@ -257,6 +258,32 @@ const names = tools.map((tool) => tool.name);
 check(
 	"mcp serve lists the tools, without the user's own decisions",
 	names.includes("image_generate") && !names.includes("script_approve"),
+);
+
+// The skills are text compiled into the binary (apps/mcp/src/skills.generated.ts): a binary
+// that lost them would list none.
+const skillsListed = reply(server, 3, 20_000);
+send({ jsonrpc: "2.0", id: 3, method: "skills/list" });
+const skills = (field(await skillsListed, ["result", "skills"]) ?? []) as Array<{ uri: string }>;
+check(
+	"mcp serve lists the make-shorts and story-direction skills",
+	["make-shorts", "story-direction"].every((name) =>
+		skills.some((skill) => skill.uri === `skill://shorts-studio/${name}/SKILL.md`),
+	),
+);
+const skillRead = reply(server, 4, 20_000);
+send({
+	jsonrpc: "2.0",
+	id: 4,
+	method: "resources/read",
+	params: { uri: "skill://shorts-studio/make-shorts/SKILL.md" },
+});
+const skillContents = (field(await skillRead, ["result", "contents"]) ?? []) as Array<{
+	text?: string;
+}>;
+check(
+	"mcp serve reads make-shorts' SKILL.md as a resource",
+	skillContents[0]?.text?.includes("# Make shorts") === true,
 );
 
 // Windows has no SIGINT to send; there the server is only stopped.

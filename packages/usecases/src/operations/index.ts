@@ -12,6 +12,7 @@ import { capcutExport } from "./capcut.ts";
 import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
+import { copySet } from "./copy.ts";
 import { draftRender } from "./draft.ts";
 import { fontAdd, fontList } from "./font.ts";
 import { imageGenerate } from "./image.ts";
@@ -19,8 +20,10 @@ import { imageImport } from "./image-import.ts";
 import { layoutCheck, layoutList } from "./layout.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
 import { modelsList } from "./models.ts";
+import { noteExport } from "./note.ts";
 import { postCreate, postList, postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
+import { postReport } from "./post-report.ts";
 import { makeSchemaShow } from "./schema.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
@@ -63,8 +66,11 @@ const all: Array<Operation> = [
 	draftRender,
 	postReview,
 	capcutExport,
+	copySet,
 	postFinalize,
 	postPublish,
+	noteExport,
+	postReport,
 	postArchive,
 	budgetShow,
 ];

@@ -23,6 +23,7 @@ import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
+import { COPY_FILE } from "./copy.ts";
 import { draftText, lookOfText } from "./draft.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
@@ -65,7 +66,15 @@ const instructions = (
 				]
 			: []),
 		"",
+		COPY_NOTE,
+		"",
 	].join("\n");
+
+/**
+ * Where the text to paste is. `copy set` keeps the post's copy.md current, before or after this
+ * export, so the README points to it rather than copying it here, where it would go stale.
+ */
+const COPY_NOTE = `When posting: each platform's caption and hashtags are in ../${COPY_FILE}, once copy set has written them.`;
 
 /**
  * Whether the export can carry the draft's styled text: only text Takumi drew, and only while it

@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
+import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import {
@@ -14,13 +15,14 @@ import {
 	Stage,
 	stageOf,
 } from "@shorts-studio/domain/post";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { daysNow, isDay } from "../days.ts";
 import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
 import { readHistory } from "../history.ts";
 import type { Budget } from "../ledger.ts";
+import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, DATED, postDir, readPost, readPosts } from "../post-store.ts";
 import { agentNote, agentStep, BEAT_ITEM, userStep } from "../steps.ts";
@@ -364,11 +366,28 @@ const nextFields = (
  */
 export const nextOf = (ctx: Context, post: Post, options: { readonly exported?: boolean } = {}) =>
 	Effect.map(freshnessOf(ctx, post), (fresh) => {
-		const steps = nextStepsOf(post, fresh);
+		const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
 		return nextFields(
 			options.exported ? steps.filter((step) => step.tool !== "capcut_export") : steps,
 		);
 	});
+
+/**
+ * Once a post is published, its note is worth writing, when the user keeps notes: before
+ * archiving it, the last step, since a batch by day leaves archived posts out.
+ */
+const withNoteStep = (
+	ctx: Context,
+	post: Post,
+	steps: ReadonlyArray<NextStep>,
+): ReadonlyArray<NextStep> => {
+	if (stageOf(post) !== "posted" || Result.isFailure(notesDirOf(ctx))) return steps;
+	const note = agentStep("note_export", { post: post.slug });
+	const archiveAt = steps.findIndex((step) => step.tool === "post_archive");
+	return archiveAt === -1
+		? [...steps, note]
+		: [...steps.slice(0, archiveAt), note, ...steps.slice(archiveAt)];
+};
 
 /**
  * Who clears what stops a dry run: the user first, whatever it is, since an agent may neither
@@ -467,6 +486,13 @@ export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
 		[...reviewNotes(post), agentStep("draft_render", { post: slug })],
 	);
 });
+
+/** One line per platform with copy: its cover hook and how long its caption is. */
+const copyLines = (post: Post): ReadonlyArray<string> =>
+	platformsOf(post.copy ?? {}).map(([platform, copy]) => {
+		const hook = copy.hook === undefined ? "no hook" : `hook "${copy.hook}"`;
+		return `  ${platform} copy: ${hook}, caption ${lengthOf(captionOf(copy))} characters`;
+	});
 
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {
@@ -615,6 +641,8 @@ export const postShow = defineOperation({
 		attempts: Schema.Int,
 		/** Beats whose clip is someone else's video: publishing it is the user's responsibility. */
 		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
+		/** Where the copy goes over a platform's limits (`copy set` saved it all the same). */
+		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -624,12 +652,14 @@ export const postShow = defineOperation({
 	run: Effect.fn("post_show")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);
 		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
+		const warnings = warningsOf(post.copy);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
 			dir: postDir(ctx, post.slug),
 			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
+			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
 			...(yield* nextOf(ctx, post)),
 			manifest: post,
 		};
@@ -658,6 +688,8 @@ export const postShow = defineOperation({
 				: "  script: none",
 			post.draft ? `  draft: ${post.draft.file}` : "  draft: none",
 			...reviewLines(post),
+			...copyLines(post),
+			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			`Next: ${o.next}`,
 		];
 		return lines.join("\n");

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import type { Ports } from "@shorts-studio/usecases/ports";
@@ -8,7 +10,13 @@ import { readyForImages, seedPost } from "@shorts-studio/usecases/test/posts";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { McpTest } from "effect/ai";
 import { describe, expect, it } from "vitest";
-import { MCP_PROTOCOLS, mcpOperations, mcpRegistrations, SERVER_INSTRUCTIONS } from "./mcp.ts";
+import {
+	MCP_PROTOCOLS,
+	mcpOperations,
+	mcpRegistrations,
+	SERVER_INSTRUCTIONS,
+	skillUri,
+} from "./mcp.ts";
 
 type Version = (typeof MCP_PROTOCOLS)[number]["protocolVersion"];
 
@@ -329,5 +337,49 @@ describe("beat_set over MCP, with the beats as text", () => {
 		expect(result.isError).not.toBe(true);
 		const post = await Effect.runPromise(readPost(ctx, "2026-11-04-text"));
 		expect(post.beats?.items[0]?.prompt).toBe("a green door");
+	});
+});
+
+// A client without the Skills extension still reads each skill as a resource.
+describe.each(VERSIONS)("the skills on %s", (version) => {
+	it("should list each skill's SKILL.md and serve it as it is in .agents/skills", async () => {
+		// GIVEN the server and a client speaking this version
+		const ctx = testContext();
+
+		// WHEN the client lists the resources and reads make-shorts
+		const { uris, text } = await connect(version, ctx, fakePorts(), (client) =>
+			Effect.gen(function* () {
+				const listed = yield* client.listResources();
+				const read = yield* client.readResource({ uri: skillUri("make-shorts") });
+				const [content] = read.contents;
+				return {
+					uris: listed.resources.map((resource) => resource.uri),
+					text: content !== undefined && "text" in content ? content.text : "",
+				};
+			}),
+		);
+
+		// THEN both served skills are listed, under the server's own prefix
+		expect(uris).toEqual(
+			expect.arrayContaining([skillUri("make-shorts"), skillUri("story-direction")]),
+		);
+		// AND make-shorts reads back byte for byte as the skill the repository holds
+		expect(text).toBe(
+			readFileSync(
+				join(import.meta.dirname, "../../../.agents/skills/make-shorts/SKILL.md"),
+				"utf8",
+			),
+		);
+	});
+});
+
+describe("the served skills", () => {
+	it("should resolve make-shorts' link to story-direction to the served story-direction", () => {
+		// GIVEN make-shorts' relative link to story-direction
+		// WHEN it's resolved against make-shorts' address
+		const linked = new URL("../story-direction/SKILL.md", skillUri("make-shorts")).href;
+
+		// THEN it's story-direction's address
+		expect(linked).toBe(skillUri("story-direction"));
 	});
 });

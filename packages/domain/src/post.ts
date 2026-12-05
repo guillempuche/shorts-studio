@@ -7,6 +7,7 @@
 
 import { Schema, Struct } from "effect";
 import { BeatClip } from "./clip.ts";
+import { PostCopy } from "./copy.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
 
@@ -286,6 +287,8 @@ export const Post = Schema.Struct({
 	published: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ platform: Platform, url: Schema.String, at: Schema.String })),
 	),
+	/** Each platform's caption, hashtags and cover hook (`copy set`). */
+	copy: Schema.optionalKey(PostCopy),
 	archivedAt: Schema.optionalKey(Schema.String),
 });
 export type Post = typeof Post.Type;
