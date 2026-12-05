@@ -62,3 +62,22 @@ Every AI clip SHALL be kept in the post's history as an attempt with job `clip`,
 
 - **WHEN** beat 0's image was made again after its clip
 - **THEN** `attempt pick` of that clip refuses with `conflict`
+
+### Requirement: Audio made from the approved script SHALL NOT need approving again
+
+A voice-over from `audio voice`, or music from `audio music`, SHALL record the script it was made from. While that script is the approved one, the new audio SHALL NOT count as a change to approve; the image prompts written after it still need the user's approval before images.
+
+#### Scenario: Transcribing a voice-over
+
+- **WHEN** the user approved a script with a voice, and `audio voice` made its voice-over
+- **THEN** `post show`'s next step is `audio transcribe`, not `script approve`
+
+### Requirement: Music under a voice-over SHALL sit beneath it
+
+`audio music --under` SHALL make music a second longer than the voice-over, set `MUSIC.underVoiceLu` under the voice's loudness. The draft SHALL mix it beneath the voice, ducking it while the voice speaks, without changing how the pictures are rendered; the CapCut export SHALL write it as its own `music.m4a`.
+
+#### Scenario: A post with a bed
+
+- **WHEN** a post has a voice-over and a bed, and its draft is rendered
+- **THEN** the draft's audio holds both, the bed ducked under the voice
+- **AND** `capcut export` writes `audio.m4a` and `music.m4a`

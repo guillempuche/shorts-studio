@@ -19,7 +19,7 @@ Push `main` before you start one: new worktrees branch from the remote's `main`,
 `scripts/worktree-hook.sh` runs by itself (Claude Code's `SessionStart` hook in `.claude/settings.json`, and Codex's setup and hook). Its header says what it does in detail. In short:
 
 - in a worktree, it installs the packages, and installs them again after `pnpm-lock.yaml` changes, for example after a rebase. The log is `shorts-worktree-install.log` in the worktree's git folder;
-- when your shell's Node isn't 26 and Nix is installed, it puts the project's Node 26, pnpm, ffmpeg-full and openspec first in Claude Code's shell commands, and nothing else from the Nix shell;
+- when your shell's Node isn't 26 and Nix is installed, it puts the project's Node 26, pnpm, ffmpeg-full, aubio and openspec first in Claude Code's shell commands, and nothing else from the Nix shell;
 - it prints a few lines for the agent: main checkout or worktree, the change, its tasks done, and what it builds on. After `/compact`, the lines come back.
 
 ## The sandbox

@@ -1,6 +1,6 @@
 # Sound and rhythm
 
-Cutting to music, voice speed, pauses, and mixing. See [README.md](README.md) for the summary and the evidence levels. Most of this will apply once voice and music generation arrive ([voice-music-animate](../../openspec/changes/voice-music-animate/proposal.md)).
+Cutting to music, voice speed, pauses, and mixing. See [README.md](README.md) for the summary and the evidence levels.
 
 ## Rules
 
@@ -20,9 +20,15 @@ Cutting to music, voice speed, pauses, and mixing. See [README.md](README.md) fo
 
 **Muted viewing** figures conflict: 85% muted (Facebook feed, 2016, publisher-reported), 69% muted in public (Verizon/Publicis survey, 2019), 80% of Reels with sound on (Instagram, 2022). Captions stay on for accessibility and for noisy places. But the data doesn't support "most people watch muted" for Reels or TikTok today.
 
-## What shorts-studio will do with it
+## What shorts-studio does with it
 
-With music, beats cut every 2, 4 or 8 musical beats, so each image lasts about 2–2.5 s. Cuts snap to downbeats and are never late. Section changes and drops always get a cut. With speech over music, cuts keep to word boundaries and snap to a beat only within ±120 ms. Voices default to about 160 words per minute: faster on hooks, slower on reflective lines. Music sits 12 LU under the voice, and the mix targets −14 LUFS. The numbers will live in [`packages/domain/src/direction.ts`](../../packages/domain/src/direction.ts).
+The numbers live in [`packages/domain/src/direction.ts`](../../packages/domain/src/direction.ts) (`VOICE`, `MUSIC`).
+
+- With music, beats cut every 2, 4 or 8 musical beats, the fewest that make an image last at least 1.5 s, so each lasts about 2 s at 100–120 BPM. Cuts land on a whole frame at or just before the beat, never after it.
+- Voices speak at their own pace (about 160 words per minute), 10 % faster on hooks and 10 % slower on vulnerable lines. A pause is silence put in between the pieces.
+- A voice-over and a track on their own are set to −14 LUFS; a bed sits 12 LU under the voice and ducks while it speaks.
+
+Not done yet: a cut on every section change or drop (it needs a detector for them), and snapping speech's cuts to a beat within ±120 ms when music plays under it.
 
 ## Open questions
 
