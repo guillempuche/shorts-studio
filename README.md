@@ -66,12 +66,12 @@ shorts-studio draft render --post 2026-11-06-morning-routine
 
 ## How it compares
 
-|                            | shorts-studio               | CapCut templates | Render APIs (JSON2Video, Creatomate) | Remotion                                           |
-| -------------------------- | --------------------------- | ---------------- | ------------------------------------ | -------------------------------------------------- |
-| Driven by an AI agent      | CLI and MCP                 | No               | API                                  | Code                                               |
-| Images timed to the speech | Word timings, story moments | By hand          | You compute timings                  | You code it                                        |
-| Where it renders           | Your machine (FFmpeg)       | The app          | Their cloud, per minute              | Your machine (Chrome)                              |
-| Licence                    | Apache-2.0                  | Proprietary      | Proprietary                          | Source-available, paid for companies over 3 people |
+|                            | shorts-studio                                                     | CapCut templates | Render APIs (JSON2Video, Creatomate) | Remotion                                           |
+| -------------------------- | ----------------------------------------------------------------- | ---------------- | ------------------------------------ | -------------------------------------------------- |
+| Driven by an AI agent      | CLI and MCP                                                       | No               | API                                  | Code                                               |
+| Images timed to the speech | Word timings, story moments                                       | By hand          | You compute timings                  | You code it                                        |
+| Where it renders           | Your machine (FFmpeg, and Takumi for styled captions, no browser) | The app          | Their cloud, per minute              | Your machine (Chrome)                              |
+| Licence                    | Apache-2.0                                                        | Proprietary      | Proprietary                          | Source-available, paid for companies over 3 people |
 
 ## FAQ
 

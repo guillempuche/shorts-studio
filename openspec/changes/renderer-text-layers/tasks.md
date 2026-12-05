@@ -13,27 +13,27 @@
 
 ## 2. Takumi
 
-- [ ] 2.1 `@takumi-rs/core` at an exact version; draw each distinct text state once, from a layout
-- [ ] 2.2 Pipe raw frames into the draft's ffmpeg run; blend as `yuva420p` over `yuv420`, only in the layout's text band
-- [ ] 2.3 Exactly the draft's frame count; no Takumi when there's no text
-- [ ] 2.4 Words and the hook passed as text, never markup; test `<`, `&`, quotes and emoji
-- [ ] 2.5 Outline as its own layer under the letters
-- [ ] 2.6 `eof_action=endall`; fail when fewer frames were sent than the draft has; stop ffmpeg on cancel
-- [ ] 2.7 `capcut/text-overlay.mov` (ProRes 4444) only when renderer, version and look hash match the draft; otherwise leave it out and say why
+- [x] 2.1 `@takumi-rs/core` at an exact version; draw each distinct text state once, from a layout
+- [x] 2.2 Pipe raw frames into the draft's ffmpeg run; blend as `yuva420p` over `yuv420`, only in the layout's text band
+- [x] 2.3 Exactly the draft's frame count; no Takumi when there's no text
+- [x] 2.4 Words and the hook passed as text, never markup; test `<`, `&`, quotes and emoji
+- [x] 2.5 Outline as its own layer under the letters
+- [x] 2.6 `eof_action=endall`; fail when fewer frames were sent than the draft has; stop ffmpeg on cancel
+- [x] 2.7 `capcut/text-overlay.mov` (ProRes 4444) only when renderer, version and look hash match the draft; otherwise leave it out and say why
 - [ ] 2.8 Check that CapCut desktop imports the overlay with transparency
-- [ ] 2.9 Reference pictures for each caption layout, checked in tests and before any Takumi upgrade
-- [ ] 2.10 The overlay is made inside `capcut export`'s one render slot, never a second (parallel-stories, if archived first)
+- [x] 2.9 Reference pictures for each caption layout, checked in tests and before any Takumi upgrade
+- [x] 2.10 The overlay is made inside `capcut export`'s one render slot, never a second (parallel-stories, if archived first)
 
 ## 3. Languages
 
-- [ ] 3.1 Test captions in Catalan, Spanish, Arabic (right to left), Hindi and Japanese against libass; record what Takumi gets wrong
+- [x] 3.1 Test captions in Catalan, Spanish, Arabic (right to left), Hindi and Japanese against libass; record what Takumi gets wrong
 - [ ] 3.2 Make `takumi` the default only when 3.1 passes, in a later change
 
 ## 4. Packaging and checks
 
-- [ ] 4.1 Bun binaries: a direct `require` of the native file for each target platform
+- [x] 4.1 Bun binaries: a direct `require` of the native file for each target platform
 - [ ] 4.2 Nix: check the package renders on Linux with no network
-- [ ] 4.3 `doctor` checks Takumi always: a failure with `takumi`, a warning with `ass`
-- [ ] 4.4 Drawing commands fail with `missing-tool` when Takumi doesn't load
-- [ ] 4.5 Docs: architecture, providers, and the README's comparison table
-- [ ] 4.6 The verify skill: a `binary` flow that builds and runs the Bun binary through `scripts/smoke-binary.ts`, and a `render` step that compares one frame drawn by `ass` and by `takumi` and checks `text-overlay.mov` keeps transparency
+- [x] 4.3 `doctor` checks Takumi always: a failure with `takumi`, a warning with `ass`
+- [x] 4.4 Drawing commands fail with `missing-tool` when Takumi doesn't load
+- [x] 4.5 Docs: architecture, providers, and the README's comparison table
+- [x] 4.6 The verify skill: a `binary` flow that builds and runs the Bun binary through `scripts/smoke-binary.ts`, and a `render` step that compares one frame drawn by `ass` and by `takumi` and checks `text-overlay.mov` keeps transparency
