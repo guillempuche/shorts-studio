@@ -182,8 +182,10 @@ const previewAt = Effect.fnUntraced(function* (
 });
 
 /** A cell's label: the beat, its start, and what's missing. */
-const labelOf = (beat: Beat, picture: StillPicture): string =>
-	`${beatWhere(beat.index, beat.start)}${picture.kind === "none" ? " · no image" : ""}`;
+const labelOf = (beat: Beat, picture: StillPicture): string => {
+	const missing = beat.clip === undefined ? "no image" : "no clip file";
+	return `${beatWhere(beat.index, beat.start)}${picture.kind === "none" ? ` · ${missing}` : ""}`;
+};
 
 /** One sheet of beats: their middle frames, drawn two at a time, then laid out in a grid. */
 const drawSheet = Effect.fnUntraced(function* (

@@ -213,8 +213,7 @@
                       {
                         "pattern": "^[^{}\\\\\\r\\n\\u202A-\\u202E\\u2066-\\u2069\\u200B-\\u200D\\u2060\\uFEFF]*$"
                       }
-                    ],
-                    "maxLength": 42
+                    ]
                   }
                 },
                 "required": ["word", "from", "text"],

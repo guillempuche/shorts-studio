@@ -246,6 +246,21 @@ describe("draft preview --sheet", () => {
 		expect(drawer.sheets[0]?.cells[1]?.label).toBe("beat 1 (0:02.0) · no image");
 	});
 
+	it("should label a clip beat whose file is gone as having no clip file", async () => {
+		// GIVEN beat 1 with a clip whose working copy isn't there
+		const ctx = testContext();
+		const { drawer, ports } = await seeded(ctx, 2);
+		await changeBeats(ctx, (items) =>
+			items.map((beat) => (beat.index === 1 ? { ...beat, clip: beatClip() } : beat)),
+		);
+
+		// WHEN a sheet is drawn
+		await run(preview(ctx, { sheet: true }), ports);
+
+		// THEN its cell says the clip's file is missing, not an image
+		expect(drawer.sheets[0]?.cells[1]?.label).toBe("beat 1 (0:02.0) · no clip file");
+	});
+
 	it("should say what a render would refuse that the sheet still drew", async () => {
 		// GIVEN beat 0 whose prompt changed since its image was made
 		const ctx = testContext();

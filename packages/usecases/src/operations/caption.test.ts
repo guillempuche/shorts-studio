@@ -232,6 +232,21 @@ describe("caption break", () => {
 		expect(error.message).toContain("Word 11 is the transcript's last");
 	});
 
+	it("should join a caption whose last word was dropped with the next", async () => {
+		// GIVEN [w0 w1 w2 w3][w4 w5 w6 w7], with word 3 dropped
+		const ctx = testContext();
+		await seeded(ctx);
+		await run(fix(ctx, 3, { drop: true }));
+
+		// WHEN the break after word 2, the last word shown, is taken away
+		const result = await run(breakAfter(ctx, 2, true));
+
+		// THEN the two captions are one, without the dropped word
+		expect(result.captions).toEqual([
+			{ where: "words 0–7 (0:00.0)", text: "w0 w1 w2 w4 w5 w6 w7" },
+		]);
+	});
+
 	it("should say a split where a caption already ends changes nothing", async () => {
 		// GIVEN captions [0–3][4–7]
 		const ctx = testContext();

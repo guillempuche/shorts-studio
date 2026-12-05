@@ -17,19 +17,32 @@ export const captionLimitProblems = (captions: ReadonlyArray<EditedCaption>): Ar
 		overLimits(caption.words).map((over) => ({ where: captionWhere(caption), ...over })),
 	);
 
-/** A beat as far as the checks care: its times, and whether it has a picture to show. */
+/**
+ * A beat as far as the checks care: its times, and what it shows. A clip whose working copy is
+ * gone shows nothing, image or not: the draft would show the clip, so it can't be rendered.
+ */
 export interface CheckedBeat {
 	readonly index: number;
 	readonly start: number;
 	readonly end: number;
-	readonly picture: "image" | "clip" | "none";
+	readonly picture: "image" | "clip" | "none" | "clip-gone";
 }
 
-/** Every beat with neither an image nor a clip. */
+/** Every beat with nothing to show: neither an image nor a clip, or a clip whose file is gone. */
 export const emptyBeatProblems = (beats: ReadonlyArray<CheckedBeat>): Array<Problem> =>
-	beats
-		.filter((beat) => beat.picture === "none")
-		.map((beat) => ({ where: beatWhere(beat.index, beat.start), what: "no image or clip" }));
+	beats.flatMap((beat) =>
+		beat.picture === "none" || beat.picture === "clip-gone"
+			? [
+					{
+						where: beatWhere(beat.index, beat.start),
+						what:
+							beat.picture === "none"
+								? "no image or clip"
+								: "its clip's working copy is gone (clip import it again)",
+					},
+				]
+			: [],
+	);
 
 const round2 = (seconds: number): number => Math.round(seconds * 100) / 100;
 

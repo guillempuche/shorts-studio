@@ -1,11 +1,13 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { reportOf } from "@shorts-studio/domain/errors";
+import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { legacyDraftInputHash, ownInputsMatch } from "../freshness.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
+import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { fakeLayoutDrawer } from "../test/fonts.ts";
@@ -75,6 +77,28 @@ describe("draft check", () => {
 		expect(reportOf(error).problems).toContainEqual({
 			where: "beat 1 (0:02.0)",
 			what: "no image or clip",
+		});
+	});
+
+	it("should name a beat whose clip's working copy is gone, though it still has an image", async () => {
+		// GIVEN beat 1 with its image and a clip whose working copy isn't on this machine
+		const ctx = testContext();
+		const ports = await seeded(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					mapBeats(post, (beat) => (beat.index === 1 ? { ...beat, clip: beatClip() } : beat)),
+				),
+			),
+		);
+
+		// WHEN it's checked
+		const error = await runFailure(check(ctx), ports);
+
+		// THEN beat 1 is named, as draft render would refuse it
+		expect(reportOf(error).problems).toContainEqual({
+			where: "beat 1 (0:02.0)",
+			what: "its clip's working copy is gone (clip import it again)",
 		});
 	});
 

@@ -30,13 +30,20 @@ const WordNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
  */
 const SHOWABLE = /^[^{}\\\r\n\u202A-\u202E\u2066-\u2069\u200B-\u200D\u2060\uFEFF]*$/u;
 
-/** A caption word as it may read, wherever it comes from: a fix's `--text`, or post.json. */
-export const CaptionText = Schema.String.check(
+/**
+ * A caption word as post.json may hold it. No length rule here: the caption limits are tuned
+ * from use, and a fix saved under today's limit must still load after a lower one.
+ */
+const StoredCaptionText = Schema.String.check(
 	Schema.isPattern(/\S/u, { message: "The new text is empty: use --drop to remove a word." }),
 	Schema.isPattern(SHOWABLE, {
 		message:
 			"The new text has a character captions can't show: a brace, a backslash, a line break, or a bidi or zero-width mark.",
 	}),
+);
+
+/** A caption word as a fix's `--text` may give it: as stored, and no longer than a whole caption. */
+export const CaptionText = StoredCaptionText.check(
 	Schema.isMaxLength(CAPTION_LIMITS.maxChars, {
 		message: `The new text is longer than a whole caption (${CAPTION_LIMITS.maxChars} characters).`,
 	}),
@@ -44,7 +51,7 @@ export const CaptionText = Schema.String.check(
 
 /** A word's new text, or the word dropped. `from` is the word as it was when edited. */
 export const WordEdit = Schema.Union([
-	Schema.Struct({ word: WordNumber, from: Schema.String, text: CaptionText }),
+	Schema.Struct({ word: WordNumber, from: Schema.String, text: StoredCaptionText }),
 	Schema.Struct({ word: WordNumber, from: Schema.String, drop: Schema.Literal(true) }),
 ]);
 export type WordEdit = typeof WordEdit.Type;
@@ -194,6 +201,17 @@ export const withWordEdit = (
 		words: unchanged ? others : [...others, { word: word.index, from: word.text, ...change }],
 	};
 };
+
+/**
+ * `edits` with the captions on either side of word `word` joined: every break from `word` up to
+ * `nextShown`, the next caption's first word, is taken away. A caption whose last words were
+ * dropped still ends where grouping put it, after the last dropped one.
+ */
+export const withJoin = (edits: CaptionEdits, word: number, nextShown: number): CaptionEdits =>
+	Array.from({ length: nextShown - word }, (_, i) => word + i).reduce(
+		(joined, index) => withBreak(joined, index, true),
+		edits,
+	);
 
 /**
  * `edits` with a break after word `word` added, or taken away with `join`. Undoing an earlier

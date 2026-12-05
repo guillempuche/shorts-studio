@@ -16,6 +16,7 @@ import {
 	NO_EDITS,
 	staleEdits,
 	withBreak,
+	withJoin,
 	withWordEdit,
 } from "@shorts-studio/domain/caption-edits";
 import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/draft-checks";
@@ -241,7 +242,10 @@ const editBreak = (
 				result: { changed: false, captions: aroundBreak(captions, input.afterWord) },
 			};
 		}
-		const edits = withBreak(before, input.afterWord, input.join);
+		const next = captions[captions.indexOf(holder) + 1]?.words[0]?.index ?? input.afterWord + 1;
+		const edits = input.join
+			? withJoin(before, input.afterWord, next)
+			: withBreak(before, input.afterWord, false);
 		const after = editedCaptions(words, edits);
 		const touched = input.join
 			? [captionOf(after, input.afterWord) as EditedCaption]

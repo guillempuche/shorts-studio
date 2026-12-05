@@ -9,7 +9,9 @@ import {
 	NO_EDITS,
 	overLimits,
 	staleEdits,
+	WordEdit,
 	withBreak,
+	withJoin,
 	withWordEdit,
 } from "./caption-edits.ts";
 import { groupCaptions } from "./captions.ts";
@@ -151,6 +153,18 @@ describe("editedCaptions", () => {
 		]);
 	});
 
+	it("should join a caption whose last word was dropped with the next", () => {
+		// GIVEN [w0 w1 w2 um][w4 w5 w6 w7], with "um" (word 3) dropped
+		const words = steadyWords(8).map((w, i) => (i === 3 ? { ...w, text: "um" } : w));
+		const dropped = withWordEdit(NO_EDITS("t1"), word(words, 3), { drop: true });
+
+		// WHEN the captions are joined after word 2, the last one shown
+		const captions = editedCaptions(words, withJoin(dropped, 2, 4));
+
+		// THEN words 0–7 share one caption, without the dropped word
+		expect(indexesOf(captions)).toEqual([[0, 1, 2, 4, 5, 6, 7]]);
+	});
+
 	it("should ignore a taken-away break that grouping no longer makes", () => {
 		// GIVEN a break taken away after word 2, where grouping makes none
 		const words = steadyWords(12);
@@ -255,6 +269,16 @@ describe("CaptionText", () => {
 		for (const text of ["Cristina", "New York", "🔥", "日本", "مرحبا"]) {
 			expect(Result.isSuccess(decode(text))).toBe(true);
 		}
+	});
+
+	it("should still load a stored fix longer than today's limit, refusing it only as new text", () => {
+		// GIVEN a fix of 43 characters, as a post.json saved under a higher limit holds it
+		const stored = { word: 1, from: "w1", text: "x".repeat(43) };
+
+		// WHEN it's read as a stored edit, and checked as new text
+		// THEN it loads, and as new text it's refused
+		expect(Result.isSuccess(Schema.decodeUnknownResult(WordEdit)(stored))).toBe(true);
+		expect(Result.isFailure(decode(stored.text))).toBe(true);
 	});
 
 	it("should name every rule a word breaks, so a hand-edited post.json can't hold it either", () => {

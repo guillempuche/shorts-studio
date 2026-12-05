@@ -19,13 +19,11 @@ import type { Context } from "./context.ts";
 import type { TextRenderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 
-/** What a beat shows, as far as its files go: a clip, an image, or nothing. */
-const pictureOf = (dir: string, beat: Beat): CheckedBeat["picture"] =>
-	beat.clip !== undefined && existsSync(join(dir, beat.clip.file))
-		? "clip"
-		: beat.image !== undefined && existsSync(join(dir, beat.image.file))
-			? "image"
-			: "none";
+/** What a beat shows, as far as its files go: its clip when it has one, else its image. */
+const pictureOf = (dir: string, beat: Beat): CheckedBeat["picture"] => {
+	if (beat.clip !== undefined) return existsSync(join(dir, beat.clip.file)) ? "clip" : "clip-gone";
+	return beat.image !== undefined && existsSync(join(dir, beat.image.file)) ? "image" : "none";
+};
 
 export const checkedBeats = (ctx: Context, post: Post): ReadonlyArray<CheckedBeat> => {
 	const dir = postDir(ctx, post.slug);
