@@ -64,6 +64,19 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Two draft render on one sandbox post at once: the second waits, then skips. render.slots 1 in config.json with two posts: the second says who holds the slot. mcp serve: a second draft_render while one runs returns conflict naming the first after the wait. Ctrl-C while waiting exits 130 and leaves no file in the cache folder's slots/.",
 	},
 	{
+		id: "attempts",
+		paths: [
+			"packages/domain/src/attempts.ts",
+			"packages/usecases/src/history.ts",
+			"packages/usecases/src/operations/image",
+			"packages/usecases/src/operations/attempt.ts",
+			"packages/usecases/src/operations/post-history.ts",
+			"packages/usecases/src/operations/lifecycle.ts",
+			"packages/providers/src/history.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/attempts.md: image generate, two rerolls and post history; image generate --try as a dry run, against the dead port, then with fake-services.sh started; attempt pick and attempt reject as the user's steps; attempt report; post archive; and two clones of a scratch data repository merging history.jsonl with merge=union.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",

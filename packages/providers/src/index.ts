@@ -1,7 +1,5 @@
-/**
- * Which provider does each job, from the settings. A fork adds a provider by writing its layer
- * and adding one line to the list for each job it does.
- */
+// Which provider does each job, from the settings. A fork adds a provider by writing its layer
+// and adding one line to the list for each job it does.
 
 import { fail } from "@shorts-studio/domain/errors";
 import { type Check, ImageMaker, type Ports, Transcriber } from "@shorts-studio/usecases/ports";
@@ -10,6 +8,7 @@ import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
+import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
 import { togetherLayer } from "./together.ts";
 import { ytDlpLayer } from "./yt-dlp.ts";
@@ -75,6 +74,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			ffmpegLayer,
 			ffmpegRendererLayer,
 			ytDlpLayer,
+			historyFilesLayer,
 		),
 		ctx,
 	);

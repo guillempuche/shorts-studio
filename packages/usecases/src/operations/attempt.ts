@@ -1,0 +1,359 @@
+// The user's verdicts on attempts, and what they add up to.
+//
+// `attempt pick` makes an earlier attempt the beat's image again, and `attempt reject` records
+// why one doesn't work. Both are the user's judgement, so they run only in the user's terminal,
+// like `post review`. `attempt report` counts, per job and model, how many attempts were made,
+// how many the user kept and what each kept one cost, across posts or one experiment.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+	type AttemptLine,
+	attemptsOf,
+	type HistoryLine,
+	recordsByModel,
+	type VerdictLine,
+} from "@shorts-studio/domain/attempts";
+import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { mapBeats, type Post } from "@shorts-studio/domain/post";
+import { Effect, Schema } from "effect";
+import type { Context } from "../context.ts";
+import { imageInputHash } from "../freshness.ts";
+import { makeCurrent, readHistory } from "../history.ts";
+import { requireUser } from "../inputs.ts";
+import { roundUsd, usd } from "../money.ts";
+import { defineOperation, p } from "../operation.ts";
+import { AttemptHistory } from "../ports.ts";
+import {
+	postDir,
+	readPost,
+	readPosts,
+	refuseArchived,
+	updatePost,
+	withPostLock,
+} from "../post-store.ts";
+import { agentStep } from "../steps.ts";
+import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { NextFields, nextOf } from "./post.ts";
+
+/** An id the post's history doesn't hold: the fix shows the attempts it does. */
+const unknownAttempt = (slug: string, id: string): ShortsError =>
+	fail(
+		"not-found",
+		`${slug} has no attempt "${id}".`,
+		`See its attempts and their ids with: post history --post ${slug}`,
+		[agentStep("post_history", { post: slug })],
+	);
+
+/** The attempt `id` among `lines`, or the error naming the post's history. */
+const findAttempt = (
+	lines: ReadonlyArray<HistoryLine>,
+	slug: string,
+	id: string,
+): Effect.Effect<AttemptLine, ShortsError> => {
+	const found = attemptsOf(lines).find((attempt) => attempt.id === id);
+	return found === undefined ? Effect.fail(unknownAttempt(slug, id)) : Effect.succeed(found);
+};
+
+const verdictLine = (
+	ctx: Context,
+	attempt: AttemptLine,
+	verdict: VerdictLine["verdict"],
+	reason?: string,
+): VerdictLine => ({
+	type: "verdict",
+	at: ctx.now().toISOString(),
+	attempt: attempt.id,
+	verdict,
+	...(reason === undefined ? {} : { reason }),
+});
+
+/**
+ * Fails unless `attempt` can be its beat's image in `post` now: its beat is still there with no paid
+ * request waiting, it was made from the beat's prompt as it stands (an image from another prompt
+ * would need the user's approval of that prompt again), and its file is still there.
+ */
+const checkPickable = (
+	ctx: Context,
+	post: Post,
+	attempt: AttemptLine,
+): Effect.Effect<void, ShortsError> => {
+	const slug = post.slug;
+	const beat = post.beats?.items.find((b) => b.index === attempt.beat);
+	if (beat === undefined) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Attempt ${attempt.id} was made for beat ${attempt.beat}, which ${slug} no longer has: its beats were planned again since.`,
+				`Pick an attempt made for the beats as they are now: post history --post ${slug}`,
+				[agentStep("post_history", { post: slug })],
+			),
+		);
+	}
+	if (beat.pending !== undefined) {
+		const fetch = fetchSavedFix(ctx, slug, [beat]);
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Beat ${beat.index} has a request already paid for and not fetched yet, so nothing was picked.`,
+				`Run ${fetch.cli} first: it ${fetch.what}. Then pick again.`,
+			),
+		);
+	}
+	if (attempt.prompt !== undefined && attempt.prompt !== beat.prompt) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Attempt ${attempt.id} was made from the prompt "${attempt.prompt}", and beat ${beat.index}'s prompt is now "${beat.prompt ?? ""}", so nothing was picked.`,
+				`Pick an attempt made from beat ${beat.index}'s prompt as it is (post history --post ${slug} --beat ${beat.index}). To go back to that prompt, set it with beat set and ask the user to approve the script again, then pick it.`,
+			),
+		);
+	}
+	// An older attempt doesn't record its prompt: its hash with today's style stands in for it.
+	if (
+		attempt.prompt === undefined &&
+		attempt.source === "generated" &&
+		attempt.inputHash !== imageInputHash(ctx, attempt.model, beat, attempt.seed ?? 0)
+	) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Attempt ${attempt.id} was made before its prompt was recorded, and doesn't match beat ${beat.index}'s prompt "${beat.prompt ?? ""}" as it is now, so nothing was picked.`,
+				`Pick an attempt made from beat ${beat.index}'s prompt as it is: post history --post ${slug} --beat ${beat.index}`,
+			),
+		);
+	}
+	if (!existsSync(join(postDir(ctx, slug), attempt.file))) {
+		return Effect.fail(
+			fail(
+				"not-found",
+				`Attempt ${attempt.id}'s file ${attempt.file} is gone, so nothing was picked.`,
+				`Make it again with image generate --post ${slug} --beat ${beat.index} --model ${attempt.model} --try, or pick another (post history --post ${slug}).`,
+			),
+		);
+	}
+	return Effect.void;
+};
+
+export const attemptPick = defineOperation({
+	name: "attempt_pick",
+	description:
+		"Make an earlier attempt the beat's image again, and record that the user kept it. CLI only: judging the images is the user's.",
+	params: {
+		post: p.string("Post slug"),
+		attempt: p.string("The attempt's id, as post history shows it"),
+	},
+	output: Schema.Struct({
+		beat: Schema.Int,
+		attempt: Schema.String,
+		file: Schema.String,
+		...NextFields,
+	}),
+	surface: "cli-only",
+	spends: false,
+	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("attempt_pick")(function* (input, ctx) {
+		yield* requireUser(ctx, `attempt pick --post ${input.post} --attempt ${input.attempt}`);
+		// Read first outside the lock: a post that isn't there has no folder to lock.
+		yield* refuseArchived(yield* readPost(ctx, input.post), "attempt pick");
+		// Under the images lock, so no run is making this beat's image meanwhile.
+		const post = yield* withImagesLock(
+			ctx,
+			input.post,
+			"attempt pick",
+			updatePost(ctx, input.post, "attempt pick", (current) =>
+				Effect.gen(function* () {
+					yield* refuseArchived(current, "attempt pick");
+					const lines = yield* readHistory(ctx, input.post, { locked: true });
+					const attempt = yield* findAttempt(lines, input.post, input.attempt);
+					yield* checkPickable(ctx, current, attempt);
+					// An older attempt that passed the check above was made from the beat's prompt: the
+					// image records it, so image generate keeps the pick.
+					const prompt = current.beats?.items.find((b) => b.index === attempt.beat)?.prompt;
+					const withPrompt =
+						attempt.prompt === undefined && attempt.source === "generated" && prompt !== undefined
+							? { ...attempt, prompt }
+							: attempt;
+					// An image made with a seed brings it back to the beat, so it counts as up to date.
+					const next = makeCurrent(
+						current,
+						attempt.beat ?? -1,
+						withPrompt,
+						ctx.now().toISOString(),
+						(beat) =>
+							attempt.seed === undefined || attempt.source === "imported"
+								? beat
+								: { ...beat, seed: attempt.seed },
+					);
+					yield* AttemptHistory.use((history) =>
+						history.append(postDir(ctx, input.post), [
+							...next.lines,
+							verdictLine(ctx, attempt, "kept"),
+						]),
+					);
+					return markPicked(next.post, attempt.id);
+				}),
+			),
+		);
+		const beat = post.beats?.items.find((b) => b.image?.attempt === input.attempt);
+		return {
+			beat: beat?.index ?? -1,
+			attempt: input.attempt,
+			file: join(postDir(ctx, input.post), beat?.image?.file ?? ""),
+			...(yield* nextOf(ctx, post)),
+		};
+	}),
+	render: (o) => `Beat ${o.beat} shows attempt ${o.attempt} again: ${o.file}\nNext: ${o.next}`,
+});
+
+/** `post` with the image of attempt `id` marked as the user's choice. */
+const markPicked = (post: Post, id: string): Post =>
+	mapBeats(post, (beat) =>
+		beat.image?.attempt === id
+			? { ...beat, image: { ...beat.image, picked: true as const } }
+			: beat,
+	);
+
+export const attemptReject = defineOperation({
+	name: "attempt_reject",
+	description:
+		"Record that the user rejected an attempt, and why. It changes no image. CLI only: judging the images is the user's.",
+	params: {
+		post: p.string("Post slug"),
+		attempt: p.string("The attempt's id, as post history shows it"),
+		reason: p.optional(p.string("What's wrong with it, to learn from later")),
+	},
+	output: Schema.Struct({
+		beat: Schema.Int,
+		attempt: Schema.String,
+		/** The rejected attempt is still the beat's image. */
+		current: Schema.Boolean,
+		...NextFields,
+	}),
+	surface: "cli-only",
+	spends: false,
+	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("attempt_reject")(function* (input, ctx) {
+		yield* requireUser(ctx, `attempt reject --post ${input.post} --attempt ${input.attempt}`);
+		const post = yield* readPost(ctx, input.post);
+		yield* refuseArchived(post, "attempt reject");
+		const attempt = yield* withPostLock(
+			ctx,
+			input.post,
+			"attempt reject",
+			Effect.gen(function* () {
+				const lines = yield* readHistory(ctx, input.post, { locked: true });
+				const found = yield* findAttempt(lines, input.post, input.attempt);
+				yield* AttemptHistory.use((history) =>
+					history.append(postDir(ctx, input.post), [
+						verdictLine(ctx, found, "rejected", input.reason),
+					]),
+				);
+				return found;
+			}),
+		);
+		const beat = post.beats?.items.find((b) => b.index === attempt.beat);
+		return {
+			beat: attempt.beat ?? -1,
+			attempt: attempt.id,
+			current: beat?.image?.attempt === attempt.id,
+			...(yield* nextOf(ctx, post)),
+		};
+	}),
+	render: (o) =>
+		[
+			`Rejected attempt ${o.attempt} of beat ${o.beat}.`,
+			...(o.current
+				? [
+						`It's still beat ${o.beat}'s image: pick another (attempt pick) or make a new one (image generate --reroll).`,
+					]
+				: []),
+			`Next: ${o.next}`,
+		].join("\n"),
+});
+
+const ModelRow = Schema.Struct({
+	job: Schema.String,
+	model: Schema.String,
+	attempts: Schema.Int,
+	kept: Schema.Int,
+	spentUsd: Schema.Finite,
+	/** Spent per kept attempt; none while nothing was kept. */
+	usdPerKept: Schema.optionalKey(Schema.Finite),
+	/** Attempts made before history was kept, whose cost isn't known and isn't in `spentUsd`. */
+	unknownCost: Schema.Int,
+});
+
+export const attemptReport = defineOperation({
+	name: "attempt_report",
+	description:
+		"Per job and model: how many attempts were made, how many the user kept (picked, or in a draft they approved), what was spent and what each kept one cost. Across every post, or the posts and experiment given.",
+	params: {
+		by: p.optional(p.literals(["model"], "What to group attempts by (only model for now)")),
+		post: p.optional(p.string("Only these posts, comma-separated slugs")),
+		experiment: p.optional(p.string("Only the attempts tagged with this experiment")),
+	},
+	output: Schema.Struct({
+		by: Schema.Literal("model"),
+		experiment: Schema.optionalKey(Schema.String),
+		rows: Schema.Array(ModelRow),
+		/** Posts whose post.json or history.jsonl can't be read, left out of the counts. */
+		unreadable: Schema.Array(
+			Schema.Struct({ slug: Schema.String, message: Schema.String, fix: Schema.String }),
+		),
+	}),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("attempt_report")(function* (input, ctx) {
+		const only =
+			input.post === undefined
+				? undefined
+				: new Set(input.post.split(",").map((slug) => slug.trim()));
+		const { posts, unreadable } = yield* readPosts(ctx);
+		// Archived posts count too: that's where most finished comparisons are.
+		const chosen = posts.filter(({ slug }) => only === undefined || only.has(slug));
+		const [histories, broken] = yield* Effect.partition(chosen, ({ slug, post }) =>
+			readHistory(ctx, slug).pipe(
+				Effect.map((lines) => ({ post, lines })),
+				Effect.mapError((error) => ({ slug, error })),
+			),
+		);
+		const known = new Set([...posts, ...unreadable].map(({ slug }) => slug));
+		const missing = [...(only ?? [])].find((slug) => !known.has(slug));
+		// A post asked for by name that isn't there fails as any command on it does, naming the one meant.
+		if (missing !== undefined) yield* readPost(ctx, missing);
+		const rows = recordsByModel(histories, input.experiment).map((record) => ({
+			...record,
+			spentUsd: roundUsd(record.spentUsd),
+			...(record.kept === 0 ? {} : { usdPerKept: roundUsd(record.spentUsd / record.kept) }),
+		}));
+		return {
+			by: "model" as const,
+			...(input.experiment === undefined ? {} : { experiment: input.experiment }),
+			rows,
+			unreadable: [...unreadable, ...broken]
+				.filter(({ slug }) => only === undefined || only.has(slug))
+				.map(({ slug, error }) => ({ slug, message: error.message, fix: error.fix })),
+		};
+	}),
+	render: (o) => {
+		const head =
+			o.experiment === undefined ? "Attempts by model" : `Experiment ${o.experiment}, by model`;
+		const rows = o.rows.map((row) =>
+			[
+				`  ${row.job} ${row.model}: ${row.attempts} made, ${row.kept} kept, ${usd(row.spentUsd)} spent`,
+				row.usdPerKept === undefined ? "" : `, ${usd(row.usdPerKept)} per kept`,
+				row.unknownCost === 0 ? "" : ` (${row.unknownCost} of unknown cost)`,
+			].join(""),
+		);
+		const broken = o.unreadable.map(
+			({ slug, message, fix }) => `  ✗ ${slug}: ${message.split("\n")[0]}\n    → ${fix}`,
+		);
+		return [
+			head,
+			...(rows.length === 0 ? ["  No attempts recorded yet."] : rows),
+			...(broken.length === 0 ? [] : ["Left out, can't be read:", ...broken]),
+		].join("\n");
+	},
+});

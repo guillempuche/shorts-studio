@@ -201,6 +201,13 @@
                   },
                   "prompt": {
                     "type": "string"
+                  },
+                  "attempt": {
+                    "type": "string"
+                  },
+                  "picked": {
+                    "type": "boolean",
+                    "enum": [true]
                   }
                 },
                 "required": ["file", "hash", "inputHash", "provider", "model", "seed", "source"],
@@ -233,6 +240,22 @@
                     "maximum": 9007199254740991
                   },
                   "ledgerId": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "usd": {
+                    "type": "number"
+                  },
+                  "style": {
+                    "type": "string"
+                  },
+                  "tried": {
+                    "type": "boolean",
+                    "enum": [true]
+                  },
+                  "experiment": {
                     "type": "string"
                   }
                 },

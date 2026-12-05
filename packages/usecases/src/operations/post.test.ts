@@ -253,10 +253,21 @@ describe("next steps", () => {
 
 		// WHEN images are planned with a dry run
 		const planned = await run(
-			imageGenerate.run({ post: SLUG, beat: undefined, reroll: false, model: undefined }, ctx, {
-				dryRun: true,
-				confirmed: false,
-			}),
+			imageGenerate.run(
+				{
+					post: SLUG,
+					beat: undefined,
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
+				ctx,
+				{
+					dryRun: true,
+					confirmed: false,
+				},
+			),
 		);
 
 		// THEN the next step is the same call without dryRun, which needs --yes on the CLI
@@ -275,10 +286,21 @@ describe("next steps", () => {
 
 		// WHEN images are planned with a dry run
 		const planned = await run(
-			imageGenerate.run({ post: SLUG, beat: undefined, reroll: false, model: undefined }, ctx, {
-				dryRun: true,
-				confirmed: false,
-			}),
+			imageGenerate.run(
+				{
+					post: SLUG,
+					beat: undefined,
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
+				ctx,
+				{
+					dryRun: true,
+					confirmed: false,
+				},
+			),
 		);
 
 		// THEN the next step is the user's, naming the cap, not a real run that would be refused
@@ -293,10 +315,21 @@ describe("next steps", () => {
 
 		// WHEN two beats are planned, written with a space after the comma
 		const planned = await run(
-			imageGenerate.run({ post: SLUG, beat: "0, 1", reroll: false, model: undefined }, ctx, {
-				dryRun: true,
-				confirmed: false,
-			}),
+			imageGenerate.run(
+				{
+					post: SLUG,
+					beat: "0, 1",
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
+				ctx,
+				{
+					dryRun: true,
+					confirmed: false,
+				},
+			),
 		);
 
 		// THEN the real run's command keeps the list as one word

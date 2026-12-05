@@ -1,10 +1,8 @@
-/**
- * Beats: the stretches of audio that each get one image.
- *
- * `beat plan` cuts them at the transcript's word times, or on an even grid for music.
- * `beat set` is how the agent writes each beat's image prompt, one beat at a time or all at
- * once from a JSON file. The file is checked before anything is saved.
- */
+// Beats: the stretches of audio that each get one image.
+//
+// `beat plan` cuts them at the transcript's word times, or on an even grid for music.
+// `beat set` is how the agent writes each beat's image prompt, one beat at a time or all at
+// once from a JSON file. The file is checked before anything is saved.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +19,7 @@ import { closedStruct, defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
-import { fetchSavedFix, withImagesLock } from "./image.ts";
+import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** The words to cut beats from: none for music, or before there's a transcript. */

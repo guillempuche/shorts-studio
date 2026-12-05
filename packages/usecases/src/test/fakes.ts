@@ -1,8 +1,6 @@
-/**
- * In-memory fakes of every port, and helpers that run a use case with them, so it runs without
- * keys, ffmpeg or the network. The contracts in this folder check the fakes behave like the real
- * providers.
- */
+// In-memory fakes of every port, and helpers that run a use case with them, so it runs without
+// keys, ffmpeg or the network. The contracts in this folder check the fakes behave like the real
+// providers.
 
 import { copyFileSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -12,6 +10,7 @@ import type { Transcript } from "@shorts-studio/domain/post";
 import { Effect, Latch, Layer } from "effect";
 import type { KeySpec } from "../context.ts";
 import {
+	AttemptHistory,
 	type Check,
 	Downloader,
 	type DownloadResult,
@@ -22,6 +21,7 @@ import {
 	Renderer,
 	Transcriber,
 } from "../ports.ts";
+import { sharedHistory } from "./history.ts";
 import { fakeRenderer } from "./renderer.ts";
 
 export type FakeImageMaker = ImageMaker["Service"] & {
@@ -318,6 +318,7 @@ export const fakePorts = (
 		readonly mediaTools?: MediaTools["Service"];
 		readonly renderer?: Renderer["Service"];
 		readonly downloader?: Downloader["Service"];
+		readonly history?: AttemptHistory["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -326,6 +327,7 @@ export const fakePorts = (
 		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
 		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
+		Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

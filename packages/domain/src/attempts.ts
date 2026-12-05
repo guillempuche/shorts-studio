@@ -1,0 +1,164 @@
+// A post's attempt history: `history.jsonl` in its folder, one line per attempt or verdict, only
+// ever added to. Every image a beat gets is an attempt, whether it's current or not; post.json
+// names the current one by id (`BeatImage.attempt`). Files never move, so a line's `file` stays
+// true for as long as the file is kept.
+//
+// Clips, voices and music join by adding their `job` and, for music, a `track`: new keys and
+// literals, so lines already written still read.
+
+import { Schema } from "effect";
+import { currentReview, type Post } from "./post.ts";
+
+/** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
+export const AttemptId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u));
+
+export const Job = Schema.Literals(["image"]);
+export type Job = typeof Job.Type;
+
+export const AttemptLine = Schema.Struct({
+	type: Schema.tag("attempt"),
+	id: AttemptId,
+	at: Schema.String,
+	job: Job,
+	/** The beat it was made for. A job for the whole post, such as a voice, has none. */
+	beat: Schema.optionalKey(Schema.Int),
+	source: Schema.Literals(["generated", "imported"]),
+	provider: Schema.String,
+	model: Schema.String,
+	seed: Schema.optionalKey(Schema.Int),
+	/** The beat's prompt, without the brand's style. */
+	prompt: Schema.optionalKey(Schema.String),
+	/** The brand's style as it was added to the prompt, if any. */
+	style: Schema.optionalKey(Schema.String),
+	/** What it cost; unknown for an image made before history was kept. */
+	usd: Schema.optionalKey(Schema.Finite),
+	ledgerId: Schema.optionalKey(Schema.String),
+	/** Relative to the post's folder. */
+	file: Schema.String,
+	hash: Schema.String,
+	inputHash: Schema.String,
+	experiment: Schema.optionalKey(Schema.String),
+	/** Made by `image generate --try`, beside the current image rather than in its place. */
+	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** Made before history was kept, and recorded when it was first replaced. */
+	before: Schema.optionalKey(Schema.Literal(true)),
+});
+export type AttemptLine = typeof AttemptLine.Type;
+
+/** The user's judgement of an attempt. A later verdict on the same attempt replaces it. */
+export const VerdictLine = Schema.Struct({
+	type: Schema.tag("verdict"),
+	at: Schema.String,
+	attempt: AttemptId,
+	verdict: Schema.Literals(["kept", "rejected"]),
+	reason: Schema.optionalKey(Schema.String),
+});
+export type VerdictLine = typeof VerdictLine.Type;
+
+export const HistoryLine = Schema.Union([AttemptLine, VerdictLine]);
+export type HistoryLine = typeof HistoryLine.Type;
+
+/**
+ * Each attempt once, in the order first written. Git's line-by-line merge can repeat a line that
+ * both sides added, so a repeated id is the same attempt.
+ */
+export const attemptsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyArray<AttemptLine> => {
+	const byId = new Map<string, AttemptLine>();
+	for (const line of lines) {
+		if (line.type === "attempt" && !byId.has(line.id)) byId.set(line.id, line);
+	}
+	return [...byId.values()];
+};
+
+/** Each attempt's latest verdict, by id. Lines merged from two machines are ordered by time. */
+export const verdictsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyMap<string, VerdictLine> => {
+	const latest = new Map<string, VerdictLine>();
+	for (const line of lines) {
+		if (line.type !== "verdict") continue;
+		const before = latest.get(line.attempt);
+		if (before === undefined || before.at <= line.at) latest.set(line.attempt, line);
+	}
+	return latest;
+};
+
+/** The user approved the post's draft, or went on to finish or publish it. */
+const delivered = (post: Post): boolean =>
+	currentReview(post)?.decision === "approve" ||
+	post.final !== undefined ||
+	(post.published?.length ?? 0) > 0;
+
+/** The attempts the post's beats show now, by id. Images made before history have none. */
+export const currentIds = (post: Post): ReadonlySet<string> =>
+	new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.attempt ?? []));
+
+/**
+ * The attempts the user kept: the ones they picked, and the images of a post they approved,
+ * finished or published. A pick the user later rejected isn't kept.
+ */
+export const keptIds = (lines: ReadonlyArray<HistoryLine>, post: Post): ReadonlySet<string> => {
+	const verdicts = verdictsOf(lines);
+	const kept = new Set<string>();
+	for (const [id, verdict] of verdicts) {
+		if (verdict.verdict === "kept") kept.add(id);
+	}
+	if (delivered(post)) {
+		for (const id of currentIds(post)) {
+			if (verdicts.get(id)?.verdict !== "rejected") kept.add(id);
+		}
+	}
+	return kept;
+};
+
+/** One job and model's record across the posts a report reads. */
+export interface ModelRecord {
+	readonly job: Job;
+	readonly model: string;
+	readonly attempts: number;
+	readonly kept: number;
+	/** The sum of the costs that are known. */
+	readonly spentUsd: number;
+	/** Attempts made before history was kept, whose cost isn't known. */
+	readonly unknownCost: number;
+}
+
+/** One post's history, as a report reads it. */
+export interface PostHistory {
+	readonly post: Post;
+	readonly lines: ReadonlyArray<HistoryLine>;
+}
+
+/**
+ * Attempts, kept attempts and spending per job and model, across `posts`. With `experiment`,
+ * only the attempts tagged with it count.
+ */
+export const recordsByModel = (
+	posts: ReadonlyArray<PostHistory>,
+	experiment?: string,
+): ReadonlyArray<ModelRecord> => {
+	const records = new Map<string, ModelRecord>();
+	for (const { post, lines } of posts) {
+		const kept = keptIds(lines, post);
+		for (const attempt of attemptsOf(lines)) {
+			if (experiment !== undefined && attempt.experiment !== experiment) continue;
+			const key = `${attempt.job}\u0000${attempt.model}`;
+			const record = records.get(key) ?? {
+				job: attempt.job,
+				model: attempt.model,
+				attempts: 0,
+				kept: 0,
+				spentUsd: 0,
+				unknownCost: 0,
+			};
+			records.set(key, {
+				...record,
+				attempts: record.attempts + 1,
+				kept: record.kept + (kept.has(attempt.id) ? 1 : 0),
+				spentUsd: record.spentUsd + (attempt.usd ?? 0),
+				unknownCost: record.unknownCost + (attempt.usd === undefined ? 1 : 0),
+			});
+		}
+	}
+	return [...records.values()].sort(
+		(a, b) => a.job.localeCompare(b.job) || a.model.localeCompare(b.model),
+	);
+};

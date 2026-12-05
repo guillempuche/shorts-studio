@@ -14,7 +14,7 @@ const SLUG = "2026-11-04-archived";
 const MODE = { dryRun: false, confirmed: true } as const;
 
 /** Commands that only read a post, or archive it, which an archived post still allows. */
-const ALLOWED = new Set(["post_show", "post_archive"]);
+const ALLOWED = new Set(["post_show", "post_history", "post_archive"]);
 
 /** Valid arguments for each operation that takes a post, given the files `files` names. */
 const argumentsFor = (files: { script: string; audio: string; image: string; video: string }) =>
@@ -28,6 +28,8 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		beat_set: { post: SLUG, beat: 0, prompt: "a green field" },
 		image_generate: { post: SLUG, reroll: false },
 		image_import: { post: SLUG, beat: 0, file: files.image },
+		attempt_pick: { post: SLUG, attempt: "0123456789ab" },
+		attempt_reject: { post: SLUG, attempt: "0123456789ab" },
 		draft_render: { post: SLUG, force: true },
 		post_review: { post: SLUG, decision: "approve" },
 		capcut_export: { post: SLUG, mute: false },
@@ -87,7 +89,14 @@ describe("an archived post", () => {
 		// WHEN images are generated with --yes
 		const error = await runFailure(
 			imageGenerate.run(
-				{ post: SLUG, beat: undefined, reroll: false, model: undefined },
+				{
+					post: SLUG,
+					beat: undefined,
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
 				ctx,
 				MODE,
 			),

@@ -2,6 +2,7 @@
 // provider (FAL, Together, ffmpeg, yt-dlp, or one a fork adds) is a layer that implements one or
 // more of them. Settings choose the layer, so a use case never names a provider.
 
+import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
 import type { RenderBeat } from "@shorts-studio/domain/direction";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
@@ -159,5 +160,25 @@ export class Downloader extends Context.Service<
 	}
 >()("shorts-studio/Downloader") {}
 
+/**
+ * A post's attempt history: every image (later clip, voice or music) it was given, and the user's
+ * verdicts, only ever added to. Use cases add lines only while they hold the post's lock.
+ */
+export class AttemptHistory extends Context.Service<
+	AttemptHistory,
+	{
+		/**
+		 * Every line of the post in `postDir`; none before its first attempt. A line that can't be
+		 * read fails, unless it's an unended last line and the caller doesn't hold the post's lock:
+		 * then a writer may be halfway through it, and it's left out.
+		 */
+		read(
+			postDir: string,
+			options: { readonly locked: boolean },
+		): Effect.Effect<ReadonlyArray<HistoryLine>, ShortsError>;
+		append(postDir: string, lines: ReadonlyArray<HistoryLine>): Effect.Effect<void, ShortsError>;
+	}
+>()("shorts-studio/AttemptHistory") {}
+
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
-export type Ports = Transcriber | ImageMaker | MediaTools | Renderer | Downloader;
+export type Ports = Transcriber | ImageMaker | MediaTools | Renderer | Downloader | AttemptHistory;

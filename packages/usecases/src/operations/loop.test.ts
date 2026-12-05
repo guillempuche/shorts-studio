@@ -182,10 +182,21 @@ describe("the daily loop", () => {
 		expect(await w.stage()).toBe("archived");
 		expect(w.steps()).toEqual([]);
 		const error = await runFailure(
-			imageGenerate.run({ post: SLUG, beat: undefined, reroll: false, model: undefined }, ctx, {
-				dryRun: true,
-				confirmed: true,
-			}),
+			imageGenerate.run(
+				{
+					post: SLUG,
+					beat: undefined,
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
+				ctx,
+				{
+					dryRun: true,
+					confirmed: true,
+				},
+			),
 			w.ports,
 		);
 		expect(error.code).toBe("conflict");

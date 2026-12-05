@@ -1,9 +1,8 @@
-/**
- * Creating, listing and showing posts. `post show` always answers "what now?" with `next`, the
- * command that moves the post forward, and `nextSteps`, the same steps as data an agent can call.
- */
+// Creating, listing and showing posts. `post show` always answers "what now?" with `next`, the
+// command that moves the post forward, and `nextSteps`, the same steps as data an agent can call.
 
 import { join } from "node:path";
+import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import {
@@ -18,6 +17,7 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { daysNow, isDay } from "../days.ts";
 import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
+import { readHistory } from "../history.ts";
 import type { Budget } from "../ledger.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, DATED, postDir, readPost, readPosts } from "../post-store.ts";
@@ -309,15 +309,12 @@ const clearTheWay = (budget: Budget): ReadonlyArray<NextStep> => {
 export const nextAfterDryRun = (
 	budget: Budget,
 	realRun: NextStep,
-	fetchFree?: NextStep,
+	fetchFree: ReadonlyArray<NextStep> = [],
 ): { next: string; nextSteps: ReadonlyArray<NextStep> } => {
 	return nextFields(
 		budget.fits
 			? [realRun]
-			: [
-					...clearTheWay(budget),
-					...(fetchFree === undefined || budget.stoppedBy === "missing-key" ? [] : [fetchFree]),
-				],
+			: [...clearTheWay(budget), ...(budget.stoppedBy === "missing-key" ? [] : fetchFree)],
 	);
 };
 
@@ -519,6 +516,8 @@ export const postShow = defineOperation({
 		slug: Schema.String,
 		stage: Stage,
 		dir: Schema.String,
+		/** How many attempts its history holds; `post history` lists them. */
+		attempts: Schema.Int,
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -531,6 +530,7 @@ export const postShow = defineOperation({
 			slug: post.slug,
 			stage: stageOf(post),
 			dir: postDir(ctx, post.slug),
+			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
 			...(yield* nextOf(ctx, post)),
 			manifest: post,
 		};
@@ -548,6 +548,7 @@ export const postShow = defineOperation({
 				? `  transcript: ${post.transcript.language}, ${post.transcript.provider}`
 				: "  transcript: none",
 			`  beats: ${beats.length}, prompts ${beats.filter((b) => b.prompt).length}, images ${beats.filter((b) => b.image).length}`,
+			...(o.attempts === 0 ? [] : [`  attempts: ${o.attempts} (post history --post ${o.slug})`]),
 			post.script
 				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`
 				: "  script: none",
