@@ -122,10 +122,7 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 
 	# Node's fetch refuses port 9 before sending anything, so no request, paid or free, leaves the
 	# machine, unless the verify skill started a local fake for that service in this sandbox.
-	for shorts_sandbox_id in $({
-		shorts_sandbox_declared 'PaidService = { id: "[a-z0-9-]*"'
-		shorts_sandbox_declared 'NetworkService = { id: "[a-z0-9-]*"'
-	} | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
+	for shorts_sandbox_id in $(shorts_sandbox_declared '\(Paid\|Network\)Service = { id: "[a-z0-9-]*"' | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
 		export "SHORTS_$(printf '%s' "$shorts_sandbox_id" | tr 'a-z-' 'A-Z_')_URL=$(shorts_sandbox_address "$shorts_sandbox_id" "$shorts_sandbox_dir")"
 	done
 	# A key that is set, even to a fake value, is never looked up in the Keychain.
