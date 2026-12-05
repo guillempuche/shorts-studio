@@ -21,7 +21,7 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                  captions, errors    keychain, processes)
 
  SHORTS_DATA_DIR: config.json, brand.json, ledger.jsonl
- SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, audio/, images/, clips/, draft.mp4
+ SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, copy.md, audio/, images/, clips/, draft.mp4
 ```
 
 The arrows are package dependencies, and they point inward. `domain` depends on nothing but Effect. `usecases` depends on `domain`. `providers` depends on both, because it implements the ports `usecases` declares. Only the apps see everything. Each package lists the packages it may import, so pnpm refuses an import that points the wrong way.
@@ -32,7 +32,7 @@ Every command is an `Operation` in `packages/usecases/src/operations/`, listed i
 
 ### Ports and providers
 
-An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `ClipTools` (probing video and converting it into working copies), `Renderer` (drafts and CapCut clips), `Downloader` and `AttemptHistory` (each post's `history.jsonl`). Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
+An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `ClipTools` (probing video and converting it into working copies), `Renderer` (drafts and CapCut clips), `Downloader`, `AttemptHistory` (each post's `history.jsonl`) and `NotesFolder` (the notes `note export` writes into `notes.dir`). Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
 
 Each paid provider ships its models as data (`FAL_MODELS`, `TOGETHER_MODELS`): the endpoint, the unit it's billed by, the price of one, the day that price was checked, and fields sent with every request. `modelsFor` (`packages/usecases/src/models.ts`) merges them with `config.json`'s `models`, and `chooseModel` picks one. The use case hands the whole model to the provider, so a model added in `config.json` needs no code. `costOf` prices a call from its model and its units.
 
@@ -119,6 +119,8 @@ The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per
 `capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion, or its cropped video and own sound, and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), `captions.srt` and a clean draft. `--mute` also leaves out every clip's own sound. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot. `post show` and the export's README name each beat whose clip is someone else's video.
 
 `post finalize`, `post publish` and `post archive` record what happens after CapCut.
+
+`copy set` keeps each platform's copy in `post.json` (`packages/domain/src/copy.ts`). Copy is no output's input, so it never makes a draft stale. Its platform limits only warn, and every run rewrites the post's `copy.md`. `note export` writes a note per post into `notes.dir`, through the `NotesFolder` port, and writes over a file only when its frontmatter carries `shorts-studio: "generated"`, since anything else there may be the user's own note. Values are written as JSON, which is valid YAML, so a URL can't add a property. `post report` lists the same facts per post (`packages/domain/src/report.ts`) as Markdown, CSV or JSON.
 
 `capcut export`, `post finalize` and `post publish` refuse a draft whose current review doesn't approve it, by who acts next (`refuseUnapproved` in `packages/usecases/src/operations/post.ts`): while it waits for the user's review, `needs-approval`, naming `post review --decision <decision>`; when the user rejected it, `needs-approval`, asking them whether to rework the post or archive it; when the user asked for fixes, `conflict`, naming each note and `draft render`, since the fixes are the agent's. `post finalize` and `post publish` check again under the post's lock, so a post archived or reviewed again meanwhile records nothing. `capcut export` works whenever the current review approves the draft, also after the final video. `post publish` takes an approved draft, a final video or a post already published (to add another platform); `post finalize` refuses a post that's already published (`conflict`, naming its platforms).
 

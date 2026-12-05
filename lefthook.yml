@@ -11,8 +11,9 @@ pre-commit:
         node_modules/.bin/biome check --write --no-errors-on-unmatched --max-diagnostics=none {staged_files}
       stage_fixed: true
     skills:
-      # .claude/skills holds copies of .agents/skills; refuse a commit where they differ.
-      glob: "{.agents,.claude}/skills/**"
+      # .claude/skills and the MCP server's skills.generated.ts hold copies of .agents/skills;
+      # refuse a commit where they differ.
+      glob: "{.agents/skills/**,.claude/skills/**,apps/mcp/src/skills.generated.ts}"
       run: |
         command -v node >/dev/null 2>&1 || { echo "↷ node unavailable: skipping the skills check (CI will check)"; exit 0; }
         node scripts/skills-sync.ts --check

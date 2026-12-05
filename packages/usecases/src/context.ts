@@ -125,6 +125,15 @@ export const Config = Schema.Struct({
 		}),
 		"How burned-in captions look.",
 	),
+	notes: setting(
+		Schema.Struct({
+			dir: setting(
+				Schema.String,
+				"Absolute path of the folder note export writes one note per post into, e.g. a folder inside a notes app's vault. Unset: no notes.",
+			),
+		}),
+		"Notes about each post, for a notes app.",
+	),
 });
 export type Config = typeof Config.Type;
 

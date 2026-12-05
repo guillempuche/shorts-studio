@@ -13,8 +13,11 @@ import { operations } from "./index.ts";
 const SLUG = "2026-11-04-archived";
 const MODE = { dryRun: false, confirmed: true } as const;
 
-/** Commands that only read a post, or archive it, which an archived post still allows. */
-const ALLOWED = new Set(["post_show", "post_history", "post_archive"]);
+/**
+ * Commands that only read a post, archive it, or write its note outside the post (the note follows
+ * the post to the end), which an archived post still allows.
+ */
+const ALLOWED = new Set(["post_show", "post_history", "post_archive", "note_export"]);
 
 /** Valid arguments for each operation that takes a post, given the files `files` names. */
 const argumentsFor = (files: { script: string; audio: string; image: string; video: string }) =>
@@ -35,6 +38,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		draft_render: { post: SLUG, force: true },
 		post_review: { post: SLUG, decision: "approve" },
 		capcut_export: { post: SLUG, mute: false },
+		copy_set: { post: SLUG, platform: "tiktok", cta: "Follow for more" },
 		post_finalize: { post: SLUG, file: files.video },
 		post_publish: { post: SLUG, platform: "instagram", url: "https://instagram.com/p/x" },
 	}) as Readonly<Record<string, Record<string, unknown>>>;
