@@ -2,12 +2,12 @@
 
 name: story-direction
 description: Direct a short video beat by beat - choose each beat's story moment (hook, setup, tension, twist, vulnerable, payoff, cta), override motion where the image calls for it, and write the hook title and image prompts so pacing, motion and captions serve the story. Use after `beat plan` and before `image generate`, or when a draft feels flat, rushed or monotonous.
-compatibility: Claude Code, Codex and other agents in this repository; shorts-studio CLI or MCP tools.
+compatibility: Any agent with the shorts-studio CLI or its MCP server.
 ---
 
 # Story direction
 
-How to direct a post's beats. The numbers each choice sets (beat lengths, motion speeds, caption limits) live in [packages/domain/src/direction.ts](../../../packages/domain/src/direction.ts); why, and how strong the evidence is, is in [docs/research](../../../docs/research/README.md). Treat both as starting points: none of the evidence measured 60-second vertical videos.
+How to direct a post's beats. The numbers each choice sets (beat lengths, motion speeds, caption limits) live in [packages/domain/src/direction.ts](https://github.com/guillempuche/shorts-studio/blob/main/packages/domain/src/direction.ts); why, and how strong the evidence is, is in [docs/research](https://github.com/guillempuche/shorts-studio/blob/main/docs/research/README.md). Treat both as starting points: none of the evidence measured 60-second vertical videos.
 
 ## The steps
 
