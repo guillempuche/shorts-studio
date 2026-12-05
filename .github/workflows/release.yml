@@ -35,6 +35,8 @@ jobs:
           for target in darwin-arm64:macos-arm64 darwin-x64:macos-x64 linux-x64:linux-x64 linux-arm64:linux-arm64 windows-x64:windows-x64.exe; do
             node scripts/build-binary.ts "bun-${target%%:*}" "dist-bin/shorts-studio-${target#*:}"
           done
+          # The fonts inside each binary are under the OFL, which asks for their notice alongside.
+          cp NOTICE packages/providers/fonts/OFL-*.txt dist-bin/
           cd dist-bin && sha256sum shorts-studio-* > checksums.txt
       # The one binary this runner can run; CI checks the macOS and Windows ones on every push.
       - name: Smoke-test the Linux binary

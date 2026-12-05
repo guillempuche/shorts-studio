@@ -215,25 +215,13 @@
     "captions": {
       "type": "object",
       "properties": {
-        "font": {
-          "type": "string",
-          "description": "Font family for burned-in captions and the hook. Default \"Arial\". With render.text \"takumi\", it must be a family in captions.fontsDir, when that is set."
-        },
-        "fontsDir": {
-          "type": "string",
-          "description": "Folder of font files (.ttf, .otf, .woff2), absolute or relative to the data folder. With render.text \"takumi\", the text is drawn in these: captions.font first, the others for letters it lacks. Unset: Takumi's built-in Latin font."
-        },
-        "fontSize": {
-          "type": "number",
-          "description": "Caption size in pixels on the 1080×1920 frame."
-        },
         "highlight": {
           "type": "boolean",
           "description": "Colour each word as it's spoken. Off by default (docs/research/captions.md)."
         }
       },
       "additionalProperties": true,
-      "description": "How burned-in captions look."
+      "description": "How burned-in captions read. How they look is brand.json's `look`."
     }
   },
   "additionalProperties": true

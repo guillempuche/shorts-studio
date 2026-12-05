@@ -6,9 +6,10 @@ import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { draftInputHash, draftLook, planInputHash } from "../freshness.ts";
-import { Renderer } from "../ports.ts";
+import { Renderer, ShippedFonts } from "../ports.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
 import { NOW } from "./context.ts";
+import { sharedShippedFonts } from "./fonts.ts";
 import { type FakeRenderer, fakeRenderer } from "./renderer.ts";
 
 export type PostFields = Partial<Omit<Post, "slug" | "manifestVersion" | "revision">>;
@@ -161,6 +162,7 @@ export const seedUpToDate = async (
 			const inputHash = draftInputHash(planned, renderer.videoVersion);
 			return draftLook(ctx).pipe(
 				Effect.provideService(Renderer, renderer),
+				Effect.provideService(ShippedFonts, sharedShippedFonts),
 				Effect.map((look) => ({
 					...planned,
 					draft: { ...draft, inputHash, rendererVersion: renderer.videoVersion, look },

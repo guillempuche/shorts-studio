@@ -655,6 +655,8 @@ const warnSettings = (ctx: Context) =>
 const NOUNS: Record<string, string> = {
 	config: "Settings, folders, keys and tool checks",
 	models: "Image and transcription models, their prices, and the one each job uses",
+	font: "The brand's font files: list them, or add one (CLI only)",
+	layout: "The layouts captions, slides and covers are drawn in, and checking one holds its text",
 	post: "Create, list, review and publish posts",
 	script: "The story the user approves before anything is spent",
 	source: "Bring audio into a post, and download or transcribe saved collections",
@@ -666,7 +668,7 @@ const NOUNS: Record<string, string> = {
 	draft: "Render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
 	budget: "Spend against the daily and per-post caps",
-	schema: "JSON Schemas of post.json and every command",
+	schema: "JSON Schemas of post.json, the settings, layouts and every command",
 };
 
 /** Groups operations by noun: `post create`, `post list`, … */

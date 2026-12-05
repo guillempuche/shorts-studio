@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { DEFAULT_MOTION, FRAME } from "@shorts-studio/domain/direction";
 import { type DraftText, MediaTools } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
+import { draftTextWith, sharedShippedFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { ffmpegLayer, makeRenderer, peakOf } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
 import { makeTextLayers, type TakumiModule } from "./takumi.ts";
-import { textBand } from "./takumi-layout.ts";
+import { captionBand } from "./takumi-layout.ts";
 import { providerContext, providerOf } from "./test/context.ts";
 import { type FakeFfmpeg, fakeFfmpeg, fakeTakumi, missingTakumi } from "./test/takumi.ts";
 
@@ -119,11 +120,10 @@ describe("ffmpeg peakDb", () => {
 });
 
 describe("ffmpeg renderer", () => {
-	const captions = {
+	const captions = draftTextWith({
 		groups: [{ start: 0, end: 1, text: "Hello", words: [{ text: "Hello", start: 0, end: 0.5 }] }],
-		style: { font: "Arial", fontSize: 80, highlight: false },
 		hook: undefined,
-	};
+	});
 	const job = (text: DraftText | undefined) => ({
 		cwd: tempDir(),
 		beats: [{ start: 0, end: 1, image: "a.jpg", motion: DEFAULT_MOTION }],
@@ -140,25 +140,28 @@ describe("ffmpeg renderer", () => {
 		text: "ass" | "takumi",
 		takumi: () => Promise<TakumiModule> = missingTakumi,
 		piped: FakeFfmpeg = fakeFfmpeg(),
+		stderr = "",
 	) => {
 		const calls: Array<ReadonlyArray<string>> = [];
 		const ctx = providerContext({
 			config: { render: { text } },
 			run: async (_tool, args) => {
 				calls.push(args);
-				return { code: 0, stdout: "", stderr: "" };
+				return { code: 0, stdout: "", stderr };
 			},
 			startPiped: piped.start,
 		});
 		const renderer = Effect.runSync(
-			Effect.map(makeTextLayers(ctx, takumi), (layers) => makeRenderer(ctx, text, layers)),
+			Effect.map(makeTextLayers(takumi), (layers) =>
+				makeRenderer(ctx, text, layers, sharedShippedFonts),
+			),
 		);
 		return { renderer, calls, piped };
 	};
 
 	/** Bytes of `frames` pictures of the text band for `text`. */
 	const layerBytes = (text: DraftText, frames: number) => {
-		const band = textBand(text.style);
+		const band = captionBand(text.layout, text.style);
 		return frames * FRAME.width * band.height * 4;
 	};
 
@@ -170,9 +173,15 @@ describe("ffmpeg renderer", () => {
 		// WHEN it renders
 		await Effect.runPromise(renderer.render(draft));
 
-		// THEN captions.ass is written in the post folder and ffmpeg burns it in
-		expect(readFileSync(join(draft.cwd, "captions.ass"), "utf8")).toContain(",Caption,");
-		expect(calls[0]?.join(" ")).toContain("subtitles=filename=captions.ass");
+		// THEN captions.ass is written in the post folder, naming the font libass matches
+		expect(readFileSync(join(draft.cwd, "captions.ass"), "utf8")).toContain(
+			"Style: Caption,Inter,",
+		);
+		// AND ffmpeg burns it in with the caption family's files from the cache, never a system font
+		const filter = calls[0]?.join(" ") ?? "";
+		expect(filter).toMatch(
+			/subtitles=filename=captions\.ass:fontsdir=\S+\/fonts\/[0-9a-f]{16}\[vout\]/,
+		);
 	});
 
 	it("should draw nothing over the beats when there are no captions and no hook", async () => {
@@ -269,7 +278,10 @@ describe("ffmpeg renderer", () => {
 		expect(calls).toHaveLength(1);
 		// AND doctor fails on it
 		const checks = await Effect.runPromise(renderer.checks);
-		expect(checks).toMatchObject([{ name: "takumi", status: "fail", code: "missing-tool" }]);
+		expect(checks.find((row) => row.name === "takumi")).toMatchObject({
+			status: "fail",
+			code: "missing-tool",
+		});
 	});
 
 	it("should only warn in doctor about a missing Takumi while captions use ASS", async () => {
@@ -280,28 +292,30 @@ describe("ffmpeg renderer", () => {
 		const checks = await Effect.runPromise(renderer.checks);
 
 		// THEN it's a warning naming what can't be drawn
-		expect(checks).toMatchObject([{ name: "takumi", status: "warn" }]);
-		expect(checks[0]?.detail).toContain("slides, covers and previews");
+		const takumi = checks.find((row) => row.name === "takumi");
+		expect(takumi?.status).toBe("warn");
+		expect(takumi?.detail).toContain("slides, covers and previews");
 	});
 
-	it("should give a font problem its own fix in doctor, while captions use ASS", async () => {
-		// GIVEN Takumi, and captions.fontsDir pointing at a folder with no fonts
-		const dir = tempDir();
-		const ctx = providerContext({
-			config: { render: { text: "ass" }, captions: { fontsDir: dir } },
-		});
-		const renderer = Effect.runSync(
-			Effect.map(makeTextLayers(ctx, fakeTakumi().load), (layers) =>
-				makeRenderer(ctx, "ass", layers),
-			),
+	it("should pass doctor's ASS fonts row only when libass picked the brand's file", async () => {
+		// GIVEN libass logging that it drew Inter from its folder, then from a system font
+		const fromFolder = "fontselect: (Inter, 700, 0) -> Inter-Bold, 0, Inter-Bold";
+		const fromSystem =
+			"fontselect: (Inter, 700, 0) -> /System/Library/Fonts/Helvetica.ttc, -1, Helvetica";
+
+		// WHEN doctor checks each with render.text ass
+		const ok = await Effect.runPromise(
+			rendererWith("ass", missingTakumi, fakeFfmpeg(), fromFolder).renderer.checks,
+		);
+		const system = await Effect.runPromise(
+			rendererWith("ass", missingTakumi, fakeFfmpeg(), fromSystem).renderer.checks,
 		);
 
-		// WHEN doctor checks it
-		const [row] = await Effect.runPromise(renderer.checks);
-
-		// THEN it warns with the fonts folder's fix, not a machine's
-		expect(row).toMatchObject({ name: "takumi", status: "warn" });
-		expect(row?.fix).toContain("captions.fontsDir");
+		// THEN the first is ok, and the second fails naming the system font
+		expect(ok.find((row) => row.name === "ass fonts")?.status).toBe("ok");
+		const failing = system.find((row) => row.name === "ass fonts");
+		expect(failing).toMatchObject({ status: "fail", code: "missing-tool" });
+		expect(failing?.detail).toContain("Helvetica.ttc");
 	});
 
 	it("should report Takumi as working in doctor when it loads", async () => {
@@ -310,9 +324,8 @@ describe("ffmpeg renderer", () => {
 
 		// WHEN doctor checks it
 		// THEN the row is ok
-		expect(await Effect.runPromise(renderer.checks)).toMatchObject([
-			{ name: "takumi", status: "ok" },
-		]);
+		const checks = await Effect.runPromise(renderer.checks);
+		expect(checks.find((row) => row.name === "takumi")?.status).toBe("ok");
 	});
 
 	it("should draw the CapCut overlay as ProRes 4444 from the same frames", async () => {

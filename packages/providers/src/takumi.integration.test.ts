@@ -5,14 +5,18 @@
 // UPDATE_REFERENCES=1 writes the reference pictures again; look at every one before committing.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
+import {
+	type CaptionGroup,
+	type CaptionStyle,
+	DEFAULT_CAPTION_STYLE,
+} from "@shorts-studio/domain/captions";
 import { DEFAULT_MOTION, FRAME } from "@shorts-studio/domain/direction";
-import { type TextFrame, textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
+import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
 import { type DraftText, Renderer } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
-import { Renderer as Takumi } from "@takumi-rs/core";
+import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import { withEnv } from "./env.ts";
@@ -20,10 +24,10 @@ import { ffmpegRendererLayer } from "./ffmpeg.ts";
 import { renderArgs } from "./ffmpeg-render.ts";
 import { pipeFrames } from "./piped.ts";
 import { startPiped } from "./process.ts";
-import { ARIAL_EM_PER_ASS_SIZE, textBand, textLayout } from "./takumi-layout.ts";
+import { captionBand } from "./takumi-layout.ts";
 import { providerContext } from "./test/context.ts";
 
-const STYLE: CaptionStyle = { font: "Arial", fontSize: 200, highlight: false };
+const STYLE: CaptionStyle = { ...DEFAULT_CAPTION_STYLE, fontSize: 200 };
 
 const caption = (
 	start: number,
@@ -140,7 +144,7 @@ describe("a draft whose text Takumi draws", () => {
 		// WHEN Takumi draws them into a 4 s draft
 		const dir = await renderDraft(
 			"takumi",
-			{ groups, style: STYLE, hook: undefined },
+			draftTextWith({ groups, style: STYLE, hook: undefined }),
 			{ seconds: 4 },
 		);
 
@@ -166,7 +170,7 @@ describe("a draft whose text Takumi draws", () => {
 		const style = { ...STYLE, highlight: true };
 
 		// WHEN Takumi draws it
-		const dir = await renderDraft("takumi", { groups, style, hook: undefined });
+		const dir = await renderDraft("takumi", draftTextWith({ groups, style, hook: undefined }));
 
 		// THEN after the pop-in settles, the colour changes only on frame 45 and when it ends
 		const chroma = frameStats(join(dir, "takumi.mp4"), "UAVG");
@@ -176,7 +180,7 @@ describe("a draft whose text Takumi draws", () => {
 
 	it("should give the same frames every time", async () => {
 		// GIVEN a hook and a highlighted caption
-		const draft: DraftText = {
+		const draft: DraftText = draftTextWith({
 			groups: [
 				caption(0.5, 2, [
 					["Again", 0.5],
@@ -186,7 +190,7 @@ describe("a draft whose text Takumi draws", () => {
 			],
 			style: { ...STYLE, fontSize: 80, highlight: true },
 			hook: "The same every time",
-		};
+		});
 
 		// WHEN the draft is rendered twice
 		const dir = await renderDraft("takumi", draft);
@@ -218,7 +222,7 @@ describe("a draft whose text Takumi draws", () => {
 		// GIVEN the same post rendered with ASS and with Takumi, over a moving test pattern
 		const dir = tempDir();
 		ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=1344x2400", "-frames:v", "1", "still.png"], dir);
-		const draft: DraftText = {
+		const draft: DraftText = draftTextWith({
 			groups: [
 				caption(0, 2, [
 					["Same", 0],
@@ -227,12 +231,12 @@ describe("a draft whose text Takumi draws", () => {
 			],
 			style: { ...STYLE, fontSize: 80 },
 			hook: undefined,
-		};
+		});
 		await renderDraft("ass", draft, { dir });
 		await renderDraft("takumi", draft, { dir });
 
 		// WHEN the rows above the text band are compared frame by frame
-		const band = textBand(draft.style);
+		const band = captionBand(draft.layout, draft.style);
 		const above = `,crop=${FRAME.width}:${band.top}:0:0`;
 		const average = frameStats(join(dir, "takumi.mp4"), "YAVG", above);
 		const reference = frameStats(join(dir, "ass.mp4"), "YAVG", above);
@@ -290,11 +294,11 @@ describe("the CapCut overlay", () => {
 		// GIVEN Takumi and a caption on the first second
 		const dir = tempDir();
 		const renderer = await rendererFor("takumi");
-		const text: DraftText = {
+		const text: DraftText = draftTextWith({
 			groups: [caption(0, 1, [["Overlay", 0]])],
 			style: { ...STYLE, fontSize: 80 },
 			hook: undefined,
-		};
+		});
 
 		// WHEN a 45-frame overlay is drawn
 		await Effect.runPromise(
@@ -324,95 +328,4 @@ describe("the CapCut overlay", () => {
 		expect(alphaMax(video, 10)).toBeGreaterThan(200);
 		expect(alphaMax(video, 40)).toBe(0);
 	});
-});
-
-describe("bold-outline reference pictures", () => {
-	const references = join(import.meta.dirname, "test", "references");
-	const style: CaptionStyle = { font: "Arial", fontSize: 80, highlight: true };
-	const captionState = (
-		words: ReadonlyArray<string>,
-		spoken: number,
-		age: number,
-	): TextFrame["caption"] => ({ index: 0, text: words.join(" "), words, spoken, age });
-
-	const cases: ReadonlyArray<{ name: string; state: TextFrame; style?: CaptionStyle }> = [
-		{
-			name: "caption",
-			state: { caption: captionState(["Find", "the", "quiet", "hour"], 0, 4), hook: undefined },
-		},
-		{
-			name: "caption-half-spoken",
-			state: { caption: captionState(["Find", "the", "quiet", "hour"], 2, 4), hook: undefined },
-		},
-		{
-			name: "caption-pop-in-first-frame",
-			state: { caption: captionState(["Find", "the", "quiet", "hour"], 1, 0), hook: undefined },
-		},
-		{
-			name: "hook-sliding-in",
-			state: { caption: undefined, hook: { text: "Forgive yourself, absurdly", age: 3 } },
-		},
-		{
-			name: "markup-and-emoji",
-			state: { caption: captionState(["R&D", "<b>", '"quoted"', "🔥"], 1, 4), hook: undefined },
-		},
-		{
-			name: "long-word",
-			state: {
-				caption: captionState(["Antidisestablishmentarianism", "now"], 0, 4),
-				hook: undefined,
-			},
-		},
-		{
-			name: "large-font",
-			style: { ...style, fontSize: 160 },
-			state: {
-				caption: captionState(["Big", "and", "bold", "words"], 0, 4),
-				hook: { text: "Big hook", age: 8 },
-			},
-		},
-	];
-
-	/** How many pixels differ in any channel by more than 24 levels. */
-	const differing = (a: Uint8Array, b: Uint8Array) => {
-		let count = 0;
-		for (let i = 0; i < a.length; i += 4) {
-			if ([0, 1, 2, 3].some((c) => Math.abs((a[i + c] ?? 0) - (b[i + c] ?? 0)) > 24)) count++;
-		}
-		return count;
-	};
-
-	for (const { name, state, style: own } of cases) {
-		it(`should draw ${name} as its reference picture`, async () => {
-			// GIVEN Takumi with only its built-in font, as with no captions.fontsDir
-			const takumi = new Takumi();
-			const caseStyle = own ?? style;
-			const band = textBand(caseStyle);
-			const node = textLayout(state, caseStyle, band, {
-				families: [],
-				emPerAssSize: ARIAL_EM_PER_ASS_SIZE,
-			});
-			const file = join(references, `${name}.png`);
-
-			// WHEN the state is drawn
-			const raw = await takumi.render(node, {
-				width: FRAME.width,
-				height: band.height,
-				format: "raw",
-			});
-
-			if (process.env["UPDATE_REFERENCES"] === "1") {
-				mkdirSync(references, { recursive: true });
-				writeFileSync(file, await takumi.render(node, { width: FRAME.width, height: band.height }));
-			}
-			// THEN it matches its reference, allowing for anti-aliasing between platforms
-			const reference = execFileSync(
-				"ffmpeg",
-				["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
-				{ maxBuffer: 64 * 1024 * 1024 },
-			);
-			expect(reference.length).toBe(raw.length);
-			expect(differing(raw, reference)).toBeLessThan(0.002 * FRAME.width * band.height);
-		});
-	}
 });

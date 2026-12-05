@@ -15,12 +15,16 @@ import {
 	type RenderBeat,
 	type Travel,
 } from "@shorts-studio/domain/direction";
+import { filterPath } from "./ass-fonts.ts";
 
 /** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
 export const RENDERER_VERSION = 2;
 
-/** Bump when the ASS template in captions.ts or its timing changes; "ass-1" snaps to frames. */
-export const ASS_VERSION = "ass-1";
+/**
+ * Bump when the ASS template in captions.ts or its timing changes; "ass-1" snaps to frames,
+ * "ass-2" draws from the look's font files and colours, the hook scaled with the text.
+ */
+export const ASS_VERSION = "ass-2";
 
 /** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
 const UPSCALE = { width: 2496, height: 4448 } as const;
@@ -57,10 +61,13 @@ export const motionExpressions = (
 	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
 };
 
-/** What is drawn over the beats: nothing, an ASS file (libass), or a text layer read from stdin. */
+/**
+ * What is drawn over the beats: nothing, an ASS file (libass) with the folder of the font files it
+ * names, or a text layer read from stdin.
+ */
 export type TextInput =
 	| { readonly kind: "none" }
-	| { readonly kind: "ass"; readonly file: string }
+	| { readonly kind: "ass"; readonly file: string; readonly fontsDir: string }
 	| { readonly kind: "layer"; readonly band: { readonly top: number; readonly height: number } };
 
 /** A text layer arrives as raw RGBA pictures of its band on stdin, one per frame. */
@@ -83,7 +90,9 @@ const layerInput = (height: number): ReadonlyArray<string> => [
  * the layer ends early, the video ends with it (`endall`) rather than going on without text.
  */
 const textFilter = (text: TextInput, layerIndex: number): string => {
-	if (text.kind === "ass") return `[vcat]subtitles=filename=${text.file}[vout]`;
+	if (text.kind === "ass") {
+		return `[vcat]subtitles=filename=${text.file}:fontsdir=${filterPath(text.fontsDir)}[vout]`;
+	}
 	if (text.kind === "none") return "[vcat]null[vout]";
 	return (
 		`[${layerIndex}:v]format=yuva420p[text];` +

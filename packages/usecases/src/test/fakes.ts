@@ -16,15 +16,19 @@ import {
 	ClipTools,
 	Downloader,
 	type DownloadResult,
+	FontDownloader,
 	ImageMaker,
 	type ImageRequest,
+	LayoutDrawer,
 	MediaTools,
 	type Ports,
 	Renderer,
+	ShippedFonts,
 	Transcriber,
 } from "../ports.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
+import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { sharedHistory } from "./history.ts";
 import { fakeRenderer } from "./renderer.ts";
 
@@ -325,6 +329,9 @@ export const fakePorts = (
 		readonly renderer?: Renderer["Service"];
 		readonly downloader?: Downloader["Service"];
 		readonly history?: AttemptHistory["Service"];
+		readonly shippedFonts?: ShippedFonts["Service"];
+		readonly layoutDrawer?: LayoutDrawer["Service"];
+		readonly fontDownloader?: FontDownloader["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -336,6 +343,9 @@ export const fakePorts = (
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
 		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
 		Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
+		Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
+		Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
+		Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

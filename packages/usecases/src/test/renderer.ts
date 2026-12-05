@@ -30,10 +30,6 @@ export const fakeRenderer = (
 		readonly videoVersion?: number;
 		/** With `text: "takumi"`: Takumi loads and draws, instead of failing as missing. */
 		readonly takumiLoads?: boolean;
-		/** What the font files hash to, so a test can change them. */
-		readonly fontsHash?: string;
-		/** The font files can't be read, with this message. */
-		readonly fontsProblem?: string;
 		/** Each render waits for this before it finishes, so tests can overlap them. */
 		readonly until?: Promise<void>;
 	} = {},
@@ -47,10 +43,6 @@ export const fakeRenderer = (
 		videoVersion: options.videoVersion ?? 1,
 		text,
 		textVersion: Effect.succeed(text === "ass" ? "fake-ass-1" : "fake-takumi-1"),
-		fontsHash:
-			options.fontsProblem !== undefined
-				? Effect.fail(fail("missing-tool", options.fontsProblem, "Fix captions.fontsDir."))
-				: Effect.succeed(text === "ass" ? "" : (options.fontsHash ?? "fake-fonts-1")),
 		renders: [],
 		overlays: [],
 		renderOverlay: (job) =>

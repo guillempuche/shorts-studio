@@ -4,7 +4,7 @@
 #   checkout=/path/to/shorts-studio . scripts/dev-sandbox.sh || exit 2
 #
 # The sandbox keeps branch code away from the user's posts, keys and money: posts and data go to
-# a scratch folder, every paid provider to a port that refuses connections, every key is fake,
+# a scratch folder, every network service to a port that refuses connections, every key is fake,
 # and Keychain lookups ask for an account that doesn't exist. It's on in a linked worktree and
 # off in the main checkout; SHORTS_SANDBOX=1 or 0 says otherwise, though 0 in a worktree only
 # from the user's own terminal. bin/shorts-studio and the
@@ -28,9 +28,9 @@ shorts_sandbox_in_worktree() {
 	[ "$shorts_sandbox_own" != "$shorts_sandbox_shared" ]
 }
 
-# Prints each match of a grep pattern in the providers' source files, tests left out. A provider
-# declares itself on one line (`const FAL: PaidService = { id: "fal", …`), as Biome formats it;
-# scripts/dev-sandbox.test.ts fails if a declaration ever stops matching.
+# Prints each match of a grep pattern in the providers' source files, tests left out. A service
+# declares itself on one line (`const FAL: PaidService = { id: "fal", …`, or `NetworkService` for a
+# free one), as Biome formats it; scripts/dev-sandbox.test.ts fails if one ever stops matching.
 shorts_sandbox_declared() {
 	for shorts_sandbox_file in "$checkout"/packages/providers/src/*.ts; do
 		case "$shorts_sandbox_file" in *.test.ts) continue ;; esac
@@ -120,9 +120,9 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache"
 	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" || return 2
 
-	# Node's fetch refuses port 9 before sending anything, so no paid request leaves the machine,
-	# unless the verify skill started a local fake for that provider in this sandbox.
-	for shorts_sandbox_id in $(shorts_sandbox_declared 'PaidService = { id: "[a-z0-9-]*"' | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
+	# Node's fetch refuses port 9 before sending anything, so no request, paid or free, leaves the
+	# machine, unless the verify skill started a local fake for that service in this sandbox.
+	for shorts_sandbox_id in $(shorts_sandbox_declared '\(Paid\|Network\)Service = { id: "[a-z0-9-]*"' | grep -o '"[a-z0-9-]*"' | tr -d '"'); do
 		export "SHORTS_$(printf '%s' "$shorts_sandbox_id" | tr 'a-z-' 'A-Z_')_URL=$(shorts_sandbox_address "$shorts_sandbox_id" "$shorts_sandbox_dir")"
 	done
 	# A key that is set, even to a fake value, is never looked up in the Keychain.

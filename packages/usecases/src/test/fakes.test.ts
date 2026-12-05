@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { clipMakerContract } from "./clip-maker.contract.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeImageMaker, fakeTranscriber } from "./fakes.ts";
+import { fontDownloaderContract } from "./font-downloader.contract.ts";
+import { fakeFontDownloader, fontBytes } from "./fonts.ts";
 import { historyContract } from "./history.contract.ts";
 import { fakeHistory } from "./history.ts";
 import { imageMakerContract } from "./image-maker.contract.ts";
@@ -39,4 +41,18 @@ historyContract("the in-memory fake", {
 		history: fakeHistory(),
 		postDir: mkdtempSync(join(tmpdir(), "shorts-history-fake-")),
 	}),
+});
+
+fontDownloaderContract("the in-memory fake", {
+	family: "Inter",
+	make: async ({ answer }) =>
+		fakeFontDownloader(
+			{
+				Inter: [
+					{ weight: 400, italic: false, bytes: fontBytes("Inter-Regular.ttf") },
+					{ weight: 700, italic: false, bytes: fontBytes("Inter-Bold.ttf") },
+				],
+			},
+			{ dropped: answer === "dropped" },
+		),
 });

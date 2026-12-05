@@ -1,30 +1,44 @@
 // Takumi (HTML-like layouts to pictures, in Rust, no browser) draws a draft's captions and hook as
-// raw RGBA frames of the text band, for ffmpeg to blend over the beats.
+// raw RGBA frames of the text band, for ffmpeg to blend over the beats; and slides, covers and
+// layout checks as whole pictures (the `LayoutDrawer` port).
 //
 // The native module loads only when text is drawn or `doctor` checks it, so a machine without a
-// Takumi build still renders with ASS, and reading a draft's look never starts it.
+// Takumi build still renders with ASS, and reading a draft's look never starts it. Fonts come
+// from the job, already read by the use case: Takumi never looks a font up by name.
 
-import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { FRAME } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { emPerAssSize } from "@shorts-studio/domain/font-file";
+import { type Box, LINE_HEIGHT } from "@shorts-studio/domain/layouts";
+import type { FontRole } from "@shorts-studio/domain/look";
 import {
 	type TextFrame,
 	type TextRun,
 	textRuns,
 	textTimeline,
 } from "@shorts-studio/domain/text-timeline";
-import type { DraftText } from "@shorts-studio/usecases/ports";
+import {
+	type BoxFit,
+	type DraftText,
+	LayoutDrawer,
+	type PictureJob,
+	type TextFonts,
+} from "@shorts-studio/usecases/ports";
+import type { MeasuredNode } from "@takumi-rs/core";
 import { Context, Effect, Layer, Schedule, Stream } from "effect";
-import { ProviderEnv } from "./env.ts";
-import { emPerAssSize, type FontChain, fontChain } from "./fonts.ts";
-import type { ProviderContext } from "./node.ts";
 import {
 	ARIAL_EM_PER_ASS_SIZE,
-	LAYOUT_VERSION,
+	boxFontSize,
+	captionBand,
+	captionLayer,
+	LAYOUT_STYLES_VERSION,
 	type LayoutFonts,
+	type PictureDesign,
+	photoNode,
+	pictureBox,
+	pictureLayout,
+	stackWidth,
 	type TextBand,
-	textBand,
-	textLayout,
 } from "./takumi-layout.ts";
 
 /** The exact version in package.json (a test keeps them equal); part of every draft's look. */
@@ -49,28 +63,18 @@ const messageOf = (cause: unknown): string =>
 export class TextLayers extends Context.Service<
 	TextLayers,
 	{
-		/** `takumi-<version>+<layout>`, without loading the native module. */
+		/** `takumi-<version>+<box styles' version>`, without loading the native module. */
 		readonly version: string;
-		/** One hash of the font files the text can use; fails when `captions.fontsDir` has none. */
-		readonly fontsHash: Effect.Effect<string, ShortsError>;
 		/** The rows of the frame the text can reach. */
 		readonly band: (text: DraftText) => TextBand;
 		/** Exactly `frames` pictures of the band, each 1080 × band height × 4 bytes (straight RGBA). */
 		readonly frames: (text: DraftText, frames: number) => Stream.Stream<Uint8Array, ShortsError>;
 		/** Loads Takumi and draws one small picture: what `doctor` reports. */
 		readonly probe: Effect.Effect<string, ShortsError>;
+		/** Slides, covers and layout checks. */
+		readonly drawer: LayoutDrawer["Service"];
 	}
 >()("shorts-studio/TextLayers") {}
-
-/** A Takumi renderer with the chain's fonts registered, the caption family first. */
-interface FontedEngine extends LayoutFonts {
-	readonly engine: Engine;
-	readonly fontsHash: string;
-}
-
-/** Takumi reads an empty font stack as no fonts at all, so with none it gets no stack. */
-const familiesOption = (fonted: FontedEngine) =>
-	fonted.families.length === 0 ? {} : { fontFamilies: [...fonted.families] };
 
 /** The size of one straight-RGBA picture of the band. */
 const pictureBytes = (band: TextBand): number => FRAME.width * band.height * 4;
@@ -78,83 +82,109 @@ const pictureBytes = (band: TextBand): number => FRAME.width * band.height * 4;
 const isEmpty = (state: TextFrame): boolean =>
 	state.caption === undefined && state.hook === undefined;
 
-/** All the text a draft can show, for one check of which characters no font draws. */
-const allText = (text: DraftText): string =>
-	[text.hook ?? "", ...text.groups.map((group) => group.text)].join(" ");
+/** Takumi reads an empty font stack as no fonts at all, so with none it gets no stack. */
+const familiesOption = (families: ReadonlyArray<string>) =>
+	families.length === 0 ? {} : { fontFamilies: [...families] };
 
 /**
- * The service over `ctx`, loading Takumi with `load`. Tests pass a loader that fails, or one that
- * counts what's drawn.
+ * The face libass draws captions with, read for its size ratio so
+ * both renderers match.
  */
-export const makeTextLayers = Effect.fnUntraced(function* (
-	ctx: ProviderContext,
-	load: () => Promise<TakumiModule>,
-) {
+const captionEmPerAssSize = (fonts: TextFonts): number => {
+	const family = fonts.chains.captions[0]?.toLowerCase();
+	// Ranked as assFaceOf in usecases/src/fonts.ts ranks them: upright first, then nearest bold.
+	const face = fonts.files
+		.filter((font) => font.face.family.toLowerCase() === family)
+		.sort(
+			(a, b) =>
+				Number(a.face.italic) - Number(b.face.italic) ||
+				Math.abs(a.face.weight - 700) - Math.abs(b.face.weight - 700),
+		)[0];
+	return (face && emPerAssSize(face.bytes)) ?? ARIAL_EM_PER_ASS_SIZE;
+};
+
+/**
+ * Every text run in a measured tree, with its row in the tree's own space: a run's `y` is within
+ * its node, and a node's place (its transform's translation) is within its parent.
+ */
+const runsOf = (
+	node: MeasuredNode,
+	above = 0,
+): ReadonlyArray<{ readonly y: number; readonly height: number }> => {
+	const top = above + (node.transform[5] ?? 0);
+	return [
+		...node.runs.map((run) => ({ y: top + run.y, height: run.height })),
+		...node.children.flatMap((child) => runsOf(child, top)),
+	];
+};
+
+/** How a box's measured text fits its most lines. */
+const fitOf = (box: Box, design: PictureDesign, measured: MeasuredNode): BoxFit => {
+	const runs = runsOf(measured);
+	// Lines by where they start: words on one line share it, as an outlined box's two layers do.
+	const lines = new Set(runs.map((run) => Math.round(run.y))).size;
+	if (lines <= box.maxLines) return { role: box.role, lines, overflow: 0 };
+	const top = Math.min(...runs.map((run) => run.y));
+	const bottom = Math.max(...runs.map((run) => run.y + run.height));
+	const allowed = box.maxLines * LINE_HEIGHT * boxFontSize(box, design.look);
+	return { role: box.role, lines, overflow: Math.max(1, Math.ceil(bottom - top - allowed)) };
+};
+
+/**
+ * The service over a loader for Takumi. Tests pass a loader that fails, or one that counts what's
+ * drawn.
+ */
+export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<TakumiModule>) {
 	const module = yield* Effect.cached(
 		Effect.tryPromise({ try: load, catch: (cause) => missingTakumi(messageOf(cause)) }),
 	);
-	const captionFont = ctx.config.captions?.font ?? DEFAULT_CAPTION_STYLE.font;
-	const fonts = (family: string): Effect.Effect<FontChain, ShortsError> =>
-		fontChain(ctx.paths.data, ctx.config.captions?.fontsDir, family);
 
-	// One renderer per caption family and set of font files, made again when either changes (a
-	// long-running MCP server).
-	let current: (FontedEngine & { readonly family: string }) | undefined;
-	const fontedEngine = Effect.fnUntraced(function* (family: string) {
-		const chain = yield* fonts(family);
-		if (current?.fontsHash === chain.hash && current.family === family) return current;
+	// One renderer per set of font files, made again when it changes (a long-running MCP server).
+	let current: { readonly hash: string; readonly engine: Engine } | undefined;
+	const engineFor = Effect.fnUntraced(function* (fonts: TextFonts) {
+		if (current?.hash === fonts.hash) return current.engine;
 		const { Renderer } = yield* module;
 		const engine = new Renderer();
-		const registered = yield* Effect.forEach(chain.files, (font) =>
+		yield* Effect.forEach(fonts.files, (font) =>
 			Effect.tryPromise({
-				try: async () => {
-					const bytes = font.read();
-					return { bytes, families: await engine.registerFont(bytes), file: font.file };
-				},
+				// Registered under the family the look names it by, whatever the file calls it.
+				try: () => engine.registerFont({ data: font.bytes, name: font.face.family }),
 				catch: (cause) =>
 					fail(
 						"missing-tool",
 						`Takumi can't read the font ${font.file}: ${messageOf(cause)}`,
-						"Replace it with a .ttf, .otf or .woff2 file that opens, or remove it from captions.fontsDir.",
+						"Replace it with a .ttf or .otf file that opens (font add --replace), or remove it from fonts/.",
 					),
 			}),
 		);
-		const names = [...new Set(registered.flatMap(({ families }) => families.map((f) => f.name)))];
-		if (names.length > 0 && !names.includes(family)) {
-			return yield* fail(
-				"missing-tool",
-				`captions.font "${family}" isn't among the fonts in captions.fontsDir (${names.join(", ")}).`,
-				"Set captions.font to one of those families, or add its font files to captions.fontsDir.",
-			);
-		}
-		const captionFile = registered.find(({ families }) => families.some((f) => f.name === family));
-		current = {
-			family,
-			engine,
-			// No font files: Takumi's built-in font, named by no family.
-			families: names.length === 0 ? [] : [family, ...names.filter((name) => name !== family)],
-			emPerAssSize: (captionFile && emPerAssSize(captionFile.bytes)) ?? ARIAL_EM_PER_ASS_SIZE,
-			fontsHash: chain.hash,
-		};
-		return current;
+		current = { hash: fonts.hash, engine };
+		return engine;
 	});
 
-	const draw = (fonted: FontedEngine, state: TextFrame, text: DraftText, band: TextBand) =>
+	const drawFailed = (cause: unknown) =>
+		fail(
+			"failed",
+			`Takumi couldn't draw the text: ${messageOf(cause)}`,
+			'Run it again; if it keeps failing, set render.text to "ass" and report the text that broke it.',
+		);
+
+	const drawBand = (
+		engine: Engine,
+		layout: LayoutFonts,
+		state: TextFrame,
+		text: DraftText,
+		band: TextBand,
+	) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				fonted.engine.render(textLayout(state, text.style, band, fonted), {
+				engine.render(captionLayer(state, text, band, layout), {
 					width: FRAME.width,
 					height: band.height,
 					format: "raw",
-					...familiesOption(fonted),
+					...familiesOption(layout.families),
 					signal,
 				}),
-			catch: (cause) =>
-				fail(
-					"failed",
-					`Takumi couldn't draw the text: ${messageOf(cause)}`,
-					'Run it again; if it keeps failing, set render.text to "ass" and report the caption that broke it.',
-				),
+			catch: drawFailed,
 		}).pipe(
 			Effect.flatMap((pixels) =>
 				// Raw video has no framing: one picture of the wrong size would shift every later one.
@@ -170,48 +200,21 @@ export const makeTextLayers = Effect.fnUntraced(function* (
 			),
 		);
 
-	/** Says once which characters no font draws, so a box in the draft isn't a surprise. */
-	const reportMissing = (fonted: FontedEngine, text: DraftText) =>
-		Effect.tryPromise({
-			try: async () => {
-				const missing: Array<string> = [];
-				await fonted.engine.measure(
-					{ type: "text", text: allText(text) },
-					{
-						...familiesOption(fonted),
-						loadFallbackFonts: (characters) => {
-							missing.push(...characters);
-							return undefined;
-						},
-					},
-				);
-				return missing;
-			},
-			// Only a warning: a check that fails leaves the drawing itself to say what's wrong.
-			catch: () => "unchecked",
-		}).pipe(
-			Effect.orElseSucceed((): ReadonlyArray<string> => []),
-			Effect.tap((missing) =>
-				missing.length === 0
-					? Effect.void
-					: Effect.sync(() =>
-							ctx.log(
-								`No caption font draws ${missing.join(" ")}: they show as boxes. Add a font with them to captions.fontsDir.`,
-							),
-						),
-			),
-		);
-
 	const frames = (text: DraftText, count: number): Stream.Stream<Uint8Array, ShortsError> =>
 		Stream.unwrap(
 			Effect.gen(function* () {
-				const fonted = yield* fontedEngine(text.style.font);
-				yield* reportMissing(fonted, text);
-				const band = textBand(text.style);
+				const engine = yield* engineFor(text.fonts);
+				const layout: LayoutFonts = {
+					families: text.fonts.chains.captions,
+					emPerAssSize: captionEmPerAssSize(text.fonts),
+				};
+				const band = captionBand(text.layout, text.style);
 				const transparent = new Uint8Array(pictureBytes(band));
 				const runs = textRuns(textTimeline(text.groups, text.style, text.hook), count);
 				const picture = (run: TextRun) =>
-					isEmpty(run.state) ? Effect.succeed(transparent) : draw(fonted, run.state, text, band);
+					isEmpty(run.state)
+						? Effect.succeed(transparent)
+						: drawBand(engine, layout, run.state, text, band);
 				return Stream.fromArray(runs).pipe(
 					// One picture per run, repeated for its frames, then let go.
 					Stream.mapEffect((run) =>
@@ -224,11 +227,103 @@ export const makeTextLayers = Effect.fnUntraced(function* (
 			}),
 		);
 
+	const designOf = (job: PictureJob): PictureDesign => ({
+		layout: job.layout,
+		look: job.look,
+		text: job.text,
+		size: job.size,
+		photo: job.photo,
+		families: (box) => job.fonts.chains[box.font as FontRole],
+	});
+
+	const measureBox = (engine: Engine, box: Box, width: number, design: PictureDesign) =>
+		Effect.tryPromise({
+			try: () =>
+				engine.measure(
+					{
+						type: "container",
+						style: { display: "flex", width },
+						// An outline never moves a letter, and its own layer would count every line twice.
+						children: [
+							pictureBox(box.style === "outline" ? { ...box, style: "plain" } : box, design),
+						],
+					},
+					{ width, height: design.size.height, ...familiesOption(design.families(box)) },
+				),
+			catch: drawFailed,
+		}).pipe(Effect.map((measured) => fitOf(box, design, measured)));
+
+	const drawer: LayoutDrawer["Service"] = {
+		measure: (job) =>
+			Effect.gen(function* () {
+				const engine = yield* engineFor(job.fonts);
+				const design = designOf(job);
+				return yield* Effect.forEach(
+					job.layout.stacks.flatMap((stack) =>
+						stack.boxes.map((box) => ({ box, width: stackWidth(stack, job.size.width) })),
+					),
+					({ box, width }) => measureBox(engine, box, width, design),
+				);
+			}),
+		draw: (job) =>
+			Effect.gen(function* () {
+				const engine = yield* engineFor(job.fonts);
+				const png = yield* Effect.tryPromise({
+					try: () =>
+						engine.render(pictureLayout(designOf(job)), {
+							width: job.size.width,
+							height: job.size.height,
+							format: "png",
+						}),
+					catch: drawFailed,
+				});
+				return new Uint8Array(png);
+			}),
+		drawPhoto: (photo, size) =>
+			Effect.gen(function* () {
+				const { Renderer } = yield* module;
+				const png = yield* Effect.tryPromise({
+					try: () =>
+						new Renderer().render(
+							{
+								type: "container",
+								style: { position: "relative", width: size.width, height: size.height },
+								children: [photoNode(photo)],
+							},
+							{ width: size.width, height: size.height, format: "png" },
+						),
+					catch: drawFailed,
+				});
+				return new Uint8Array(png);
+			}),
+		missingLetters: (text, fonts, role) =>
+			Effect.gen(function* () {
+				const engine = yield* engineFor(fonts);
+				return yield* Effect.tryPromise({
+					try: async () => {
+						const missing: Array<string> = [];
+						await engine.measure(
+							{ type: "text", text },
+							{
+								...familiesOption(fonts.chains[role]),
+								loadFallbackFonts: (characters) => {
+									missing.push(...characters);
+									return undefined;
+								},
+							},
+						);
+						return [...new Set(missing)];
+					},
+					catch: drawFailed,
+				});
+			}),
+	};
+
 	const probe = Effect.gen(function* () {
-		const fonted = yield* fontedEngine(captionFont);
+		const { Renderer } = yield* module;
 		yield* Effect.tryPromise({
 			try: () =>
-				fonted.engine.render(
+				new Renderer().render(
 					{ type: "text", text: "Aa" },
 					{ width: 32, height: 32, format: "raw" },
 				),
@@ -238,18 +333,21 @@ export const makeTextLayers = Effect.fnUntraced(function* (
 	});
 
 	return TextLayers.of({
-		version: `takumi-${TAKUMI_VERSION}+${LAYOUT_VERSION}`,
-		fontsHash: Effect.map(fonts(captionFont), (chain) => chain.hash),
-		band: (text) => textBand(text.style),
+		version: `takumi-${TAKUMI_VERSION}+${LAYOUT_STYLES_VERSION}`,
+		band: (text) => captionBand(text.layout, text.style),
 		frames,
 		probe,
+		drawer,
 	});
 });
 
 export const takumiLayer = Layer.effect(
 	TextLayers,
-	Effect.gen(function* () {
-		const ctx = yield* ProviderEnv;
-		return yield* makeTextLayers(ctx, () => import("@takumi-rs/core"));
-	}),
+	makeTextLayers(() => import("@takumi-rs/core")),
 );
+
+/** The `LayoutDrawer` port, from the same Takumi. */
+export const layoutDrawerLayer = Layer.effect(
+	LayoutDrawer,
+	TextLayers.useSync((layers) => layers.drawer),
+).pipe(Layer.provide(takumiLayer));

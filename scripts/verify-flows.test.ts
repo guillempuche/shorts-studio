@@ -107,8 +107,8 @@ describe("flowsFor", () => {
 		const build = ids(["scripts/build-binary.ts"]);
 
 		// WHEN the flows are picked
-		// THEN Takumi is tried in the frames and inside the compiled binary
-		expect(takumi).toEqual(["provider", "render", "binary"]);
+		// THEN Takumi is tried in the frames, with the brand's look, and inside the compiled binary
+		expect(takumi).toEqual(["provider", "render", "binary", "look"]);
 		expect(build).toEqual(["binary"]);
 	});
 

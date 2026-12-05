@@ -152,15 +152,15 @@ describe("makeContext", () => {
 		mkdirSync(data, { recursive: true });
 		writeFileSync(join(data, "config.json"), '{ "caps": { "dailyUsd": 1 } }');
 
-		// WHEN the per-post cap is set to a word in the environment, and the caption size properly
+		// WHEN the per-post cap is set to a word in the environment, and the render slots properly
 		const ctx = makeContext({
 			SHORTS_DATA_DIR: data,
 			SHORTS_CAPS_POST_USD: "lots",
-			SHORTS_CAPTIONS_FONT_SIZE: "64",
+			SHORTS_RENDER_SLOTS: "2",
 		});
 
 		// THEN the file's cap and the valid variable apply, and only the bad variable is dropped
-		expect(ctx.config).toEqual({ caps: { dailyUsd: 1 }, captions: { fontSize: 64 } });
+		expect(ctx.config).toEqual({ caps: { dailyUsd: 1 }, render: { slots: 2 } });
 		// AND the problem names that variable, for doctor to report, with the caps at risk
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]).toMatchObject({ source: "SHORTS_CAPS_POST_USD", risk: "caps" });
@@ -170,18 +170,18 @@ describe("makeContext", () => {
 
 	it("should report a variable that isn't valid and isn't a cap as putting one setting at risk", () => {
 		// GIVEN no settings file
-		// WHEN the caption size is set to a word in the environment
+		// WHEN the render slots are set to a word in the environment
 		const ctx = makeContext({
 			SHORTS_DATA_DIR: join(tempDir(), "data"),
-			SHORTS_CAPTIONS_FONT_SIZE: "big",
+			SHORTS_RENDER_SLOTS: "big",
 		});
 
 		// THEN only that setting is at risk
 		expect(ctx.settingsIssues).toEqual([
 			expect.objectContaining({
-				source: "SHORTS_CAPTIONS_FONT_SIZE",
+				source: "SHORTS_RENDER_SLOTS",
 				risk: "setting",
-				setting: "captions.fontSize",
+				setting: "render.slots",
 			}),
 		]);
 	});
@@ -191,7 +191,7 @@ describe("makeContext", () => {
 		[
 			"a word where a group of settings goes",
 			'{ "captions": "big" }',
-			{ SHORTS_CAPTIONS_FONT_SIZE: "64" },
+			{ SHORTS_RENDER_SLOTS: "2" },
 		],
 	])("should report a config.json with %s, even when variables are set", (_, file, vars) => {
 		// GIVEN a config.json whose shape is wrong
@@ -203,9 +203,7 @@ describe("makeContext", () => {
 		const ctx = makeContext({ SHORTS_DATA_DIR: data, ...vars });
 
 		// THEN the file is reported rather than passed over, and only the variables apply
-		expect(ctx.config).toEqual(
-			Object.keys(vars).length === 0 ? {} : { captions: { fontSize: 64 } },
-		);
+		expect(ctx.config).toEqual(Object.keys(vars).length === 0 ? {} : { render: { slots: 2 } });
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.source).toBe(join(data, "config.json"));
 	});
@@ -216,7 +214,7 @@ describe("makeContext", () => {
 		mkdirSync(data, { recursive: true });
 		writeFileSync(
 			join(data, "config.json"),
-			'{ "caps": { "dailyUsd": "1" }, "captions": { "highlight": "true", "font": "Inter" } }',
+			'{ "caps": { "dailyUsd": "1" }, "captions": { "highlight": "true" } }',
 		);
 
 		// WHEN the settings are loaded
@@ -225,7 +223,7 @@ describe("makeContext", () => {
 		// THEN they're read as the values they name, so the lowered cap holds
 		expect(ctx.config).toEqual({
 			caps: { dailyUsd: 1 },
-			captions: { highlight: true, font: "Inter" },
+			captions: { highlight: true },
 		});
 		expect(ctx.settingsIssues).toEqual([]);
 	});
@@ -261,36 +259,50 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues[0]?.source).toBe(join(data, "config.json"));
 	});
 
-	it("should keep the rest of config.json when a variable sets a setting whose name starts like another's", () => {
-		// GIVEN a config.json with a lowered cap and a caption font
+	it("should keep the rest of brand.json's look when a variable sets one of its settings", () => {
+		// GIVEN a brand.json whose look names a caption font
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+		writeFileSync(join(data, "brand.json"), '{ "look": { "fonts": { "captions": "Lora" } } }');
+
+		// WHEN the text size is set in the environment
+		const ctx = makeContext({ SHORTS_DATA_DIR: data, SHORTS_BRAND_LOOK_TEXT_SIZE: "64" });
+
+		// THEN the size comes from the environment and the font from the file
+		expect(ctx.brand).toEqual({ look: { fonts: { captions: "Lora" }, textSize: 64 } });
+		expect(ctx.settingsIssues).toEqual([]);
+	});
+
+	it("should say where a caption setting moved when config.json still has it", () => {
+		// GIVEN a config.json with the old caption font and size
 		const data = join(tempDir(), "data");
 		mkdirSync(data, { recursive: true });
 		writeFileSync(
 			join(data, "config.json"),
-			'{ "caps": { "dailyUsd": 1 }, "captions": { "font": "Inter" } }',
+			'{ "captions": { "font": "Lora", "fontSize": 90, "highlight": true } }',
 		);
 
-		// WHEN the caption size is set in the environment (FONT_SIZE begins with FONT)
-		const ctx = makeContext({ SHORTS_DATA_DIR: data, SHORTS_CAPTIONS_FONT_SIZE: "64" });
+		// WHEN the settings are loaded
+		const ctx = makeContext({ SHORTS_DATA_DIR: data });
 
-		// THEN the size comes from the environment and everything else from the file
-		expect(ctx.config).toEqual({
-			caps: { dailyUsd: 1 },
-			captions: { font: "Inter", fontSize: 64 },
-		});
-		expect(ctx.settingsIssues).toEqual([]);
+		// THEN highlight still applies, and each old key names its place in brand.json's look
+		expect(ctx.config).toEqual({ captions: { highlight: true } });
+		expect(ctx.settingsIssues.map((issue) => issue.text)).toEqual([
+			"captions.font moved to brand.json's look.fonts.captions.",
+			"captions.fontSize moved to brand.json's look.textSize.",
+		]);
 	});
 
-	it("should set a caption size from the environment when no font is set anywhere", () => {
+	it("should set the render slots from the environment when no settings file has them", () => {
 		// GIVEN no settings file
-		// WHEN only the caption size is set in the environment
+		// WHEN only the render slots are set in the environment
 		const ctx = makeContext({
 			SHORTS_DATA_DIR: join(tempDir(), "data"),
-			SHORTS_CAPTIONS_FONT_SIZE: "64",
+			SHORTS_RENDER_SLOTS: "2",
 		});
 
 		// THEN that one setting is used, with nothing to report
-		expect(ctx.config).toEqual({ captions: { fontSize: 64 } });
+		expect(ctx.config).toEqual({ render: { slots: 2 } });
 		expect(ctx.settingsIssues).toEqual([]);
 	});
 

@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import type { Beat } from "@shorts-studio/domain/post";
 import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -9,6 +10,7 @@ import { postDir, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
+import { addBrandFont } from "../test/fonts.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { draftRender } from "./draft.ts";
@@ -157,7 +159,7 @@ describe("draft render", () => {
 
 		// THEN the renderer gets the caption groups, the style and the hook to draw
 		const job = renderer.renders[0];
-		expect(job?.text?.style).toEqual({ font: "Arial", fontSize: 80, highlight: false });
+		expect(job?.text?.style).toEqual(DEFAULT_CAPTION_STYLE);
 		expect(job?.text?.groups).toBeDefined();
 		// AND captions.srt is written for CapCut
 		expect(readFileSync(join(postDir(ctx, SLUG), "captions.srt"), "utf8")).toBeDefined();
@@ -252,8 +254,9 @@ describe("draft render", () => {
 			fakePorts({ renderer: fakeRenderer({ text: "takumi", takumiLoads: true }) }),
 		);
 
-		// WHEN a font file changes and it's rendered again
-		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true, fontsHash: "replaced" });
+		// WHEN the brand adds its own Inter, which replaces the shipped one, and it's rendered again
+		addBrandFont(ctx, "Inter-Bold.ttf");
+		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true });
 		const result = await run(render(ctx), fakePorts({ renderer }));
 
 		// THEN it renders with the new font, for the user to review
@@ -358,5 +361,82 @@ describe("draft render", () => {
 			expect(error.fix).toContain("beat plan");
 			expect(renderer.renders).toHaveLength(0);
 		});
+	});
+});
+
+describe("draft render with the brand's look", () => {
+	it("should fail missing-tool before drawing when the look names a caption family with no file", async () => {
+		// GIVEN a post ready to render, and brand.json naming Lora for captions
+		const ctx = { ...testContext(), brand: { look: { fonts: { captions: "Lora" } } } };
+		const { renderer, ports } = await ready(ctx);
+
+		// WHEN the draft is rendered
+		const error = await runFailure(render(ctx), ports);
+
+		// THEN nothing is drawn in another font
+		expect(error.code).toBe("missing-tool");
+		expect(error.fix).toContain("font add");
+		expect(renderer.renders).toHaveLength(0);
+	});
+
+	it("should hand the renderer the look, the caption layout and the fonts' bytes", async () => {
+		// GIVEN a post ready to render with the default look
+		const ctx = testContext();
+		const { renderer, ports } = await ready(ctx);
+
+		// WHEN the draft is rendered
+		await run(render(ctx), ports);
+
+		// THEN the job carries bold-outline and Inter, bytes and all
+		const text = renderer.renders[0]?.text;
+		expect(text?.layout.name).toBe("bold-outline");
+		expect(text?.fonts.chains.captions[0]).toBe("Inter");
+		expect(text?.fonts.files.every((font) => font.bytes.length > 0)).toBe(true);
+	});
+
+	it("should say which letters no font file has", async () => {
+		// GIVEN a hook in Japanese, which no shipped test font has
+		const ctx = testContext();
+		const { draft: _, ...noDraft } = withDraft();
+		await seedUpToDate(ctx, SLUG, {
+			...noDraft,
+			...(noDraft.script === undefined ? {} : { script: { ...noDraft.script, hook: "朝の散歩" } }),
+		});
+
+		// WHEN the draft is rendered
+		const result = await run(render(ctx), fakePorts({ renderer: fakeRenderer() }));
+
+		// THEN the result names them
+		expect(result.missingLetters).toEqual(["朝", "の", "散", "歩"]);
+	});
+});
+
+describe("draft render's missing letters, by renderer", () => {
+	it("should name an emoji only libass can't draw: it gets the caption family's files alone", async () => {
+		// GIVEN a hook with an emoji, which only the shipped emoji font has
+		const seed = async (ctx: Context) => {
+			const { draft: _, ...noDraft } = withDraft();
+			await seedUpToDate(ctx, SLUG, {
+				...noDraft,
+				...(noDraft.script === undefined
+					? {}
+					: { script: { ...noDraft.script, hook: "Up early 🔥" } }),
+			});
+		};
+		const assCtx = testContext();
+		const takumiCtx = testContext({ config: { render: { text: "takumi" } } });
+		await seed(assCtx);
+		await seed(takumiCtx);
+
+		// WHEN each renderer renders the draft
+		const ass = await run(render(assCtx), fakePorts({ renderer: fakeRenderer() }));
+		const takumi = await run(
+			render(takumiCtx),
+			fakePorts({ renderer: fakeRenderer({ text: "takumi", takumiLoads: true }) }),
+		);
+
+		// THEN only the ASS draft names the emoji
+		expect(ass.missingLetters).toEqual(["🔥"]);
+		expect(takumi.missingLetters).toBeUndefined();
 	});
 });

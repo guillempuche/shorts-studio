@@ -11,6 +11,7 @@ import {
 	Brand,
 	type CapsFrom,
 	type Context,
+	MOVED_SETTINGS,
 	type Paths,
 	Config as Settings,
 	type SettingsIssue,
@@ -184,6 +185,10 @@ const unknownKeys = <S extends Schema.Codec<unknown, unknown>>(
 	if (Result.isSuccess(strict)) return [];
 	return unexpectedKeys(strict.failure.issue).map(({ path, siblings }) => {
 		const name = path.join(".");
+		const movedTo = MOVED_SETTINGS[name];
+		if (movedTo !== undefined) {
+			return { source: file, risk: riskOf(name), text: `${name} moved to ${movedTo}.` };
+		}
 		const group = path.slice(0, -1);
 		const near = closest(path.at(-1) ?? "", siblings);
 		const meant = near === undefined ? undefined : [...group, near].join(".");

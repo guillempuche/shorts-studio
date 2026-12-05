@@ -40,14 +40,16 @@ describe("renderArgs", () => {
 		const args = renderArgs(
 			twoBeats,
 			"audio/audio.m4a",
-			{ kind: "ass", file: "captions.ass" },
+			{ kind: "ass", file: "captions.ass", fontsDir: "/cache/fonts/0123" },
 			"out.mp4",
 		);
 
 		// THEN the beats are joined and the captions filter runs last
 		const filter = filterOf(args);
 		expect(filter).toContain("concat=n=2:v=1:a=0[vcat]");
-		expect(filter.endsWith("[vcat]subtitles=filename=captions.ass[vout]")).toBe(true);
+		expect(
+			filter.endsWith("[vcat]subtitles=filename=captions.ass:fontsdir=/cache/fonts/0123[vout]"),
+		).toBe(true);
 		// AND the audio, the input after the images, is mapped into the output
 		expect(args).toContain("2:a");
 		expect(args.at(-1)).toBe("out.mp4");
@@ -85,14 +87,15 @@ describe("renderArgs", () => {
 		const draft = renderArgs(
 			beats,
 			"audio/audio.m4a",
-			{ kind: "ass", file: "captions.ass" },
+			{ kind: "ass", file: "captions.ass", fontsDir: "fonts" },
 			"draft.mp4",
 		);
 		const silent = renderArgs(beats, undefined, { kind: "none" }, "clip.mp4");
 
-		// THEN they're the very arguments of the version before, so approved drafts still export
+		// THEN they're the very arguments of the version before but for the captions' font folder, so
+		// approved drafts still export (their clips draw no text)
 		expect(draft.join(" ")).toBe(
-			"-hide_banner -loglevel error -y -loop 1 -framerate 30 -t 1.500 -i images/beat-00.jpg -loop 1 -framerate 30 -t 2.600 -i images/beat-01.png -i audio/audio.m4a -filter_complex [0:v]scale=2496:4448,zoompan=z='1+0.120000*min(on/14,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=42,setpts=PTS-STARTPTS,setsar=1[v0];[1:v]scale=2496:4448,zoompan=z='1.080000':x='(iw-iw/zoom)*(0.85+-0.700000*(on/74))':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=75,setpts=PTS-STARTPTS,setsar=1[v1];[v0][v1]concat=n=2:v=1:a=0[vcat];[vcat]subtitles=filename=captions.ass[vout] -map [vout] -map 2:a -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -b:a 192k -shortest -movflags +faststart draft.mp4",
+			"-hide_banner -loglevel error -y -loop 1 -framerate 30 -t 1.500 -i images/beat-00.jpg -loop 1 -framerate 30 -t 2.600 -i images/beat-01.png -i audio/audio.m4a -filter_complex [0:v]scale=2496:4448,zoompan=z='1+0.120000*min(on/14,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=42,setpts=PTS-STARTPTS,setsar=1[v0];[1:v]scale=2496:4448,zoompan=z='1.080000':x='(iw-iw/zoom)*(0.85+-0.700000*(on/74))':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=75,setpts=PTS-STARTPTS,setsar=1[v1];[v0][v1]concat=n=2:v=1:a=0[vcat];[vcat]subtitles=filename=captions.ass:fontsdir=fonts[vout] -map [vout] -map 2:a -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -b:a 192k -shortest -movflags +faststart draft.mp4",
 		);
 		expect(silent.join(" ")).toBe(
 			"-hide_banner -loglevel error -y -loop 1 -framerate 30 -t 1.500 -i images/beat-00.jpg -loop 1 -framerate 30 -t 2.600 -i images/beat-01.png -filter_complex [0:v]scale=2496:4448,zoompan=z='1+0.120000*min(on/14,1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=42,setpts=PTS-STARTPTS,setsar=1[v0];[1:v]scale=2496:4448,zoompan=z='1.080000':x='(iw-iw/zoom)*(0.85+-0.700000*(on/74))':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,trim=end_frame=75,setpts=PTS-STARTPTS,setsar=1[v1];[v0][v1]concat=n=2:v=1:a=0[vcat];[vcat]null[vout] -map [vout] -an -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -r 30 -movflags +faststart clip.mp4",

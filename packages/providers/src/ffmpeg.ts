@@ -15,9 +15,11 @@ import {
 	MediaTools,
 	type OverlayJob,
 	Renderer,
+	ShippedFonts,
 	type TextRenderer,
 } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
+import { assFontsCheck, assFontsFolder } from "./ass-fonts.ts";
 import { ProviderEnv } from "./env.ts";
 import {
 	ASS_VERSION,
@@ -29,6 +31,7 @@ import {
 import type { ProviderContext } from "./node.ts";
 import { pipeFrames } from "./piped.ts";
 import { firstLine, tryRun } from "./process.ts";
+import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
 
 /**
@@ -257,6 +260,7 @@ export const makeRenderer = (
 	ctx: ProviderContext,
 	text: TextRenderer,
 	layers: TextLayers["Service"],
+	shipped: ShippedFonts["Service"],
 ): Renderer["Service"] => {
 	const fix = "Check ffmpeg with doctor (it needs libass), then run it again.";
 	const run = (job: DraftJob, input: TextInput) =>
@@ -281,10 +285,15 @@ export const makeRenderer = (
 			),
 		);
 
-	const drawWithAss = (job: DraftJob, { groups, style, hook }: DraftText) =>
-		writeFileAtomic(join(job.cwd, CAPTIONS_ASS), toAss(groups, style, hook)).pipe(
-			Effect.andThen(run(job, { kind: "ass", file: CAPTIONS_ASS })),
+	const drawWithAss = Effect.fnUntraced(function* (job: DraftJob, draftText: DraftText) {
+		const fontsDir = yield* assFontsFolder(ctx.paths.cache, draftText.fonts);
+		const { groups, style, hook, fonts } = draftText;
+		yield* writeFileAtomic(
+			join(job.cwd, CAPTIONS_ASS),
+			toAss(groups, style, hook, fonts.assFamily),
 		);
+		yield* run(job, { kind: "ass", file: CAPTIONS_ASS, fontsDir });
+	});
 
 	const drawWithTakumi = (job: DraftJob, draftText: DraftText) =>
 		runWithLayer(
@@ -297,12 +306,10 @@ export const makeRenderer = (
 	return {
 		provider: "ffmpeg",
 		keys: [],
-		checks: Effect.map(takumiCheck(layers, text), (row) => [row]),
+		checks: Effect.all([takumiCheck(layers, text), assFontsCheck(ctx, text, shipped)]),
 		videoVersion: RENDERER_VERSION,
 		text,
 		textVersion: Effect.succeed(text === "ass" ? ASS_VERSION : layers.version),
-		// ASS draws fonts by name; brand-look gives it font files too.
-		fontsHash: text === "ass" ? Effect.succeed("") : layers.fontsHash,
 		render: Effect.fn("ffmpeg.render")(function* (job: DraftJob) {
 			if (!hasText(job.text)) return yield* run(job, { kind: "none" });
 			return yield* text === "ass" ? drawWithAss(job, job.text) : drawWithTakumi(job, job.text);
@@ -330,6 +337,7 @@ export const ffmpegRendererLayer = Layer.effect(
 	Effect.gen(function* () {
 		const ctx = yield* ProviderEnv;
 		const layers = yield* TextLayers;
-		return makeRenderer(ctx, ctx.config.render?.text ?? "ass", layers);
+		const shipped = yield* ShippedFonts;
+		return makeRenderer(ctx, ctx.config.render?.text ?? "ass", layers, shipped);
 	}),
-).pipe(Layer.provide(takumiLayer));
+).pipe(Layer.provide([takumiLayer, shippedFontsLayer]));

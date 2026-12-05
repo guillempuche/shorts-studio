@@ -10,11 +10,13 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { groupCaptions, toSrt } from "@shorts-studio/domain/captions";
 import { fail } from "@shorts-studio/domain/errors";
+import { resolveLook } from "@shorts-studio/domain/look";
 import type { Post, Word } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
+import { loadTextFonts } from "../fonts.ts";
 import {
 	captionStyle,
 	draftInputHash,
@@ -22,10 +24,12 @@ import {
 	type Freshness,
 	freshnessOf,
 	keepsReviewedDraft,
+	lookOf,
 	ownInputsMatch,
 } from "../freshness.ts";
+import { captionLayoutOf } from "../layouts.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { type DraftText, MediaTools, Renderer } from "../ports.ts";
+import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
@@ -103,21 +107,67 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 	});
 
 /**
- * The text a draft shows: the transcript's words grouped into captions, how they look, and the
- * hook. Music has no words to show. The CapCut overlay draws the same text.
+ * The text a draft shows: the transcript's words grouped into captions, the brand's look, its
+ * caption layout and font files, and the hook. Music has no words to show. The CapCut overlay
+ * draws the same text. Fails before anything is drawn when a font or the layout can't be used.
  */
 export const draftText = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const renderer = yield* Renderer;
 	const words: ReadonlyArray<Word> =
 		post.audio?.kind === "speech" && existsSync(join(postDir(ctx, post.slug), TRANSCRIPT_FILE))
 			? (yield* readTranscript(ctx, post.slug)).words
 			: [];
+	const look = resolveLook(ctx.brand.look);
 	const text: DraftText = {
 		groups: groupCaptions(words),
-		style: captionStyle(ctx),
+		style: captionStyle(ctx, look),
 		hook: post.script?.hook,
+		look,
+		layout: yield* captionLayoutOf(ctx, look, renderer.text),
+		fonts: yield* loadTextFonts(ctx, look),
 	};
 	return text;
 });
+
+/** The look of a draft drawn from `text`: the fonts' bytes as read for this render. */
+export const lookOfText = Effect.fnUntraced(function* (text: DraftText) {
+	const renderer = yield* Renderer;
+	return lookOf({
+		text: renderer.text,
+		textVersion: yield* renderer.textVersion,
+		style: text.style,
+		layout: text.layout,
+		fonts: text.fonts.hash,
+	});
+});
+
+/**
+ * The letters of the captions and hook that no font file has: Takumi draws them as boxes, libass
+ * takes them from a system font. Unchecked (none) when Takumi doesn't load here.
+ */
+const missingLettersOf = (ctx: Context, text: DraftText) =>
+	Effect.gen(function* () {
+		const drawer = yield* LayoutDrawer;
+		const shownText = [text.hook ?? "", ...text.groups.map((group) => group.text)].join(" ");
+		const renderer = yield* Renderer;
+		// libass gets only the caption family's files; Takumi falls back through the whole chain.
+		const fonts =
+			renderer.text === "ass"
+				? {
+						...text.fonts,
+						chains: { ...text.fonts.chains, captions: text.fonts.chains.captions.slice(0, 1) },
+					}
+				: text.fonts;
+		const missing = yield* drawer
+			.missingLetters(shownText, fonts, "captions")
+			.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+		if (missing.length > 0) {
+			ctx.log(
+				`No font file has ${missing.join(" ")}: ${renderer.text === "takumi" ? "they show as boxes" : "libass takes them from a system font"}. Add a font that has them (font add) and name it in brand.json's look.`,
+			);
+		}
+		return missing;
+	});
 
 /**
  * The run itself, under the post's render lock: it reads the post again there, and holds a render
@@ -165,6 +215,8 @@ const runDraftRender = Effect.fnUntraced(function* (
 	}
 
 	const text = yield* draftText(ctx, post);
+	const drawnLook = yield* lookOfText(text);
+	const missingLetters = yield* missingLettersOf(ctx, text);
 	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
 
 	const tmp = "draft.rendering.mp4";
@@ -197,7 +249,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 				inputHash,
 				rendererVersion: renderer.videoVersion,
 				durationSec,
-				look,
+				look: drawnLook,
 			},
 		}),
 	);
@@ -205,6 +257,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		file: join(dir, DRAFT_FILE),
 		durationSec,
 		skipped: false,
+		...(missingLetters.length > 0 ? { missingLetters } : {}),
 		...(yield* nextOf(ctx, updated)),
 	};
 });
@@ -226,6 +279,8 @@ export const draftRender = defineOperation({
 		 * this draft; `--force` renders it with the new look, and the user reviews it again.
 		 */
 		lookChanged: Schema.optionalKey(Schema.Boolean),
+		/** Letters of the captions and hook no font file has; see the log for how they were drawn. */
+		missingLetters: Schema.optionalKey(Schema.Array(Schema.String)),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -244,6 +299,10 @@ export const draftRender = defineOperation({
 			: o.skipped
 				? "Draft is up to date"
 				: "Rendered";
-		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`;
+		const missing =
+			o.missingLetters === undefined
+				? ""
+				: `\nNo font file has ${o.missingLetters.join(" ")}: add one with them (font add).`;
+		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}\nNext: ${o.next}`;
 	},
 });

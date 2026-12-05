@@ -11,8 +11,10 @@ import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
 import { draftRender } from "./draft.ts";
+import { fontAdd, fontList } from "./font.ts";
 import { imageGenerate } from "./image.ts";
 import { imageImport } from "./image-import.ts";
+import { layoutCheck, layoutList } from "./layout.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
 import { modelsList } from "./models.ts";
 import { postCreate, postList, postShow } from "./post.ts";
@@ -26,6 +28,10 @@ const all: Array<Operation> = [
 	configShow,
 	configCheck,
 	modelsList,
+	fontList,
+	fontAdd,
+	layoutList,
+	layoutCheck,
 	postCreate,
 	postList,
 	postShow,
