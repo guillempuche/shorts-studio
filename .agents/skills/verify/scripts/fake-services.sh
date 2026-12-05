@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts (or, with `stop`, stops) local fakes of FAL and Together for one verify run, in
+# Starts (or, with `stop`, stops) local fakes of FAL, Together, ElevenLabs and Fish Audio for one verify run, in
 # $SHORTS_SANDBOX_DIR, so paid commands run for real and spend nothing. Run it in the dev shell.
 # How the sandbox trusts them: docs/worktrees.md#the-sandbox.
 set -eu
@@ -49,7 +49,7 @@ answers() {
 }
 
 status=0
-for id in fal together; do
+for id in fal together elevenlabs fish-audio; do
 	file="$dir/fakes/$id.url"
 	# A fake already running for this run is kept: a second one would only compete for its file.
 	if answers "$file"; then

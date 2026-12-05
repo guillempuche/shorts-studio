@@ -35,7 +35,7 @@ From the repository root, inside `nix develop`:
 ```bash
 . .agents/skills/verify/scripts/sandbox.sh      # scratch folders, fake keys, dead provider ports
 .agents/skills/verify/scripts/sample-media.sh   # tone, click track, test video and image in $SANDBOX/media; `clips` adds phone-like videos
-.agents/skills/verify/scripts/fake-services.sh  # only when a walk needs a paid call: local fakes of FAL and Together
+.agents/skills/verify/scripts/fake-services.sh  # only when a walk needs a paid call: local fakes of FAL, Together, ElevenLabs and Fish Audio
 bin/shorts-studio doctor
 ```
 

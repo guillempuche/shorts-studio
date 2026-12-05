@@ -41,6 +41,19 @@ prefix_rule(
     match = ["bin/shorts-studio --yes image generate --post x", "shorts-studio --json source transcribe --collection x"],
 )
 prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "audio", ["voice", "music"]],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio audio voice --post x", "shorts-studio audio music --post x --under"],
+    not_match = ["bin/shorts-studio audio transcribe --post x --dry-run"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "audio", ["voice", "music"]],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio --yes audio voice --post x"],
+)
+prefix_rule(
     pattern = [["bin/shorts-studio", "shorts-studio"], "clip", "animate"],
     decision = "prompt",
     justification = "This step spends money. Show the --dry-run estimate first.",

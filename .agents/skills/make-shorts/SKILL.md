@@ -30,9 +30,14 @@ The order of the steps. The rules behind them are in [AGENTS.md](../../../AGENTS
 11. Once approved: `capcut export --post <slug>`; the user polishes in CapCut desktop (steps in `capcut/README.txt`). Then `post finalize --post <slug> --file <final.mp4>`, `post publish` once per platform, and `post archive` when it's done. A rejected draft is the user's call: ask whether to rework the post or archive it.
 12. An archived post no longer changes: every command that would change it or spend on it refuses, and it can't be taken out of the archive. Start a new post for new work.
 
-## Flow B: AI voice from a brief
+## Flow B: AI voice or music from a brief
 
-Voice generation isn't built yet (openspec/changes/voice-music-animate). Until it is: write the script, have the user approve it, record or generate the voiceover elsewhere, and continue from Flow A step 2 with `--origin ai`.
+1. `post create`, then write the script with its header: `voice: <name>` (a voice from brand.json's library), `language: <code>` when the voice speaks several, and `music: <what it sounds like>` for music under the voice. Mark lines with `[moment: hook]` (the pace follows it), `[voice: <name>]` for another speaker, `[pause 0.6]`, and the provider's emotion tags such as `[whispers]`. A post with only music has `music:` and no `voice:`.
+2. No voice in the library yet: `voice search --language <code> --query <words>`, have the user listen (`voice preview --url <sample>`, CLI only), then `voice add --name <name> --voice-id <id> --languages <codes>` (with `--owner` for a shared ElevenLabs voice; it takes one of the account's voice slots).
+3. `script set`, then **stop**: the user approves the script, voices included, with `script approve`. A voice changed in the library afterwards needs approving again.
+4. `audio voice --post <slug> --dry-run`, show the estimate, then the real run. Pieces already made are reused at no cost. For music only: `audio music --post <slug> --seconds <n> --dry-run`, then the real run; beat plan then cuts on its beat.
+5. Continue from Flow A step 3 (`audio transcribe`, `beat plan`, prompts). With `music:` and a voice, `audio music --post <slug> --under --dry-run` puts the bed under it before the draft; `post show` offers it.
+6. The prompts need the user's approval again before images, as in Flow A step 7: the voice-over itself doesn't, since it's the approved script read aloud.
 
 ## Five a day
 
