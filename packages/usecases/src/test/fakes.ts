@@ -18,12 +18,14 @@ import {
 	ImageMaker,
 	type ImageRequest,
 	MediaTools,
+	NotesFolder,
 	type Ports,
 	Renderer,
 	Transcriber,
 } from "../ports.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { sharedHistory } from "./history.ts";
+import { sharedNotes } from "./notes-folder.ts";
 import { fakeRenderer } from "./renderer.ts";
 
 export type FakeImageMaker = ImageMaker["Service"] & {
@@ -322,6 +324,7 @@ export const fakePorts = (
 		readonly renderer?: Renderer["Service"];
 		readonly downloader?: Downloader["Service"];
 		readonly history?: AttemptHistory["Service"];
+		readonly notes?: NotesFolder["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -332,6 +335,7 @@ export const fakePorts = (
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
 		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
 		Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
+		Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

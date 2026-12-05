@@ -11,6 +11,7 @@ import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
+import { notesFolderLayer } from "./notes-folder.ts";
 import { togetherLayer } from "./together.ts";
 import { ytDlpLayer } from "./yt-dlp.ts";
 
@@ -77,6 +78,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			ffmpegRendererLayer,
 			ytDlpLayer,
 			historyFilesLayer,
+			notesFolderLayer,
 		),
 		ctx,
 	);

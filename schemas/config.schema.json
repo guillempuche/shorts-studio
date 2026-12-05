@@ -184,6 +184,17 @@
       },
       "additionalProperties": true,
       "description": "How burned-in captions look."
+    },
+    "notes": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Absolute path of the folder note export writes one note per post into, e.g. a folder inside a notes app's vault. Unset: no notes."
+        }
+      },
+      "additionalProperties": true,
+      "description": "Notes about each post, for a notes app."
     }
   },
   "additionalProperties": true

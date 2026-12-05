@@ -20,6 +20,7 @@ console.log(JSON.stringify({
 	data: env.SHORTS_DATA_DIR ?? null,
 	posts: env.SHORTS_POSTS_DIR ?? null,
 	cache: env.SHORTS_CACHE_DIR ?? null,
+	notes: env.SHORTS_NOTES_DIR ?? null,
 	user: env.USER ?? null,
 	urls: Object.fromEntries(Object.entries(env).filter(([name]) => /^SHORTS_.*_URL$/.test(name))),
 	keys: { alpha: env.ALPHA_KEY ?? null, beta: env.BETA_API_KEY ?? null, tests: env.TEST_ONLY_KEY ?? null },
@@ -118,8 +119,14 @@ describe("bin/shorts-studio in a worktree", () => {
 			data: join(worktree, ".sandbox", "data"),
 			posts: join(worktree, ".sandbox", "posts"),
 			cache: join(worktree, ".sandbox", "cache"),
+			notes: join(worktree, ".sandbox", "notes"),
 		});
-		expect(readdirSync(join(worktree, ".sandbox")).sort()).toEqual(["cache", "data", "posts"]);
+		expect(readdirSync(join(worktree, ".sandbox")).sort()).toEqual([
+			"cache",
+			"data",
+			"notes",
+			"posts",
+		]);
 		// AND the CLI's own arguments pass through unchanged
 		expect(run.seen().args).toEqual(["post", "list", "--json"]);
 	});
@@ -132,12 +139,15 @@ describe("bin/shorts-studio in a worktree", () => {
 		const run = runBin(join(worktree, "bin/shorts-studio"), {
 			SHORTS_DATA_DIR: "/real/data",
 			SHORTS_POSTS_DIR: "/real/posts",
+			SHORTS_NOTES_DIR: "/real/notes",
 		});
 
-		// THEN the sandbox's folders win
+		// THEN the sandbox's folders win, the notes folder too, so branch code never writes notes
+		// into the user's notes app
 		expect(run.seen()).toMatchObject({
 			data: join(worktree, ".sandbox", "data"),
 			posts: join(worktree, ".sandbox", "posts"),
+			notes: join(worktree, ".sandbox", "notes"),
 		});
 	});
 

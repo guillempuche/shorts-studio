@@ -221,6 +221,20 @@ describe("capcut export", () => {
 		expect(readFileSync(join(dir, "capcut", "README.txt"), "utf8")).toContain("in-app sound");
 	});
 
+	it("should point to the post's copy.md, which copy set may write after the export", async () => {
+		// GIVEN an approved draft whose post has no copy yet
+		const ctx = testContext();
+		const dir = await reviewed(ctx, "approve");
+
+		// WHEN it is exported
+		await run(capcutExport.run({ post: SLUG, mute: false }, ctx, MODE), fakePorts());
+
+		// THEN the README names copy.md beside the capcut folder, and copy set
+		const readme = readFileSync(join(dir, "capcut", "README.txt"), "utf8");
+		expect(readme).toContain("../copy.md");
+		expect(readme).toContain("copy set");
+	});
+
 	it("should refuse a draft whose beats changed after it was approved", async () => {
 		// GIVEN an approved draft, whose beat 1 got a new story moment afterwards
 		const ctx = testContext();

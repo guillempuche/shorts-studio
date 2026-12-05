@@ -476,6 +476,81 @@
         "additionalProperties": true
       }
     },
+    "copy": {
+      "type": "object",
+      "properties": {
+        "instagram": {
+          "type": "object",
+          "properties": {
+            "hook": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "hashtags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[\\p{L}\\p{M}\\p{N}_]+$"
+              }
+            },
+            "cta": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        },
+        "tiktok": {
+          "type": "object",
+          "properties": {
+            "hook": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "hashtags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[\\p{L}\\p{M}\\p{N}_]+$"
+              }
+            },
+            "cta": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        },
+        "youtube": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "hook": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "hashtags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[\\p{L}\\p{M}\\p{N}_]+$"
+              }
+            },
+            "cta": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
     "archivedAt": {
       "type": "string"
     }
