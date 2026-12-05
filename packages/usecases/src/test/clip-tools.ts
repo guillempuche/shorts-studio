@@ -1,11 +1,11 @@
 // Clip probing and converting in memory, for use case tests.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { type BeatClip, framesAvailable } from "@shorts-studio/domain/clip";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
-import type { Check, ClipConversion, ClipProbe, ClipTools } from "../ports.ts";
+import type { Check, ClipConversion, ClipProbe, ClipTools, PictureSize } from "../ports.ts";
 import { fakeVideoSeconds } from "./clip-maker.ts";
 
 /** A portrait SDR phone clip of 10 s with sound: what every file is unless a test says otherwise. */
@@ -32,7 +32,16 @@ export const beatClip = (fields: Partial<BeatClip> = {}): BeatClip => ({
 	...fields,
 });
 
+/** A generated beat image's size: what a slide's picture is unless a test says otherwise. */
+export const GENERATED_IMAGE: PictureSize = { width: 1344, height: 2400 };
+
+/** What a fake frame file holds, so a test can tell which frame of which clip it is. */
+export const fakeFrame = (input: string, frame: number): string =>
+	`frame ${frame} of ${basename(input)}`;
+
 export type FakeClipTools = ClipTools["Service"] & {
+	/** Every slide picture made, by its output's name. */
+	readonly photos: Array<string>;
 	/** Every conversion, in order. */
 	readonly conversions: Array<ClipConversion>;
 	/** Conversions running now, and the most at any one time. */
@@ -53,8 +62,21 @@ export const fakeClipTools = (
 		readonly checks?: ReadonlyArray<Check>;
 		/** Each conversion waits for this before it finishes, so tests can overlap them. */
 		readonly until?: Promise<void>;
+		/** A slide picture's size by its input's name; `GENERATED_IMAGE` otherwise. */
+		readonly photoSizes?: Readonly<Record<string, PictureSize>>;
 	} = {},
 ): FakeClipTools => {
+	/** A picture is a copy of its input; a file holding "broken" isn't a whole picture. */
+	const photo = (input: string, output: string) =>
+		Effect.gen(function* () {
+			if (readFileSync(input, "utf8").includes("broken")) {
+				return yield* fail("usage", `${input} isn't a whole picture.`, "Export it again.");
+			}
+			mkdirSync(dirname(output), { recursive: true });
+			copyFileSync(input, output);
+			tools.photos.push(basename(output));
+			return options.photoSizes?.[basename(input)] ?? GENERATED_IMAGE;
+		});
 	const probeOf = (file: string): ClipProbe | undefined => {
 		if (options.probes !== undefined && Object.hasOwn(options.probes, basename(file))) {
 			return options.probes[basename(file)];
@@ -71,6 +93,7 @@ export const fakeClipTools = (
 		keys: [],
 		checks: Effect.succeed(options.checks ?? []),
 		convertVersion: 1,
+		photos: [],
 		conversions: [],
 		inFlight: 0,
 		maxInFlight: 0,
@@ -103,6 +126,14 @@ export const fakeClipTools = (
 			Effect.sync(() => {
 				mkdirSync(dirname(output), { recursive: true });
 				copyFileSync(input, output);
+			}),
+		photo,
+		frame: (input, frame, output) =>
+			Effect.sync(() => {
+				mkdirSync(dirname(output), { recursive: true });
+				writeFileSync(output, fakeFrame(input, frame));
+				tools.photos.push(basename(output));
+				return { width: 1080, height: 1920 };
 			}),
 	};
 	return tools;

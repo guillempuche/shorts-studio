@@ -42,6 +42,34 @@ export const inputFile = (path: string, fix: string): Effect.Effect<string, Shor
 		return Effect.succeed(full);
 	});
 
+/** One `<number>:<note>` part: a whole number, then a note that isn't empty. */
+const NUMBERED_NOTE = /^(\d+)\s*:\s*(\S.*)$/s;
+
+/**
+ * `"3:too dark;5:wrong face"` → a note per beat or slide, in the order given. Only the shape is
+ * checked here; whether each number names one is the command's to say.
+ */
+export const parseNumberedNotes = (
+	value: string | undefined,
+	noun: string,
+	example: string,
+): Effect.Effect<
+	ReadonlyArray<{ readonly number: number; readonly note: string }>,
+	ShortsError
+> => {
+	if (value === undefined) return Effect.succeed([]);
+	const matches = value
+		.split(";")
+		.map((part) => part.trim())
+		.filter(Boolean)
+		.map((part) => NUMBERED_NOTE.exec(part));
+	return matches.every((match) => match !== null)
+		? Effect.succeed(
+				matches.map(([, number, note]) => ({ number: Number(number), note: String(note) })),
+			)
+		: Effect.fail(fail("usage", `"${value}" isn't a list of ${noun} notes.`, `Use ${example}.`));
+};
+
 /** What a path parameter's description adds, so the caller knows where a relative one points. */
 export const RELATIVE_PATH = "a relative path is read from the folder shorts-studio runs in";
 

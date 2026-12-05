@@ -6,10 +6,13 @@ import {
 	convertArgs,
 	type FfprobeOutput,
 	ffmpegClipLayer,
+	frameArgs,
 	type ProbedClip,
+	photoArgs,
 	pictureFilters,
 	probedClip,
 } from "./ffmpeg-clip.ts";
+import type { ProviderContext } from "./node.ts";
 import { providerContext, providerOf } from "./test/context.ts";
 
 type Probe = typeof FfprobeOutput.Type;
@@ -264,5 +267,73 @@ describe("ClipTools on a machine without ffmpeg's zscale", () => {
 		]);
 		expect(error.code).toBe("missing-tool");
 		expect(error.fix).toContain("ffmpeg-full");
+	});
+});
+
+describe("photoArgs", () => {
+	it("should keep a slide's picture whole, fail on a damaged file, and never enlarge it", () => {
+		// GIVEN a phone photo copied to a JPEG
+		// WHEN ffmpeg's arguments are built
+		const args = photoArgs("/in/phone.jpg", "/out/slide-ab.jpg");
+
+		// THEN damaged files fail, it's shrunk to 4096 px at most, and saved as a high-quality JPEG
+		expect(args).toEqual(expect.arrayContaining(["-err_detect", "explode", "-xerror"]));
+		expect(args[args.indexOf("-vf") + 1]).toBe(
+			"scale='min(4096,iw)':'min(4096,ih)':force_original_aspect_ratio=decrease",
+		);
+		expect(args.slice(-3)).toEqual(["-q:v", "2", "/out/slide-ab.jpg"]);
+	});
+
+	it("should leave a PNG's quality alone, so it keeps its transparency", () => {
+		// GIVEN a PNG output
+		// WHEN the arguments are built
+		// THEN there's no JPEG quality
+		expect(photoArgs("/in/a.png", "/out/slide-ab.png")).not.toContain("-q:v");
+	});
+});
+
+describe("ClipTools.photo's errors", () => {
+	const photoWith = async (run: ProviderContext["run"]) => {
+		const tools = await providerOf(ClipTools, ffmpegClipLayer, providerContext({ run }));
+		return Effect.runPromise(Effect.flip(tools.photo("/in/a.jpg", "/out/slide-a.jpg")));
+	};
+
+	it("should call a picture ffmpeg refuses not whole, in one line", async () => {
+		// GIVEN an ffmpeg that refuses the file
+		// WHEN it's made into a slide's picture
+		const error = await photoWith(async () => ({
+			code: 1,
+			stdout: "",
+			stderr: "Invalid data found when processing input",
+		}));
+
+		// THEN the agent is told to pick another, in a line the slide list can hold
+		expect(error.code).toBe("usage");
+		expect(error.message).toBe(
+			"/in/a.jpg isn't a whole JPEG, PNG or WebP picture: ffmpeg couldn't read all of it",
+		);
+	});
+
+	it("should keep a missing ffmpeg as missing-tool, not a bad picture", async () => {
+		// GIVEN no ffmpeg at all
+		// WHEN a picture is made
+		const error = await photoWith(async () => {
+			throw Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" });
+		});
+
+		// THEN it's the tool that's missing
+		expect(error.code).toBe("missing-tool");
+	});
+});
+
+describe("frameArgs", () => {
+	it("should pick exactly the frame asked for, counted from 0", () => {
+		// GIVEN frame 45 of a working copy
+		// WHEN the arguments are built
+		const args = frameArgs("/clips/a.mp4", 45, "/out/slide-c-f45.jpg");
+
+		// THEN ffmpeg selects frame 45 before scaling, and writes one picture
+		expect(args[args.indexOf("-vf") + 1]).toMatch(/^select=eq\(n\\,45\),scale=/u);
+		expect(args).toEqual(expect.arrayContaining(["-frames:v", "1"]));
 	});
 });

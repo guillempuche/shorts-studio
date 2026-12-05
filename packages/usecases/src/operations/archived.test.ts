@@ -24,7 +24,15 @@ const ALLOWED = new Set([
 	"note_export",
 	"draft_check",
 	"draft_preview",
+	"carousel_check",
 ]);
+
+/** Five text-only slides: a carousel `carousel set` would take on an open post. */
+const SLIDES = ["hook", "point", "point", "point", "cta"].map((role) => ({
+	role,
+	title: "Walk before nine",
+	layout: "text-only",
+}));
 
 /** Valid arguments for each operation that takes a post, given the files `files` names. */
 const argumentsFor = (files: { script: string; audio: string; image: string; video: string }) =>
@@ -51,6 +59,11 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		post_review: { post: SLUG, decision: "approve" },
 		capcut_export: { post: SLUG, mute: false },
 		copy_set: { post: SLUG, platform: "tiktok", cta: "Follow for more" },
+		carousel_set: { post: SLUG, slides: SLIDES },
+		slide_set: { post: SLUG, slide: 1, title: "Walk after nine" },
+		carousel_render: { post: SLUG, platform: "tiktok", force: false },
+		carousel_review: { post: SLUG, platform: "tiktok", render: "r1", decision: "approve" },
+		carousel_remove: { post: SLUG },
 		post_finalize: { post: SLUG, file: files.video },
 		post_publish: { post: SLUG, platform: "instagram", url: "https://instagram.com/p/x" },
 	}) as Readonly<Record<string, Record<string, unknown>>>;

@@ -10,6 +10,9 @@ import { beatPlan, beatSet } from "./beat.ts";
 import { budgetShow } from "./budget.ts";
 import { capcutExport } from "./capcut.ts";
 import { captionBreak, captionFix } from "./caption.ts";
+import { carouselCheck, carouselRemove, carouselSet, slideSet } from "./carousel.ts";
+import { carouselRender } from "./carousel-render.ts";
+import { carouselReview } from "./carousel-review.ts";
 import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
@@ -74,6 +77,12 @@ const all: Array<Operation> = [
 	postReview,
 	capcutExport,
 	copySet,
+	carouselSet,
+	slideSet,
+	carouselCheck,
+	carouselRender,
+	carouselReview,
+	carouselRemove,
 	postFinalize,
 	postPublish,
 	noteExport,

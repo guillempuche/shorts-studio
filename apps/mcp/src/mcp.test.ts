@@ -103,6 +103,17 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		// AND decisions that belong to the user are not tools
 		expect(byName.has("script_approve")).toBe(false);
 		expect(byName.has("post_review")).toBe(false);
+		expect(byName.has("carousel_review")).toBe(false);
+		// AND the agent writes, checks and renders carousels itself
+		for (const tool of [
+			"carousel_set",
+			"slide_set",
+			"carousel_check",
+			"carousel_render",
+			"carousel_remove",
+		]) {
+			expect(byName.has(tool), tool).toBe(true);
+		}
 		// AND nothing downloads or adds fonts, while listing and checking them is there
 		expect(byName.has("font_add")).toBe(false);
 		expect(byName.has("font_list")).toBe(true);

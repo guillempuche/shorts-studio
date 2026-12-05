@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { staleEdits } from "@shorts-studio/domain/caption-edits";
+import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/carousel";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
@@ -17,6 +18,8 @@ import {
 	stageOf,
 } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
+import { carouselInputHash } from "../carousel-checks.ts";
+import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { daysNow, isDay } from "../days.ts";
@@ -287,11 +290,27 @@ const reviewSteps = (post: Post): ReadonlyArray<NextStep> => [
 
 /**
  * What to do next, given what's recorded and `fresh`, whether each output still matches the
- * post's own inputs. The first gap from the top wins; approvals and reviews are the user's.
+ * post's own inputs: the video's steps, then each platform's carousel steps. A post that's only a
+ * carousel gets only those, and isn't offered for archiving while a carousel is still in progress.
  */
 export const nextStepsOf = (post: Post, fresh: Freshness = UP_TO_DATE): ReadonlyArray<NextStep> => {
+	if (stageOf(post) === "archived") return [];
+	const carousel = carouselStepsOf(post, fresh.carousel);
+	if (isCarouselOnly(post)) return carousel;
+	const video = videoStepsOf(post, fresh);
+	return [
+		...(carouselInProgress(post, fresh.carousel)
+			? video.filter((step) => step.tool !== "post_archive")
+			: video),
+		...carousel,
+	];
+};
+
+/**
+ * The video's next steps. The first gap from the top wins; approvals and reviews are the user's.
+ */
+const videoStepsOf = (post: Post, fresh: Freshness): ReadonlyArray<NextStep> => {
 	const stage = stageOf(post);
-	if (stage === "archived") return [];
 	// The video is finished, so nothing upstream matters any more.
 	if (stage === "final" || stage === "posted") return finishedSteps(post, stage);
 	const thisPost = { post: post.slug };
@@ -370,15 +389,22 @@ export const nextOf = (
 	ctx: Context,
 	post: Post,
 	options: { readonly exported?: boolean; readonly noted?: boolean } = {},
-) =>
-	Effect.map(freshnessOf(ctx, post), (fresh) => {
-		const done = [
-			...(options.exported ? ["capcut_export"] : []),
-			...(options.noted ? ["note_export"] : []),
-		];
-		const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
-		return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
-	});
+) => Effect.map(freshnessOf(ctx, post), (fresh) => nextOfFresh(ctx, post, fresh, options));
+
+/** `nextOf` with the post's freshness already worked out, for a command that shows it too. */
+const nextOfFresh = (
+	ctx: Context,
+	post: Post,
+	fresh: Freshness,
+	options: { readonly exported?: boolean; readonly noted?: boolean } = {},
+) => {
+	const done = [
+		...(options.exported ? ["capcut_export"] : []),
+		...(options.noted ? ["note_export"] : []),
+	];
+	const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
+	return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
+};
 
 /**
  * Once a post is published, its note is worth writing, when the user keeps notes: before
@@ -506,6 +532,25 @@ const copyLines = (post: Post): ReadonlyArray<string> =>
 		];
 		return `  ${platform} copy: ${parts.join(", ")}`;
 	});
+/** The carousel, for `post show`'s text: its slides, and each platform's status and render. */
+const carouselLines = (
+	post: Post,
+	statuses: CarouselStatuses | undefined,
+): ReadonlyArray<string> => {
+	const carousel = post.carousel;
+	if (carousel === undefined || statuses === undefined) return [];
+	return [
+		`  carousel: ${carousel.slides.length} slides`,
+		...carousel.platforms.map((platform) => {
+			const render = carousel[platform]?.render;
+			const drawn =
+				render === undefined
+					? ""
+					: `, render ${render.id} at ${render.width}×${render.height} in carousel/${platform}/`;
+			return `    ${platform}: ${statuses[platform] ?? "written"}${drawn}`;
+		}),
+	];
+};
 
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {
@@ -522,13 +567,33 @@ const PostSummary = Schema.Struct({
 	slug: Schema.String,
 	stage: Stage,
 	title: Schema.optionalKey(Schema.String),
+	/** Each carousel platform's status, apart from the video's stage. */
+	carousel: Schema.optionalKey(CarouselStatuses),
 });
 
-const summary = (post: Post): typeof PostSummary.Type => ({
-	slug: post.slug,
-	stage: stageOf(post),
-	...(post.brief?.title !== undefined ? { title: post.brief.title } : {}),
-});
+/**
+ * A post in a list: from post.json alone, so `post list` reads no other file. A carousel's render
+ * counts as matching while its slides are those it was drawn from; `post show` also checks files.
+ */
+const summary = (post: Post): typeof PostSummary.Type => {
+	const carousel = post.carousel;
+	return {
+		slug: post.slug,
+		stage: stageOf(post),
+		...(post.brief?.title !== undefined ? { title: post.brief.title } : {}),
+		...(carousel === undefined
+			? {}
+			: {
+					carousel: carouselStatusesOf(carousel, (platform) => {
+						const render = carousel[platform]?.render;
+						return (
+							render !== undefined &&
+							render.inputHash === carouselInputHash(carousel.slides, render)
+						);
+					}),
+				}),
+	};
+};
 
 /** The longest slug, the date in front included; the Slug Schema allows no more. */
 const MAX_SLUG = 100;
@@ -658,6 +723,8 @@ export const postShow = defineOperation({
 		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
 		/** Caption edits made on an earlier transcript: they aren't applied to the new words. */
 		staleCaptionEdits: Schema.optionalKey(Schema.Int),
+		/** Each carousel platform's status, its files on this machine checked too. */
+		carousel: Schema.optionalKey(CarouselStatuses),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -669,6 +736,7 @@ export const postShow = defineOperation({
 		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
 		const warnings = warningsOf(post.copy);
 		const stale = staleEdits(post.captionEdits, post.transcript?.hash ?? "");
+		const fresh = yield* freshnessOf(ctx, post);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
@@ -677,7 +745,15 @@ export const postShow = defineOperation({
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
-			...(yield* nextOf(ctx, post)),
+			...(post.carousel === undefined
+				? {}
+				: {
+						carousel: carouselStatusesOf(
+							post.carousel,
+							(platform) => fresh.carousel[platform]?.matches ?? false,
+						),
+					}),
+			...nextOfFresh(ctx, post, fresh),
 			manifest: post,
 		};
 	}),
@@ -712,6 +788,7 @@ export const postShow = defineOperation({
 			...reviewLines(post),
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
+			...carouselLines(post, o.carousel),
 			`Next: ${o.next}`,
 		];
 		return lines.join("\n");
