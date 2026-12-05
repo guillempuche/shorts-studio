@@ -260,6 +260,9 @@ describe("bin/shorts-studio in a worktree", () => {
 	});
 });
 
+/** Eight runs of bin, each starting a shell: about 2 s here, several times that on a CI runner. */
+const BIN_RUNS_TIMEOUT_MS = 30_000;
+
 describe("local fakes in the sandbox", () => {
 	const FAKE = join(ROOT, "packages/providers/src/test/together-server.ts");
 
@@ -326,34 +329,38 @@ describe("local fakes in the sandbox", () => {
 		expect(seen.keys.alpha).toMatch(/^fake/);
 	});
 
-	it("should keep the dead port for an address the sandbox can't trust", async () => {
-		// GIVEN a worktree, a running fake, and files naming addresses that aren't that fake
-		const { worktree } = repoWithWorktree();
-		const sandbox = join(tempFolder(), "verify run");
-		const fake = await startFake(sandbox);
-		const port = fake.url.split(":").at(-1);
-		const untrusted = [
-			`http://localhost:${port}\n${fake.token}\n`,
-			`http://10.0.0.1:${port}\n${fake.token}\n`,
-			`https://127.0.0.1:${port}\n${fake.token}\n`,
-			`${fake.url}/v1\n${fake.token}\n`,
-			`${fake.url}\n${fake.token}\nextra\n`,
-			`${fake.url}\n${"0".repeat(32)}\n`,
-			`${fake.url}\n`,
-			"",
-		];
+	it(
+		"should keep the dead port for an address the sandbox can't trust",
+		async () => {
+			// GIVEN a worktree, a running fake, and files naming addresses that aren't that fake
+			const { worktree } = repoWithWorktree();
+			const sandbox = join(tempFolder(), "verify run");
+			const fake = await startFake(sandbox);
+			const port = fake.url.split(":").at(-1);
+			const untrusted = [
+				`http://localhost:${port}\n${fake.token}\n`,
+				`http://10.0.0.1:${port}\n${fake.token}\n`,
+				`https://127.0.0.1:${port}\n${fake.token}\n`,
+				`${fake.url}/v1\n${fake.token}\n`,
+				`${fake.url}\n${fake.token}\nextra\n`,
+				`${fake.url}\n${"0".repeat(32)}\n`,
+				`${fake.url}\n`,
+				"",
+			];
 
-		for (const content of untrusted) {
-			// WHEN the file holds one of them and bin runs
-			writeFileSync(fake.file, content);
-			const seen = runBin(join(worktree, "bin/shorts-studio"), {
-				SHORTS_SANDBOX_DIR: sandbox,
-			}).seen();
+			for (const content of untrusted) {
+				// WHEN the file holds one of them and bin runs
+				writeFileSync(fake.file, content);
+				const seen = runBin(join(worktree, "bin/shorts-studio"), {
+					SHORTS_SANDBOX_DIR: sandbox,
+				}).seen();
 
-			// THEN alpha stays on the dead port
-			expect(seen.urls.SHORTS_ALPHA_URL, JSON.stringify(content)).toBe("http://127.0.0.1:9");
-		}
-	});
+				// THEN alpha stays on the dead port
+				expect(seen.urls.SHORTS_ALPHA_URL, JSON.stringify(content)).toBe("http://127.0.0.1:9");
+			}
+		},
+		BIN_RUNS_TIMEOUT_MS,
+	);
 
 	it("should ignore an address from the environment, and a machine without curl", async () => {
 		// GIVEN a worktree and a running fake whose file is correct
