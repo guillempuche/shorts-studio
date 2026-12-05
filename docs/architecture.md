@@ -83,15 +83,17 @@ Steps 1 to 3 run in a fiber that Ctrl-C doesn't stop. The run says on stderr tha
 
 ### Draft
 
-`draft render` groups the transcript's words into captions within reading limits (`packages/domain/src/captions.ts`) and writes `captions.srt`. It hands the `Renderer` the beats, the audio, and the text to draw: the caption groups, their style and the optional hook title. The ffmpeg renderer writes `captions.ass` beside the post and runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
+`draft render` groups the transcript's words into captions within reading limits (`packages/domain/src/captions.ts`) and writes `captions.srt`. It hands the `Renderer` the beats, the audio, and the text to draw: the caption groups, their style and the optional hook title. The ffmpeg renderer runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
 
 - upscales each image and moves it for exactly its beat's frames, with the motion its moment calls for (or its override);
 - joins the beats in order;
-- burns in the captions with libass, unless there are no captions and no hook;
+- draws the captions and hook over them, unless there are none (see below);
 - adds the audio;
 - encodes H.264 at 1080×1920 and 30 fps.
 
-Every renderer takes its timing from the domain, in whole frames, so changing renderer never moves a beat or a caption: `motionAt` (`direction.ts`) gives a beat's zoom and view on each frame, and ffmpeg's zoompan expressions are built from the same numbers; `textAt` (`text-timeline.ts`) gives the caption, the words highlighted so far and the hook on each frame, from frame round(t·30). ASS times are written one centisecond before their frame, because ffmpeg hands libass each frame's time cut down to whole milliseconds. `render.text` in config.json chooses what draws the text: `ass` (the default) or `takumi`, which this version doesn't have yet, so drawing text with it fails with `missing-tool`. A video with no text, such as a CapCut clip, never needs it.
+`render.text` chooses what draws the text. With `ass` (the default), the renderer writes `captions.ass` beside the post and libass burns it in. With `takumi`, the `TextLayers` service (`packages/providers/src/takumi.ts`) draws each distinct text state once with Takumi, from the `bold-outline` layout (`takumi-layout.ts`), as raw RGBA pictures of the text band: the rows the hook and captions can reach. They stream into the same ffmpeg run's stdin (`piped.ts`), one per frame, and are blended in the video's own 4:2:0 format over that band only. ffmpeg runs as a scoped resource: whether the render ends, fails or is cancelled, it is stopped and waited for before the render slot frees. Takumi's fonts are the files in `captions.fontsDir` (`fonts.ts`), `captions.font` first, then its built-in Latin font; sizes follow libass's, from each font's own metrics. A video with no text, such as a CapCut clip, never loads Takumi.
+
+Every renderer takes its timing from the domain, in whole frames, so changing renderer never moves a beat or a caption: `motionAt` (`direction.ts`) gives a beat's zoom and view on each frame, and ffmpeg's zoompan expressions are built from the same numbers; `textAt` (`text-timeline.ts`) gives the caption, the words highlighted so far and the hook on each frame, from frame round(t·30). ASS times are written one centisecond before their frame, because ffmpeg hands libass each frame's time cut down to whole milliseconds. Takumi's pop-in and hook slide-in (`TEXT_MOTION` in `direction.ts`) start on those same frames.
 
 `draft render` and `capcut export` hold the post's `render.lock` for the whole run, so a second render of the post waits instead of writing the same files, then finds the draft up to date. Under it they hold one render slot (`render.slots`), so the machine never runs more renders than its memory allows (`packages/usecases/src/slots.ts`).
 
@@ -99,7 +101,7 @@ Every renderer takes its timing from the domain, in whole frames, so changing re
 
 The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per beat) or reject. The review stores the draft's hash, so a new render needs a new review.
 
-`capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), `captions.srt` and a clean draft.
+`capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), `captions.srt` and a clean draft. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot.
 
 `post finalize`, `post publish` and `post archive` record what happens after CapCut.
 
@@ -183,5 +185,7 @@ Spending commands take `--dry-run` and need `--yes` on the CLI when they'd spend
 **Why motion by story moment, not the same zoom on every beat:** the same movement all the time gets tiring. Moving in, pulling back and holding still each do a different job in a story ([docs/research/motion.md](research/motion.md)).
 
 **Why approve the script, not only the draft:** rejecting a script costs nothing. Rejecting a finished draft wastes every image in it.
+
+**Why Takumi for styled text, not a browser or more ASS:** ASS can colour and fade text, but not pop it in, put a shape behind it or lay out a slide, and it can't draw colour emoji. A headless browser drew the same frames but tripled the render time and needed Chrome and gigabytes of memory. Takumi lays out HTML-like trees in Rust in-process: a 66 s draft took 26.9 s against 23.2 s with ffmpeg alone, with identical frames on every run. It's young, so it's pinned to one version, which is part of every draft's look, and ASS stays the default until it has passed more languages ([measurements](research/text-rendering.md)).
 
 **Why local FFmpeg, not a render API:** there are no per-minute fees, it works offline and behind a VPN, and the beat timing stays exact.

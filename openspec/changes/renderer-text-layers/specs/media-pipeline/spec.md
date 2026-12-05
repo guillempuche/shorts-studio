@@ -88,12 +88,12 @@ The draft SHALL record its text renderer, Takumi's version when it was used, and
 
 ### Requirement: The CapCut export SHALL keep styled text only when it matches
 
-When Takumi drew the draft's text, `capcut export` SHALL also write `text-overlay.mov`: the captions and hook alone, with transparency, as long as the draft. It SHALL do so only while the renderer, version and look hash match what the draft recorded. Otherwise it SHALL leave the overlay out and say why.
+When Takumi drew the draft's text, `capcut export` SHALL also write `text-overlay.mov`: the captions and hook alone, with transparency, as long as the clips laid end to end. It SHALL be drawn in the export's one render slot. It SHALL do so only while the renderer, version and look hash match what the draft recorded. Otherwise it SHALL leave the overlay out and say why.
 
 #### Scenario: Styled captions
 
 - **WHEN** an approved draft rendered with `takumi` is exported, with the same look
-- **THEN** `capcut/text-overlay.mov` has as many frames as the draft
+- **THEN** `capcut/text-overlay.mov` has as many frames as the clips laid end to end
 - **AND** everything but the text is transparent
 
 #### Scenario: A font file replaced after approval
@@ -101,3 +101,43 @@ When Takumi drew the draft's text, `capcut export` SHALL also write `text-overla
 - **WHEN** the caption font file was replaced after the draft was rendered
 - **THEN** the export has no `text-overlay.mov`
 - **AND** its output says the look changed since the draft
+
+#### Scenario: Exported where Takumi doesn't load
+
+- **WHEN** an approved draft rendered with `takumi` is exported on a machine without Takumi
+- **THEN** the clips, audio and captions are exported without `text-overlay.mov`
+- **AND** its output names the fix
+
+### Requirement: Takumi SHALL draw text only in fonts the settings name
+
+With `render.text` set to `takumi`, the text SHALL be drawn in the font files of `captions.fontsDir`: `captions.font` first, the folder's other fonts for letters it lacks, then Takumi's built-in font. Without `captions.fontsDir`, it SHALL use the built-in font. Fonts that can't be used SHALL fail with `missing-tool`, never fall back to another font in silence.
+
+#### Scenario: No fonts folder
+
+- **WHEN** `captions.fontsDir` isn't set
+- **THEN** Takumi draws the text in its built-in font
+
+#### Scenario: A family the folder doesn't have
+
+- **WHEN** `captions.font` is "Arial" and `captions.fontsDir` holds only Inter
+- **THEN** `draft render` exits 1 with code `missing-tool`
+- **AND** the message names the families the folder has
+
+### Requirement: Takumi SHALL draw a font size as large as libass
+
+A size in `captions.fontSize` SHALL draw as large with `takumi` as with `ass`, whatever the font, so changing renderer never rewraps a caption.
+
+#### Scenario: A font taller than Arial
+
+- **WHEN** the caption font's height is 1.39 em, as Arial Unicode's is
+- **THEN** both renderers draw a caption at the same size and wrap it at the same word
+
+### Requirement: Missing characters SHALL be named
+
+When no font in the chain draws a character of the captions or hook, `draft render` SHALL still render, and say which characters show as boxes.
+
+#### Scenario: An emoji no font draws
+
+- **WHEN** a caption has 🔥 and no font in the chain draws it
+- **THEN** the draft renders
+- **AND** `draft render` says which characters show as boxes

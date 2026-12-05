@@ -2,13 +2,15 @@
 
 Which outside services shorts-studio calls, what for, and what they cost. `config.json` chooses the provider for each job (`transcribe.provider`, `image.provider`); a fork adds its own in `packages/providers/src/`. [.env.example](../.env.example) lists the key names. `shorts-studio doctor` checks the keys of the providers in use.
 
-| Need           | Provider                                                                                       | Status  | Notes                                                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3` | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                           |
-| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`       | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                          |
-| Voice          | Fish Audio, ElevenLabs                                                                         | Planned | Planned: [voice-music-animate](../openspec/changes/voice-music-animate/proposal.md)                                            |
-| Music          | ElevenLabs Music API                                                                           | Planned | Suno has no official API, and Fish Audio's music is only in its web app. Import their tracks with `source import --kind music` |
-| Image to video | FAL                                                                                            | Planned | Only for beats chosen in review                                                                                                |
+| Need           | Provider                                                                                            | Status  | Notes                                                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`      | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                               |
+| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`            | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                              |
+| Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                        | Default | Free and local. Draws fonts by name; no colour emoji                                                                               |
+| Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version | Ready   | Free and local, no browser. Pop-in and slide-in; fonts from `captions.fontsDir`. [How the two compare](research/text-rendering.md) |
+| Voice          | Fish Audio, ElevenLabs                                                                              | Planned | Planned: [voice-music-animate](../openspec/changes/voice-music-animate/proposal.md)                                                |
+| Music          | ElevenLabs Music API                                                                                | Planned | Suno has no official API, and Fish Audio's music is only in its web app. Import their tracks with `source import --kind music`     |
+| Image to video | FAL                                                                                                 | Planned | Only for beats chosen in review                                                                                                    |
 
 ## Models and prices
 
