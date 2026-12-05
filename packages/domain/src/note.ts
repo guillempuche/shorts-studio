@@ -5,7 +5,7 @@
 // it is never written over: it may be the user's own note. Every value is written as JSON, which
 // is valid YAML, so a URL or hook holding a line break, `#` or quotes can't add a key.
 
-import { Predicate } from "effect";
+import { Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
 import type { Post } from "./post.ts";
@@ -13,6 +13,9 @@ import { type ReportRow, URL_PLATFORMS } from "./report.ts";
 
 export const MARKER_KEY = "shorts-studio";
 export const MARKER_VALUE = "generated";
+
+/** The frontmatter of a note shorts-studio wrote: the marker, whatever else the note holds. */
+const isMarked = Schema.is(Schema.Struct({ [MARKER_KEY]: Schema.Literal(MARKER_VALUE) }));
 
 const FOOTER =
 	"_Written by shorts-studio (note export). Edits here are replaced: link to this note from your own._";
@@ -65,8 +68,7 @@ export const isGenerated = (text: string): boolean => {
 	const frontmatter = frontmatterOf(text);
 	if (frontmatter === undefined) return false;
 	try {
-		const properties = parseYaml(frontmatter);
-		return Predicate.hasProperty(properties, MARKER_KEY) && properties[MARKER_KEY] === MARKER_VALUE;
+		return isMarked(parseYaml(frontmatter));
 	} catch {
 		return false;
 	}
