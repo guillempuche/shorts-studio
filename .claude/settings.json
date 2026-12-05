@@ -15,15 +15,19 @@
       "mcp__shorts-studio__image_generate",
       "mcp__shorts-studio__audio_transcribe",
       "mcp__shorts-studio__source_transcribe",
+      "mcp__shorts-studio__clip_animate",
       "Bash(*shorts-studio *image generate*)",
       "Bash(*shorts-studio *audio transcribe*)",
       "Bash(*shorts-studio *source transcribe*)",
+      "Bash(*shorts-studio *clip animate*)",
       "Bash(*main.ts *image generate*)",
       "Bash(*main.ts *audio transcribe*)",
       "Bash(*main.ts *source transcribe*)",
+      "Bash(*main.ts *clip animate*)",
       "Bash(*pnpm*cli*image generate*)",
       "Bash(*pnpm*cli*audio transcribe*)",
-      "Bash(*pnpm*cli*source transcribe*)"
+      "Bash(*pnpm*cli*source transcribe*)",
+      "Bash(*pnpm*cli*clip animate*)"
     ],
     "deny": [
       "Read(**/.env)",

@@ -26,6 +26,7 @@ The order of the steps. The rules behind them are in [AGENTS.md](../../../AGENTS
 8. `image generate --post <slug> --dry-run`, show the estimate, then run it for real (the CLI needs `--yes` when it costs money; over MCP the user's approval prompt is the gate).
 9. `draft render --post <slug>`, then give the user the path to `draft.mp4` for the evening check.
 10. **Stop.** The user reviews it with `post review --post <slug> --decision approve|fix|reject` (CLI only). For `fix`, `post show` lists one step per note, naming its beat: change what it names (`beat set`, `image generate --beat N --reroll --dry-run`, `image import`), follow the next steps, and render again. A new prompt needs the user's `script approve` before its image.
+    - When the user marked beats with `--animate` (usually the hook), `clip animate --post <slug> --beat N --prompt "<how the shot moves>" --dry-run`, show the estimate, then the real run; then `draft render` and hand the draft back for review. Only marked beats can be animated, and a beat cut differently since needs marking again.
 11. Once approved: `capcut export --post <slug>`; the user polishes in CapCut desktop (steps in `capcut/README.txt`). Then `post finalize --post <slug> --file <final.mp4>`, `post publish` once per platform, and `post archive` when it's done. A rejected draft is the user's call: ask whether to rework the post or archive it.
 12. An archived post no longer changes: every command that would change it or spend on it refuses, and it can't be taken out of the archive. Start a new post for new work.
 
