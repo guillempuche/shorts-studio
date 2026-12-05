@@ -16,11 +16,11 @@
 
 ## 2. Voice and music (second pull request)
 
-- [ ] 2.1 Voice library in `brand.json`; `voice search`, `voice preview` and `voice add` (adds a library voice to the ElevenLabs account)
-- [ ] 2.2 Voice named in `script.md`, with `[voice: name]` for several speakers
-- [ ] 2.3 `audio voice` with Fish Audio and ElevenLabs providers, reserving cost by character (ElevenLabs) or UTF-8 byte (Fish)
-- [ ] 2.4 `audio music` with ElevenLabs, reserving cost by minute, as a track or a bed under the voice
-- [ ] 2.5 Music beats with aubio, falling back to equal-length beats
-- [ ] 2.6 The verify skill: every new provider (voices, music) is a `PaidService` with a URL override, so the sandbox blocks it; a `sound` flow checks audio with `ffprobe` and `silencedetect`, and beat finding on `clicks.wav`'s known tempo
-- [ ] 2.7 Voices and music as attempts, and `attempt pick` for them
-- [ ] 2.8 Agents ask before `audio voice` and `audio music`
+- [x] 2.1 Voice library in `brand.json`; `voice search`, `voice preview` and `voice add` (adds a library voice to the ElevenLabs account)
+- [x] 2.2 Voice named in `script.md`, with `[voice: name]` for several speakers
+- [x] 2.3 `audio voice` with Fish Audio and ElevenLabs providers, reserving cost by character (ElevenLabs) or UTF-8 byte (Fish)
+- [x] 2.4 `audio music` with ElevenLabs, reserving cost by minute, as a track or a bed under the voice
+- [x] 2.5 Music beats with aubio, falling back to equal-length beats
+- [x] 2.6 The verify skill: every new provider (voices, music) is a `PaidService` with a URL override, so the sandbox blocks it; a `sound` flow checks audio with `ffprobe` and `silencedetect`, and beat finding on `clicks.wav`'s known tempo
+- [x] 2.7 Voices and music as attempts, and `attempt pick` for them
+- [x] 2.8 Agents ask before `audio voice` and `audio music`

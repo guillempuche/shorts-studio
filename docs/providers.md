@@ -1,17 +1,18 @@
 # Providers
 
-Which outside services shorts-studio calls, what for, and what they cost. `config.json` chooses the provider for each job (`transcribe.provider`, `image.provider`, `clip.provider`); a fork adds its own in `packages/providers/src/`. [.env.example](../.env.example) lists the key names. `shorts-studio doctor` checks the keys of the providers in use.
+Which outside services shorts-studio calls, what for, and what they cost. `config.json` chooses the provider for each job (`transcribe.provider`, `image.provider`, `clip.provider`, `voice.provider`, `music.provider`); a fork adds its own in `packages/providers/src/`. [.env.example](../.env.example) lists the key names. `shorts-studio doctor` checks the keys of the providers in use.
 
-| Need           | Provider                                                                                                           | Status  | Notes                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`                     | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                                                 |
-| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`                           | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                                                |
-| Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                                       | Default | Free and local. Draws the look's font files; system fonts for letters they lack; no colour emoji                                                     |
-| Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version                | Ready   | Free and local, no browser. Pop-in and slide-in, every layout, colour emoji. [How the two compare](research/text-rendering.md)                       |
-| Fonts          | [Google Fonts](https://fonts.google.com) (`font add --google`, CLI-only)                                           | Ready   | Free, no key. Static `.ttf` per weight; `SHORTS_GOOGLE_FONTS_URL` points it elsewhere                                                                |
-| Voice          | Fish Audio, ElevenLabs                                                                                             | Planned | Planned: [voice-music-animate](../openspec/changes/voice-music-animate/proposal.md)                                                                  |
-| Music          | ElevenLabs Music API                                                                                               | Planned | Suno has no official API, and Fish Audio's music is only in its web app. Import their tracks with `source import --kind music`                       |
-| Image to video | [FAL](https://fal.ai/models), `kling-v3-standard` (default), `kling-v3-pro`, `minimax-h3`, `veo-3.1-fast`, `wan-3` | Ready   | `clip animate`, only for beats the user marked in review. Billed per second of the length asked for, with the sound off. [Clip models](#clip-models) |
+| Need           | Provider                                                                                                                                                                              | Status  | Notes                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`                                                                                        | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                                                                         |
+| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`                                                                                              | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                                                                        |
+| Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                                                                                                          | Default | Free and local. Draws the look's font files; system fonts for letters they lack; no colour emoji                                                                             |
+| Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version                                                                                   | Ready   | Free and local, no browser. Pop-in and slide-in, every layout, colour emoji. [How the two compare](research/text-rendering.md)                                               |
+| Fonts          | [Google Fonts](https://fonts.google.com) (`font add --google`, CLI-only)                                                                                                              | Ready   | Free, no key. Static `.ttf` per weight; `SHORTS_GOOGLE_FONTS_URL` points it elsewhere                                                                                        |
+| Voice          | [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), `eleven_v4` (default), `eleven_v4_turbo`, `eleven_v3`; [Fish Audio](https://docs.fish.audio), `s3-pro` | Ready   | `audio voice`. ElevenLabs bills by the character (audio tags count), Fish by the UTF-8 byte. Only ElevenLabs' v4 and v3 speak Catalan. Choose with `voice.provider`          |
+| Music          | [ElevenLabs Music](https://elevenlabs.io/docs/api-reference/music/compose), `music_v2_5` (default), `music_v2`                                                                        | Ready   | `audio music`, billed by the minute, 3–300 s. Suno has no official API, and Fish Audio's music is only in its web app: import their tracks with `source import --kind music` |
+| Beat finding   | [aubio](https://aubio.org) `aubiotrack`, from the dev shell                                                                                                                           | Ready   | Free and local. Cuts music's beats on its rhythm; without it, beats of equal length                                                                                          |
+| Image to video | [FAL](https://fal.ai/models), `kling-v3-standard` (default), `kling-v3-pro`, `minimax-h3`, `veo-3.1-fast`, `wan-3`                                                                    | Ready   | `clip animate`, only for beats the user marked in review. Billed per second of the length asked for, with the sound off. [Clip models](#clip-models)                         |
 
 ## Models and prices
 
@@ -80,6 +81,8 @@ Environment variables come first. On macOS, a key can live in the Keychain inste
 | `ELEVENLABS_API_KEY` | `elevenlabs-api-key` |
 | `FISH_API_KEY`       | `fish-audio-key`     |
 
+`doctor` fails on a missing key of a provider in use. `ELEVENLABS_API_KEY` and `FISH_API_KEY` only warn until `config.json` sets `voice.provider` or `music.provider`, since posts without a voice-over or music never need them.
+
 ```bash
 security add-generic-password -U -a "$USER" -s fal-key -w
 ```
@@ -100,7 +103,7 @@ Costs are estimates from the prices in `models list`, because providers don't re
 
 ## Requests at once
 
-Each provider gets at most 3 requests in flight at once on this machine, counted across every post, terminal and agent session: new image and clip requests, fetching saved ones, and transcriptions all count. FAL's images and clips share FAL's limit. Set another limit per provider in `config.json`, for example when a plan allows more:
+Each provider gets at most 3 requests in flight at once on this machine, counted across every post, terminal and agent session: new image and clip requests, fetching saved ones, transcriptions, voice-over pieces and music all count. FAL's images and clips share FAL's limit. Set another limit per provider in `config.json`, for example when a plan allows more:
 
 ```json
 { "providers": { "fal": { "parallel": 5 } } }
@@ -110,7 +113,7 @@ A request waiting for its turn says which posts hold the others. Inside one post
 
 ## Testing without spending
 
-`SHORTS_FAL_URL` and `SHORTS_TOGETHER_URL` point the CLI at fake services. Both fakes run on their own (`packages/providers/src/test/fal-server.ts` and `together-server.ts`): FAL's returns colour cards, and Together's answers with placeholder words over the uploaded audio's whole length. The verify skill starts them for a run with `.agents/skills/verify/scripts/fake-services.sh`, and the worktree sandbox sends a provider to its fake only while the fake answers its token ([docs/worktrees.md](worktrees.md#the-sandbox)).
+`SHORTS_FAL_URL`, `SHORTS_TOGETHER_URL`, `SHORTS_ELEVENLABS_URL` and `SHORTS_FISH_AUDIO_URL` point the CLI at fake services. Each fake runs on its own (`packages/providers/src/test/<id>-server.ts`): FAL's returns colour cards and test-pattern videos, Together's answers with placeholder words over the uploaded audio's whole length, ElevenLabs' and Fish's speak a tone as long as the text, and ElevenLabs' music is a click track at 120 BPM. The verify skill starts them for a run with `.agents/skills/verify/scripts/fake-services.sh`, and the worktree sandbox sends a provider to its fake only while the fake answers its token ([docs/worktrees.md](worktrees.md#the-sandbox)).
 
 ## Adding a provider
 

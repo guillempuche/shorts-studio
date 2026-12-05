@@ -9,7 +9,7 @@ Posts without their own audio need a voice or music. An approved draft sometimes
 ## What Changes
 
 - **A voice library** in `brand.json`. Each voice has a provider, a voice ID, the languages it speaks well and vibe tags (warm, serious, playful…). `voice search` finds voices in a provider's library and plays their samples; `voice add` saves one.
-- **The script picks the voice.** `script.md` names its voice at the top, and a line can switch voice with `[voice: name]`, so one video can have several speakers. The voice is part of the script, so choosing it is part of approving the script.
+- **The script picks the voice.** `script.md` names its voice at the top, and a line can switch voice with `[voice: name]`, so one video can have several speakers. The voice is part of the script, so choosing it is part of approving the script: `script approve` records each voice as the library has it. The voice-over made from the approved script doesn't need approving again; the image prompts written after it do.
 - `audio voice` reads `script.md` aloud with each line's voice, following its emotion tags and pauses. Pace and emotion follow the story moment: faster on hooks, slower on vulnerable lines.
 - `audio music` makes music with the ElevenLabs Music API, as a post's whole audio or as a bed under its voice: ducked under the voice in the draft, and its own `music.m4a` track in the CapCut export. Suno and Fish have no public API for music, so their tracks come in through `source import --kind music`.
 - Beats for music follow the start of each note or hit, or the tempo (BPM), found with aubio. If that isn't possible, beats fall back to equal lengths.
