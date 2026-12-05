@@ -3,25 +3,26 @@
 # the shared flags an agent may put before the command. The CLI itself refuses approvals
 # without a terminal; these rules stop the attempt earlier.
 
-# Approving a script or a draft is the user's decision (AGENTS.md, "The user decides").
+# Approving a script or a draft, and judging an attempt, are the user's decisions (AGENTS.md,
+# "The user decides").
 prefix_rule(
-    pattern = [["bin/shorts-studio", "shorts-studio"], ["script", "post"], ["approve", "review"]],
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["script", "post", "attempt"], ["approve", "review", "pick", "reject"]],
     decision = "forbidden",
-    justification = "Approving a script or reviewing a draft is the user's decision; ask them to run it.",
-    match = ["bin/shorts-studio script approve --post x", "shorts-studio post review --post x --decision approve"],
-    not_match = ["bin/shorts-studio post show --post x"],
+    justification = "Approving a script, reviewing a draft or judging an attempt is the user's decision; ask them to run it.",
+    match = ["bin/shorts-studio script approve --post x", "shorts-studio post review --post x --decision approve", "bin/shorts-studio attempt pick --post x --attempt a"],
+    not_match = ["bin/shorts-studio post show --post x", "bin/shorts-studio attempt report"],
 )
 prefix_rule(
-    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], ["script", "post"], ["approve", "review"]],
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], ["script", "post", "attempt"], ["approve", "review", "pick", "reject"]],
     decision = "forbidden",
-    justification = "Approving a script or reviewing a draft is the user's decision; ask them to run it.",
-    match = ["bin/shorts-studio --json script approve --post x", "shorts-studio --yes post review --post x"],
-    not_match = ["bin/shorts-studio --json post show --post x"],
+    justification = "Approving a script, reviewing a draft or judging an attempt is the user's decision; ask them to run it.",
+    match = ["bin/shorts-studio --json script approve --post x", "shorts-studio --yes post review --post x", "shorts-studio --json attempt reject --post x --attempt a"],
+    not_match = ["bin/shorts-studio --json post show --post x", "bin/shorts-studio --json attempt report"],
 )
 prefix_rule(
-    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], ["--json", "--yes", "--dry-run"], ["script", "post"], ["approve", "review"]],
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], ["--json", "--yes", "--dry-run"], ["script", "post", "attempt"], ["approve", "review", "pick", "reject"]],
     decision = "forbidden",
-    justification = "Approving a script or reviewing a draft is the user's decision; ask them to run it.",
+    justification = "Approving a script, reviewing a draft or judging an attempt is the user's decision; ask them to run it.",
     match = ["bin/shorts-studio --json --yes script approve --post x"],
 )
 

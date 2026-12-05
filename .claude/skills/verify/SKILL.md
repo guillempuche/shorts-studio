@@ -53,6 +53,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **States past the user's decision:** build the post in memory with `packages/usecases/src/test/{context,posts,fakes}.ts`, from a scratch `.ts` in `$SANDBOX` run with `node`.
 - **Pictures and video:** look at every picture the change makes. For a video, extract a frame per beat (`ffmpeg -ss <t> -i draft.mp4 -frames:v 1 frame-<n>.png`) and check that the text is placed and readable, nothing is cut off, and the motion is the one expected. Pictures stay in `$SANDBOX`, never in a commit.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
+- **The `attempts` flow** has its own walk: [references/attempts.md](references/attempts.md). Read it when `pnpm verify:flows` prints `attempts`.
 
 ## 4. When a step fails
 
