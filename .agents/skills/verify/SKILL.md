@@ -55,6 +55,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
 - **The `attempts` flow** has its own walk: [references/attempts.md](references/attempts.md). Read it when `pnpm verify:flows` prints `attempts`.
 - **The `clips` flow** has its own walk: [references/clips.md](references/clips.md). Read it when `pnpm verify:flows` prints `clips`.
+- **The `look` flow** has its own walk: [references/look.md](references/look.md). Read it when `pnpm verify:flows` prints `look`.
 
 ## 4. When a step fails
 
