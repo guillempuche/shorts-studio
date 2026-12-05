@@ -1,3 +1,4 @@
+import { hashBytes } from "@shorts-studio/usecases/files";
 import { FontDownloader } from "@shorts-studio/usecases/ports";
 import { fontDownloaderContract } from "@shorts-studio/usecases/test/font-downloader.contract";
 import { Effect } from "effect";
@@ -46,7 +47,9 @@ describe("Google Fonts download", () => {
 
 		// THEN both come back upright, with their files' bytes
 		expect(facesOf(downloaded)).toEqual(["400", "700"]);
-		for (const font of downloaded) expect(font.bytes).toEqual(fakeFontBytes(font.weight));
+		// By hash: a deep compare of two 400 KB arrays takes seconds on a CI runner.
+		for (const font of downloaded)
+			expect(hashBytes(font.bytes)).toBe(hashBytes(fakeFontBytes(font.weight)));
 		// AND the files came from the fake, not fonts.gstatic.com, asked for as a non-browser
 		expect(fake.paths.filter((path) => path.endsWith(".ttf"))).toHaveLength(2);
 		expect(fake.userAgents.every((agent) => !agent?.includes("Mozilla"))).toBe(true);
