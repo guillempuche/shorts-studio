@@ -1,9 +1,7 @@
-/**
- * Temporary git repositories for the scripts' tests. Git runs with no global or system config,
- * because the developer's may sign commits and CI has no identity, and without the GIT_*
- * variables a calling git hook exports. Every folder's path holds a space, so the scripts must
- * quote their paths.
- */
+// Temporary git repositories for the scripts' tests. Git runs with no global or system config,
+// because the developer's may sign commits and CI has no identity, and without the GIT_*
+// variables a calling git hook exports. Every folder's path holds a space, so the scripts must
+// quote their paths.
 
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

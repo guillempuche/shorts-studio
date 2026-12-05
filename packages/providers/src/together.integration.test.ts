@@ -1,4 +1,4 @@
-/** Together's provider against the fake that measures the audio: pnpm test:integration (needs ffmpeg). */
+// Together's provider against the fake that measures the audio: pnpm test:integration (needs ffmpeg).
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";

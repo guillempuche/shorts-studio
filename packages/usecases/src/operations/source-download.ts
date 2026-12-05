@@ -1,11 +1,9 @@
-/**
- * Saved collections: reels and TikToks you saved from others, kept under `<posts>/saved/<name>/`
- * (urls.txt, downloaded.txt, audio/, transcripts/), and single reels downloaded into a post.
- *
- * Downloads keep a list of what was downloaded, so running again fetches only new posts. They
- * are CLI-only: an agent shouldn't fetch from platforms with your browser session. Platform
- * terms and rights are your responsibility.
- */
+// Saved collections: reels and TikToks you saved from others, kept under `<posts>/saved/<name>/`
+// (urls.txt, downloaded.txt, audio/, transcripts/), and single reels downloaded into a post.
+//
+// Downloads keep a list of what was downloaded, so running again fetches only new posts. They
+// are CLI-only: an agent shouldn't fetch from platforms with your browser session. Platform
+// terms and rights are your responsibility.
 
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";

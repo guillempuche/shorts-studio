@@ -1,11 +1,9 @@
-/**
- * Word-timed captions: short groups of words shown while they are spoken, plus an optional
- * hook title for the first seconds.
- *
- * Written twice from the same groups: ASS, burned into the draft by ffmpeg's `subtitles` filter
- * (libass), and SRT, the format CapCut desktop imports. Limits and placement come from
- * src/domain/direction.ts; the evidence is in docs/research/captions.md.
- */
+// Word-timed captions: short groups of words shown while they are spoken, plus an optional
+// hook title for the first seconds.
+//
+// Written twice from the same groups: ASS, burned into the draft by ffmpeg's `subtitles` filter
+// (libass), and SRT, the format CapCut desktop imports. Limits and placement come from
+// src/domain/direction.ts; the evidence is in docs/research/captions.md.
 
 import { CAPTION_LAYOUT, CAPTION_LIMITS, FRAME, HOOK_LAYOUT } from "./direction.ts";
 import type { Word } from "./post.ts";

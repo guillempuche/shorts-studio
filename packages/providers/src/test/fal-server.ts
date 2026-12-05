@@ -1,11 +1,9 @@
-/**
- * A local stand-in for FAL's queue API (submit → status → result → image download), so the FAL
- * provider's tests and the verify skill run without a key or spending anything. It records each
- * submit, which is how its tests check what was sent.
- *
- * Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
- * are colour cards made by ffmpeg, a new hue per request (see standalone.ts).
- */
+// A local stand-in for FAL's queue API (submit → status → result → image download), so the FAL
+// provider's tests and the verify skill run without a key or spending anything. It records each
+// submit, which is how its tests check what was sent.
+//
+// Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
+// are colour cards made by ffmpeg, a new hue per request (see standalone.ts).
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";

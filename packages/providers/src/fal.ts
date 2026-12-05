@@ -1,10 +1,8 @@
-/**
- * Image generation on FAL through its queue API (docs.fal.ai, "Queue API").
- *
- * Submitting and collecting are separate calls on purpose. The use case saves the request's
- * status and result URLs before waiting, so a run that is cut short picks up the same request
- * next time instead of paying for a new one.
- */
+// Image generation on FAL through its queue API (docs.fal.ai, "Queue API").
+//
+// Submitting and collecting are separate calls on purpose. The use case saves the request's
+// status and result URLs before waiting, so a run that is cut short picks up the same request
+// next time instead of paying for a new one.
 
 import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { fail, failBecause, RequestEnded } from "@shorts-studio/domain/errors";

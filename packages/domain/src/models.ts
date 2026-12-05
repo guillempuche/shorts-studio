@@ -1,8 +1,6 @@
-/**
- * Models as data: what each paid model is called, where it's sent and what it costs. Providers
- * ship the models they know, and config.json can add more or change a price, so a new model
- * from a family a provider already handles needs no code.
- */
+// Models as data: what each paid model is called, where it's sent and what it costs. Providers
+// ship the models they know, and config.json can add more or change a price, so a new model
+// from a family a provider already handles needs no code.
 
 import { Schema, Struct } from "effect";
 import { IMAGE_SIZE } from "./direction.ts";

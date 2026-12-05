@@ -1,6 +1,4 @@
-/**
- * The name someone most likely meant, for "did you mean" in errors: a setting, a variable, a flag.
- */
+// The name someone most likely meant, for "did you mean" in errors: a setting, a variable, a flag.
 
 /**
  * The candidate `name` most likely meant, ignoring case: one that `name` is the start of

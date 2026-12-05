@@ -1,7 +1,5 @@
-/**
- * Days and months in the machine's time zone, not UTC: a call made at 00:30 counts toward the
- * new day's cap, and a post made then is dated that day.
- */
+// Days and months in the machine's time zone, not UTC: a call made at 00:30 counts toward the
+// new day's cap, and a post made then is dated that day.
 
 import { DateTime, Duration, Option } from "effect";
 import type { Context } from "./context.ts";

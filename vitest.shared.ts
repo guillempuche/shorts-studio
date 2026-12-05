@@ -1,7 +1,5 @@
-/**
- * The test setup every package uses (its vitest.config.ts points here). Tests sit beside the
- * module they test: src/beats.ts and src/beats.test.ts.
- */
+// The test setup every package uses (its vitest.config.ts points here). Tests sit beside the
+// module they test: src/beats.ts and src/beats.test.ts.
 
 import { configDefaults, defineConfig } from "vitest/config";
 

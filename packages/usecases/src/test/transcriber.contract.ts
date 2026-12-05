@@ -1,8 +1,6 @@
-/**
- * What every transcription provider must do, as a test suite. A provider's test file runs it
- * with a harness that builds the provider in each state; the in-memory fake runs it too, so the
- * fake the use-case tests rely on can't drift from the real providers. Only tests import this.
- */
+// What every transcription provider must do, as a test suite. A provider's test file runs it
+// with a harness that builds the provider in each state; the in-memory fake runs it too, so the
+// fake the use-case tests rely on can't drift from the real providers. Only tests import this.
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

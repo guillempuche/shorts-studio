@@ -1,4 +1,4 @@
-/** Models for tests. Only tests import this file. */
+// Models for tests. Only tests import this file.
 
 import type { Model } from "@shorts-studio/domain/models";
 import type { OwnModels } from "../ports.ts";

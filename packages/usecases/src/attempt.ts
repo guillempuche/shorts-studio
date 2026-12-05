@@ -1,11 +1,9 @@
-/**
- * Runs promise-based work as an Effect. When the Effect is interrupted (Ctrl-C, or an MCP
- * client cancelling), the AbortSignal fires and stops fetches and child processes.
- *
- * On interruption we wait, up to a limit, for the work to stop. That way a child process is
- * gone before the cleanup steps run. Otherwise ffmpeg, still finishing its file after SIGTERM,
- * could recreate a temporary file that cleanup had just removed.
- */
+// Runs promise-based work as an Effect. When the Effect is interrupted (Ctrl-C, or an MCP
+// client cancelling), the AbortSignal fires and stops fetches and child processes.
+//
+// On interruption we wait, up to a limit, for the work to stop. That way a child process is
+// gone before the cleanup steps run. Otherwise ffmpeg, still finishing its file after SIGTERM,
+// could recreate a temporary file that cleanup had just removed.
 
 import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";

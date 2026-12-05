@@ -1,12 +1,10 @@
-/**
- * Bringing audio into a post: your own export, a saved reel's audio, a track made in the Suno,
- * Fish Audio or ElevenLabs apps, or an AI voiceover. Someone else's audio is only a guide track:
- * publish with the platform's in-app sound.
- *
- * Whatever comes in, audio or video, is converted to one `audio/audio.m4a`, so every later step
- * reads the same format. New audio changes the audio's hash: the transcript records the hash it
- * was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
- */
+// Bringing audio into a post: your own export, a saved reel's audio, a track made in the Suno,
+// Fish Audio or ElevenLabs apps, or an AI voiceover. Someone else's audio is only a guide track:
+// publish with the platform's in-app sound.
+//
+// Whatever comes in, audio or video, is converted to one `audio/audio.m4a`, so every later step
+// reads the same format. New audio changes the audio's hash: the transcript records the hash it
+// was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
 
 import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";

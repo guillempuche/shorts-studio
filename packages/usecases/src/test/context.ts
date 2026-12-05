@@ -1,7 +1,5 @@
-/**
- * A use case's surroundings for tests: a `Context` in a temporary folder with a fixed clock, and
- * keys only when a test names them. Only tests import this folder.
- */
+// A use case's surroundings for tests: a `Context` in a temporary folder with a fixed clock, and
+// keys only when a test names them. Only tests import this folder.
 
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

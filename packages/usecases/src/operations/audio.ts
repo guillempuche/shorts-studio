@@ -1,8 +1,6 @@
-/**
- * `audio transcribe`: a transcript of the post's audio, with a time for every word. The words
- * set the beats and the captions. The language is detected for each file unless `--language`
- * forces one. Forcing helps when a video opens with music or a phrase in another language.
- */
+// `audio transcribe`: a transcript of the post's audio, with a time for every word. The words
+// set the beats and the captions. The language is detected for each file unless `--language`
+// forces one. Forcing helps when a video opens with music or a phrase in another language.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";

@@ -1,9 +1,7 @@
-/**
- * `budget show`: what has been spent today, this month and on each post, against the caps, and
- * where each cap was set. It reads the ledger, so a paid call that hasn't finished yet counts at
- * its estimate. It lists the settings that can't be used, since its caps may then be the
- * defaults, and an MCP client sees no stderr warning.
- */
+// `budget show`: what has been spent today, this month and on each post, against the caps, and
+// where each cap was set. It reads the ledger, so a paid call that hasn't finished yet counts at
+// its estimate. It lists the settings that can't be used, since its caps may then be the
+// defaults, and an MCP client sees no stderr warning.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";

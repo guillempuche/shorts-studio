@@ -1,7 +1,5 @@
-/**
- * Reading API keys, and beat lists and language codes typed as text, and checking the user is
- * there. Shared, so each failure reads the same in every command.
- */
+// Reading API keys, and beat lists and language codes typed as text, and checking the user is
+// there. Shared, so each failure reads the same in every command.
 
 import { statSync } from "node:fs";
 import { resolve } from "node:path";

@@ -1,4 +1,4 @@
-/** Running a command against a lock that stays busy, without waiting out its 10 s. */
+// Running a command against a lock that stays busy, without waiting out its 10 s.
 
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";

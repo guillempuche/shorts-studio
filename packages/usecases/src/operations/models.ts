@@ -1,8 +1,6 @@
-/**
- * `models list`: each job's models, from the provider in use with config.json's changes, with
- * their prices and how long ago each price was checked. Prices change without notice, so `doctor`
- * warns when the one in use wasn't checked for a while.
- */
+// `models list`: each job's models, from the provider in use with config.json's changes, with
+// their prices and how long ago each price was checked. Prices change without notice, so `doctor`
+// warns when the one in use wasn't checked for a while.
 
 import { Job, Unit } from "@shorts-studio/domain/models";
 import { Effect, Schema } from "effect";
