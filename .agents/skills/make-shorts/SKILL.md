@@ -2,12 +2,12 @@
 
 name: make-shorts
 description: Run the daily short-video loop with shorts-studio - from audio or a brief to a reviewable draft per post, with the user approving each script and its image prompts before anything is spent on images. Use when asked to make, continue or batch short videos, reels or TikToks, or to prepare today's posts.
-compatibility: Claude Code, Codex and other agents in this repository; needs Node 26 and an FFmpeg with libass (nix develop).
+compatibility: Any agent with the shorts-studio CLI or its MCP server; the CLI needs Node 26 and an FFmpeg with libass (shorts-studio doctor checks them).
 ---
 
 # Make shorts
 
-The order of the steps. The rules behind them are in [AGENTS.md](../../../AGENTS.md); commands and their flags come from `shorts-studio --help` or the MCP tool list.
+The order of the steps. The rules behind them are in [AGENTS.md](https://github.com/guillempuche/shorts-studio/blob/main/AGENTS.md); commands and their flags come from `shorts-studio --help` or the MCP tool list.
 
 ## Before you start
 
@@ -27,7 +27,7 @@ The order of the steps. The rules behind them are in [AGENTS.md](../../../AGENTS
 9. `draft render --post <slug>`, then give the user the path to `draft.mp4` for the evening check.
 10. **Stop.** The user reviews it with `post review --post <slug> --decision approve|fix|reject` (CLI only). For `fix`, `post show` lists one step per note, naming its beat: change what it names (`beat set`, `image generate --beat N --reroll --dry-run`, `image import`), follow the next steps, and render again. A new prompt needs the user's `script approve` before its image.
     - When the user marked beats with `--animate` (usually the hook), `clip animate --post <slug> --beat N --prompt "<how the shot moves>" --dry-run`, show the estimate, then the real run; then `draft render` and hand the draft back for review. Only marked beats can be animated, and a beat cut differently since needs marking again.
-11. Once approved: `capcut export --post <slug>`; the user polishes in CapCut desktop (steps in `capcut/README.txt`). Then `post finalize --post <slug> --file <final.mp4>`, `post publish` once per platform, and `post archive` when it's done. A rejected draft is the user's call: ask whether to rework the post or archive it.
+11. Once approved: `capcut export --post <slug>`; the user polishes in CapCut desktop (steps in `capcut/README.txt`). Write each platform's copy with `copy set --post <slug> --copy '{"instagram":{…},"tiktok":{…},"youtube":{"title":"…"}}'`: a cover hook, description, hashtags and call to action per platform. It saves copy over a platform's limits but warns, so fix what it names. The user pastes from the post's `copy.md`. Then `post finalize --post <slug> --file <final.mp4>`, `post publish` once per platform, `note export --post <slug>` when the user keeps notes (`notes.dir`), and `post archive` when it's done. A rejected draft is the user's call: ask whether to rework the post or archive it.
 12. An archived post no longer changes: every command that would change it or spend on it refuses, and it can't be taken out of the archive. Start a new post for new work.
 
 ## Flow B: AI voice or music from a brief
@@ -44,6 +44,7 @@ The order of the steps. The rules behind them are in [AGENTS.md](../../../AGENTS
 - Morning: take each post to step 7 and hand the user all five scripts at once.
 - After approval: steps 8–9 for each approved post; evening: steps 10–11.
 - `budget show` before generating, so the day's spend stays visible.
+- At the end of the day, `note export --day today` writes every post's note, and `post report --day today` (or `--since`, `--experiment`, `--format csv`) shows how the day went.
 - Re-running any step is safe: finished work is skipped, an interrupted image request resumes without paying again.
 - **One agent session per story.** For several stories at once, run one session per post, each naming its post in every command. Sessions share the machine safely: a post renders once at a time, renders wait for a free render slot, and each provider gets a limited number of requests at once, so a command may wait and say who it's waiting for. Over MCP a render that waits too long returns `conflict` naming the holder: wait for it, then `post show`.
 - In one shell instead, steps that never ask the user can run on several posts at once: `draft render --day today --parallel 3`, or `image generate --day today --parallel 3 --yes` after the user has seen the dry run, which always goes one post at a time.

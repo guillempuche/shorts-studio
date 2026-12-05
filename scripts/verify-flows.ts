@@ -128,6 +128,26 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/attempts.md: image generate, two rerolls and post history; image generate --try as a dry run, against the dead port, then with fake-services.sh started; attempt pick and attempt reject as the user's steps; attempt report; post archive; and two clones of a scratch data repository merging history.jsonl with merge=union.",
 	},
 	{
+		id: "copy",
+		paths: [
+			"packages/domain/src/copy.ts",
+			"packages/usecases/src/operations/copy.ts",
+			"packages/usecases/src/operations/capcut.ts",
+		],
+		walk: "On a sandbox post: copy set by flags for one platform, then --copy for two, then --from a file; six Instagram hashtags give a warning and are saved; '#a #b' is a usage error whose fix splits them with commas; a title on tiktok is refused. post show lists each platform's hook, caption length and warnings; the post's copy.md reads as pasted.",
+	},
+	{
+		id: "notes",
+		paths: [
+			"packages/domain/src/note.ts",
+			"packages/domain/src/report.ts",
+			"packages/usecases/src/operations/note.ts",
+			"packages/usecases/src/operations/post-report.ts",
+			"packages/providers/src/notes-folder.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/notes.md: note export into the sandbox's notes/ folder, again (unchanged), over a hand-made note (conflict), with notes.dir unset (failed); post report as md, csv to a file and json, with each filter.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",
