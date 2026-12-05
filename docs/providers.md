@@ -1,16 +1,16 @@
 # Providers
 
-Which outside services shorts-studio calls, what for, and what they cost. `config.json` chooses the provider for each job (`transcribe.provider`, `image.provider`); a fork adds its own in `packages/providers/src/`. [.env.example](../.env.example) lists the key names. `shorts-studio doctor` checks the keys of the providers in use.
+Which outside services shorts-studio calls, what for, and what they cost. `config.json` chooses the provider for each job (`transcribe.provider`, `image.provider`, `clip.provider`); a fork adds its own in `packages/providers/src/`. [.env.example](../.env.example) lists the key names. `shorts-studio doctor` checks the keys of the providers in use.
 
-| Need           | Provider                                                                                            | Status  | Notes                                                                                                                              |
-| -------------- | --------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`      | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                               |
-| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`            | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                              |
-| Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                        | Default | Free and local. Draws fonts by name; no colour emoji                                                                               |
-| Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version | Ready   | Free and local, no browser. Pop-in and slide-in; fonts from `captions.fontsDir`. [How the two compare](research/text-rendering.md) |
-| Voice          | Fish Audio, ElevenLabs                                                                              | Planned | Planned: [voice-music-animate](../openspec/changes/voice-music-animate/proposal.md)                                                |
-| Music          | ElevenLabs Music API                                                                                | Planned | Suno has no official API, and Fish Audio's music is only in its web app. Import their tracks with `source import --kind music`     |
-| Image to video | FAL                                                                                                 | Planned | Only for beats chosen in review                                                                                                    |
+| Need           | Provider                                                                                                           | Status  | Notes                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`                     | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                                                 |
+| Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`                           | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices                                                |
+| Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                                       | Default | Free and local. Draws fonts by name; no colour emoji                                                                                                 |
+| Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version                | Ready   | Free and local, no browser. Pop-in and slide-in; fonts from `captions.fontsDir`. [How the two compare](research/text-rendering.md)                   |
+| Voice          | Fish Audio, ElevenLabs                                                                                             | Planned | Planned: [voice-music-animate](../openspec/changes/voice-music-animate/proposal.md)                                                                  |
+| Music          | ElevenLabs Music API                                                                                               | Planned | Suno has no official API, and Fish Audio's music is only in its web app. Import their tracks with `source import --kind music`                       |
+| Image to video | [FAL](https://fal.ai/models), `kling-v3-standard` (default), `kling-v3-pro`, `minimax-h3`, `veo-3.1-fast`, `wan-3` | Ready   | `clip animate`, only for beats the user marked in review. Billed per second of the length asked for, with the sound off. [Clip models](#clip-models) |
 
 ## Models and prices
 
@@ -45,6 +45,29 @@ A new model needs every field. Check its price on the provider's page; the one b
 
 Use it once with `image generate --model flux-pro`, or for every post with `image.model`. `options` are fields sent with every request. They can't change the image size, count, seed or prompt that the estimate was made for. Models are set in `config.json` only: their names don't fit in environment variable names. `doctor` warns about a model there that no provider in use claims, which is often a misspelt name.
 
+## Clip models
+
+Image-to-video models make only some lengths, take the image in a field of their own and write a length their own way, so each clip model says so under `clip`. `clip animate` asks for the shortest of `lengths` that covers the beat, and reserves that many seconds. A model added in `config.json` needs every field; check its page for the price and the fields, as the ones below are only an example:
+
+```json
+{
+  "models": {
+    "kling-v2.5-turbo": {
+      "provider": "fal",
+      "job": "clip",
+      "endpoint": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "billedBy": "second",
+      "usdPerUnit": 0.07,
+      "roundUp": true,
+      "priceChecked": "2026-12-05",
+      "clip": { "lengths": [5, 10], "imageField": "image_url", "lengthAs": "text" }
+    }
+  }
+}
+```
+
+`lengthAs` is `number` (5), `text` ("5") or `seconds` ("5s"). `options` can add fields, such as `generate_audio: false` or `aspect_ratio: "9:16"`, but not change the prompt, the image or the length the cost was reserved for. The image goes inline as a 1080×1920 JPEG, since FAL documents no upload call for it.
+
 ## Keys
 
 Environment variables come first. On macOS, a key can live in the Keychain instead, under these service names. shorts-studio reads them with `security`:
@@ -76,7 +99,7 @@ Costs are estimates from the prices in `models list`, because providers don't re
 
 ## Requests at once
 
-Each provider gets at most 3 requests in flight at once on this machine, counted across every post, terminal and agent session: new image requests, fetching saved ones, and transcriptions all count. Set another limit per provider in `config.json`, for example when a plan allows more:
+Each provider gets at most 3 requests in flight at once on this machine, counted across every post, terminal and agent session: new image and clip requests, fetching saved ones, and transcriptions all count. FAL's images and clips share FAL's limit. Set another limit per provider in `config.json`, for example when a plan allows more:
 
 ```json
 { "providers": { "fal": { "parallel": 5 } } }

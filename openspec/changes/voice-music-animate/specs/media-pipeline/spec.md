@@ -47,3 +47,18 @@ An AI clip SHALL record the hash of the image it was made from. When the beat's 
 
 - **WHEN** beat 0 was animated and then `image generate --beat 0 --reroll` runs
 - **THEN** `post show` says beat 0's clip is out of date
+- **AND** `draft render` refuses with `conflict`, naming `clip animate` and `clip remove`
+
+### Requirement: AI clips SHALL be kept as attempts
+
+Every AI clip SHALL be kept in the post's history as an attempt with job `clip`, its video in a file of its own. `attempt pick` SHALL put an earlier clip back on its beat while the beat shows the image it was made from, and `post archive` SHALL keep the beat's current clip.
+
+#### Scenario: Picking the first clip back
+
+- **WHEN** beat 0 was animated twice and the user picks the first clip
+- **THEN** beat 0 shows the first clip again, and the history records it as kept
+
+#### Scenario: A clip of another image
+
+- **WHEN** beat 0's image was made again after its clip
+- **THEN** `attempt pick` of that clip refuses with `conflict`

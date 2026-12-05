@@ -19,6 +19,20 @@
 - **WHEN** beat 7 was marked and a re-cut changes beat 7's frames
 - **THEN** `clip animate --beat 7` refuses with code `needs-approval`
 
+### Requirement: An AI clip SHALL never be paid for twice
+
+`clip animate` SHALL save its request on the beat before waiting, and keep it there until the clip is on the beat. A later run SHALL fetch or convert it at no cost, and commands that would drop it SHALL refuse with `conflict`, naming that run.
+
+#### Scenario: Interrupted while waiting
+
+- **WHEN** `clip animate --beat 0` is interrupted after its request was sent
+- **THEN** running it again fetches that request without a new reservation
+
+#### Scenario: Planning again over a paid clip
+
+- **WHEN** beat 0 has a clip request not on the beat yet and `beat plan` runs
+- **THEN** it refuses with `conflict`, naming `clip animate --post <slug> --beat 0`
+
 ### Requirement: Voice and music SHALL reserve their cost
 
 `audio voice` and `audio music` SHALL reserve their estimated cost before each call, priced by the voice's characters or the music's length, and settle it when the audio arrives. A dry run SHALL show the estimate for the whole script or track.
