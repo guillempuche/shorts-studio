@@ -7,7 +7,7 @@
 
 import { Schema, Struct } from "effect";
 import { BeatClip } from "./clip.ts";
-import { Moment, MotionType } from "./direction.ts";
+import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
 
 export const MANIFEST_VERSION = 1;
@@ -65,6 +65,45 @@ export const Pending = Schema.Struct({
 
 export type Pending = typeof Pending.Type;
 
+/**
+ * A paid clip request (`clip animate`), saved before waiting like an image's. It stays on the beat
+ * until its clip is on the beat, so a run cut short at any point fetches or converts it free.
+ */
+export const ClipRequest = Schema.Struct({
+	provider: Schema.String,
+	model: Schema.String,
+	requestId: Schema.String,
+	statusUrl: Schema.String,
+	responseUrl: Schema.String,
+	ledgerId: Schema.String,
+	usd: Schema.Finite,
+	/** The motion prompt it was sent with. */
+	prompt: Schema.String,
+	/** The hash of the beat's image it was sent with. */
+	image: Schema.String,
+	/** The length asked for, in seconds: what's reserved and paid for. */
+	askedSec: Schema.Int,
+	/** As `AiClip.inputHash`: what the clip on the beat will be matched by. */
+	inputHash: Schema.String,
+	/** Set once the video is downloaded and recorded: only converting it is left. */
+	attempt: Schema.optionalKey(Schema.String),
+});
+export type ClipRequest = typeof ClipRequest.Type;
+
+/**
+ * A beat the user chose in review to turn into AI video. It names the beat by its first and last
+ * frame, so it counts across renders while the beat keeps them, and never for a beat cut
+ * differently that took its number.
+ */
+export const Mark = Schema.Struct({
+	/** The beat's number when it was marked, for messages. */
+	beat: Schema.Int,
+	firstFrame: Schema.Int,
+	lastFrame: Schema.Int,
+	at: Schema.String,
+});
+export type Mark = typeof Mark.Type;
+
 export const BeatImage = Schema.Struct({
 	...Generated,
 	provider: Schema.String,
@@ -95,6 +134,7 @@ export const Beat = Schema.Struct({
 	pending: Schema.optionalKey(Pending),
 	/** Video shown in place of the image: no image or prompt needed, and no motion. */
 	clip: Schema.optionalKey(BeatClip),
+	clipRequest: Schema.optionalKey(ClipRequest),
 });
 export type Beat = typeof Beat.Type;
 
@@ -191,10 +231,12 @@ export const Post = Schema.Struct({
 			beatNotes: Schema.optionalKey(
 				Schema.Array(Schema.Struct({ beat: Schema.Int, note: Schema.String })),
 			),
-			/** Beats the user chose to turn into AI video; no command generates video yet. */
+			/** Beats chosen for AI video before marks were kept by frame: count only for this review. */
 			animate: Schema.optionalKey(Schema.Array(Schema.Int)),
 		}),
 	),
+	/** Beats the user chose in review to turn into AI video (`post review --animate`). */
+	marks: Schema.optionalKey(Schema.Array(Mark)),
 	/** The finished video, after polishing (usually in CapCut). */
 	final: Schema.optionalKey(
 		Schema.Struct({ file: Schema.String, hash: Schema.String, at: Schema.String }),
@@ -280,6 +322,26 @@ export const currentReview = (post: Post) =>
 	post.review !== undefined && post.draft !== undefined && post.review.draftHash === post.draft.hash
 		? post.review
 		: undefined;
+
+/** A mark for `beat` as it's cut now. */
+export const markOf = (beat: Beat, at: string): Mark => ({
+	beat: beat.index,
+	firstFrame: frameOf(beat.start),
+	lastFrame: frameOf(beat.end) - 1,
+	at,
+});
+
+/**
+ * Whether the user marked `beat` for AI video: a mark with its first and last frame, or an older
+ * review's beat number while that review still counts.
+ */
+export const isMarked = (post: Post, beat: Beat): boolean => {
+	const { firstFrame, lastFrame } = markOf(beat, "");
+	return (
+		(post.marks ?? []).some((m) => m.firstFrame === firstFrame && m.lastFrame === lastFrame) ||
+		(currentReview(post)?.animate ?? []).includes(beat.index)
+	);
+};
 
 /**
  * Where a post is, from what has been recorded. Only what exists and what was decided counts

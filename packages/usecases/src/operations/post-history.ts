@@ -1,9 +1,10 @@
-// `post history`: every attempt at each beat's image, with what made it, what it cost and what
-// the user thought of it, so the user and the agent can compare them before the user picks one.
+// `post history`: every attempt at each beat's image and AI clip, with what made it, what it cost
+// and what the user thought of it, so the user and the agent can compare them before the user
+// picks one.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type AttemptLine, attemptsOf, verdictsOf } from "@shorts-studio/domain/attempts";
+import { type AttemptLine, attemptsOf, Job, verdictsOf } from "@shorts-studio/domain/attempts";
 import type { Beat } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import { readHistory } from "../history.ts";
@@ -15,6 +16,7 @@ import { NextFields, nextOf } from "./post.ts";
 
 const Attempt = Schema.Struct({
 	id: Schema.String,
+	job: Job,
 	at: Schema.String,
 	source: Schema.Literals(["generated", "imported"]),
 	provider: Schema.String,
@@ -31,9 +33,9 @@ const Attempt = Schema.Struct({
 	/** The user's latest verdict on it, if any. */
 	verdict: Schema.optionalKey(Schema.Literals(["kept", "rejected"])),
 	reason: Schema.optionalKey(Schema.String),
-	/** It's the beat's image now. */
+	/** It's the beat's image, or AI clip, now. */
 	current: Schema.Boolean,
-	/** Absolute path to its image. */
+	/** Absolute path to its image, or its clip's video as it came. */
 	file: Schema.String,
 	/** Its file is still there to pick; `post archive` removes the files of the ones not kept. */
 	fileThere: Schema.Boolean,
@@ -52,7 +54,7 @@ const BeatAttempts = Schema.Struct({
 export const postHistory = defineOperation({
 	name: "post_history",
 	description:
-		"Show every attempt at each beat's image: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
+		"Show every attempt at each beat's image and AI clip: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -80,6 +82,7 @@ export const postHistory = defineOperation({
 			const file = join(dir, attempt.file);
 			return {
 				id: attempt.id,
+				job: attempt.job,
 				at: attempt.at,
 				source: attempt.source,
 				provider: attempt.provider,
@@ -92,7 +95,7 @@ export const postHistory = defineOperation({
 				before: attempt.before === true,
 				...(verdict === undefined ? {} : { verdict: verdict.verdict }),
 				...(verdict?.reason === undefined ? {} : { reason: verdict.reason }),
-				current: beat?.image?.attempt === attempt.id,
+				current: beat?.image?.attempt === attempt.id || beat?.clip?.ai?.attempt === attempt.id,
 				file,
 				fileThere: existsSync(file),
 			};
@@ -132,7 +135,7 @@ export const postHistory = defineOperation({
 				: [`  * from before history  ${beat.earlier.model}  ${beat.earlier.file}`]),
 			...beat.attempts.map((a) =>
 				[
-					`  ${a.current ? "*" : " "} ${a.id}  ${a.model}`,
+					`  ${a.current ? "*" : " "} ${a.id}  ${a.job === "clip" ? "clip " : ""}${a.model}`,
 					a.seed === undefined ? "" : ` seed ${a.seed}`,
 					a.usd === undefined ? "  cost unknown" : `  ${usd(a.usd)}`,
 					a.tried ? "  tried" : "",
@@ -147,7 +150,7 @@ export const postHistory = defineOperation({
 		]);
 		return [
 			...(lines.length === 0 ? ["No beats yet."] : lines),
-			`* is the beat's image. To use another, the user runs: ${o.pick}`,
+			`* is what the beat shows: its image, and its AI clip. To use another, the user runs: ${o.pick}`,
 			`Next: ${o.next}`,
 		].join("\n");
 	},

@@ -53,12 +53,14 @@ export class Transcriber extends Context.Service<
 		}
 >()("shorts-studio/Transcriber") {}
 
-/** A paid image request, saved before waiting so a cut-short run picks it up again. */
-export interface ImageRequest {
+/** A paid request on a provider's queue, saved before waiting so a cut-short run picks it up again. */
+export interface QueuedRequest {
 	readonly requestId: string;
 	readonly statusUrl: string;
 	readonly responseUrl: string;
 }
+
+export type ImageRequest = QueuedRequest;
 
 export class ImageMaker extends Context.Service<
 	ImageMaker,
@@ -69,6 +71,28 @@ export class ImageMaker extends Context.Service<
 			collect(request: ImageRequest): Effect.Effect<Uint8Array, ShortsError>;
 		}
 >()("shorts-studio/ImageMaker") {}
+
+/** What a clip model is asked for: a still to start from, how it should move, and how long. */
+export interface ClipAsk {
+	/** A JPEG of the beat's image, absolute, small enough to send inline (`ClipTools.still`). */
+	readonly image: string;
+	readonly prompt: string;
+	/** One of the model's `clip.lengths`. */
+	readonly seconds: number;
+}
+
+export class ClipMaker extends Context.Service<
+	ClipMaker,
+	ProviderInfo &
+		OwnModels & {
+			submit(model: Model, ask: ClipAsk): Effect.Effect<QueuedRequest, ShortsError>;
+			/**
+			 * Waits for the video and streams it to `output` (absolute). Fails with reason
+			 * `RequestEnded` when the provider gave up on it.
+			 */
+			collect(request: QueuedRequest, output: string): Effect.Effect<void, ShortsError>;
+		}
+>()("shorts-studio/ClipMaker") {}
 
 export class MediaTools extends Context.Service<
 	MediaTools,
@@ -128,6 +152,8 @@ export class ClipTools extends Context.Service<
 		convert(job: ClipConversion): Effect.Effect<{ readonly frames: number }, ShortsError>;
 		/** How many frames a working copy has. */
 		frames(file: string): Effect.Effect<number, ShortsError>;
+		/** A 1080×1920 JPEG of an image, small enough to send inline to a clip model. */
+		still(input: string, output: string): Effect.Effect<void, ShortsError>;
 	}
 >()("shorts-studio/ClipTools") {}
 
@@ -206,7 +232,7 @@ export class Downloader extends Context.Service<
 >()("shorts-studio/Downloader") {}
 
 /**
- * A post's attempt history: every image (later clip, voice or music) it was given, and the user's
+ * A post's attempt history: every image and AI clip (later voice or music) it was given, and the user's
  * verdicts, only ever added to. Use cases add lines only while they hold the post's lock.
  */
 export class AttemptHistory extends Context.Service<
@@ -229,6 +255,7 @@ export class AttemptHistory extends Context.Service<
 export type Ports =
 	| Transcriber
 	| ImageMaker
+	| ClipMaker
 	| MediaTools
 	| ClipTools
 	| Renderer

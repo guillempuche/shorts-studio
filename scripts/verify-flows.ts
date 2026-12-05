@@ -52,10 +52,12 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		id: "clips",
 		paths: [
 			"packages/domain/src/clip.ts",
-			"packages/usecases/src/operations/clip.ts",
+			"packages/usecases/src/operations/clip",
 			"packages/providers/src/ffmpeg-clip.ts",
+			"packages/providers/src/fal-video.ts",
+			"packages/providers/src/fal-queue.ts",
 		],
-		walk: "Walk .agents/skills/verify/references/clips.md: sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool.",
+		walk: "Walk .agents/skills/verify/references/clips.md: sample-media.sh clips, then on a sandbox post with beats: clip import each sample (check its notes, and the errors for silent.mp4 with --sound under, short.mp4 without --hold, and image.png), then draft render and capcut export; extract a frame of each clip beat to look at its crop and colours, and count each CapCut clip's frames. With clips/no-zscale first on PATH: doctor warns and clip import of hlg.mp4 fails with missing-tool. For clip animate, build in memory a post with an approved draft whose beat 0 the user marked (the review is theirs): clip animate --beat 1 refuses with needs-approval; --beat 0 --dry-run estimates the shortest model length that covers the beat; the real run fails against the dead port and spends nothing; with fake-services.sh started it puts the test-pattern clip on beat 0 (origin ai, muted): draft render, then look at a frame of beat 0; post history lists the clip attempt; a new image on beat 0 makes post show call the clip out of date and draft render refuse.",
 	},
 	{
 		id: "schema",

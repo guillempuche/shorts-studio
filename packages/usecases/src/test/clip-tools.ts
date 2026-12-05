@@ -1,11 +1,12 @@
 // Clip probing and converting in memory, for use case tests.
 
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { type BeatClip, framesAvailable } from "@shorts-studio/domain/clip";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
 import type { Check, ClipConversion, ClipProbe, ClipTools } from "../ports.ts";
+import { fakeVideoSeconds } from "./clip-maker.ts";
 
 /** A portrait SDR phone clip of 10 s with sound: what every file is unless a test says otherwise. */
 export const PHONE_CLIP: ClipProbe = {
@@ -41,8 +42,9 @@ export type FakeClipTools = ClipTools["Service"] & {
 
 /**
  * Clip tools whose working copy is the original's bytes and whose frames are what the probe's
- * length gives from the start. `probes` sets what a file is by its name (undefined: no video);
- * without `zscale`, HDR fails as on a machine whose ffmpeg lacks it.
+ * length gives from the start. `probes` sets what a file is by its name (undefined: no video); a
+ * fake clip maker's video is as long as it says, with no sound. Without `zscale`, HDR fails as on
+ * a machine whose ffmpeg lacks it.
  */
 export const fakeClipTools = (
 	options: {
@@ -53,10 +55,15 @@ export const fakeClipTools = (
 		readonly until?: Promise<void>;
 	} = {},
 ): FakeClipTools => {
-	const probeOf = (file: string): ClipProbe | undefined =>
-		options.probes !== undefined && Object.hasOwn(options.probes, basename(file))
-			? options.probes[basename(file)]
-			: PHONE_CLIP;
+	const probeOf = (file: string): ClipProbe | undefined => {
+		if (options.probes !== undefined && Object.hasOwn(options.probes, basename(file))) {
+			return options.probes[basename(file)];
+		}
+		const aiSeconds = existsSync(file) ? fakeVideoSeconds(readFileSync(file, "utf8")) : undefined;
+		return aiSeconds === undefined
+			? PHONE_CLIP
+			: { ...PHONE_CLIP, durationSec: aiSeconds, hasSound: false };
+	};
 	// Each working copy's frames, by its content, so they're still found once it's renamed.
 	const made = new Map<string, number>();
 	const tools: FakeClipTools = {
@@ -92,6 +99,11 @@ export const fakeClipTools = (
 				return { frames };
 			}),
 		frames: (file) => Effect.sync(() => made.get(readFileSync(file, "utf8")) ?? 0),
+		still: (input, output) =>
+			Effect.sync(() => {
+				mkdirSync(dirname(output), { recursive: true });
+				copyFileSync(input, output);
+			}),
 	};
 	return tools;
 };

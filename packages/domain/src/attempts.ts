@@ -3,8 +3,9 @@
 // names the current one by id (`BeatImage.attempt`). Files never move, so a line's `file` stays
 // true for as long as the file is kept.
 //
-// Clips, voices and music join by adding their `job` and, for music, a `track`: new keys and
-// literals, so lines already written still read.
+// A clip from `clip animate` is an attempt too, with job `clip`: its video, as downloaded, is kept
+// in `clips/` and its line names the image it was made from. Voices and music join the same way:
+// new keys and literals, so lines already written still read.
 
 import { Schema } from "effect";
 import { currentReview, type Post } from "./post.ts";
@@ -12,7 +13,7 @@ import { currentReview, type Post } from "./post.ts";
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
 export const AttemptId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u));
 
-export const Job = Schema.Literals(["image"]);
+export const Job = Schema.Literals(["image", "clip"]);
 export type Job = typeof Job.Type;
 
 export const AttemptLine = Schema.Struct({
@@ -26,8 +27,12 @@ export const AttemptLine = Schema.Struct({
 	provider: Schema.String,
 	model: Schema.String,
 	seed: Schema.optionalKey(Schema.Int),
-	/** The beat's prompt, without the brand's style. */
+	/** The beat's prompt, without the brand's style; for a clip, its motion prompt. */
 	prompt: Schema.optionalKey(Schema.String),
+	/** For a clip: the hash of the beat's image it was made from. */
+	image: Schema.optionalKey(Schema.String),
+	/** For a clip: the length the model was asked for, in seconds. */
+	seconds: Schema.optionalKey(Schema.Int),
 	/** The brand's style as it was added to the prompt, if any. */
 	style: Schema.optionalKey(Schema.String),
 	/** What it cost; unknown for an image made before history was kept. */
@@ -87,9 +92,17 @@ const delivered = (post: Post): boolean =>
 	post.final !== undefined ||
 	(post.published?.length ?? 0) > 0;
 
-/** The attempts the post's beats show now, by id. Images made before history have none. */
+/**
+ * The attempts the post's beats show now, by id: each beat's image, and the clip `clip animate`
+ * made for it. Images made before history have none.
+ */
 export const currentIds = (post: Post): ReadonlySet<string> =>
-	new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.attempt ?? []));
+	new Set(
+		(post.beats?.items ?? []).flatMap((beat) => [
+			...(beat.image?.attempt === undefined ? [] : [beat.image.attempt]),
+			...(beat.clip?.ai === undefined ? [] : [beat.clip.ai.attempt]),
+		]),
+	);
 
 /**
  * The attempts the user kept: the ones they picked, and the images of a post they approved,

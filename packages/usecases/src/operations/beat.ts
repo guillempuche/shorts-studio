@@ -20,6 +20,7 @@ import { closedStruct, defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
+import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -65,6 +66,10 @@ const replaceBeats = Effect.fnUntraced(function* (
 		"beat plan",
 		updatePost(ctx, slug, "beat plan", (current) => {
 			const before = current.beats?.items ?? [];
+			const animating = before.find((b) => b.clipRequest !== undefined);
+			if (animating !== undefined) {
+				return Effect.fail(clipRequestHeld(slug, animating, "beat plan"));
+			}
 			const waiting = before.filter((b) => b.pending !== undefined);
 			if (waiting.length > 0) {
 				const one = waiting.length === 1;

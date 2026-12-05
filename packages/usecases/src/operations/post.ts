@@ -160,6 +160,15 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
 		];
 	}
+	if (fresh.clipRequests.length > 0) {
+		return fresh.clipRequests.map((beat) =>
+			agentStep(
+				"clip_animate",
+				{ ...thisPost, beat },
+				{ note: "finishes an AI clip already paid for, at no cost" },
+			),
+		);
+	}
 	if (fresh.clips.length > 0) {
 		return clipProblems(post.slug, beats?.items ?? [], fresh.clips).map(({ what, fix }) =>
 			agentNote(`${what}: ${fix}`),

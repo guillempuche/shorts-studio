@@ -195,6 +195,10 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const toolRows = yield* Effect.forEach(providers, (provider) => provider.checks, {
 		concurrency: "unbounded",
 	});
+	// One row per check, even when two of a provider's layers (FAL's images and clips) report it.
+	const uniqueToolRows = [
+		...new Map(toolRows.flat().map((row) => [`${row.name}\u0000${row.detail}`, row])).values(),
+	];
 	// One row per key, even when two providers need the same one.
 	const keys = new Map(
 		providers.flatMap((provider) => provider.keys.map((key) => [key.env, { provider, key }])),
@@ -217,7 +221,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		),
 		yield* ledgerCheck(ctx),
 		...modelRows.map(withCode("failed")),
-		...toolRows.flat().map(withCode("missing-tool")),
+		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,
 	];
 });

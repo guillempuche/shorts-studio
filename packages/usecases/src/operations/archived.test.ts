@@ -31,6 +31,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		attempt_pick: { post: SLUG, attempt: "0123456789ab" },
 		attempt_reject: { post: SLUG, attempt: "0123456789ab" },
 		clip_import: { post: SLUG, beat: 0, file: files.video, origin: "mine", hold: false },
+		clip_animate: { post: SLUG, beat: 0, prompt: "slow push in", reroll: false },
 		clip_remove: { post: SLUG, beat: 0 },
 		draft_render: { post: SLUG, force: true },
 		post_review: { post: SLUG, decision: "approve" },

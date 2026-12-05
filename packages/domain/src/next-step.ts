@@ -15,7 +15,7 @@ export const NextStep = Schema.Struct({
 	cli: Schema.optionalKey(Schema.String),
 	tool: Schema.optionalKey(Schema.String),
 	args: Schema.optionalKey(
-		Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
+		Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
 	),
 	/** The arguments whose value is a placeholder (`<final.mp4>`): the agent fills them in first. */
 	fill: Schema.optionalKey(Schema.Array(Schema.String)),

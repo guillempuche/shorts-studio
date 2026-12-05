@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
+import { NOW, testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { failurePastLockWait } from "../test/lock.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
@@ -65,7 +65,24 @@ describe("post review", () => {
 		const saved = (await postOf(ctx)).review;
 		expect(saved?.draftHash).toBe("d1");
 		expect(saved?.beatNotes).toEqual([{ beat: 0, note: "warmer light" }]);
-		expect(saved?.animate).toEqual([1]);
+		// AND beat 1 is marked by its first and last frame, apart from the review
+		expect((await postOf(ctx)).marks).toEqual([
+			{ beat: 1, firstFrame: 60, lastFrame: 119, at: NOW.toISOString() },
+		]);
+	});
+
+	it("should keep marks from an earlier review, and one mark for a beat marked twice", async () => {
+		// GIVEN a draft whose review marked beat 0
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "fix", { animate: "0" }));
+
+		// WHEN a later review marks beats 0 and 1
+		await run(review(ctx, "approve", { animate: "0,1" }));
+
+		// THEN both beats are marked, beat 0 once
+		const marks = (await postOf(ctx)).marks ?? [];
+		expect(marks.map((mark) => mark.beat).sort()).toEqual([0, 1]);
 	});
 
 	it("should refuse notes for a beat that doesn't exist", async () => {

@@ -34,7 +34,7 @@ import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts"
 import { withRender } from "../slots.ts";
 import { NextFields, nextOf } from "./post.ts";
 
-const CLIPS_DIR = "clips";
+export const CLIPS_DIR = "clips";
 
 const seconds = (s: number): string => `${Number(s.toFixed(2))} s`;
 
@@ -56,7 +56,7 @@ export const focusOf = (text: string | undefined): Effect.Effect<Focus, ShortsEr
 };
 
 /** The beat `index` of `post`, or a usage error naming the beats there are. */
-const beatOf = (post: Post, index: number): Effect.Effect<Beat, ShortsError> => {
+export const beatOf = (post: Post, index: number): Effect.Effect<Beat, ShortsError> => {
 	const beat = post.beats?.items.find((b) => b.index === index);
 	return beat !== undefined
 		? Effect.succeed(beat)
@@ -70,6 +70,29 @@ const beatOf = (post: Post, index: number): Effect.Effect<Beat, ShortsError> => 
 				),
 			);
 };
+
+/**
+ * The refusal for a beat with an AI clip paid for and not on the beat yet: `command` would drop
+ * it. Its fix finishes the clip at no cost.
+ */
+export const clipRequestHeld = (slug: string, beat: Beat, command: string): ShortsError =>
+	fail(
+		"conflict",
+		`Beat ${beat.index} has an AI clip already paid for and not on the beat yet, so ${command} changed nothing.`,
+		`Run ${fetchClipCommand(slug, beat.index)} first: it finishes that clip at no cost.`,
+	);
+
+/** Fails while `beat` has an AI clip paid for and not on the beat yet (`clipRequestHeld`). */
+export const refuseClipRequest = (
+	slug: string,
+	beat: Beat,
+	command: string,
+): Effect.Effect<void, ShortsError> =>
+	beat.clipRequest === undefined ? Effect.void : Effect.fail(clipRequestHeld(slug, beat, command));
+
+/** The run of `clip animate` that fetches or converts a beat's saved clip request, at no cost. */
+export const fetchClipCommand = (slug: string, beat: number): string =>
+	`clip animate --post ${slug} --beat ${beat}`;
 
 /** What a too-short clip can do instead, as a fix: start earlier, a shorter beat, or hold. */
 const coverFixes = (probe: ClipProbe, beat: Beat): string => {
@@ -146,14 +169,14 @@ const notesOn = (probe: ClipProbe): ReadonlyArray<string> => {
  * The working copy's name: the original's hash, its start frame and the way it's converted. The
  * same clip from the same start shares one copy, and a new way of converting makes a new one.
  */
-const workingCopyOf = (sourceHash: string, from: number, convertVersion: number): string =>
+export const workingCopyOf = (sourceHash: string, from: number, convertVersion: number): string =>
 	join(CLIPS_DIR, `${sourceHash.slice(0, 16)}-f${frameOf(from)}-c${convertVersion}.mp4`);
 
 /**
  * Makes the working copy, or counts the frames of the one already there. Writes to a temporary
  * name first, so a stopped conversion never leaves a copy that looks finished.
  */
-const ensureWorkingCopy = Effect.fnUntraced(function* (
+export const ensureWorkingCopy = Effect.fnUntraced(function* (
 	dir: string,
 	source: string,
 	from: number,
@@ -231,6 +254,7 @@ export const clipImport = defineOperation({
 		const post = yield* readPost(ctx, input.post);
 		yield* refuseArchived(post, "clip import");
 		const beat = yield* beatOf(post, input.beat);
+		yield* refuseClipRequest(post.slug, beat, "clip import");
 		const tools = yield* ClipTools;
 		const probe = yield* tools.probe(source);
 		if (probe === undefined) {
