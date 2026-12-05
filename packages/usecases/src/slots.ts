@@ -1,11 +1,9 @@
-/**
- * What several stories at once share on one machine: a post renders once at a time, renders take
- * one of `render.slots`, and each provider gets at most its `parallel` requests in flight. Every
- * process on the machine counts, since the user runs one agent session per story.
- *
- * Locks are always taken in this order, so nothing can deadlock: a post's render or images lock,
- * then a slot, then post.json's or the ledger's lock. Nothing holding the last two waits for a slot.
- */
+// What several stories at once share on one machine: a post renders once at a time, renders take
+// one of `render.slots`, and each provider gets at most its `parallel` requests in flight. Every
+// process on the machine counts, since the user runs one agent session per story.
+//
+// Locks are always taken in this order, so nothing can deadlock: a post's render or images lock,
+// then a slot, then post.json's or the ledger's lock. Nothing holding the last two waits for a slot.
 
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";

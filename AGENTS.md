@@ -33,6 +33,7 @@ Run `nix develop` (or direnv with `.envrc`), then `pnpm install` and `bin/shorts
 - **Before a commit or PR that changes behaviour,** use the change with the [verify](.agents/skills/verify/SKILL.md) skill: it runs the CLI and MCP in a sandbox and writes the PR's `## Verification` section. The `pr` skill runs it through the `verify` role in `.claude/git-workflow.md`; with `/ship`, which follows no such config, run it yourself before pushing.
 - **Commits** follow the `commit` skill, with the settings in `.claude/git-workflow.md`. Show the preview and wait for the user's OK before committing.
 - **Before committing a larger change,** review it. Use Effect where it fits, and check its API in the installed `.d.ts`. Comments explain why, in a line or two. Run the `readability-improver` agent over the changed code.
+- **File headers in TypeScript and JavaScript,** the comment before a file's imports, are `//` lines. `/** */` JSDoc stays for exports, fields and functions. `pnpm check` enforces it. Other files keep their language's own comments (`#` in shell, YAML and Nix).
 
 ## Rules
 

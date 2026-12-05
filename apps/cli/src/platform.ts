@@ -1,6 +1,4 @@
-/**
- * What `effect/cli` needs from Node: files, paths, the terminal, stdio, and a process spawner.
- */
+// What `effect/cli` needs from Node: files, paths, the terminal, stdio, and a process spawner.
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";

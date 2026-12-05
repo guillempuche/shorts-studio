@@ -1,8 +1,6 @@
-/**
- * Dollar amounts in words and in results. Prices here are fractions of a cent (a second of audio,
- * one megapixel), so two decimals would show $0.0003 as $0.00 and a $0.003 spend against a
- * $0.004 cap as "$0.00 of $0.00". These show as many decimals as it takes, up to six.
- */
+// Dollar amounts in words and in results. Prices here are fractions of a cent (a second of audio,
+// one megapixel), so two decimals would show $0.0003 as $0.00 and a $0.003 spend against a
+// $0.004 cap as "$0.00 of $0.00". These show as many decimals as it takes, up to six.
 
 const MIN_DECIMALS = 2;
 /** Amounts are kept to millionths of a dollar (`roundUsd`), so more decimals show nothing. */

@@ -1,7 +1,5 @@
-/**
- * Building next steps, for results and errors alike. Kept apart from `operations/post.ts`, which
- * imports `post-store.ts`, so the store, the inputs and the ledger can build steps too.
- */
+// Building next steps, for results and errors alike. Kept apart from `operations/post.ts`, which
+// imports `post-store.ts`, so the store, the inputs and the ledger can build steps too.
 
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { commandPath, flagName } from "./operation.ts";

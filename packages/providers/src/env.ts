@@ -1,8 +1,6 @@
-/**
- * What every provider's layer asks for: the `ProviderContext` as a service, and Effect's
- * `HttpClient` for the paid services. Also how a failed call to a paid service is sorted, since
- * that decides whether its reservation in the ledger is freed.
- */
+// What every provider's layer asks for: the `ProviderContext` as a service, and Effect's
+// `HttpClient` for the paid services. Also how a failed call to a paid service is sorted, since
+// that decides whether its reservation in the ledger is freed.
 
 import {
 	failBecause,

@@ -1,7 +1,5 @@
-/**
- * A local stand-in for Together's transcription endpoint. Tests get fixed words, none, or a
- * refusal; run on its own (standalone.ts), it fills the uploaded audio's length with words.
- */
+// A local stand-in for Together's transcription endpoint. Tests get fixed words, none, or a
+// refusal; run on its own (standalone.ts), it fills the uploaded audio's length with words.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

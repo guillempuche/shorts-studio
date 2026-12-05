@@ -1,9 +1,7 @@
-/**
- * Downloads with the user's own yt-dlp: never bundled, because Instagram and TikTok break old
- * versions often. Audio only, as mp3, with pauses between posts so the account isn't
- * rate-limited or flagged. Browser cookies (Instagram needs a login) are used only when
- * `download.cookiesFromBrowser` is set in config.json.
- */
+// Downloads with the user's own yt-dlp: never bundled, because Instagram and TikTok break old
+// versions often. Audio only, as mp3, with pauses between posts so the account isn't
+// rate-limited or flagged. Browser cookies (Instagram needs a login) are used only when
+// `download.cookiesFromBrowser` is set in config.json.
 
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
 import { type Check, Downloader, type DownloadResult } from "@shorts-studio/usecases/ports";

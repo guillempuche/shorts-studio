@@ -1,9 +1,7 @@
-/**
- * Transcription with word timestamps on Together.ai (Whisper models).
- *
- * `verbose_json` with `timestamp_granularities=word` returns every word with its start and end
- * (docs.together.ai, "Create audio transcription request"). Uploads are capped at 80 MB.
- */
+// Transcription with word timestamps on Together.ai (Whisper models).
+//
+// `verbose_json` with `timestamp_granularities=word` returns every word with its start and end
+// (docs.together.ai, "Create audio transcription request"). Uploads are capped at 80 MB.
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";

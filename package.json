@@ -6,7 +6,7 @@
   },
   "scripts": {
     "cli": "bin/shorts-studio",
-    "check": "biome check . && syncpack lint",
+    "check": "biome check . && syncpack lint && node scripts/check-headers.ts",
     "check-links": "node scripts/check-links.ts",
     "check-types": "turbo run check-types && tsc --noEmit",
     "lint": "syncpack format && syncpack fix && biome check --write --no-errors-on-unmatched --max-diagnostics=none .",

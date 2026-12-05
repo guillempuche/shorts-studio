@@ -1,14 +1,12 @@
-/**
- * The CLI: one `noun verb` command per operation, plus `doctor` and `mcp serve`.
- *
- * Output rules (docs/architecture.md#agent-interface): results go to stdout, as text, or as one
- * JSON object with `--json`. Progress and diagnostics go to stderr. A failure prints its fix
- * and sets the exit code from the error's code.
- *
- * On the CLI, commands that act on one existing post can also run on several (`--post a,b`,
- * `--day`, `--in-stage`). MCP tools stay single-post: an agent loops instead, and each tool
- * keeps one input shape and one output shape.
- */
+// The CLI: one `noun verb` command per operation, plus `doctor` and `mcp serve`.
+//
+// Output rules (docs/architecture.md#agent-interface): results go to stdout, as text, or as one
+// JSON object with `--json`. Progress and diagnostics go to stderr. A failure prints its fix
+// and sets the exit code from the error's code.
+//
+// On the CLI, commands that act on one existing post can also run on several (`--post a,b`,
+// `--day`, `--in-stage`). MCP tools stay single-post: an agent loops instead, and each tool
+// keeps one input shape and one output shape.
 
 import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage, stageOf } from "@shorts-studio/domain/post";

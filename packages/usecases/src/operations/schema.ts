@@ -1,8 +1,6 @@
-/**
- * `schema show`: JSON Schemas generated from the same Effect Schemas the code uses, for agents
- * without MCP and for editors. post.json, config.json and brand.json each point at theirs in
- * schemas/, so an editor completes and checks them.
- */
+// `schema show`: JSON Schemas generated from the same Effect Schemas the code uses, for agents
+// without MCP and for editors. post.json, config.json and brand.json each point at theirs in
+// schemas/, so an editor completes and checks them.
 
 import { fail } from "@shorts-studio/domain/errors";
 import { Post } from "@shorts-studio/domain/post";

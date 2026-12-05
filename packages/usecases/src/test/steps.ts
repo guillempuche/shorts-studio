@@ -1,4 +1,4 @@
-/** Checks that a next step can be taken as written, over MCP and on the CLI. */
+// Checks that a next step can be taken as written, over MCP and on the CLI.
 
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { expect } from "vitest";

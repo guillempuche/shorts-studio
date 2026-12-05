@@ -1,8 +1,6 @@
-/**
- * What every image provider must do, as a test suite. A provider's test file runs it with a
- * harness that builds the provider in each state; the in-memory fake runs it too, so the fake
- * the use-case tests rely on can't drift from the real providers. Only tests import this file.
- */
+// What every image provider must do, as a test suite. A provider's test file runs it with a
+// harness that builds the provider in each state; the in-memory fake runs it too, so the fake
+// the use-case tests rely on can't drift from the real providers. Only tests import this file.
 
 import { imageAmount, Model, price } from "@shorts-studio/domain/models";
 import { Effect, Schema } from "effect";

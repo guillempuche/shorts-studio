@@ -1,14 +1,12 @@
-/**
- * The MCP server: every operation whose surface is `cli-and-mcp` becomes a tool with the same
- * name (`post_create`). Its parameters match the CLI flags, in camelCase.
- *
- * A failed operation comes back as the tool's JSON result with `isError: true` and the same
- * `{ code, message, fix }` the CLI prints, so an agent always gets the next step. Arguments that
- * don't match the tool's Schema get Effect's own error instead, before any operation runs.
- *
- * Spending tools take `dryRun` but not `yes`: the MCP client's approval prompt does that job (the
- * repository's .claude/settings.json asks before each one).
- */
+// The MCP server: every operation whose surface is `cli-and-mcp` becomes a tool with the same
+// name (`post_create`). Its parameters match the CLI flags, in camelCase.
+//
+// A failed operation comes back as the tool's JSON result with `isError: true` and the same
+// `{ code, message, fix }` the CLI prints, so an agent always gets the next step. Arguments that
+// don't match the tool's Schema get Effect's own error instead, before any operation runs.
+//
+// Spending tools take `dryRun` but not `yes`: the MCP client's approval prompt does that job (the
+// repository's .claude/settings.json asks before each one).
 
 import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
 import type { Context } from "@shorts-studio/usecases/context";

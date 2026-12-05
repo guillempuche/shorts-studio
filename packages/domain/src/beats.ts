@@ -1,14 +1,12 @@
-/**
- * Splitting audio into beats: the stretches that each get one image.
- *
- * Speech is cut at word boundaries into beats of about 1.5–3 seconds, preferring a pause or the
- * end of a sentence, so each image changes as a phrase starts. The beats cover the whole audio
- * with no gaps (the first starts at 0, the last ends with the audio), because every frame of
- * the draft needs a picture. Audio without words (music) falls back to an even grid.
- *
- * Once the agent has marked each beat's story moment, `planByMoment` re-cuts each stretch of
- * one moment with that moment's length range (src/domain/direction.ts).
- */
+// Splitting audio into beats: the stretches that each get one image.
+//
+// Speech is cut at word boundaries into beats of about 1.5–3 seconds, preferring a pause or the
+// end of a sentence, so each image changes as a phrase starts. The beats cover the whole audio
+// with no gaps (the first starts at 0, the last ends with the audio), because every frame of
+// the draft needs a picture. Audio without words (music) falls back to an even grid.
+//
+// Once the agent has marked each beat's story moment, `planByMoment` re-cuts each stretch of
+// one moment with that moment's length range (src/domain/direction.ts).
 
 import { Array as Arr, Number as N } from "effect";
 import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH, type Moment } from "./direction.ts";

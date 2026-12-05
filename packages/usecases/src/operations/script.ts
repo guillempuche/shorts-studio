@@ -1,10 +1,8 @@
-/**
- * The script: the story the user checks in the morning, before anything is spent on images.
- *
- * The agent writes it with `script set`. The user approves it with `script approve`, which is
- * CLI-only and needs a terminal because it's the user's decision. Approval covers the script, the
- * audio and every image prompt, so a change to any of them needs approving again.
- */
+// The script: the story the user checks in the morning, before anything is spent on images.
+//
+// The agent writes it with `script set`. The user approves it with `script approve`, which is
+// CLI-only and needs a terminal because it's the user's decision. Approval covers the script, the
+// audio and every image prompt, so a change to any of them needs approving again.
 
 import { join } from "node:path";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";

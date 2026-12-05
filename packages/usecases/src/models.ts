@@ -1,8 +1,6 @@
-/**
- * The models a job can use: the provider's own, changed or added to by config.json's `models`.
- * A use case picks one here and hands the whole model to the provider, so a model added in
- * config.json works without code.
- */
+// The models a job can use: the provider's own, changed or added to by config.json's `models`.
+// A use case picks one here and hands the whole model to the provider, so a model added in
+// config.json works without code.
 
 import { join } from "node:path";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";

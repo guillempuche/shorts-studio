@@ -1,7 +1,5 @@
-/**
- * ffmpeg on real files: level and track checks, and on which frames burned-in captions show.
- * pnpm test:integration (needs an ffmpeg with libass).
- */
+// ffmpeg on real files: level and track checks, and on which frames burned-in captions show.
+// pnpm test:integration (needs an ffmpeg with libass).
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";

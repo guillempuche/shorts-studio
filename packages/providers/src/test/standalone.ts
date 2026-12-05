@@ -1,7 +1,5 @@
-/**
- * Runs a fake service on its own for the verify skill. Its address file exists only while it
- * listens, and the sandbox trusts it only while it answers its token (docs/worktrees.md).
- */
+// Runs a fake service on its own for the verify skill. Its address file exists only while it
+// listens, and the sandbox trusts it only while it answers its token (docs/worktrees.md).
 
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

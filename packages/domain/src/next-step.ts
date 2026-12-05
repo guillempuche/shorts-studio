@@ -1,8 +1,6 @@
-/**
- * A step that moves the work on, as data an agent can act on. Results return them as
- * `nextSteps`, and so do errors whose fix names a step: the same shape in both places, so an
- * agent reads its next move without parsing prose.
- */
+// A step that moves the work on, as data an agent can act on. Results return them as
+// `nextSteps`, and so do errors whose fix names a step: the same shape in both places, so an
+// agent reads its next move without parsing prose.
 
 import { Schema } from "effect";
 

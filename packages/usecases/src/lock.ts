@@ -1,8 +1,6 @@
-/**
- * Runs an Effect while holding a lock file, or one of a pool of them, and releases it however the
- * Effect ends. The post store, the spend ledger, a post's render, and the machine's render and
- * request slots all lock through here.
- */
+// Runs an Effect while holding a lock file, or one of a pool of them, and releases it however the
+// Effect ends. The post store, the spend ledger, a post's render, and the machine's render and
+// request slots all lock through here.
 
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";

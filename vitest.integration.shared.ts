@@ -1,4 +1,4 @@
-/** Opt-in tests that need ffmpeg, the network or a paid API: pnpm test:integration. */
+// Opt-in tests that need ffmpeg, the network or a paid API: pnpm test:integration.
 
 import { defineConfig } from "vitest/config";
 

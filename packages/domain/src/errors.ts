@@ -1,11 +1,9 @@
-/**
- * The one error type commands fail with, and the reasons it can carry.
- *
- * Every failure says what went wrong (`message`) and what to do about it (`fix`). The reader is
- * often an agent, and an agent with no next step retries blindly. The `reason` is a tagged
- * error, so code can handle one kind with `Effect.catchReason("ShortsError", "NotFound", …)`.
- * Its `code` is stable and documented: it sets the exit code, and it's what scripts match on.
- */
+// The one error type commands fail with, and the reasons it can carry.
+//
+// Every failure says what went wrong (`message`) and what to do about it (`fix`). The reader is
+// often an agent, and an agent with no next step retries blindly. The `reason` is a tagged
+// error, so code can handle one kind with `Effect.catchReason("ShortsError", "NotFound", …)`.
+// Its `code` is stable and documented: it sets the exit code, and it's what scripts match on.
 
 import { Runtime, Schema, SchemaIssue } from "effect";
 import { NextStep } from "./next-step.ts";
