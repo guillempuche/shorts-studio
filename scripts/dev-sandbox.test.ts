@@ -563,15 +563,30 @@ describe("the sandbox's view of the real providers", () => {
 		);
 		const lines = result.stdout.split("\n");
 
-		// THEN it pointed one address per PaidService declaration at the dead port.
+		// THEN it pointed one address per PaidService and NetworkService declaration at the dead port.
 		// (A declaration it can't read, such as one wrapped over several lines, would escape.)
 		const urls = lines.filter((line) =>
 			/^SHORTS_[A-Z0-9_]+_URL=http:\/\/127\.0\.0\.1:9$/.test(line),
 		);
-		expect(urls.length).toBe(declared(/: PaidService =/g));
+		expect(urls.length).toBe(declared(/: (Paid|Network)Service =/g));
 		// AND gave one fake key per KeySpec declaration
 		const fakeKeys = lines.filter((line) => /^[A-Z0-9_]+=fake-sandbox-key$/.test(line));
 		expect(fakeKeys.length).toBe(declared(/: KeySpec =/g));
 		expect(urls.length).toBeGreaterThan(0);
+	});
+
+	it("should point Google Fonts at the dead port too, though it's free", () => {
+		// GIVEN the repository's real providers, Google Fonts among them with no key
+		const scratch = join(tempFolder(), "free");
+
+		// WHEN the real sandbox is set up for this repository
+		const result = spawnSync(
+			"sh",
+			["-c", 'checkout="$1"; . "$1/scripts/dev-sandbox.sh" && env', "sh", ROOT],
+			{ env: userEnv({ SHORTS_SANDBOX: "1", SHORTS_SANDBOX_DIR: scratch }), encoding: "utf8" },
+		);
+
+		// THEN font downloads go to the port that refuses connections, not to Google
+		expect(result.stdout.split("\n")).toContain("SHORTS_GOOGLE_FONTS_URL=http://127.0.0.1:9");
 	});
 });

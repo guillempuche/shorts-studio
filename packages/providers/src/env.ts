@@ -1,6 +1,6 @@
 // What every provider's layer asks for: the `ProviderContext` as a service, and Effect's
-// `HttpClient` for the paid services. Also how a failed call to a paid service is sorted, since
-// that decides whether its reservation in the ledger is freed.
+// `HttpClient` for the services it reaches. Also how a failed call to a paid service is sorted,
+// since that decides whether its reservation in the ledger is freed.
 
 import {
 	failBecause,
@@ -28,8 +28,8 @@ export const withEnv = <A, E>(
 	Layer.provide(layer, [Layer.succeed(ProviderEnv, ctx), FetchHttpClient.layer]);
 
 /**
- * A warning row when `SHORTS_<PROVIDER>_URL` sends a paid provider's requests elsewhere: a test
- * address left set would make every real run fail, or reach a service that isn't the provider.
+ * A warning row when `SHORTS_<PROVIDER>_URL` sends a provider's requests elsewhere: a test address
+ * left set would make every real run fail, or reach a service that isn't the provider.
  */
 export const addressChecks = (ctx: ProviderContext, provider: string): ReadonlyArray<Check> => {
 	const address = ctx.endpoints[provider];
@@ -47,12 +47,19 @@ export const addressChecks = (ctx: ProviderContext, provider: string): ReadonlyA
 	];
 };
 
-/** A paid service, as the fix messages name it. */
-export interface PaidService {
+/**
+ * A free service reached over the network. Declare it on one line, as a `PaidService` is, so
+ * scripts/dev-sandbox.sh points it at a refusing port too.
+ */
+export interface NetworkService {
 	/** Its name in `SHORTS_<ID>_URL` and config.json, such as `fal`. */
 	readonly id: string;
 	/** Its name as the user knows it, such as FAL. */
 	readonly name: string;
+}
+
+/** A paid service, as the fix messages name it. */
+export interface PaidService extends NetworkService {
 	readonly key: KeySpec;
 }
 
@@ -146,7 +153,7 @@ const refusedStatus = (error: unknown): number | undefined => {
  * it redacted) and the start of the body sent back. For a connection that failed: why, so the
  * fix has something to go on.
  */
-const explain = (error: unknown): Effect.Effect<string> => {
+export const explain = (error: unknown): Effect.Effect<string> => {
 	if (HttpClientError.isHttpClientError(error) && error.reason._tag === "StatusCodeError") {
 		const { response, methodAndUrl } = error.reason;
 		return response.text.pipe(

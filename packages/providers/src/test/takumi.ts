@@ -15,23 +15,23 @@ export interface FakeTakumi {
 
 /**
  * A Takumi that draws blank pictures of the size asked for. `failAt` makes that draw (counting
- * from 1) throw; `wrongSize` makes every picture a byte short; `families` names the family each
- * registered font file has.
+ * from 1) throw; `wrongSize` makes every picture a byte short; `missing` is what no font draws.
  */
 export const fakeTakumi = (
 	options: {
 		readonly failAt?: number;
 		readonly wrongSize?: boolean;
-		readonly family?: string;
 		readonly missing?: ReadonlyArray<string>;
+		/** The text runs `measure` finds, as Takumi gives them for a box's lines. */
+		readonly runs?: ReadonlyArray<{ readonly y: number; readonly height: number }>;
 	} = {},
 ): FakeTakumi => {
 	const drawn = { count: 0 };
 	const registered: Array<Uint8Array> = [];
 	class Renderer {
-		async registerFont(bytes: Uint8Array) {
-			registered.push(bytes);
-			return [{ name: options.family ?? "Arial", faces: [] }];
+		async registerFont(font: { data: Uint8Array; name: string }) {
+			registered.push(font.data);
+			return [{ name: font.name, faces: [] }];
 		}
 		async render(_node: unknown, opts: { width: number; height: number }) {
 			drawn.count++;
@@ -40,7 +40,8 @@ export const fakeTakumi = (
 		}
 		async measure(_node: unknown, opts: { loadFallbackFonts?: (chars: Array<string>) => unknown }) {
 			if (options.missing !== undefined) opts.loadFallbackFonts?.([...options.missing]);
-			return { width: 0, height: 0, transform: [], children: [], runs: [] };
+			const runs = (options.runs ?? []).map((run) => ({ ...run, text: "", x: 0, width: 0 }));
+			return { width: 0, height: 0, transform: [], children: [], runs };
 		}
 	}
 	return {

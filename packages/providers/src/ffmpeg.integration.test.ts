@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { withEnv } from "./env.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { providerContext, providerOf } from "./test/context.ts";
+import { realDraftText } from "./test/draft-text.ts";
 
 const media = () => providerOf(MediaTools, ffmpegLayer, providerContext());
 
@@ -95,10 +96,11 @@ const renderCaptions = async (groups: ReadonlyArray<CaptionGroup>, highlight: bo
 		"1",
 		join(dir, "black.png"),
 	]);
+	const ctx = providerContext();
 	const renderer = await Effect.runPromise(
 		Effect.gen(function* () {
 			return yield* Renderer;
-		}).pipe(Effect.provide(withEnv(ffmpegRendererLayer, providerContext()))),
+		}).pipe(Effect.provide(withEnv(ffmpegRendererLayer, ctx))),
 	);
 	await Effect.runPromise(
 		renderer.render({
@@ -107,7 +109,7 @@ const renderCaptions = async (groups: ReadonlyArray<CaptionGroup>, highlight: bo
 				{ start: 0, end: 8, image: "black.png", motion: { ...DEFAULT_MOTION, type: "hold" } },
 			],
 			audio: undefined,
-			text: { groups, style: { font: "Arial", fontSize: 200, highlight }, hook: undefined },
+			text: await realDraftText(ctx, { groups, fontSize: 200, highlight }),
 			output: "draft.mp4",
 		}),
 	);

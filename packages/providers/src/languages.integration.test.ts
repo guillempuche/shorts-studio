@@ -1,6 +1,6 @@
-// Captions in five languages, drawn by libass and by Takumi from the same font file: what each
-// renderer gets wrong is recorded in docs/research/text-rendering.md. Uses a font that covers
-// every sample (macOS's Arial Unicode); skipped where there's none.
+// Captions in five languages, drawn by libass and by Takumi from the same font file in the brand's
+// fonts/: what each renderer gets wrong is recorded in docs/research/text-rendering.md. Uses a
+// font that covers every sample (macOS's Arial Unicode); skipped where there's none.
 // pnpm test:integration. LANGUAGE_FRAMES_DIR=<folder> keeps one frame of each, to look at.
 
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,9 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { withEnv } from "./env.ts";
 import { ffmpegRendererLayer } from "./ffmpeg.ts";
+import { makeTextLayers } from "./takumi.ts";
 import { providerContext } from "./test/context.ts";
+import { realDraftText } from "./test/draft-text.ts";
 
 const FONT_FILE = "/Library/Fonts/Arial Unicode.ttf";
 const FAMILY = "Arial Unicode MS";
@@ -59,9 +61,32 @@ const drawCaption = async (
 	logged: Array<string>,
 ) => {
 	const ctx = providerContext({
-		config: { render: { text }, captions: { fontsDir: join(dir, "fonts"), font: FAMILY } },
-		log: (line) => logged.push(line),
+		config: { render: { text } },
+		brand: { look: { fonts: { captions: FAMILY } } },
+		paths: { data: join(dir, "data"), posts: join(dir, "posts"), cache: join(dir, "cache") },
 	});
+	const draftText = await realDraftText(ctx, {
+		groups: [
+			{
+				start: 0,
+				end: 0.5,
+				text: words.join(" "),
+				// Half the words are spoken by frame 10.
+				words: words.map((word, i) => ({
+					text: word,
+					start: i < words.length / 2 ? 0 : 0.45,
+					end: 0.5,
+				})),
+			},
+		],
+		highlight: true,
+	});
+	const layers = Effect.runSync(makeTextLayers(() => import("@takumi-rs/core")));
+	logged.push(
+		...(await Effect.runPromise(
+			layers.drawer.missingLetters(words.join(" "), draftText.fonts, "captions"),
+		)),
+	);
 	const renderer = await Effect.runPromise(
 		Effect.gen(function* () {
 			return yield* Renderer;
@@ -75,23 +100,7 @@ const drawCaption = async (
 				{ start: 0, end: 0.5, image: "still.png", motion: { type: "hold", ratePctPerSec: 0 } },
 			],
 			audio: undefined,
-			text: {
-				groups: [
-					{
-						start: 0,
-						end: 0.5,
-						text: words.join(" "),
-						// Half the words are spoken by frame 10.
-						words: words.map((word, i) => ({
-							text: word,
-							start: i < words.length / 2 ? 0 : 0.45,
-							end: 0.5,
-						})),
-					},
-				],
-				style: { font: FAMILY, fontSize: 80, highlight: true },
-				hook: undefined,
-			},
+			text: draftText,
 			output,
 		}),
 	);
@@ -121,8 +130,8 @@ describe.skipIf(!existsSync(FONT_FILE))("captions in five languages", () => {
 		it(`should draw ${language} with every character, in both renderers`, async () => {
 			// GIVEN a fonts folder with a font that covers the language, and a plain background
 			const dir = tempDir();
-			mkdirSync(join(dir, "fonts"));
-			copyFileSync(FONT_FILE, join(dir, "fonts", "font.ttf"));
+			mkdirSync(join(dir, "data", "fonts"), { recursive: true });
+			copyFileSync(FONT_FILE, join(dir, "data", "fonts", "font.ttf"));
 			execFileSync("ffmpeg", [
 				"-v",
 				"error",
@@ -140,7 +149,7 @@ describe.skipIf(!existsSync(FONT_FILE))("captions in five languages", () => {
 			const ass = await drawCaption("ass", words, dir, logged);
 			const takumi = await drawCaption("takumi", words, dir, logged);
 
-			// THEN Takumi found a glyph for every character
+			// THEN the font file has a glyph for every character
 			expect(logged).toEqual([]);
 			// AND Takumi puts the spoken words where reading starts: right for Arabic, else left.
 			// libass does too, except for highlighted right-to-left captions, whose karaoke tags

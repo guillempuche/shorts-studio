@@ -9,6 +9,7 @@ import { postDir, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
+import { addBrandFont } from "../test/fonts.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { type FakeRenderer, fakeRenderer } from "../test/renderer.ts";
 import { capcutExport } from "./capcut.ts";
@@ -251,12 +252,7 @@ describe("capcut export", () => {
 	describe("the styled-caption overlay", () => {
 		const HOOK = "Wake before the sun";
 		const takumiCtx = () => testContext({ config: { render: { text: "takumi" } } });
-		const takumi = (fontsHash?: string) =>
-			fakeRenderer({
-				text: "takumi",
-				takumiLoads: true,
-				...(fontsHash === undefined ? {} : { fontsHash }),
-			});
+		const takumi = () => fakeRenderer({ text: "takumi", takumiLoads: true });
 
 		it("should write the overlay when Takumi drew the draft and the look still matches", async () => {
 			// GIVEN an approved draft whose text Takumi drew, and the same look now
@@ -284,8 +280,9 @@ describe("capcut export", () => {
 		it("should leave the overlay out, saying why, when a font changed after the draft", async () => {
 			// GIVEN an approved Takumi draft, then a font file replaced
 			const ctx = takumiCtx();
-			const dir = await reviewed(ctx, "approve", { renderer: takumi("fonts-before"), hook: HOOK });
-			const renderer = takumi("fonts-after");
+			const dir = await reviewed(ctx, "approve", { renderer: takumi(), hook: HOOK });
+			addBrandFont(ctx, "Inter-Bold.ttf");
+			const renderer = takumi();
 
 			// WHEN it is exported
 			const result = await run(
@@ -317,25 +314,22 @@ describe("capcut export", () => {
 			expect(result.textOverlayLeftOut).toContain("ass");
 		});
 
-		it("should name an unreadable fonts folder, not a changed look, as the reason", async () => {
-			// GIVEN an approved Takumi draft, exported while the fonts folder can't be read
+		it("should name a font with no file, not a changed look, as the reason", async () => {
+			// GIVEN an approved Takumi draft, then brand.json naming a family with no file
 			const ctx = takumiCtx();
 			await reviewed(ctx, "approve", { renderer: takumi(), hook: HOOK });
-			const renderer = fakeRenderer({
-				text: "takumi",
-				takumiLoads: true,
-				fontsProblem: "captions.fontsDir /fonts can't be read",
-			});
+			const now = { ...ctx, brand: { look: { fonts: { captions: "Lora" } } } };
 
 			// WHEN it is exported
 			const result = await run(
-				capcutExport.run({ post: SLUG, mute: false }, ctx, MODE),
-				fakePorts({ renderer }),
+				capcutExport.run({ post: SLUG, mute: false }, now, MODE),
+				fakePorts({ renderer: takumi() }),
 			);
 
-			// THEN the overlay is left out, naming the folder
-			expect(result.textOverlayLeftOut).toContain("captions.fontsDir");
-			expect(result.textOverlayLeftOut).not.toContain("look");
+			// THEN the overlay is left out, naming the family and how to add it
+			expect(result.textOverlayLeftOut).toContain('"Lora"');
+			expect(result.textOverlayLeftOut).toContain("font add");
+			expect(result.textOverlayLeftOut).not.toContain("changed since");
 		});
 
 		it("should write no overlay for a Takumi draft with no captions and no hook", async () => {

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Lower case letters, digits and dashes, as commands and slides name it."
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["caption", "slide", "cover"],
+      "description": "What it draws: video captions, a carousel slide or a cover."
+    },
+    "description": {
+      "type": "string",
+      "description": "What it looks like, for whoever picks it."
+    },
+    "photo": {
+      "type": "string",
+      "enum": ["full", "none"],
+      "description": "full: the picture fills the frame; none: the background colour."
+    },
+    "scrim": {
+      "type": "string",
+      "enum": ["none", "top", "bottom"],
+      "description": "A dark gradient from that edge, so text over a photo stays readable."
+    },
+    "stacks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "anchor": {
+            "type": "string",
+            "enum": ["top", "middle", "bottom"],
+            "description": "The edge the stack hangs from; from the middle it's centred."
+          },
+          "edge": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1920,
+            "description": "Distance from that edge, in pixels (from the middle: downwards)."
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 540,
+            "description": "Margin on the left, in pixels."
+          },
+          "right": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 540,
+            "description": "Margin on the right, in pixels."
+          },
+          "gap": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Space between its boxes, in pixels. Default 24."
+          },
+          "boxes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": ["caption", "hook", "title", "body"],
+                  "description": "The text it holds."
+                },
+                "font": {
+                  "type": "string",
+                  "enum": ["captions", "titles", "body"],
+                  "description": "Which of the look's font families it's drawn in."
+                },
+                "size": {
+                  "type": "number",
+                  "minimum": 0.25,
+                  "maximum": 3,
+                  "description": "Its font size, as a multiple of the look's text size."
+                },
+                "style": {
+                  "type": "string",
+                  "enum": ["outline", "boxed", "plain"],
+                  "description": "outline: bold with a dark outline; boxed: on a rounded box in the background colour; plain: bold, no outline."
+                },
+                "maxLines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "Most lines its text may take; more is an overflow."
+                }
+              },
+              "required": ["role", "font", "size", "style", "maxLines"],
+              "additionalProperties": true
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "description": "Its text boxes, top to bottom."
+          }
+        },
+        "required": ["anchor", "edge", "left", "right", "boxes"],
+        "additionalProperties": true
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "Where the text goes."
+    }
+  },
+  "required": ["name", "kind", "description", "photo", "scrim", "stacks"],
+  "additionalProperties": true
+}

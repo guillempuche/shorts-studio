@@ -1,15 +1,21 @@
+import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
 import { describe, expect, it } from "vitest";
-import { ARIAL_EM_PER_ASS_SIZE, readsRightToLeft, textBand, textLayout } from "./takumi-layout.ts";
+import {
+	ARIAL_EM_PER_ASS_SIZE,
+	captionBand,
+	captionLayer,
+	readsRightToLeft,
+} from "./takumi-layout.ts";
 
-const style = { font: "Arial", fontSize: 80, highlight: true };
+const design = draftTextWith({ groups: [], hook: undefined, style: { highlight: true } });
 const fonts = { families: [], emPerAssSize: ARIAL_EM_PER_ASS_SIZE };
 
 /** The flex direction of a caption's word rows, as the layout draws `words`. */
 const rowOf = (words: ReadonlyArray<string>) => {
-	const band = textBand(style);
-	const node = textLayout(
+	const band = captionBand(design.layout, design.style);
+	const node = captionLayer(
 		{ caption: { index: 0, text: words.join(" "), words, spoken: 0, age: 4 }, hook: undefined },
-		style,
+		design,
 		band,
 		fonts,
 	);
@@ -30,7 +36,7 @@ describe("readsRightToLeft", () => {
 	});
 });
 
-describe("textLayout", () => {
+describe("captionLayer", () => {
 	it("should put an Arabic caption's first word on the right, and a Latin one's on the left", () => {
 		// GIVEN an Arabic and a Catalan caption
 		// WHEN each is laid out

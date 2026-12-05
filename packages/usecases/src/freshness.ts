@@ -8,20 +8,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
-import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { coversBeat } from "@shorts-studio/domain/clip";
-import {
-	CAPTION_LAYOUT,
-	CAPTION_LIMITS,
-	HOOK_LAYOUT,
-	IMAGE_SIZE,
-	TEXT_MOTION,
-} from "@shorts-studio/domain/direction";
+import { CAPTION_LIMITS, IMAGE_SIZE, TEXT_MOTION } from "@shorts-studio/domain/direction";
+import type { Layout } from "@shorts-studio/domain/layouts";
+import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
-import { Renderer } from "./ports.ts";
+import { lookFontsHash } from "./fonts.ts";
+import { captionLayoutOf } from "./layouts.ts";
+import { Renderer, type TextRenderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 
 // 2^31 - 1: seeds stay within a signed 32-bit integer.
@@ -66,11 +64,16 @@ export const planInputHash = (post: Post): string | undefined => {
 export const recutInputHash = (planHash: string, beats: ReadonlyArray<Beat>): string =>
 	hashOf("by-moment", planHash, sectionsOf(beats));
 
-export const captionStyle = (ctx: Context) => ({
-	font: ctx.config.captions?.font ?? DEFAULT_CAPTION_STYLE.font,
-	fontSize: ctx.config.captions?.fontSize ?? DEFAULT_CAPTION_STYLE.fontSize,
-	highlight: ctx.config.captions?.highlight ?? DEFAULT_CAPTION_STYLE.highlight,
-});
+/** How captions look and read: the brand's look, and whether words light up as they're spoken. */
+export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.brand.look)) => {
+	const style: CaptionStyle = {
+		font: look.fonts.captions,
+		fontSize: look.textSize,
+		highlight: ctx.config.captions?.highlight ?? DEFAULT_CAPTION_STYLE.highlight,
+		colours: { text: look.colours.text, accent: look.colours.accent },
+	};
+	return style;
+};
 
 /**
  * The post's own inputs to its draft: audio, transcript, beats, images, clips and hook, plus the
@@ -114,11 +117,7 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 		post.transcript?.hash,
 		(post.beats?.items ?? []).map((b) => [b.start, b.end, b.image?.hash, b.moment, b.motion]),
 		post.script?.hook,
-		{
-			font: ctx.config.captions?.font ?? "Arial",
-			fontSize: ctx.config.captions?.fontSize ?? 80,
-			highlight: ctx.config.captions?.highlight ?? false,
-		},
+		{ font: "Arial", fontSize: 80, highlight: ctx.config.captions?.highlight ?? false },
 		// RENDERER_VERSION at the time.
 		2,
 	);
@@ -148,34 +147,46 @@ export const keepsReviewedDraft = (post: Post): boolean => {
 /** How a draft's text looks: what draws it, that renderer's version, and one hash of the look. */
 export type DraftLook = NonNullable<NonNullable<Post["draft"]>["look"]>;
 
-/** The look drafts get now; a text renderer that won't load reads as `unavailable`, never failing. */
+/** What a draft's look is hashed from. */
+interface LookInputs {
+	readonly text: TextRenderer;
+	readonly textVersion: string;
+	readonly style: CaptionStyle;
+	/** The caption layout, or `unavailable` when it can't be drawn. */
+	readonly layout: Layout | "unavailable";
+	/** One hash of every font file's bytes, or `unavailable` when one is missing. */
+	readonly fonts: string;
+}
+
+/** The look of text drawn from `inputs`. Only Takumi animates text, so only its look has motion. */
+export const lookOf = (inputs: LookInputs): DraftLook => ({
+	text: inputs.text,
+	textVersion: inputs.textVersion,
+	hash: hashOf({
+		...inputs,
+		captionLimits: CAPTION_LIMITS,
+		...(inputs.text === "takumi" ? { textMotion: TEXT_MOTION } : {}),
+	}),
+});
+
+/**
+ * The look drafts get now. A text renderer that won't load, a font with no file or a layout that
+ * can't be drawn reads as `unavailable`, never failing: `post show` must still work.
+ */
 export const draftLook = (ctx: Context) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
-		const textVersion = yield* renderer.textVersion.pipe(Effect.orElseSucceed(() => "unavailable"));
-		// Takumi draws from font files and animates the text; ASS draws fonts by name, at once.
-		// Keeping these out of ASS's hash leaves every ASS draft's look as it was.
-		const takumiOnly =
-			renderer.text === "takumi"
-				? {
-						fonts: yield* renderer.fontsHash.pipe(Effect.orElseSucceed(() => "unavailable")),
-						textMotion: TEXT_MOTION,
-					}
-				: {};
-		const look: DraftLook = {
+		const look = resolveLook(ctx.brand.look);
+		const unavailable = () => "unavailable" as const;
+		return lookOf({
 			text: renderer.text,
-			textVersion,
-			hash: hashOf({
-				text: renderer.text,
-				textVersion,
-				style: captionStyle(ctx),
-				captionLayout: CAPTION_LAYOUT,
-				captionLimits: CAPTION_LIMITS,
-				hookLayout: HOOK_LAYOUT,
-				...takumiOnly,
-			}),
-		};
-		return look;
+			textVersion: yield* renderer.textVersion.pipe(Effect.orElseSucceed(unavailable)),
+			style: captionStyle(ctx, look),
+			layout: yield* captionLayoutOf(ctx, look, renderer.text).pipe(
+				Effect.orElseSucceed(unavailable),
+			),
+			fonts: yield* lookFontsHash(ctx, look).pipe(Effect.orElseSucceed(unavailable)),
+		});
 	});
 
 /** Why a beat's image needs work: none yet, made from another prompt or seed, in flight, or lost. */

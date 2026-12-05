@@ -2,6 +2,7 @@
 // keys, the clock and the log. Plain values only; outside services and tools are ports
 // (ports.ts), so a fork swaps a provider without touching a use case.
 
+import { Look } from "@shorts-studio/domain/look";
 import { ModelSettings } from "@shorts-studio/domain/models";
 import { type DateTime, type Redacted, Schema } from "effect";
 
@@ -113,21 +114,12 @@ export const Config = Schema.Struct({
 	),
 	captions: setting(
 		Schema.Struct({
-			font: setting(
-				Schema.String,
-				'Font family for burned-in captions and the hook. Default "Arial". With render.text "takumi", it must be a family in captions.fontsDir, when that is set.',
-			),
-			fontsDir: setting(
-				Schema.String,
-				'Folder of font files (.ttf, .otf, .woff2), absolute or relative to the data folder. With render.text "takumi", the text is drawn in these: captions.font first, the others for letters it lacks. Unset: Takumi\'s built-in Latin font.',
-			),
-			fontSize: setting(Schema.Finite, "Caption size in pixels on the 1080×1920 frame."),
 			highlight: setting(
 				Schema.Boolean,
 				"Colour each word as it's spoken. Off by default (docs/research/captions.md).",
 			),
 		}),
-		"How burned-in captions look.",
+		"How burned-in captions read. How they look is brand.json's `look`.",
 	),
 });
 export type Config = typeof Config.Type;
@@ -144,8 +136,22 @@ export const Brand = Schema.Struct({
 		}),
 		"How every image prompt ends.",
 	),
+	look: setting(
+		Look,
+		"Fonts, colours, text size, corner radius and caption layout, for captions, slides and covers.",
+	),
 });
 export type Brand = typeof Brand.Type;
+
+/**
+ * Settings that moved out of config.json when the look moved to brand.json: where each went, so
+ * a file that still has one says so.
+ */
+export const MOVED_SETTINGS: Readonly<Record<string, string>> = {
+	"captions.font": "brand.json's look.fonts.captions",
+	"captions.fontSize": "brand.json's look.textSize",
+	"captions.fontsDir": "the data folder's fonts/ (font add --file)",
+};
 
 /**
  * A setting that can't be used, or names no setting: config.json, brand.json or a SHORTS_*

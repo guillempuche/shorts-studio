@@ -1,5 +1,5 @@
-// Writes schemas/<name>.schema.json for post.json, config.json and brand.json from their Effect
-// Schemas. A test fails when one is out of date.
+// Writes schemas/<name>.schema.json for post.json, config.json, brand.json and layout files from
+// their Effect Schemas. A test fails when one is out of date.
 //   node scripts/schemas.ts
 
 import { writeFileSync } from "node:fs";

@@ -38,6 +38,7 @@
               ./pnpm-workspace.yaml
               ./apps
               ./packages
+              ./NOTICE
             ];
           };
 
@@ -76,6 +77,9 @@
             find apps packages -type d -path '*/src/test' -prune -exec rm -r {} +
             mkdir -p $out/lib/shorts-studio
             cp -R package.json node_modules apps packages $out/lib/shorts-studio/
+            # The shipped fonts' licences go with them (OFL-1.1).
+            mkdir -p $out/share/doc/shorts-studio
+            cp NOTICE packages/providers/fonts/OFL-*.txt $out/share/doc/shorts-studio/
             makeWrapper ${pkgs.nodejs_26}/bin/node $out/bin/shorts-studio \
               --add-flags "--disable-warning=ExperimentalWarning $out/lib/shorts-studio/apps/cli/src/main.ts" \
               --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-full ]}
@@ -83,13 +87,18 @@
           '';
 
           # Takumi's npm build has to load under Nix's own Node, with no /lib and no network:
-          # `config show` with render.text takumi draws one picture with it.
+          # `config show` with render.text takumi draws one picture with it. With ass, libass must
+          # draw the shipped Inter from its folder, not a system font (there is none here).
           doInstallCheck = true;
           installCheckPhase = ''
             runHook preInstallCheck
-            export HOME=$TMPDIR SHORTS_DATA_DIR=$TMPDIR/data SHORTS_POSTS_DIR=$TMPDIR/posts
+            export HOME=$TMPDIR SHORTS_DATA_DIR=$TMPDIR/data SHORTS_POSTS_DIR=$TMPDIR/posts \
+              SHORTS_CACHE_DIR=$TMPDIR/cache
             SHORTS_RENDER_TEXT=takumi $out/bin/shorts-studio config show --json > checks.json
             grep -q '"name":"takumi","status":"ok"' checks.json
+            $out/bin/shorts-studio config show --json > ass.json
+            grep -q '"name":"ass fonts","status":"ok"' ass.json
+            $out/bin/shorts-studio font list --json | grep -q '"family":"Noto Color Emoji"'
             runHook postInstallCheck
           '';
 

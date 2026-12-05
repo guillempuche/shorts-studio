@@ -1,44 +1,28 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
-import type { DraftText } from "@shorts-studio/usecases/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
+import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
+import { resolveLook } from "@shorts-studio/domain/look";
+import type { PictureJob } from "@shorts-studio/usecases/ports";
+import { draftTextWith, shippedTextFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import { makeTextLayers, TAKUMI_VERSION } from "./takumi.ts";
-import { textBand } from "./takumi-layout.ts";
-import { providerContext } from "./test/context.ts";
+import { captionBand } from "./takumi-layout.ts";
 import { fakeTakumi, missingTakumi } from "./test/takumi.ts";
 
-const text: DraftText = {
+const text = draftTextWith({
 	groups: [{ start: 0, end: 1, text: "Hello", words: [{ text: "Hello", start: 0, end: 0.5 }] }],
-	style: { font: "Arial", fontSize: 80, highlight: false },
 	hook: undefined,
-};
+});
 
-/** The service over a context with these caption settings, logging into `logged`. */
-const layersWith = (
-	load: ReturnType<typeof fakeTakumi>["load"],
-	captions: { readonly font?: string; readonly fontsDir?: string } = {},
-	logged: Array<string> = [],
-) =>
-	Effect.runSync(
-		makeTextLayers(
-			providerContext({ config: { captions }, log: (line) => logged.push(line) }),
-			load,
-		),
-	);
+const layersWith = (load: ReturnType<typeof fakeTakumi>["load"]) =>
+	Effect.runSync(makeTextLayers(load));
 
 const failureOf = <A>(effect: Effect.Effect<A, ShortsError>) =>
 	Effect.runPromise(Effect.flip(effect));
 
-/** A folder holding font files with these names. */
-const fontsFolder = (...names: ReadonlyArray<string>): string => {
-	const dir = join(tempDir(), "fonts");
-	mkdirSync(dir);
-	for (const name of names) writeFileSync(join(dir, name), `bytes of ${name}`);
-	return dir;
-};
+const layout = (name: string): Layout => SHIPPED_LAYOUTS.find((l) => l.name === name) as Layout;
 
 describe("TextLayers", () => {
 	it("should name the Takumi version package.json pins, without loading Takumi", () => {
@@ -49,9 +33,9 @@ describe("TextLayers", () => {
 		// WHEN the version is read on a machine without Takumi
 		const layers = layersWith(missingTakumi);
 
-		// THEN it's that exact version, with the layout's
+		// THEN it's that exact version, with the box styles'
 		expect(TAKUMI_VERSION).toBe(pinned);
-		expect(layers.version).toBe(`takumi-${pinned}+bold-outline-1`);
+		expect(layers.version).toBe(`takumi-${pinned}+layouts-1`);
 	});
 
 	it("should fail as a missing tool, naming the fix, when Takumi doesn't load", async () => {
@@ -74,85 +58,108 @@ describe("TextLayers", () => {
 		const frames = await Effect.runPromise(Stream.runCollect(layers.frames(text, 45)));
 
 		// THEN there are 45, each one band of RGBA
-		const band = textBand(text.style);
+		const band = captionBand(text.layout, text.style);
 		expect(frames).toHaveLength(45);
 		expect(frames.every((frame) => frame.length === 1080 * band.height * 4)).toBe(true);
 	});
 
-	it("should register every font in captions.fontsDir, in name order", async () => {
-		// GIVEN a fonts folder with two fonts and a file that isn't one
+	it("should register the job's font files once per set, and again when the set changes", async () => {
+		// GIVEN Takumi and a draft's fonts
 		const takumi = fakeTakumi();
-		const dir = fontsFolder("b.otf", "a.ttf", "notes.txt");
-		const layers = layersWith(takumi.load, { fontsDir: dir });
+		const layers = layersWith(takumi.load);
 
-		// WHEN frames are drawn
+		// WHEN two drafts with the same fonts are drawn, then one with another set
 		await Effect.runPromise(Stream.runDrain(layers.frames(text, 1)));
+		await Effect.runPromise(Stream.runDrain(layers.frames(text, 1)));
+		const files = text.fonts.files.length;
+		const other = {
+			...text,
+			fonts: { ...text.fonts, files: text.fonts.files.slice(1), hash: "other" },
+		};
+		await Effect.runPromise(Stream.runDrain(layers.frames(other, 1)));
 
-		// THEN both fonts were registered, a.ttf first, and not the text file
-		expect(takumi.registered.map((bytes) => Buffer.from(bytes).toString())).toEqual([
-			"bytes of a.ttf",
-			"bytes of b.otf",
-		]);
+		// THEN the first set's bytes were registered once, then the second set's
+		expect(takumi.registered).toHaveLength(files + files - 1);
+		expect(takumi.registered[0]).toBe(text.fonts.files[0]?.bytes);
 	});
 
-	it("should refuse a fonts folder with no font, rather than draw in another font", async () => {
-		// GIVEN captions.fontsDir pointing at a folder with no font file
-		const layers = layersWith(fakeTakumi().load, { fontsDir: fontsFolder("readme.txt") });
+	it("should fail the drawing when a picture comes back the wrong size", async () => {
+		// GIVEN a Takumi whose pictures are a byte short
+		const layers = layersWith(fakeTakumi({ wrongSize: true }).load);
 
 		// WHEN frames are drawn
-		const error = await failureOf(Stream.runDrain(layers.frames(text, 1)));
+		const error = await failureOf(Stream.runDrain(layers.frames(text, 30)));
 
-		// THEN it's a missing tool that names the setting
-		expect(error.code).toBe("missing-tool");
-		expect(error.message).toContain("captions.fontsDir");
-	});
-
-	it("should refuse a caption font that isn't among the folder's fonts", async () => {
-		// GIVEN a fonts folder whose font is Inter, and captions.font Arial
-		const takumi = fakeTakumi({ family: "Inter" });
-		const layers = layersWith(takumi.load, { fontsDir: fontsFolder("inter.ttf"), font: "Arial" });
-
-		// WHEN frames are drawn
-		const error = await failureOf(Stream.runDrain(layers.frames(text, 1)));
-
-		// THEN it says which families there are
-		expect(error.code).toBe("missing-tool");
-		expect(error.message).toContain("Inter");
-	});
-
-	it("should change the fonts hash when a font file changes", async () => {
-		// GIVEN a fonts folder
-		const dir = fontsFolder("a.ttf");
-		const layers = layersWith(fakeTakumi().load, { fontsDir: dir });
-		const before = await Effect.runPromise(layers.fontsHash);
-
-		// WHEN the font file is replaced
-		writeFileSync(join(dir, "a.ttf"), "other bytes, other size");
-
-		// THEN the hash changes
-		expect(await Effect.runPromise(layers.fontsHash)).not.toBe(before);
-	});
-
-	it("should say once which characters no font draws", async () => {
-		// GIVEN fonts that can't draw an emoji in the captions
-		const logged: Array<string> = [];
-		const layers = layersWith(fakeTakumi({ missing: ["🔥"] }).load, {}, logged);
-
-		// WHEN frames are drawn
-		await Effect.runPromise(Stream.runDrain(layers.frames(text, 30)));
-
-		// THEN one line names it and the fix
-		expect(logged).toHaveLength(1);
-		expect(logged[0]).toContain("🔥");
-		expect(logged[0]).toContain("captions.fontsDir");
+		// THEN it fails, rather than shift every later frame
+		expect(error.code).toBe("failed");
 	});
 });
 
-describe("textBand", () => {
+describe("LayoutDrawer", () => {
+	const job = (name: string, maxLines?: number): PictureJob => {
+		const base = layout(name);
+		return {
+			layout:
+				maxLines === undefined
+					? base
+					: {
+							...base,
+							stacks: base.stacks.map((stack) => ({
+								...stack,
+								boxes: stack.boxes.map((box) => ({ ...box, maxLines })),
+							})),
+						},
+			look: resolveLook(undefined),
+			fonts: shippedTextFonts(),
+			text: { title: "A title", body: "Some body text" },
+			size: { width: 1080, height: 1350 },
+		};
+	};
+
+	it("should measure a box's overflow from where its text runs end, not the box's own height", async () => {
+		// GIVEN a title box of one line, and text Takumi lays out over three (80 px apart, 72 tall)
+		const runs = [0, 80, 160].map((y) => ({ y, height: 72 }));
+		const drawer = layersWith(fakeTakumi({ runs }).load).drawer;
+
+		// WHEN the slide is measured
+		const fits = await Effect.runPromise(drawer.measure(job("photo-bottom", 1)));
+
+		// THEN the title takes 3 lines and overflows by the text's height past one line
+		const title = fits.find((fit) => fit.role === "title");
+		const fontSize = 0.9 * 80;
+		expect(title).toEqual({ role: "title", lines: 3, overflow: Math.ceil(232 - 1.2 * fontSize) });
+	});
+
+	it("should report nothing over for text within its lines", async () => {
+		// GIVEN text on one line, in boxes of several
+		const drawer = layersWith(fakeTakumi({ runs: [{ y: 0, height: 60 }] }).load).drawer;
+
+		// WHEN the slide is measured
+		const fits = await Effect.runPromise(drawer.measure(job("photo-bottom")));
+
+		// THEN every box fits
+		expect(fits.every((fit) => fit.overflow === 0 && fit.lines === 1)).toBe(true);
+	});
+
+	it("should name each letter no font has, once", async () => {
+		// GIVEN fonts that can't draw two letters, reported twice
+		const drawer = layersWith(fakeTakumi({ missing: ["日", "本", "日"] }).load).drawer;
+
+		// WHEN the missing letters are asked for
+		const missing = await Effect.runPromise(
+			drawer.missingLetters("日本 hello", shippedTextFonts(), "captions"),
+		);
+
+		// THEN each is named once
+		expect(missing).toEqual(["日", "本"]);
+	});
+});
+
+describe("captionBand", () => {
 	it("should keep its top and height even, and grow upward for a larger caption font", () => {
 		// GIVEN the default caption size and a much larger one
-		const normal = textBand(text.style);
-		const large = textBand({ ...text.style, fontSize: 200 });
+		const normal = captionBand(text.layout, text.style);
+		const large = captionBand(text.layout, { ...text.style, fontSize: 160 });
 
 		// THEN both are even for 4:2:0 blending, and the larger reaches higher
 		for (const band of [normal, large]) {
@@ -161,5 +168,14 @@ describe("textBand", () => {
 		}
 		expect(large.top).toBeLessThanOrEqual(normal.top);
 		expect(large.top + large.height).toBe(normal.top + normal.height);
+	});
+
+	it("should make room for boxed captions' padding", () => {
+		// GIVEN bold-outline and boxed at the same size
+		// WHEN their bands are worked out
+		// THEN boxed reaches at least as high
+		expect(captionBand(layout("boxed"), text.style).top).toBeLessThanOrEqual(
+			captionBand(layout("bold-outline"), text.style).top,
+		);
 	});
 });

@@ -17,13 +17,13 @@ import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
-import { draftLook, freshnessOf, ownInputsMatch } from "../freshness.ts";
+import { freshnessOf, ownInputsMatch } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { MediaTools, Renderer } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
-import { draftText } from "./draft.ts";
+import { draftText, lookOfText } from "./draft.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 const FOLDER = "capcut";
@@ -70,18 +70,18 @@ const instructions = (
 const overlayPlan = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 	const drawn = post.draft?.look;
 	if (drawn?.text !== "takumi") return { draw: false } as const;
-	const text = yield* draftText(ctx, post);
+	// A font or layout that can't be used now would read as a changed look; say what's wrong.
+	const resolved = yield* draftText(ctx, post).pipe(
+		Effect.flatMap((text) => Effect.map(lookOfText(text), (look) => ({ text, look }))),
+		Effect.map((ok) => ({ ok }) as const),
+		Effect.catch((error) => Effect.succeed({ why: `${error.message} ${error.fix}` } as const)),
+	);
+	if ("why" in resolved) return { draw: false, why: resolved.why } as const;
+	const { text, look: now } = resolved.ok;
 	// Music with no hook: Takumi drew nothing, so there's nothing to carry over.
 	if (text.groups.length === 0 && shownHook(text.hook) === undefined) {
 		return { draw: false } as const;
 	}
-	// Fonts that can't be read would read as a changed look; say what's really wrong.
-	const fontsProblem = yield* (yield* Renderer).fontsHash.pipe(
-		Effect.as(undefined),
-		Effect.catch((error) => Effect.succeed(`${error.message} ${error.fix}`)),
-	);
-	if (fontsProblem !== undefined) return { draw: false, why: fontsProblem } as const;
-	const now = yield* draftLook(ctx);
 	if (now.hash === drawn.hash) return { draw: true, text } as const;
 	return {
 		draw: false,

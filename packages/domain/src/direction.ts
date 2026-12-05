@@ -231,8 +231,6 @@ export const CAPTION_LAYOUT = {
 	marginLeft: 90,
 	marginRight: 140,
 	fontSize: 80,
-	/** Highlighted word colour when `captions.highlight` is on (ASS &HBBGGRR: yellow). */
-	highlightColour: "&H0000FFFF",
 } as const;
 
 export const HOOK_LAYOUT = {
@@ -258,6 +256,49 @@ export const TEXT_MOTION = {
 	/** The hook fades in while sliding down this many pixels into place. */
 	hookSlideIn: { frames: 8, distance: 40 },
 } as const;
+
+// --- The brand's look (brand.json `look`; docs/research/captions.md) ----------------------
+
+/**
+ * The look when brand.json doesn't set it: the shipped Inter, white text with a yellow highlight
+ * (the karaoke colour captions have always had), and the caption size above.
+ */
+export const DEFAULT_LOOK = {
+	fonts: { captions: "Inter", titles: "Inter", body: "Inter" },
+	colours: {
+		text: "#ffffffff",
+		accent: "#ffff00ff",
+		/** Behind `boxed` text. */
+		background: "#000000cc",
+		/** The dark gradient behind text over a photo. */
+		scrim: "#000000b3",
+	},
+	textSize: CAPTION_LAYOUT.fontSize,
+	cornerRadius: 24,
+	captionLayout: "bold-outline",
+} as const;
+
+/** Bounds that keep any layout's text inside the frame. */
+export const LOOK_LIMITS = {
+	textSize: { minimum: 32, maximum: 160 },
+	cornerRadius: { minimum: 0, maximum: 120 },
+} as const;
+
+/**
+ * Slide and cover text, checked before anything is drawn: the character limits matter for
+ * languages written without spaces. Starting values (carousel).
+ */
+export const TEXT_LIMITS = {
+	title: { maxWords: 8, maxChars: 60 },
+	body: { maxWords: 25, maxChars: 180 },
+} as const;
+
+/** Picture sizes slides and covers are drawn at: TikTok 9:16, Instagram 4:5 and 3:4. */
+export const SLIDE_SIZES = [
+	{ width: 1080, height: 1920 },
+	{ width: 1080, height: 1350 },
+	{ width: 1080, height: 1440 },
+] as const;
 
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
 export const hookDuration = (title: string): number => {
