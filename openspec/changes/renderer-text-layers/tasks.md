@@ -32,7 +32,7 @@
 ## 4. Packaging and checks
 
 - [x] 4.1 Bun binaries: a direct `require` of the native file for each target platform
-- [ ] 4.2 Nix: check the package renders on Linux with no network
+- [x] 4.2 Nix: check the package renders on Linux with no network
 - [x] 4.3 `doctor` checks Takumi always: a failure with `takumi`, a warning with `ass`
 - [x] 4.4 Drawing commands fail with `missing-tool` when Takumi doesn't load
 - [x] 4.5 Docs: architecture, providers, and the README's comparison table
