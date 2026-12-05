@@ -51,8 +51,13 @@ const audioSteps = (post: Post): ReadonlyArray<NextStep> => {
 		return [
 			agentStep(
 				"audio_music",
-				{ ...thisPost, seconds: 30, dryRun: true },
-				{ note: "music for the whole post: choose its length, 30 s is a start" },
+				{ ...thisPost, seconds: Math.round(post.audio?.durationSec ?? 30), dryRun: true },
+				{
+					note:
+						post.audio === undefined
+							? "music for the whole post: choose its length, 30 s is a start"
+							: "music for the script as it is now, as long as the track it replaces",
+				},
 			),
 		];
 	}
@@ -67,7 +72,17 @@ const wantsBed = (post: Post): boolean =>
 	post.script.spoken.music !== undefined &&
 	post.audio?.kind === "speech" &&
 	(post.music === undefined ||
-		(post.music.forVoice !== undefined && post.music.forVoice !== post.audio.attempt));
+		(post.music.forVoice !== undefined && post.music.forVoice !== post.audio.attempt) ||
+		madeFromAnotherScript(post, post.music));
+
+/**
+ * AI audio (a voice-over, a track or a bed) made from another script than the one the post has
+ * now: it still says, or plays, what the old one asked for.
+ */
+const madeFromAnotherScript = (
+	post: Post,
+	audio: { readonly fromScript?: string | undefined } | undefined,
+): boolean => audio?.fromScript !== undefined && audio.fromScript !== post.script?.hash;
 
 /** The user's notes on a draft that needs fixes, one step each, in front of whatever comes next. */
 const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
@@ -118,6 +133,17 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			}),
 			agentStep("script_set", { ...thisPost, text: "<script>" }, { or: true }),
 		];
+	}
+	// AI audio of an earlier script is made again, once the user approves the script as it is.
+	if (madeFromAnotherScript(post, audio)) {
+		return post.script?.approvedHash === post.script?.hash
+			? audioSteps(post)
+			: [
+					userStep(
+						`script approve --post ${post.slug}`,
+						"the user's check of the changed script, in their terminal",
+					),
+				];
 	}
 	if (audio !== undefined) {
 		// Music skips transcription: neither its beats nor its captions use words.

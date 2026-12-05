@@ -26,7 +26,7 @@ import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
 import { withImagesLock } from "./image-requests.ts";
-import { checkCanPay, checkScriptApproved, refuseSilent } from "./paid-audio.ts";
+import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 const PARTS_DIR = join("audio", "music-parts");
@@ -138,7 +138,9 @@ const keepTrack = Effect.fnUntraced(function* (ctx: Context, maker: Maker, post:
 	const media = yield* MediaTools;
 	const file = audioAttemptFile("music", plan.id);
 	const current = plan.track === "bed" ? post.music : post.audio;
-	if (current?.attempt === plan.id && existsSync(join(dir, file))) return post;
+	if (current?.attempt === plan.id && existsSync(join(dir, file))) {
+		return yield* markFromScript(ctx, post, plan.track === "bed" ? "music" : "audio");
+	}
 	yield* media.joinAudio({
 		parts: [{ file: join(dir, plan.raw) }],
 		output: join(dir, file),

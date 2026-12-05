@@ -9,6 +9,7 @@ import { requireKey } from "../inputs.ts";
 import { settingsRefusal } from "../ledger.ts";
 import type { RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
+import { updatePost } from "../post-store.ts";
 import { userStep } from "../steps.ts";
 import { SILENT_DB } from "./source.ts";
 
@@ -62,6 +63,24 @@ export const checkCanPay = Effect.fnUntraced(function* (
 		);
 	}
 });
+
+/**
+ * The post with its AI audio (`audio`) or bed (`music`) marked as made from the script as it is
+ * now: run again for a script that changed outside what's spoken, the audio came out the same.
+ */
+export const markFromScript = (ctx: Context, post: Post, slot: "audio" | "music") => {
+	const made = post[slot];
+	const script = post.script?.hash;
+	if (made === undefined || script === undefined || made.fromScript === script) {
+		return Effect.succeed(post);
+	}
+	return updatePost(ctx, post.slug, "audio", (current) => {
+		const now = current[slot];
+		return Effect.succeed(
+			now === undefined ? current : { ...current, [slot]: { ...now, fromScript: script } },
+		);
+	});
+};
 
 /** Fails when `file` is silent, as `source import` refuses silent audio. Its cost was counted. */
 export const refuseSilent = Effect.fnUntraced(function* (file: string, what: string) {

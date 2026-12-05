@@ -157,7 +157,12 @@ export const LibraryVoice = Schema.Struct({
 			"The languages it speaks well, as ISO 639 codes. A script in another language can't use it.",
 	}),
 	vibe: setting(Schema.Array(Schema.String), 'Words for how it sounds, e.g. ["warm", "serious"].'),
-	preview: setting(Schema.String, "Where its sample is, for voice preview."),
+	preview: setting(
+		Schema.String.check(
+			Schema.isPattern(/^https:\/\//u, { message: "a sample's address starts with https://" }),
+		),
+		"Where its sample is, for voice preview: an https address.",
+	),
 	model: setting(
 		Schema.String,
 		"The voice model it speaks with. Unset: voice.model in config.json, else the provider's default.",

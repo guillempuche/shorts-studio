@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
 import { type Context, LibraryVoice, VoiceName } from "../context.ts";
-import { ensureDir, hashOf, readText, writeFileAtomic } from "../files.ts";
+import { ensureDir, hashOf, readJsonFile, writeJsonFile } from "../files.ts";
 import { defineOperation, p } from "../operation.ts";
 import { type FoundVoice, MediaTools, VoiceMaker } from "../ports.ts";
 
@@ -148,9 +148,20 @@ export const voicePreview = defineOperation({
 });
 
 /**
- * brand.json with `voice` saved under `name`, every other value kept as written. A file that
- * isn't a JSON object is left alone: the user's to fix.
+ * brand.json as `voice add` reads it: any settings, kept as they are, with `voices` an object of
+ * names. Its own settings are checked when shorts-studio starts; this keeps what it writes back.
  */
+const BrandFile = Schema.Record(Schema.String, Schema.Unknown).check(
+	Schema.makeFilter((brand) => {
+		const voices = brand["voices"];
+		return voices === undefined ||
+			(typeof voices === "object" && voices !== null && !Array.isArray(voices))
+			? undefined
+			: { path: ["voices"], issue: "voices is an object of voices by name" };
+	}),
+);
+
+/** brand.json with `voice` saved under `name`, every other value kept as written. */
 const savedInBrand = Effect.fnUntraced(function* (
 	ctx: Context,
 	name: string,
@@ -158,23 +169,10 @@ const savedInBrand = Effect.fnUntraced(function* (
 ) {
 	const file = join(ctx.paths.data, "brand.json");
 	const fix = `Fix ${file} by hand (it must be a JSON object), then run voice add again.`;
-	const text = existsSync(file) ? yield* readText(file, fix) : "{}";
-	const parsed: unknown = yield* Effect.try({
-		try: () => JSON.parse(text) as unknown,
-		catch: () => fail("failed", `${file} isn't valid JSON, so the voice wasn't saved.`, fix),
-	});
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-		return yield* fail("failed", `${file} isn't a JSON object, so the voice wasn't saved.`, fix);
-	}
-	const brand = parsed as Record<string, unknown>;
-	const voices = (
-		typeof brand["voices"] === "object" && brand["voices"] !== null ? brand["voices"] : {}
-	) as Record<string, unknown>;
+	const brand = existsSync(file) ? yield* readJsonFile(file, BrandFile, fix) : {};
+	const voices = (brand["voices"] ?? {}) as Readonly<Record<string, unknown>>;
 	yield* ensureDir(ctx.paths.data);
-	yield* writeFileAtomic(
-		file,
-		`${JSON.stringify({ ...brand, voices: { ...voices, [name]: voice } }, null, "\t")}\n`,
-	);
+	yield* writeJsonFile(file, BrandFile, { ...brand, voices: { ...voices, [name]: voice } });
 	return file;
 });
 

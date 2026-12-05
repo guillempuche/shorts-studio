@@ -73,6 +73,13 @@ describe("spokenScript", () => {
 		expect(Result.isFailure(result) && result.failure).toContain(why);
 	});
 
+	it("should read the header below a title heading", () => {
+		// GIVEN a script that starts with its title
+		// WHEN it's read
+		// THEN its voice is still read
+		expect(read("# Sleep\nvoice: narrator\nHello.").voice).toBe("narrator");
+	});
+
 	it("should have no voice-over without a voice line", () => {
 		// GIVEN a plain script
 		// WHEN it's read
