@@ -288,6 +288,17 @@ describe("CLI commands", () => {
 		// THEN each operation's noun is a command group
 		for (const op of operations) expect(nouns.has(commandPath(op.name)[0]), op.name).toBe(true);
 	});
+
+	it("should describe every command group in the help, not repeat its name", () => {
+		// GIVEN the registry
+		const ctx = testContext();
+
+		// WHEN the CLI is built
+		const groups = nounCommands(operations, ctx);
+
+		// THEN each group has a description of its own
+		for (const group of groups) expect(group.description, group.name).not.toBe(group.name);
+	});
 });
 
 describe("spending on the CLI", () => {
