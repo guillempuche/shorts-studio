@@ -9,6 +9,7 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 | [sound.md](sound.md)                   | Cutting to music, tempo and key, voice speed, pauses, ducking and loudness       |
 | [captions.md](captions.md)             | Reading speed, caption grouping, word highlight, emphasis, safe zones, hook text |
 | [text-rendering.md](text-rendering.md) | How libass and Takumi draw the same captions: five languages, sizes, emoji       |
+| [platform-copy.md](platform-copy.md)   | Each platform's caption, hashtag and title limits, which `copy set` warns about  |
 
 **Evidence strength** is one of:
 
@@ -17,4 +18,4 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 - _weak_: vendor claims, or untested extrapolation.
 - _lore_: common practice that nobody measured.
 
-**One caveat applies to the four story notes** (text-rendering.md is measurements of the two renderers instead). Most evidence comes from feature films, broadcast TV, lab studies or platform ad research. None of it measured 60-second vertical videos made of still images. So every number here is a starting point to test, not a law. Researched in November 2026.
+**One caveat applies to the four story notes** (text-rendering.md is measurements of the two renderers, and platform-copy.md the platforms' own limits). Most evidence comes from feature films, broadcast TV, lab studies or platform ad research. None of it measured 60-second vertical videos made of still images. So every number here is a starting point to test, not a law. Researched in November 2026.

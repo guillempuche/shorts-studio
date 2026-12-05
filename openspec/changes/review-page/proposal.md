@@ -1,6 +1,6 @@
 # Review page
 
-Builds on: agent-previews, carousel
+Builds on: agent-previews, carousel, cover
 
 ## Why
 

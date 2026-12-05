@@ -103,4 +103,4 @@ To build several changes at once, give each its own worktree and agent session: 
 
 ### Other tools
 
-Point any MCP client at `bin/shorts-studio mcp serve`, using its absolute path, over stdio. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.
+Point any MCP client at `bin/shorts-studio mcp serve`, using its absolute path, over stdio. The server also publishes the `make-shorts` and `story-direction` skills, through the MCP Skills extension and as resources at `skill://shorts-studio/<name>/SKILL.md`, so a client without the repository can follow the daily loop. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.
