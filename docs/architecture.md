@@ -21,7 +21,7 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                  captions, errors    keychain, processes)
 
  SHORTS_DATA_DIR: config.json, brand.json, ledger.jsonl
- SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, audio/, images/, draft.mp4
+ SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, audio/, images/, draft.mp4
 ```
 
 The arrows are package dependencies, and they point inward. `domain` depends on nothing but Effect. `usecases` depends on `domain`. `providers` depends on both, because it implements the ports `usecases` declares. Only the apps see everything. Each package lists the packages it may import, so pnpm refuses an import that points the wrong way.
@@ -32,7 +32,7 @@ Every command is an `Operation` in `packages/usecases/src/operations/`, listed i
 
 ### Ports and providers
 
-An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `Renderer` (drafts and clips) and `Downloader`. Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
+An operation takes plain values in a `Context` (folders, settings, `secret()`, `now`, `log`) and asks for outside work through ports (`packages/usecases/src/ports.ts`): `Transcriber`, `ImageMaker`, `MediaTools` (probing and converting audio), `Renderer` (drafts and clips), `Downloader` and `AttemptHistory` (each post's `history.jsonl`). Each port is an Effect service. Each provider in `packages/providers` is a layer that implements one or more ports, and says which API keys it needs and how `doctor` checks it.
 
 Each paid provider ships its models as data (`FAL_MODELS`, `TOGETHER_MODELS`): the endpoint, the unit it's billed by, the price of one, the day that price was checked, and fields sent with every request. `modelsFor` (`packages/usecases/src/models.ts`) merges them with `config.json`'s `models`, and `chooseModel` picks one. The use case hands the whole model to the provider, so a model added in `config.json` needs no code. `costOf` prices a call from its model and its units.
 
@@ -81,6 +81,14 @@ It works on three beats at a time. One real run at a time makes a post's images:
 
 Steps 1 to 3 run in a fiber that Ctrl-C doesn't stop. The run says on stderr that it waits up to 60 s for the provider's answer, saves the request, then stops, and the next run resumes it. No command drops a saved request before it's fetched: `--reroll` and `image import` refuse a beat that has one, and `beat plan` refuses while any beat has one, with `conflict`. They name `image generate --post <slug> --beat <n> --model <m>`, with the model that sent it, which fetches it at no cost; when the beat changed since its request, they say that run also pays for a new image. A reroll saves its new seed in the same write as its new request, so a reroll stopped before sending keeps the old seed. When a cap stops a run part-way, the `over-budget` error also names the beats it saved and the ones paid for but not fetched, with that free fetch.
 
+### Attempts
+
+Every image a beat gets is an attempt, kept in a file of its own that never moves (`images/beat-03-<id>.jpg`), with a line in the post's `history.jsonl` (see [history.jsonl](#historyjsonl)); `post.json` names the beat's current attempt (`image.attempt`). A run records every image it fetches, also a saved request its plan no longer needs, so nothing paid for is dropped. A generated attempt's id comes from its reservation's ledger id, so fetching a request again after a cut-off write gives the same file and line. `image import` records its copy the same way, at no cost.
+
+`image generate --try` makes one image per model in `--model a,b`, from the beat's prompt and seed (its next seed with `--reroll`, which stays unsaved), beside the beat's image (`image-try.ts`). A model whose image for that prompt and seed is the beat's, or is in the history with its file, is skipped at no cost. A try is a paid request like any other, saved in `beat.pending` with `tried`, but it changes neither the beat's image nor its seed, so a beat's tries run one after another. A later run fetches a saved try first and keeps it beside the beat's image, unless that run planned exactly its image, which it then makes current instead of paying again; fixes and next steps fetch a saved try with `--try` and its model. `--try` refuses a beat whose own request is saved and not fetched.
+
+`attempt pick` and `attempt reject` record the user's verdicts, so they're CLI-only, like `post review`. Pick makes an attempt the beat's image again, with its seed, under `images.lock`, and marks it `picked`: `image generate` keeps a picked image as it keeps an imported one, unless the beat is rerolled or its prompt changes. It refuses an attempt from another prompt than the beat's (that image would need approving again), a beat with a saved request and a file that's gone. `post history` lists the attempts and `attempt report --by model` counts them; an attempt counts as kept when the user picked it, or when it's the current image of a post whose draft the user approved, finished or published.
+
 ### Draft
 
 `draft render` groups the transcript's words into captions within reading limits (`packages/domain/src/captions.ts`) and writes `captions.srt`. It hands the `Renderer` the beats, the audio, and the text to draw: the caption groups, their style and the optional hook title. The ffmpeg renderer runs one ffmpeg command (`packages/providers/src/ffmpeg-render.ts`) that:
@@ -107,7 +115,7 @@ The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per
 
 `capcut export`, `post finalize` and `post publish` refuse a draft whose current review doesn't approve it, by who acts next (`refuseUnapproved` in `packages/usecases/src/operations/post.ts`): while it waits for the user's review, `needs-approval`, naming `post review --decision <decision>`; when the user rejected it, `needs-approval`, asking them whether to rework the post or archive it; when the user asked for fixes, `conflict`, naming each note and `draft render`, since the fixes are the agent's. `post finalize` and `post publish` check again under the post's lock, so a post archived or reviewed again meanwhile records nothing. `capcut export` works whenever the current review approves the draft, also after the final video. `post publish` takes an approved draft, a final video or a post already published (to add another platform); `post finalize` refuses a post that's already published (`conflict`, naming its platforms).
 
-An archived post no longer changes. Every command that changes a post or spends on it refuses an archived one with `conflict` right after its first read, before it reserves or writes anything (`refuseArchived` in `post-store.ts`); `post show` and `post archive` still work, and archiving again keeps the first time. There's no command to take a post out of the archive. A CLI run that selects posts by `--day` or `--in-stage` leaves archived posts out, unless it selects stage `archived`.
+An archived post no longer changes. Every command that changes a post or spends on it refuses an archived one with `conflict` right after its first read, before it reserves or writes anything (`refuseArchived` in `post-store.ts`); `post show`, `post history` and `post archive` still work, and archiving again keeps the first time. Archiving deletes the image files of the attempts not kept and shown by no beat, under `images.lock`, and keeps `history.jsonl`; it refuses while a beat's request is paid for and not fetched, since an archived post can't fetch it. There's no command to take a post out of the archive. A CLI run that selects posts by `--day` or `--in-stage` leaves archived posts out, unless it selects stage `archived`.
 
 ### Saved collections
 
@@ -128,6 +136,12 @@ The draft keeps two apart. Its `inputHash` covers the post's own inputs (audio, 
 Three outputs also record what they were made from, so later steps can tell when the post's own inputs changed: a transcript its audio's hash (`transcript.audioHash`), a beat plan the hash it was cut from before any re-cut by moment (`beats.sourceHash`), and a generated image its beat's prompt without the brand's style (`image.prompt`). Next steps and the commands that use an output (`beat plan`, `draft render`) ask `freshnessOf` (`packages/usecases/src/freshness.ts`), which counts an output out of date only when the post's own inputs changed: the audio for a transcript, the transcript (or the audio, for music) for beats, a beat's prompt or seed for its image, or an image request in flight or a file that's gone. A new provider, model or brand style doesn't count, so nothing already paid for is sent back to be made again; `image generate` keeps its own hash rule when it runs. The draft follows `draft render`'s own rule, since rendering again is free. Posts made before these fields existed are judged by recomputing their hashes, and each output records its inputs the next time it's made.
 
 `stageOf` works out the stage from `post.json`. The stage itself is never stored.
+
+### history.jsonl
+
+Each post's `history.jsonl` (`packages/domain/src/attempts.ts`, written by the `AttemptHistory` port's file layer in `packages/providers/src/history.ts`) is only ever added to, like the ledger: an `attempt` line per image (job, beat, provider, model, prompt, seed, the brand's style, cost, file, experiment, `tried`) and a `verdict` line per pick or rejection, the latest of which counts. Lines are written only under the post's lock, in the same `updatePost` as the change to `post.json` they go with. A reader without the lock leaves out an unended last line, since a writer may be halfway through it; under the lock it fails as the ledger does. A line repeated by a line-by-line merge counts once. Clips, voices and music will add their `job` and slot fields, so lines already written keep reading.
+
+Posts from before the history keep their images without an attempt id. The first time such an image is replaced, the same write records it with `before: true` and its cost unknown, so it can still be picked back.
 
 ### Ledger
 
@@ -177,6 +191,8 @@ Spending commands take `--dry-run` and need `--yes` on the CLI when they'd spend
 **Why reserve before sending, not record after:** if five posts generate at once, each would pass a check made after the fact. Reserving under one lock makes the cap hold.
 
 **Why slots are lock files in the cache folder, not an in-process semaphore:** the user runs one agent session per story, each its own process, so only files count every run on the machine. A pool of N slots is N lock files (`render-0.lock`, `provider-fal-2.lock`, …) under `<cache>/slots/`, taken with the same stale rules as every lock. The cache folder is the machine's own, because the data folder may be synced: a slot naming another host is left over, while a post's or the ledger's lock naming another host waits out its bound, then fails `conflict` naming that host. Locks are always taken in one order, a post's render or images lock, then a slot, then `post.json`'s or the ledger's, so they can't deadlock. Over MCP a wait for a post's render or a render slot gives up after 60 s with `conflict`, since clients give up too; on the CLI it waits until free, for at most 30 minutes.
+
+**Why an append-only history beside post.json, not attempts inside it:** post.json changes on every write, so two machines would conflict when merging it, while lines only added merge line by line (`merge=union`). The history also keeps the cost and prompt of attempts the post no longer shows, without making `post.json` grow with every reroll. Files never move, so a line's `file` stays true and picking an attempt is only pointing the beat at it.
 
 **Why save the provider's request before waiting, not retry the call:** sending a request again can bill twice. Checking on the saved request after a crash can't.
 

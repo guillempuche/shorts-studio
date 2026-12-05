@@ -16,6 +16,41 @@ Pick one option from the [README's install table](../README.md#install). Nix is 
 2. By default, posts go in your system's application-data folder. To choose another place, set `SHORTS_POSTS_DIR` (and `SHORTS_DATA_DIR`) in your shell profile.
 3. `shorts-studio doctor` should end with `Ready.`
 
+## Keeping your data in git
+
+Each post keeps a record of every image it was given (`history.jsonl`), and the data folder keeps what was spent (`ledger.jsonl`). Both are only ever added to, so a private git repository keeps them, your settings and each post's text files safe and the same on every machine you work from. Images, audio and video are too large for git: back them up to object storage instead.
+
+Posts live in `<data folder>/posts` unless `SHORTS_POSTS_DIR` puts them elsewhere. One repository in the data folder then holds both; a posts folder outside it needs a repository of its own, with the same two files below.
+
+In the repository's folder, add a `.gitattributes` that merges the two logs line by line, so lines added on two machines don't conflict. The names have no leading `/`, so they match in every post's folder:
+
+```gitattributes
+ledger.jsonl merge=union
+history.jsonl merge=union
+```
+
+And a `.gitignore` that leaves out media, lock files (each names the machine that holds it) and files a write was cut off in:
+
+```gitignore
+images/
+audio/
+clips/
+capcut/
+*.mp4
+*.lock
+*.tmp
+```
+
+`post.json` isn't merged line by line: it changes on every command, so work on a post on one machine at a time, and pull before you start. A line a union merge repeats counts once in both logs.
+
+To back up the media, [rclone](https://rclone.org) copies them to any object storage, such as Cloudflare R2. With a remote called `r2` set up by `rclone config`:
+
+```bash
+rclone copy "<data folder>" r2:<bucket>/shorts-studio --include "**/images/**" --include "**/audio/**" --include "**/clips/**" --include "**/*.mp4"
+```
+
+Run the same command with the two places swapped to bring them back on another machine. Nothing runs it for you yet.
+
 ## Settings
 
 Two optional files in the data folder hold your settings: `config.json` (providers, spending caps, captions, downloads) and `brand.json` (the style added to every image prompt). Start each with a `$schema` line, and your editor completes and checks them:
