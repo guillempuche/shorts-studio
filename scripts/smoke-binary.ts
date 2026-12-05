@@ -151,6 +151,18 @@ check(
 	takumiShow,
 );
 
+// The shipped fonts are embedded too: listed from the binary, and drawn with by Takumi.
+const fonts = run(["font", "list", "--json"]);
+check(
+	"font list shows the fonts the binary ships",
+	fonts.status === 0 &&
+		fonts.stdout.includes('"family":"Inter"') &&
+		fonts.stdout.includes('"family":"Noto Color Emoji"'),
+	fonts,
+);
+const layout = run(["layout", "check", "--name", "cover-hook", "--json"]);
+check("layout check draws a cover with the shipped fonts", layout.status === 0, layout);
+
 const created = runAroundDay(["post", "create", "--post", "smoke", "--json"]);
 const slug = field(jsonOf(created.result), ["result", "slug"]);
 check(
@@ -290,6 +302,14 @@ if (ffmpeg.status !== 0) {
 		`source import converts the audio with ffmpeg (${seconds.toFixed(1)} s)`,
 		imported.status === 0 && Math.abs(seconds - 2) < 0.2,
 		imported,
+	);
+
+	// ffmpeg can't read a font inside the binary: libass must find the copies in the cache.
+	const assShow = run(["config", "show", "--json"]);
+	check(
+		"libass draws captions from the shipped Inter, not a system font",
+		assShow.stdout.includes('"name":"ass fonts","status":"ok"'),
+		assShow,
 	);
 
 	const estimate = run(["audio", "transcribe", "--post", String(slug), "--dry-run", "--json"]);

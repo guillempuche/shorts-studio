@@ -1,8 +1,9 @@
 // `schema show`: JSON Schemas generated from the same Effect Schemas the code uses, for agents
-// without MCP and for editors. post.json, config.json and brand.json each point at theirs in
-// schemas/, so an editor completes and checks them.
+// without MCP and for editors. post.json, config.json, brand.json and layout files each point at
+// theirs in schemas/, so an editor completes and checks them.
 
 import { fail } from "@shorts-studio/domain/errors";
+import { Layout } from "@shorts-studio/domain/layouts";
 import { Post } from "@shorts-studio/domain/post";
 import { Effect, JsonSchema, Schema } from "effect";
 import { Brand, Config } from "../context.ts";
@@ -28,7 +29,7 @@ export const toJsonSchemaFile = (
 };
 
 /** The files shorts-studio reads and writes, by name: each is published as schemas/<name>.schema.json. */
-export const FILE_SCHEMAS = { post: Post, config: Config, brand: Brand } as const;
+export const FILE_SCHEMAS = { post: Post, config: Config, brand: Brand, layout: Layout } as const;
 export type FileSchemaName = keyof typeof FILE_SCHEMAS;
 
 export const fileSchema = (name: FileSchemaName): Record<string, unknown> =>
@@ -41,10 +42,10 @@ export const makeSchemaShow = (operations: () => ReadonlyArray<Operation>) =>
 	defineOperation({
 		name: "schema_show",
 		description:
-			'Show the JSON Schema of post.json, config.json or brand.json (names "post", "config", "brand"), or of one command\'s input and output (e.g. "image_generate" or "image generate"). Without a name, list the names, and which commands are CLI only.',
+			'Show the JSON Schema of post.json, config.json, brand.json or a layout file in layouts/ (names "post", "config", "brand", "layout"), or of one command\'s input and output (e.g. "image_generate" or "image generate"). Without a name, list the names, and which commands are CLI only.',
 		params: {
 			name: p.optional(
-				p.string('"post", "config", "brand" or a command name such as image_generate'),
+				p.string('"post", "config", "brand", "layout" or a command name such as image_generate'),
 			),
 		},
 		output: Schema.Struct({

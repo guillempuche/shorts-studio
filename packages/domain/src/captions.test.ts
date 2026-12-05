@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupCaptions, toAss, toSrt } from "./captions.ts";
+import { DEFAULT_CAPTION_STYLE, groupCaptions, toAss, toSrt } from "./captions.ts";
 import { CAPTION_LAYOUT, CAPTION_LIMITS } from "./direction.ts";
 import type { Word } from "./post.ts";
 
@@ -217,7 +217,7 @@ describe("toAss and toSrt", () => {
 		]);
 
 		// WHEN captions are written with highlighting
-		const ass = toAss(groups, { font: "Arial", fontSize: 80, highlight: true });
+		const ass = toAss(groups, { ...DEFAULT_CAPTION_STYLE, highlight: true });
 
 		// THEN each word carries a karaoke timing until the next word starts (0.49 s: the caption
 		// starts at 0, and the next word one centisecond before its frame)
@@ -239,7 +239,7 @@ describe("toAss and toSrt", () => {
 					],
 				},
 			],
-			{ font: "Arial", fontSize: 80, highlight: true },
+			{ ...DEFAULT_CAPTION_STYLE, highlight: true },
 		);
 
 		// WHEN its karaoke timings are read
@@ -265,7 +265,7 @@ describe("toAss and toSrt", () => {
 					],
 				},
 			],
-			{ font: "Arial", fontSize: 80, highlight: true },
+			{ ...DEFAULT_CAPTION_STYLE, highlight: true },
 		);
 
 		// WHEN the karaoke timings are read
@@ -274,5 +274,25 @@ describe("toAss and toSrt", () => {
 		// THEN none is negative, "three" waits for "two", and together they last the caption
 		expect(timings).toEqual([10, 40, 0, 50]);
 		expect(timings.reduce((a, b) => a + b, 0)).toBe(100);
+	});
+});
+
+describe("toAss with the look", () => {
+	it("should write the look's colours, the font libass matches, and a hook scaled with the text", () => {
+		// GIVEN a look with orange text, a translucent accent and 100 px captions
+		const style = {
+			...DEFAULT_CAPTION_STYLE,
+			fontSize: 100,
+			highlight: true,
+			colours: { text: "#ff8800ff", accent: "#00ff0080" },
+		};
+
+		// WHEN the captions are written for a font libass knows as "Lora SemiBold"
+		const ass = toAss(groupCaptions(steadyWords(4)), style, "Hi there all", "Lora SemiBold");
+
+		// THEN the spoken colour is the accent with ASS's inverted alpha, the rest the text colour,
+		// both styles name the legacy family, and the hook is 1.2 times the caption size
+		expect(ass).toContain("Style: Caption,Lora SemiBold,100,&H7F00FF00,&H000088FF,");
+		expect(ass).toContain("Style: Hook,Lora SemiBold,120,&H000088FF,&H000088FF,");
 	});
 });

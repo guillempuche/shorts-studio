@@ -1,22 +1,37 @@
-// `bold-outline`, the caption layout Takumi draws: the ASS look (white bold text, a black outline
-// and a soft shadow, the highlight colour for spoken words), plus a pop-in for each caption and a
-// slide-in for the hook. Positions and sizes come from direction.ts, as for ASS.
+// Layouts drawn by Takumi: one tested function per box style (outline, boxed, plain), placed by the
+// layout's data (packages/domain/src/layouts.ts). Captions and the hook are drawn over a band of
+// the video frame, with a pop-in and a slide-in; slides and covers are whole pictures.
 //
-// Text only ever goes into text nodes, which Takumi never reads as markup.
+// `bold-outline` matches the ASS look: bold text in the look's colour, a black outline and a soft
+// shadow, the accent for spoken words. Text only ever goes into text nodes, which Takumi never reads as markup.
 
 import type { CaptionStyle } from "@shorts-studio/domain/captions";
 import {
 	CAPTION_LAYOUT,
 	CAPTION_LIMITS,
 	FRAME,
-	HOOK_LAYOUT,
 	TEXT_MOTION,
 } from "@shorts-studio/domain/direction";
+import {
+	type Box,
+	type BoxRole,
+	type BoxStyle,
+	DEFAULT_GAP,
+	type Layout,
+	LINE_HEIGHT,
+	type Stack,
+	stackHeight,
+} from "@shorts-studio/domain/layouts";
+import { cssColour, type ResolvedLook } from "@shorts-studio/domain/look";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
-import type { ContainerNode, NodeMetadata } from "@takumi-rs/core";
+import type { PicturePhoto } from "@shorts-studio/usecases/ports";
+import type { ContainerNode, Node, NodeMetadata } from "@takumi-rs/core";
 
-/** Bump when this layout draws differently: it's part of the draft's look. */
-export const LAYOUT_VERSION = "bold-outline-1";
+/**
+ * Bump when a box style, the scrim or the band draws differently: it's part of every Takumi
+ * draft's look, as the layouts' own data is.
+ */
+export const LAYOUT_STYLES_VERSION = "layouts-1";
 
 /** The rows of the frame text can reach. Even, since the blend is in 4:2:0. */
 export interface TextBand {
@@ -27,9 +42,8 @@ export interface TextBand {
 /** The ASS template's outline widths and shadow, so both renderers look alike (captions.ts). */
 const OUTLINE = { caption: 6, hook: 7 } as const;
 const SHADOW = { offset: 2, colour: "rgba(0, 0, 0, 0.6)" } as const;
-const LINE_HEIGHT = 1.2;
 /**
- * libass sizes a font by its full height, CSS by its em (`emPerAssSize` in fonts.ts). Arial's
+ * libass sizes a font by its full height, CSS by its em (`emPerAssSize` in font-file.ts). Arial's
  * height is 1.117 em; it stands in for Takumi's built-in font, which has no file to read.
  */
 export const ARIAL_EM_PER_ASS_SIZE = 2048 / 2288;
@@ -37,59 +51,67 @@ export const ARIAL_EM_PER_ASS_SIZE = 2048 / 2288;
 const WIDE_LETTER_EM = 0.7;
 /** Room below the caption block's last line for outline, shadow and descenders. */
 const BELOW_CAPTION = 40;
-
-const TEXT_WIDTH = FRAME.width - CAPTION_LAYOUT.marginLeft - CAPTION_LAYOUT.marginRight;
-const CAPTION_BOTTOM = FRAME.height - CAPTION_LAYOUT.marginBottom;
+/** Around boxed text, in ems. */
+const BOX_PADDING = { block: 0.2, inline: 0.45 } as const;
+/** How far up (or down) a scrim's gradient reaches, as a share of the picture. */
+const SCRIM_REACH = 0.6;
+const BLACK = "#000000";
 
 const evenDown = (n: number): number => 2 * Math.floor(n / 2);
 const evenUp = (n: number): number => 2 * Math.ceil(n / 2);
+
+const allBoxes = (layout: Layout): ReadonlyArray<{ readonly stack: Stack; readonly box: Box }> =>
+	layout.stacks.flatMap((stack) => stack.boxes.map((box) => ({ stack, box })));
+
+const stackOf = (layout: Layout, role: BoxRole) =>
+	allBoxes(layout).find((entry) => entry.box.role === role);
 
 /**
  * The tallest a caption can be at `fontSize`: its longest text, wrapped at wide letters. Counted
  * at a full em per size unit, more than any font's real em, so the band never cuts text off.
  */
-const tallestCaption = (fontSize: number): number => {
-	const em = fontSize;
-	const lines = Math.ceil((CAPTION_LIMITS.maxChars * WIDE_LETTER_EM * em) / TEXT_WIDTH);
-	return lines * LINE_HEIGHT * em + 2 * OUTLINE.caption;
+const tallestCaption = (fontSize: number, width: number): number => {
+	const lines = Math.ceil((CAPTION_LIMITS.maxChars * WIDE_LETTER_EM * fontSize) / width);
+	return lines * LINE_HEIGHT * fontSize + 2 * OUTLINE.caption;
 };
+
+/** Extra room a box style takes beyond its letters: a box's padding, or nothing. */
+const styleRoom = (style: BoxStyle, fontSize: number): number =>
+	style === "boxed" ? 2 * BOX_PADDING.block * fontSize : 0;
 
 /**
- * From where the hook starts sliding in down to below the caption block, which grows up from
- * its bottom edge. A larger caption font raises the top; the frame bounds both ends.
+ * The rows a caption layout's text can reach, from where the hook starts sliding in down to below
+ * the caption block, which grows up from its bottom edge. A larger font raises the top; the frame
+ * bounds both ends.
  */
-export const textBand = (style: CaptionStyle): TextBand => {
-	const hookTop = HOOK_LAYOUT.marginTop - TEXT_MOTION.hookSlideIn.distance - OUTLINE.hook;
-	const captionTop = CAPTION_BOTTOM - tallestCaption(style.fontSize);
-	const top = Math.max(0, evenDown(Math.min(hookTop, captionTop)));
-	const bottom = Math.min(FRAME.height, evenUp(CAPTION_BOTTOM + BELOW_CAPTION));
-	return { top, height: bottom - top };
+export const captionBand = (layout: Layout, style: CaptionStyle): TextBand => {
+	let top: number = FRAME.height;
+	let bottom: number = 0;
+	for (const stack of layout.stacks) {
+		const width = FRAME.width - stack.left - stack.right;
+		if (stack.anchor === "bottom") {
+			const edge = FRAME.height - stack.edge;
+			const caption = stack.boxes.find((box) => box.role === "caption");
+			const fontSize = style.fontSize * (caption?.size ?? 1);
+			const tall =
+				caption === undefined
+					? stackHeight(stack, style.fontSize)
+					: tallestCaption(fontSize, width) + styleRoom(caption.style, fontSize);
+			top = Math.min(top, edge - tall);
+			bottom = Math.max(bottom, edge + BELOW_CAPTION);
+		} else {
+			const slides = stack.boxes.some((box) => box.role === "hook");
+			top = Math.min(
+				top,
+				stack.edge - (slides ? TEXT_MOTION.hookSlideIn.distance : 0) - OUTLINE.hook,
+			);
+			bottom = Math.max(bottom, stack.edge + stackHeight(stack, style.fontSize));
+		}
+	}
+	const evenTop = Math.max(0, evenDown(top));
+	return { top: evenTop, height: Math.min(FRAME.height, evenUp(bottom)) - evenTop };
 };
 
-/** `&HAABBGGRR` (ASS, alpha 00 = opaque) as CSS, so both renderers use one colour. */
-export const cssColour = (ass: string): string => {
-	const hex = ass.replace(/^&H/i, "").padStart(8, "0");
-	const [a, b, g, r] = [0, 2, 4, 6].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-	return `rgba(${r}, ${g}, ${b}, ${(255 - (a as number)) / 255})`;
-};
-
-const HIGHLIGHT = cssColour(CAPTION_LAYOUT.highlightColour);
-const WHITE = "#ffffff";
-const BLACK = "#000000";
-
-/** How far an entrance has got, eased out: 0 on its first frame, 1 once settled. */
-const entered = (age: number, frames: number): number => {
-	const t = Math.min(1, age / frames);
-	return 1 - (1 - t) ** 2;
-};
-
-type Style = NonNullable<NodeMetadata["style"]>;
-
-/**
- * One block of text drawn twice in the same place: first as its outline and shadow, then filled
- * on top. Takumi draws a stroke over the letters (`paint-order` is ignored), which would thin
- * them, so the outline gets its own layer underneath.
- */
 /** The first letter with a direction, of a script read right to left (Arabic, Hebrew…). */
 const RIGHT_TO_LEFT_START =
 	/^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
@@ -97,41 +119,128 @@ const RIGHT_TO_LEFT_START =
 /** Whether text reads right to left, by its first letter, as the Unicode bidi rules decide. */
 export const readsRightToLeft = (text: string): boolean => RIGHT_TO_LEFT_START.test(text);
 
+type Style = NonNullable<NodeMetadata["style"]>;
+
+/** A word and its colour: captions colour each word as it's spoken. */
+interface Word {
+	readonly text: string;
+	readonly colour: string;
+}
+
+/**
+ * Words as flex items, so each can take its own colour. Takumi orders neither flex items nor
+ * inline runs right to left, so right-to-left text reverses the row: the first word on the right,
+ * lines still filling from the top. Lines wrap greedily, not balanced.
+ */
+const wordRow = (words: ReadonlyArray<Word>, extra: Style, fill?: string): ContainerNode => ({
+	type: "container",
+	style: {
+		display: "flex",
+		flexDirection: readsRightToLeft(words.map((word) => word.text).join(" "))
+			? "row-reverse"
+			: "row",
+		flexWrap: "wrap",
+		justifyContent: "center",
+		alignContent: "inherit",
+		columnGap: "0.25em",
+		...extra,
+	},
+	children: words.map((word) => ({
+		type: "text",
+		text: word.text,
+		style: { color: fill ?? word.colour },
+	})),
+});
+
+/**
+ * The outline style: one block drawn twice in the same place, first as its outline and shadow,
+ * then filled on top. Takumi draws a stroke over the letters (`paint-order` is ignored), which
+ * would thin them, so the outline gets its own layer underneath.
+ */
 const outlined = (
 	box: Style,
-	words: ReadonlyArray<{ readonly text: string; readonly colour: string }>,
+	words: ReadonlyArray<Word>,
 	outline: number,
+	sizing: Sizing,
 ): ContainerNode => {
-	const rightToLeft = readsRightToLeft(words.map((word) => word.text).join(" "));
-	const layer = (fill: "outline" | "letters"): ContainerNode => ({
+	const layer = { position: "absolute", inset: 0 } as const;
+	return {
 		type: "container",
-		style: {
-			position: "absolute",
-			inset: 0,
-			display: "flex",
-			// Words as flex items, so each can take its own colour. Takumi orders neither flex items
-			// nor inline runs right to left, so right-to-left text reverses the row: the first word
-			// on the right, and lines still filling from the top. Lines wrap greedily, not balanced.
-			flexDirection: rightToLeft ? "row-reverse" : "row",
-			flexWrap: "wrap",
-			justifyContent: "center",
-			alignContent: "inherit",
-			columnGap: "0.25em",
-			...(fill === "outline"
-				? {
-						// A stroke straddles the letters' edge; the letters layer covers its inner half.
-						WebkitTextStroke: `${2 * outline}px ${BLACK}`,
-						textShadow: `${SHADOW.offset}px ${SHADOW.offset}px 0 ${SHADOW.colour}`,
-					}
-				: {}),
-		},
-		children: words.map((word) => ({
-			type: "text",
-			text: word.text,
-			style: { color: fill === "outline" ? BLACK : word.colour },
-		})),
-	});
-	return { type: "container", style: box, children: [layer("outline"), layer("letters")] };
+		style: box,
+		children: [
+			wordRow(
+				words,
+				{
+					...layer,
+					// A stroke straddles the letters' edge; the letters layer covers its inner half.
+					WebkitTextStroke: `${2 * outline}px ${BLACK}`,
+					textShadow: `${SHADOW.offset}px ${SHADOW.offset}px 0 ${SHADOW.colour}`,
+				},
+				BLACK,
+			),
+			// In a stack the letters set the box's height, the outline lying over the same rows. They
+			// stay positioned, so they paint over it.
+			wordRow(words, sizing === "by-text" ? { position: "relative" } : layer),
+		],
+	};
+};
+
+/**
+ * The boxed style: the words on a rounded box in the look's background colour, as tight as the
+ * text, at the block's edge its text grows from (the caption's bottom, the hook's top).
+ */
+const boxed = (box: Style, words: ReadonlyArray<Word>, look: ResolvedLook): ContainerNode => ({
+	type: "container",
+	style: {
+		...box,
+		display: "flex",
+		flexDirection: "column",
+		justifyContent: box.alignContent ?? "flex-start",
+		alignItems: "center",
+	},
+	children: [
+		wordRow(words, {
+			flexGrow: 0,
+			maxWidth: "100%",
+			backgroundColor: cssColour(look.colours.background),
+			borderRadius: look.cornerRadius,
+			padding: `${BOX_PADDING.block}em ${BOX_PADDING.inline}em`,
+		}),
+	],
+});
+
+/** The plain style: bold letters with a soft shadow, for text over a scrim or a colour. */
+const plain = (box: Style, words: ReadonlyArray<Word>): ContainerNode => ({
+	type: "container",
+	style: box,
+	children: [
+		wordRow(words, { textShadow: `${SHADOW.offset}px ${SHADOW.offset}px 0 ${SHADOW.colour}` }),
+	],
+});
+
+/**
+ * How a box gets its height: from its block (a caption band's fixed rows) or from its text (a
+ * box in a slide's stack, which the next box sits under).
+ */
+type Sizing = "by-block" | "by-text";
+
+const styled = (
+	style: BoxStyle,
+	box: Style,
+	words: ReadonlyArray<Word>,
+	look: ResolvedLook,
+	outline: number,
+	sizing: Sizing = "by-block",
+): ContainerNode => {
+	if (style === "outline") return outlined(box, words, outline, sizing);
+	if (style === "boxed") return boxed(box, words, look);
+	return plain(box, words);
+};
+
+/** How far an entrance has got, eased out: 0 on its first frame, 1 once settled. */
+const entered = (age: number, frames: number): number => {
+	const t = Math.min(1, age / frames);
+	return 1 - (1 - t) ** 2;
 };
 
 /** The fonts a layout draws with: families in fallback order, and the caption font's size scale. */
@@ -141,62 +250,87 @@ export interface LayoutFonts {
 	readonly emPerAssSize: number;
 }
 
+/** What a caption layer is drawn from: the caption style, its layout and the brand's look. */
+export interface CaptionDesign {
+	readonly style: CaptionStyle;
+	readonly layout: Layout;
+	readonly look: ResolvedLook;
+}
+
 const captionBlock = (
 	caption: NonNullable<TextFrame["caption"]>,
-	style: CaptionStyle,
+	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
-): ContainerNode => {
+): Node | undefined => {
+	const entry = stackOf(design.layout, "caption");
+	if (entry === undefined) return undefined;
+	const { stack, box } = entry;
 	const { fromScale, frames } = TEXT_MOTION.popIn;
 	const scale = fromScale + (1 - fromScale) * entered(caption.age, frames);
-	return outlined(
+	const { colours } = design.style;
+	return styled(
+		box.style,
 		{
 			position: "absolute",
-			left: CAPTION_LAYOUT.marginLeft,
-			right: CAPTION_LAYOUT.marginRight,
+			left: stack.left,
+			right: stack.right,
 			top: 0,
-			bottom: band.top + band.height - CAPTION_BOTTOM,
+			bottom: band.top + band.height - (FRAME.height - stack.edge),
 			alignContent: "flex-end",
-			fontSize: style.fontSize * emPerAssSize,
+			fontSize: design.style.fontSize * box.size * emPerAssSize,
 			transform: `scale(${scale.toFixed(4)})`,
 			transformOrigin: "50% 100%",
 		},
-		caption.words.map((text, i) => ({ text, colour: i < caption.spoken ? HIGHLIGHT : WHITE })),
+		caption.words.map((text, i) => ({
+			text,
+			colour: cssColour(i < caption.spoken ? colours.accent : colours.text),
+		})),
+		design.look,
 		OUTLINE.caption,
 	);
 };
 
 const hookBlock = (
 	hook: NonNullable<TextFrame["hook"]>,
+	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
-): ContainerNode => {
+): Node | undefined => {
+	const entry = stackOf(design.layout, "hook");
+	if (entry === undefined) return undefined;
+	const { stack, box } = entry;
 	const { distance, frames } = TEXT_MOTION.hookSlideIn;
 	const progress = entered(hook.age, frames);
-	return outlined(
+	return styled(
+		box.style,
 		{
 			position: "absolute",
-			left: CAPTION_LAYOUT.marginLeft,
-			right: CAPTION_LAYOUT.marginRight,
-			top: HOOK_LAYOUT.marginTop - band.top - distance * (1 - progress),
+			left: stack.left,
+			right: stack.right,
+			top: stack.edge - band.top - distance * (1 - progress),
 			bottom: 0,
 			alignContent: "flex-start",
-			fontSize: HOOK_LAYOUT.fontSize * emPerAssSize,
+			fontSize: design.style.fontSize * box.size * emPerAssSize,
 			opacity: progress.toFixed(4),
 		},
 		// Word by word, so every wrapped line is centred, as with captions.
-		hook.text.split(/\s+/).map((text) => ({ text, colour: WHITE })),
+		hook.text.split(/\s+/).map((text) => ({ text, colour: cssColour(design.style.colours.text) })),
+		design.look,
 		OUTLINE.hook,
 	);
 };
+
+const fontFamilyOf = (families: ReadonlyArray<string>): Style =>
+	families.length === 0 ? {} : { fontFamily: families.map((f) => JSON.stringify(f)).join(", ") };
 
 /**
  * The band's picture for one text state, in the caption font and its fallbacks; with no families,
  * in Takumi's built-in font.
  */
-export const textLayout = (
+export const captionLayer = (
 	state: TextFrame,
-	style: CaptionStyle,
+	design: CaptionDesign,
 	band: TextBand,
 	fonts: LayoutFonts,
 ): ContainerNode => ({
@@ -206,16 +340,147 @@ export const textLayout = (
 		width: FRAME.width,
 		height: band.height,
 		display: "flex",
-		...(fonts.families.length === 0
-			? {}
-			: { fontFamily: fonts.families.map((family) => JSON.stringify(family)).join(", ") }),
+		...fontFamilyOf(fonts.families),
 		fontWeight: 700,
 		lineHeight: LINE_HEIGHT,
 	},
 	children: [
-		...(state.hook === undefined ? [] : [hookBlock(state.hook, band, fonts.emPerAssSize)]),
+		...(state.hook === undefined ? [] : [hookBlock(state.hook, design, band, fonts.emPerAssSize)]),
 		...(state.caption === undefined
 			? []
-			: [captionBlock(state.caption, style, band, fonts.emPerAssSize)]),
+			: [captionBlock(state.caption, design, band, fonts.emPerAssSize)]),
+	].filter((node): node is Node => node !== undefined),
+});
+
+// --- Slides and covers ---------------------------------------------------------------------
+
+/** What a slide or cover is drawn from. */
+export interface PictureDesign {
+	readonly layout: Layout;
+	readonly look: ResolvedLook;
+	readonly text: { readonly [Role in BoxRole]?: string };
+	readonly size: { readonly width: number; readonly height: number };
+	readonly photo: PicturePhoto | undefined;
+	/** Each box's font families, in fallback order, by the font role it's drawn in. */
+	readonly families: (box: Box) => ReadonlyArray<string>;
+}
+
+/** A box's font size in pixels: the look's text size times the box's own. */
+export const boxFontSize = (box: Box, look: ResolvedLook): number => box.size * look.textSize;
+
+/** Titles are bold; body text reads better at its regular weight. */
+const weightOf = (box: Box): number => (box.role === "body" ? 400 : 700);
+
+/** One box of a slide: its text, wrapped within the stack's width, in its style. */
+export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
+	const text = design.text[box.role] ?? "";
+	const fontSize = boxFontSize(box, design.look);
+	const words =
+		// Words as flex items wrap only at spaces, so text without them (Japanese) is one item.
+		/\s/.test(text.trim())
+			? text
+					.trim()
+					.split(/\s+/)
+					.map((word) => ({ text: word, colour: cssColour(design.look.colours.text) }))
+			: [{ text, colour: cssColour(design.look.colours.text) }];
+	return styled(
+		box.style,
+		{
+			display: "flex",
+			flexDirection: "column",
+			width: "100%",
+			fontSize,
+			fontWeight: weightOf(box),
+			lineHeight: LINE_HEIGHT,
+			...fontFamilyOf(design.families(box)),
+		},
+		words,
+		design.look,
+		// The caption outline's width, in proportion to the size.
+		Math.round((OUTLINE.caption * fontSize) / CAPTION_LAYOUT.fontSize),
+		"by-text",
+	);
+};
+
+const anchored = (stack: Stack): Style => {
+	const sides = { position: "absolute", left: stack.left, right: stack.right } as const;
+	if (stack.anchor === "top") return { ...sides, top: stack.edge };
+	if (stack.anchor === "bottom") return { ...sides, bottom: stack.edge };
+	// A frame-tall box moved down by `edge`, its text centred in it: the middle moves by `edge`,
+	// as stackRows in domain/layouts.ts places it.
+	return { ...sides, top: stack.edge, bottom: -stack.edge, justifyContent: "center" };
+};
+
+const scrimOf = (layout: Layout, look: ResolvedLook): ReadonlyArray<Node> =>
+	layout.scrim === "none"
+		? []
+		: [
+				{
+					type: "container",
+					style: {
+						position: "absolute",
+						left: 0,
+						right: 0,
+						[layout.scrim]: 0,
+						height: `${SCRIM_REACH * 100}%`,
+						backgroundImage: `linear-gradient(to ${layout.scrim}, rgba(0, 0, 0, 0), ${cssColour(look.colours.scrim)})`,
+					},
+					children: [],
+				},
+			];
+
+/** A colour with its alpha made opaque: a picture has nothing behind it to show through. */
+const opaque = (colour: string): string => cssColour(`${colour.slice(0, 7)}ff`);
+
+/** A photo cropped to fill the picture, around its `position` (0–1 across and down). */
+export const photoNode = (photo: PicturePhoto): Node => ({
+	type: "image",
+	src: photo.bytes,
+	style: {
+		position: "absolute",
+		inset: 0,
+		width: "100%",
+		height: "100%",
+		objectFit: "cover",
+		objectPosition: `${100 * photo.position.x}% ${100 * photo.position.y}%`,
+	},
+});
+
+const backgroundOf = (design: PictureDesign): ReadonlyArray<Node> =>
+	design.layout.photo === "none" || design.photo === undefined ? [] : [photoNode(design.photo)];
+
+/** A whole slide or cover: its photo or colour, the scrim, then each stack of text. */
+export const pictureLayout = (design: PictureDesign): ContainerNode => ({
+	type: "container",
+	style: {
+		position: "relative",
+		display: "flex",
+		width: design.size.width,
+		height: design.size.height,
+		// A missing photo shows as mid grey, so the text over it can still be judged.
+		backgroundColor:
+			design.layout.photo === "none" ? opaque(design.look.colours.background) : "#808080",
+	},
+	children: [
+		...backgroundOf(design),
+		...scrimOf(design.layout, design.look),
+		...design.layout.stacks.map(
+			(stack): Node => ({
+				type: "container",
+				style: {
+					...anchored(stack),
+					display: "flex",
+					flexDirection: "column",
+					rowGap: stack.gap ?? DEFAULT_GAP,
+				},
+				children: stack.boxes.map((box) => pictureBox(box, design)),
+			}),
+		),
 	],
 });
+
+/** The width a stack's text has on a picture of `width`. */
+export const stackWidth = (stack: Stack, width: number): number => width - stack.left - stack.right;
+
+/** The layouts' own box styles, for a test that every one is drawn. */
+export const BOX_STYLES: ReadonlyArray<BoxStyle> = ["outline", "boxed", "plain"];

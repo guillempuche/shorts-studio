@@ -16,6 +16,71 @@
       },
       "additionalProperties": true,
       "description": "How every image prompt ends."
+    },
+    "look": {
+      "type": "object",
+      "properties": {
+        "fonts": {
+          "type": "object",
+          "properties": {
+            "captions": {
+              "type": "string",
+              "description": "Captions and the hook. Default \"Inter\"."
+            },
+            "titles": {
+              "type": "string",
+              "description": "Slide and cover titles. Default \"Inter\"."
+            },
+            "body": {
+              "type": "string",
+              "description": "Slide body text. Default \"Inter\"."
+            }
+          },
+          "additionalProperties": true,
+          "description": "Font families, by what they write."
+        },
+        "colours": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "Text. Default #ffffffff."
+            },
+            "accent": {
+              "type": "string",
+              "description": "Words as they're spoken (captions.highlight), and accents. Default #ffff00ff."
+            },
+            "background": {
+              "type": "string",
+              "description": "Behind boxed text, and text-only slides. Default #000000cc."
+            },
+            "scrim": {
+              "type": "string",
+              "description": "The dark gradient behind text over a photo. Default #000000b3."
+            }
+          },
+          "additionalProperties": true,
+          "description": "Colours."
+        },
+        "textSize": {
+          "type": "number",
+          "minimum": 32,
+          "maximum": 160,
+          "description": "Caption size in pixels on the 1080×1920 frame; titles and body text scale with it. Default 80."
+        },
+        "cornerRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Corner radius of boxes, in pixels. Default 24."
+        },
+        "captionLayout": {
+          "type": "string",
+          "description": "The caption layout: one `layout list` shows. Default \"bold-outline\"."
+        }
+      },
+      "additionalProperties": true,
+      "description": "Fonts, colours, text size, corner radius and caption layout, for captions, slides and covers."
     }
   },
   "additionalProperties": true

@@ -16,8 +16,11 @@ import { falLayer } from "./fal.ts";
 import { falVideoLayer } from "./fal-video.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
+import { googleFontsLayer } from "./google-fonts.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
+import { shippedFontsLayer } from "./shipped-fonts.ts";
+import { layoutDrawerLayer } from "./takumi.ts";
 import { togetherLayer } from "./together.ts";
 import { ytDlpLayer } from "./yt-dlp.ts";
 
@@ -96,6 +99,9 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			ffmpegRendererLayer,
 			ytDlpLayer,
 			historyFilesLayer,
+			shippedFontsLayer,
+			layoutDrawerLayer,
+			googleFontsLayer,
 		),
 		ctx,
 	);

@@ -3,9 +3,10 @@
 //
 // Written twice from the same groups: ASS, burned into the draft by ffmpeg's `subtitles` filter
 // (libass), and SRT, the format CapCut desktop imports. Limits and placement come from
-// src/domain/direction.ts; the evidence is in docs/research/captions.md.
+// direction.ts; the evidence is in docs/research/captions.md.
 
-import { CAPTION_LAYOUT, CAPTION_LIMITS, FRAME, HOOK_LAYOUT } from "./direction.ts";
+import { CAPTION_LAYOUT, CAPTION_LIMITS, DEFAULT_LOOK, FRAME, HOOK_LAYOUT } from "./direction.ts";
+import { assColour } from "./look.ts";
 import type { Word } from "./post.ts";
 import { ASS_UNSAFE, type TimedCaption, textTimeline } from "./text-timeline.ts";
 
@@ -18,17 +19,25 @@ export interface CaptionGroup {
 }
 
 export interface CaptionStyle {
+	/** The look's caption family. */
 	readonly font: string;
 	readonly fontSize: number;
 	/** Colour each word as it's spoken (karaoke); off by default, see captions.md. */
 	readonly highlight: boolean;
+	/** Text and spoken words, as `#rrggbbaa`. */
+	readonly colours: { readonly text: string; readonly accent: string };
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
-	font: "Arial",
-	fontSize: CAPTION_LAYOUT.fontSize,
+	font: DEFAULT_LOOK.fonts.captions,
+	fontSize: DEFAULT_LOOK.textSize,
 	highlight: false,
+	colours: { text: DEFAULT_LOOK.colours.text, accent: DEFAULT_LOOK.colours.accent },
 };
+
+/** The hook's size: as much larger than the captions as direction.ts says, at any text size. */
+export const hookFontSize = (style: CaptionStyle): number =>
+	Math.round((style.fontSize * HOOK_LAYOUT.fontSize) / CAPTION_LAYOUT.fontSize);
 
 const PUNCTUATION_END = /[.!?,;:…]$/;
 /** Captions closer than this to the next one stay up until it appears, to avoid flicker. */
@@ -170,13 +179,19 @@ const karaoke = (caption: TimedCaption): string =>
 		})
 		.join(" ");
 
+/**
+ * The ASS file for the captions and hook. `fontName` is the family libass matches, which can
+ * differ from the look's (a font file's legacy family name, see font-file.ts).
+ */
 export const toAss = (
 	groups: ReadonlyArray<CaptionGroup>,
 	style: CaptionStyle = DEFAULT_CAPTION_STYLE,
 	hook?: string,
+	fontName: string = style.font,
 ): string => {
+	const text = assColour(style.colours.text);
 	// In karaoke, text shows in the secondary colour and turns primary as it's spoken.
-	const primary = style.highlight ? CAPTION_LAYOUT.highlightColour : "&H00FFFFFF";
+	const primary = style.highlight ? assColour(style.colours.accent) : text;
 	const timeline = textTimeline(groups, style, hook);
 	return [
 		"[Script Info]",
@@ -190,10 +205,10 @@ export const toAss = (
 		"Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
 		// A change to these styles or the timing changes how drafts look: bump ASS_VERSION
 		// (packages/providers/src/ffmpeg-render.ts) so drafts render again.
-		// White bold text, black outline, centred, its bottom edge above every platform's bottom zone.
-		`Style: Caption,${style.font},${style.fontSize},${primary},&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${CAPTION_LAYOUT.marginLeft},${CAPTION_LAYOUT.marginRight},${CAPTION_LAYOUT.marginBottom},1`,
+		// Bold text in the look's colour, black outline, centred, its bottom edge above every platform's bottom zone.
+		`Style: Caption,${fontName},${style.fontSize},${primary},${text},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${CAPTION_LAYOUT.marginLeft},${CAPTION_LAYOUT.marginRight},${CAPTION_LAYOUT.marginBottom},1`,
 		// The hook title: top centre, below the platforms' top zone.
-		`Style: Hook,${style.font},${HOOK_LAYOUT.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,2,8,${CAPTION_LAYOUT.marginLeft},${CAPTION_LAYOUT.marginRight},${HOOK_LAYOUT.marginTop},1`,
+		`Style: Hook,${fontName},${hookFontSize(style)},${text},${text},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,2,8,${CAPTION_LAYOUT.marginLeft},${CAPTION_LAYOUT.marginRight},${HOOK_LAYOUT.marginTop},1`,
 		"",
 		"[Events]",
 		"Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

@@ -1,14 +1,17 @@
-// Compiles the shorts-studio binary for one platform with Bun, with Takumi's native file inside.
+// Compiles the shorts-studio binary for one platform with Bun, with Takumi's native file and the
+// shipped fonts inside.
 //   node scripts/build-binary.ts <bun target, e.g. bun-linux-x64> <outfile>
 //
 // Takumi's own loader finds its native file by package name, which a compiled binary doesn't
 // have, so it fails there. This embeds the target's file with Bun's `with { type: "file" }` and
 // points the loader at it (TAKUMI_CORE_TARGET), then starts the CLI. The other platforms' files
-// stay out of the binary. Cross-compiling needs the target's package installed:
+// stay out of the binary. The shipped fonts (packages/providers/fonts/) are embedded the same way,
+// and a global names where each one is, for packages/providers/src/shipped-fonts.ts. Cross-compiling
+// needs the target's package installed:
 // `pnpm install --frozen-lockfile --os <os> --cpu <cpu> --libc glibc`.
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -47,14 +50,27 @@ const nativeFile = (() => {
 	}
 })();
 
+/** Every file in the shipped fonts folder: the fonts, their licences and the manifest. */
+const fontsFolder = join(root, "packages/providers/fonts");
+const fontFiles = readdirSync(fontsFolder).sort();
+/** Must match SHIPPED_FONTS_GLOBAL in packages/providers/src/shipped-fonts.ts. */
+const SHIPPED_FONTS_GLOBAL = "__shortsStudioShippedFonts";
+
 const scratch = mkdtempSync(join(tmpdir(), "shorts-binary-"));
 const entry = join(scratch, "entry.ts");
 writeFileSync(
 	entry,
 	[
 		`import takumiNative from ${JSON.stringify(nativeFile)} with { type: "file" };`,
+		...fontFiles.map(
+			(file, i) =>
+				`import font${i} from ${JSON.stringify(join(fontsFolder, file))} with { type: "file" };`,
+		),
 		// Read when Takumi first loads, which is only when text is drawn or doctor checks it.
 		"process.env.TAKUMI_CORE_TARGET = takumiNative;",
+		`(globalThis as Record<string, unknown>)[${JSON.stringify(SHIPPED_FONTS_GLOBAL)}] = {`,
+		...fontFiles.map((file, i) => `\t${JSON.stringify(file)}: font${i},`),
+		"};",
 		`await import(${JSON.stringify(join(root, "apps/cli/src/main.ts"))});`,
 		"",
 	].join("\n"),

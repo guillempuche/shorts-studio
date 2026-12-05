@@ -6,6 +6,9 @@ import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
 import type { RenderBeat } from "@shorts-studio/domain/direction";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
+import type { FontFace } from "@shorts-studio/domain/font-file";
+import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
+import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
 import { Context, type Effect } from "effect";
@@ -157,11 +160,38 @@ export class ClipTools extends Context.Service<
 	}
 >()("shorts-studio/ClipTools") {}
 
+/** A font file text can be drawn with: the brand's, in the data folder's `fonts/`, or shipped. */
+export interface FontFile {
+	/** Where it's read from: a path on disk, or inside a release binary. */
+	readonly file: string;
+	readonly face: FontFace;
+	/** SHA-256 of its bytes. */
+	readonly hash: string;
+	readonly source: "brand" | "shipped";
+}
+
+/**
+ * The fonts a piece of text is drawn with, read once, so what's drawn is what the look hashed.
+ * Each role's chain is the families a missing letter falls back through, in order.
+ */
+export interface TextFonts {
+	readonly files: ReadonlyArray<FontFile & { readonly bytes: Uint8Array }>;
+	readonly chains: { readonly [Role in FontRole]: ReadonlyArray<string> };
+	/** The family libass matches for the caption face it draws (bold): its legacy name. */
+	readonly assFamily: string;
+	/** One hash of every file's bytes, in order. */
+	readonly hash: string;
+}
+
 /** The text a draft shows: captions, how they look, and the hook title. */
 export interface DraftText {
 	readonly groups: ReadonlyArray<CaptionGroup>;
 	readonly style: CaptionStyle;
 	readonly hook: string | undefined;
+	readonly look: ResolvedLook;
+	/** A caption layout. */
+	readonly layout: Layout;
+	readonly fonts: TextFonts;
 }
 
 /** A video to render, with paths relative to `cwd` (the post folder). */
@@ -194,11 +224,6 @@ export class Renderer extends Context.Service<
 		readonly text: TextRenderer;
 		/** In the draft's look, which never blocks an export; fails when the renderer won't load. */
 		readonly textVersion: Effect.Effect<string, ShortsError>;
-		/**
-		 * In the look too: one hash of the font files the text can use. Fails when the fonts the
-		 * settings name can't be read.
-		 */
-		readonly fontsHash: Effect.Effect<string, ShortsError>;
 		/** Renders `job`. A job with no text never needs the text renderer. */
 		render(job: DraftJob): Effect.Effect<void, ShortsError>;
 		/** Draws `job`'s text alone over transparency. Only a renderer that draws text as a layer can. */
@@ -251,6 +276,92 @@ export class AttemptHistory extends Context.Service<
 	}
 >()("shorts-studio/AttemptHistory") {}
 
+/** A font file shorts-studio ships, with its licence. Its hash is known, never read to hash it. */
+export interface ShippedFont extends FontFile {
+	readonly bytes: number;
+	readonly licence: string;
+	/** The licence's full text, beside the font. */
+	readonly licenceFile: string;
+}
+
+/** The fonts shorts-studio ships (Inter, Noto Color Emoji): on disk, or inside a release binary. */
+export class ShippedFonts extends Context.Service<
+	ShippedFonts,
+	{
+		readonly fonts: ReadonlyArray<ShippedFont>;
+		/** Shipped files that are missing or damaged, left out of `fonts`: reinstalling fixes them. */
+		readonly problems: ReadonlyArray<string>;
+	}
+>()("shorts-studio/ShippedFonts") {}
+
+/** A photo, and where to crop it: the point (0–1 across and down) the crop keeps in view. */
+export interface PicturePhoto {
+	readonly bytes: Uint8Array;
+	readonly position: { readonly x: number; readonly y: number };
+}
+
+/** A picture to draw from a layout: the look, its fonts, the text for each box and a size. */
+export interface PictureJob {
+	readonly layout: Layout;
+	readonly look: ResolvedLook;
+	readonly fonts: TextFonts;
+	readonly text: { readonly [Role in BoxRole]?: string };
+	readonly size: { readonly width: number; readonly height: number };
+	/** The photo behind the text, when the layout has one; a grey placeholder without. */
+	readonly photo?: PicturePhoto;
+}
+
+/** How one box's text fits: the lines it took, and how far past its most lines it went. */
+export interface BoxFit {
+	readonly role: BoxRole;
+	readonly lines: number;
+	/** Pixels past the box's most lines; 0 when it fits. */
+	readonly overflow: number;
+}
+
+/** Draws pictures from layouts (carousel slides, covers, previews) and measures their text. */
+export class LayoutDrawer extends Context.Service<
+	LayoutDrawer,
+	{
+		measure(job: PictureJob): Effect.Effect<ReadonlyArray<BoxFit>, ShortsError>;
+		/** A PNG. */
+		draw(job: PictureJob): Effect.Effect<Uint8Array, ShortsError>;
+		/** A PNG of the photo alone, cropped to `size`: no scrim, no text. */
+		drawPhoto(
+			photo: PicturePhoto,
+			size: PictureJob["size"],
+		): Effect.Effect<Uint8Array, ShortsError>;
+		/** The letters of `text` no file in `role`'s chain has, each once. */
+		missingLetters(
+			text: string,
+			fonts: TextFonts,
+			role: FontRole,
+		): Effect.Effect<ReadonlyArray<string>, ShortsError>;
+	}
+>()("shorts-studio/LayoutDrawer") {}
+
+/** One font file a download brought: its bytes, read by the use case before it's kept. */
+export interface DownloadedFont {
+	readonly weight: number;
+	readonly italic: boolean;
+	readonly bytes: Uint8Array;
+}
+
+/** Downloads a font family's files. Free and keyless, but it's a download: CLI-only. */
+export class FontDownloader extends Context.Service<
+	FontDownloader,
+	ProviderInfo & {
+		/**
+		 * Every asked weight of `family`, upright and italic where it has them, or a failure: a
+		 * family it doesn't have is `not-found`, and nothing comes back half.
+		 */
+		download(
+			family: string,
+			weights: ReadonlyArray<number>,
+		): Effect.Effect<ReadonlyArray<DownloadedFont>, ShortsError>;
+	}
+>()("shorts-studio/FontDownloader") {}
+
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
 export type Ports =
 	| Transcriber
@@ -260,4 +371,7 @@ export type Ports =
 	| ClipTools
 	| Renderer
 	| Downloader
-	| AttemptHistory;
+	| AttemptHistory
+	| ShippedFonts
+	| LayoutDrawer
+	| FontDownloader;

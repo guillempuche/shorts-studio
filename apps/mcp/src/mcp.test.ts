@@ -90,6 +90,10 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		// AND decisions that belong to the user are not tools
 		expect(byName.has("script_approve")).toBe(false);
 		expect(byName.has("post_review")).toBe(false);
+		// AND nothing downloads or adds fonts, while listing and checking them is there
+		expect(byName.has("font_add")).toBe(false);
+		expect(byName.has("font_list")).toBe(true);
+		expect(byName.has("layout_check")).toBe(true);
 		expect(tools).toHaveLength(mcpOperations(operations).length);
 	});
 

@@ -16,11 +16,12 @@ import {
 	seedOf,
 	UP_TO_DATE,
 } from "./freshness.ts";
-import { Renderer } from "./ports.ts";
+import { Renderer, ShippedFonts } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 import { beatClip } from "./test/clip-tools.ts";
 import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
+import { sharedShippedFonts } from "./test/fonts.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
 import { fakeRenderer } from "./test/renderer.ts";
 
@@ -29,7 +30,12 @@ const RENDERER = fakeRenderer().videoVersion;
 
 /** The look the fake renderer draws with under `ctx`'s settings. */
 const lookOf = (ctx: Context) =>
-	Effect.runSync(draftLook(ctx).pipe(Effect.provideService(Renderer, fakeRenderer())));
+	Effect.runSync(
+		draftLook(ctx).pipe(
+			Effect.provideService(Renderer, fakeRenderer()),
+			Effect.provideService(ShippedFonts, sharedShippedFonts),
+		),
+	);
 
 const audio = (hash = "a1", kind: "speech" | "music" = "speech") => ({
 	file: "audio/audio.m4a",

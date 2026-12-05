@@ -14,6 +14,7 @@ import {
 	settingsIssueLine,
 } from "../context.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
+import { lookChecks } from "../look-checks.ts";
 import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation } from "../operation.ts";
@@ -21,6 +22,7 @@ import {
 	type Check,
 	ClipTools,
 	Downloader,
+	FontDownloader,
 	ImageMaker,
 	MediaTools,
 	type ProviderInfo,
@@ -189,6 +191,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		yield* ClipTools,
 		yield* Renderer,
 		yield* Downloader,
+		yield* FontDownloader,
 		...offers.map(({ offer }) => offer),
 	];
 	const modelRows = yield* modelChecks(ctx, offers);
@@ -220,6 +223,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 			offers.map(({ offer }) => offer.provider),
 		),
 		yield* ledgerCheck(ctx),
+		...(yield* lookChecks(ctx, (yield* Renderer).text)),
 		...modelRows.map(withCode("failed")),
 		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,
