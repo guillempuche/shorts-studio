@@ -58,6 +58,36 @@
       "additionalProperties": true,
       "description": "One image per beat."
     },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that speaks voice-overs, e.g. \"fal\". Unset: the default."
+        },
+        "model": {
+          "type": "string",
+          "description": "One of the provider's models. Unset: the provider's default."
+        }
+      },
+      "additionalProperties": true,
+      "description": "A voice-over read from the script (audio voice). Each voice in brand.json names its own provider; this one is searched by voice search. Default \"elevenlabs\"."
+    },
+    "music": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The provider that makes music, e.g. \"fal\". Unset: the default."
+        },
+        "model": {
+          "type": "string",
+          "description": "One of the provider's models. Unset: the provider's default."
+        }
+      },
+      "additionalProperties": true,
+      "description": "Music for a post, or under its voice-over (audio music)."
+    },
     "clip": {
       "type": "object",
       "properties": {
@@ -84,7 +114,7 @@
           },
           "job": {
             "type": "string",
-            "enum": ["image", "transcribe", "clip"],
+            "enum": ["image", "transcribe", "clip", "voice", "music"],
             "description": "The job it does."
           },
           "endpoint": {
@@ -93,7 +123,7 @@
           },
           "billedBy": {
             "type": "string",
-            "enum": ["megapixel", "image", "second", "character", "minute"],
+            "enum": ["megapixel", "image", "second", "character", "byte", "minute"],
             "description": "The unit the provider bills it by."
           },
           "usdPerUnit": {
@@ -161,6 +191,40 @@
             "required": ["lengths", "imageField", "lengthAs"],
             "additionalProperties": true,
             "description": "For a clip model: how it's asked for a video."
+          },
+          "voice": {
+            "type": "object",
+            "properties": {
+              "maxChars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "The most characters one request may hold."
+              }
+            },
+            "required": ["maxChars"],
+            "additionalProperties": true,
+            "description": "For a voice model: how much one request may say."
+          },
+          "music": {
+            "type": "object",
+            "properties": {
+              "minSec": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "The shortest track it makes, in seconds."
+              },
+              "maxSec": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "The longest track it makes, in seconds."
+              }
+            },
+            "required": ["minSec", "maxSec"],
+            "additionalProperties": true,
+            "description": "For a music model: how long a track it makes."
           }
         },
         "additionalProperties": true

@@ -9,7 +9,7 @@
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
-import { FRAME, framesOf, type RenderBeat } from "@shorts-studio/domain/direction";
+import { FRAME, framesOf, MUSIC, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
@@ -39,11 +39,15 @@ const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
 				"",
 			];
 
+/** The music under the voice-over, as its own track. */
+const MUSIC_FILE = "music.m4a";
+
 const instructions = (
 	clips: number,
 	muted: boolean,
 	overlay: boolean,
 	fromOthers: ReadonlyArray<number>,
+	music: boolean,
 ): string =>
 	[
 		"Rebuilding this draft in CapCut desktop",
@@ -52,7 +56,7 @@ const instructions = (
 		`1. New project, 9:16. Import the ${clips} files in clips/ and drag them onto the timeline in name order.`,
 		muted
 			? "2. The audio isn't included: it's someone else's. Publish with the platform's in-app sound."
-			: "2. Import audio.m4a onto the audio track, starting at 0.",
+			: `2. Import audio.m4a onto the audio track, starting at 0.${music ? ` Put ${MUSIC_FILE}, the music under the voice, on a track of its own below it, at 0: it's already ${MUSIC.underVoiceLu} LU quieter, so lower it under the voice only where it needs it.` : ""}`,
 		"3. Captions: Text > Captions > Import, and choose captions.srt.",
 		"4. draft-clean.mp4 is the whole draft without captions: put it on a track below to check timing, then remove it.",
 		...(overlay
@@ -183,12 +187,22 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		cwd: dir,
 		beats: renderBeats,
 		audio: muted ? undefined : post.audio.file,
+		music: muted ? undefined : post.music?.file,
 		text: undefined,
 		output: join(FOLDER, "draft-clean.mp4"),
 	});
+	const music = !muted && post.music !== undefined ? post.music : undefined;
 	const audio = muted
 		? Effect.void
-		: media.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"));
+		: media
+				.copyAudio(dir, post.audio.file, join(FOLDER, "audio.m4a"))
+				.pipe(
+					Effect.andThen(
+						music === undefined
+							? Effect.void
+							: media.copyAudio(dir, music.file, join(FOLDER, MUSIC_FILE)),
+					),
+				);
 	const plan = yield* overlayPlan(ctx, post);
 	const overlay = plan.draw
 		? renderer
@@ -224,7 +238,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	const fromOthers = clipsFromOthers(beats);
 	yield* writeFileAtomic(
 		join(out, "README.txt"),
-		instructions(beats.length, muted, withOverlay, fromOthers),
+		instructions(beats.length, muted, withOverlay, fromOthers, music !== undefined),
 	);
 	return {
 		dir: out,
@@ -240,7 +254,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 export const capcutExport = defineOperation({
 	name: "capcut_export",
 	description:
-		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound.",
+		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, music.m4a when there is music under the voice, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound.",
 	params: {
 		post: p.string("Post slug"),
 		mute: p.boolean("Leave the audio out even if it's yours, and every video's own sound"),

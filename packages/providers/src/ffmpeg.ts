@@ -9,6 +9,7 @@ import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
 import { writeFileAtomic } from "@shorts-studio/usecases/files";
 import {
+	type AudioJoin,
 	type Check,
 	type DraftJob,
 	type DraftText,
@@ -205,7 +206,61 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 			["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-c", "copy", output],
 			"Check ffmpeg with doctor, then run it again.",
 		),
+
+	joinAudio: (job) =>
+		runFfmpeg(
+			ctx,
+			undefined,
+			joinArgs(job),
+			"Check that each piece is audio ffmpeg can read, and ffmpeg with doctor.",
+		),
+
+	play: Effect.fn("ffmpeg.play")(function* (file: string) {
+		// macOS ships afplay; elsewhere ffplay comes with ffmpeg.
+		const [player, args] =
+			process.platform === "darwin"
+				? (["afplay", [file]] as const)
+				: (["ffplay", ["-nodisp", "-autoexit", "-loglevel", "error", file]] as const);
+		const result = yield* attempt(
+			(signal) => ctx.run(player, args, { signal }),
+			failWith(
+				"missing-tool",
+				`Install ${player} to listen here, or open the sample's address in a browser.`,
+			),
+		);
+		if (result.code !== 0) {
+			return yield* fail(
+				"failed",
+				`${player} couldn't play ${file}: ${firstLine(result.stderr)}`,
+				"Open the sample's address in a browser instead.",
+			);
+		}
+	}),
 });
+
+/** Every joined piece is resampled to one format first, so `concat` takes them all. */
+const JOIN_FORMAT = "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
+
+/**
+ * ffmpeg's arguments to join `job`'s pieces and silences, in order, into one AAC file at one
+ * loudness (one pass of `loudnorm`, true peak at −1 dBTP), so voices from different requests or
+ * providers sound alike.
+ */
+export const joinArgs = (job: AudioJoin): ReadonlyArray<string> => {
+	const inputs = job.parts.flatMap((part) =>
+		"file" in part
+			? ["-i", part.file]
+			: ["-f", "lavfi", "-t", String(part.silenceSec), "-i", "anullsrc=r=44100:cl=stereo"],
+	);
+	const pieces = job.parts.map((_, i) => `[${i}:a]${JOIN_FORMAT}[p${i}]`);
+	const joined = `${job.parts.map((_, i) => `[p${i}]`).join("")}concat=n=${job.parts.length}:v=0:a=1[joined]`;
+	const level = `[joined]loudnorm=I=${job.lufs}:TP=-1:LRA=11,${JOIN_FORMAT}[out]`;
+	return [
+		...["-hide_banner", "-loglevel", "error", "-y", ...inputs],
+		...["-filter_complex", [...pieces, joined, level].join(";")],
+		...["-map", "[out]", "-c:a", "aac", "-b:a", "192k", job.output],
+	];
+};
 
 export const ffmpegLayer = Layer.effect(MediaTools, ProviderEnv.useSync(mediaTools));
 
@@ -264,7 +319,7 @@ export const makeRenderer = (
 ): Renderer["Service"] => {
 	const fix = "Check ffmpeg with doctor (it needs libass), then run it again.";
 	const run = (job: DraftJob, input: TextInput) =>
-		runFfmpeg(ctx, job.cwd, renderArgs(job.beats, job.audio, input, job.output), fix);
+		runFfmpeg(ctx, job.cwd, renderArgs(job.beats, job.audio, input, job.output, job.music), fix);
 
 	const startFfmpeg = (cwd: string, args: ReadonlyArray<string>) =>
 		Effect.tryPromise({
@@ -298,7 +353,13 @@ export const makeRenderer = (
 	const drawWithTakumi = (job: DraftJob, draftText: DraftText) =>
 		runWithLayer(
 			job.cwd,
-			renderArgs(job.beats, job.audio, { kind: "layer", band: layers.band(draftText) }, job.output),
+			renderArgs(
+				job.beats,
+				job.audio,
+				{ kind: "layer", band: layers.band(draftText) },
+				job.output,
+				job.music,
+			),
 			draftText,
 			totalFrames(job.beats),
 		);

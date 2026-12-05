@@ -2,7 +2,7 @@
 // keys, ffmpeg or the network. The contracts in this folder check the fakes behave like the real
 // providers.
 
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fail, failBecause, NotSent, Refused, RequestEnded } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
@@ -11,6 +11,7 @@ import { Effect, Latch, Layer } from "effect";
 import type { KeySpec } from "../context.ts";
 import {
 	AttemptHistory,
+	type AudioJoin,
 	type Check,
 	ClipMaker,
 	ClipTools,
@@ -21,11 +22,15 @@ import {
 	type ImageRequest,
 	LayoutDrawer,
 	MediaTools,
+	MusicMaker,
 	type Ports,
 	Renderer,
+	RhythmFinder,
 	ShippedFonts,
 	Transcriber,
+	VoiceMaker,
 } from "../ports.ts";
+import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
@@ -192,10 +197,17 @@ export const fakeImageMaker = (
 	return maker;
 };
 
+export type FakeMediaTools = MediaTools["Service"] & {
+	/** Every join, in order. */
+	readonly joins: Array<AudioJoin>;
+	/** Every file played, in order. */
+	readonly played: Array<string>;
+};
+
 /**
  * Media tools in memory: every file is `durationSec` long (4 s unless set) and audio is copied
- * rather than converted. Every file has one audio track peaking at −3 dBFS, unless
- * `audioStreams` or `peakDb` says otherwise for its name.
+ * rather than converted; a join writes its parts' contents one after another. Every file has one
+ * audio track peaking at −3 dBFS, unless `audioStreams` or `peakDb` says otherwise for its name.
  */
 export const fakeMediaTools = (
 	options: {
@@ -208,7 +220,7 @@ export const fakeMediaTools = (
 		/** Names of files whose length can't be read. */
 		readonly unreadable?: ReadonlyArray<string>;
 	} = {},
-): MediaTools["Service"] => {
+): FakeMediaTools => {
 	/** The value `table` gives the file's name, or `fallback`. */
 	const byName = <A>(table: Readonly<Record<string, A>> | undefined, file: string, fallback: A) =>
 		table !== undefined && Object.hasOwn(table, basename(file))
@@ -216,16 +228,22 @@ export const fakeMediaTools = (
 			: fallback;
 	/** A converted file keeps the level of the file it came from. */
 	const levels = new Map<string, number>();
+	// An address, as ffmpeg reads one, comes down as a placeholder.
 	const copy = (from: string, to: string) =>
 		Effect.sync(() => {
 			mkdirSync(dirname(to), { recursive: true });
-			copyFileSync(from, to);
+			if (/^https?:/u.test(from)) writeFileSync(to, `downloaded ${from}`);
+			else copyFileSync(from, to);
 		});
 
+	const joins: Array<AudioJoin> = [];
+	const played: Array<string> = [];
 	return {
 		provider: "fake-media",
 		keys: [],
 		checks: Effect.succeed(options.checks ?? []),
+		joins,
+		played,
 		duration: (file) =>
 			options.unreadable?.includes(basename(file))
 				? Effect.fail(
@@ -239,6 +257,16 @@ export const fakeMediaTools = (
 				Effect.tap(() => Effect.sync(() => levels.set(to, byName(options.peakDb, from, -3)))),
 			),
 		copyAudio: (cwd, input, output) => copy(join(cwd, input), join(cwd, output)),
+		joinAudio: (job) =>
+			Effect.sync(() => {
+				joins.push(job);
+				mkdirSync(dirname(job.output), { recursive: true });
+				const pieces = job.parts.map((part) =>
+					"file" in part ? readFileSync(part.file, "utf8") : `[silence ${part.silenceSec}]`,
+				);
+				writeFileSync(job.output, pieces.join("\n"));
+			}),
+		play: (file) => Effect.sync(() => void played.push(file)),
 	};
 };
 
@@ -324,6 +352,9 @@ export const fakePorts = (
 		readonly transcriber?: Transcriber["Service"];
 		readonly imageMaker?: ImageMaker["Service"];
 		readonly clipMaker?: ClipMaker["Service"];
+		readonly voiceMaker?: VoiceMaker["Service"];
+		readonly musicMaker?: MusicMaker["Service"];
+		readonly rhythmFinder?: RhythmFinder["Service"];
 		readonly mediaTools?: MediaTools["Service"];
 		readonly clipTools?: ClipTools["Service"];
 		readonly renderer?: Renderer["Service"];
@@ -338,6 +369,9 @@ export const fakePorts = (
 		Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
 		Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
 		Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
+		Layer.succeed(VoiceMaker, services.voiceMaker ?? fakeVoiceMaker()),
+		Layer.succeed(MusicMaker, services.musicMaker ?? fakeMusicMaker()),
+		Layer.succeed(RhythmFinder, services.rhythmFinder ?? fakeRhythmFinder()),
 		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
 		Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
 		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),

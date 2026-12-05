@@ -82,7 +82,7 @@
             cp NOTICE packages/providers/fonts/OFL-*.txt $out/share/doc/shorts-studio/
             makeWrapper ${pkgs.nodejs_26}/bin/node $out/bin/shorts-studio \
               --add-flags "--disable-warning=ExperimentalWarning $out/lib/shorts-studio/apps/cli/src/main.ts" \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-full ]}
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-full pkgs.aubio ]}
             runHook postInstall
           '';
 
@@ -119,6 +119,8 @@
             # The full build: draft renders burn captions with the `subtitles` filter, which
             # needs libass and freetype. Common minimal builds (Homebrew's included) lack them.
             pkgs.ffmpeg-full
+            # aubiotrack finds music's beat, so music posts are cut on it.
+            pkgs.aubio
             openspec.packages.${system}.default
           ];
           # yt-dlp is deliberately absent: Instagram and TikTok break old versions often, so

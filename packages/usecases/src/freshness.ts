@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { coversBeat } from "@shorts-studio/domain/clip";
-import { CAPTION_LIMITS, IMAGE_SIZE, TEXT_MOTION } from "@shorts-studio/domain/direction";
+import { CAPTION_LIMITS, IMAGE_SIZE, MUSIC, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
@@ -76,9 +76,9 @@ export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.
 };
 
 /**
- * The post's own inputs to its draft: audio, transcript, beats, images, clips and hook, plus the
- * video renderer's version. Hashed as named fields, so a later input (a clip, a caption fix) that
- * an older post doesn't have leaves its hash as it was. What `capcut export` checks.
+ * The post's own inputs to its draft: audio, transcript, beats, images, clips, hook and music bed,
+ * plus the video renderer's version. Hashed as named fields, so a later input (a clip, a caption
+ * fix) that an older post doesn't have leaves its hash as it was. What `capcut export` checks.
  */
 export const draftInputHash = (post: Post, videoVersion: number): string =>
 	hashOf({
@@ -102,6 +102,12 @@ export const draftInputHash = (post: Post, videoVersion: number): string =>
 			},
 		})),
 		hook: post.script?.hook,
+		// With how it's mixed: a new level or ducking makes another draft.
+		music: post.music && {
+			hash: post.music.hash,
+			underVoiceLu: MUSIC.underVoiceLu,
+			duck: MUSIC.duck,
+		},
 		videoVersion,
 	});
 
@@ -124,15 +130,17 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 
 /**
  * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
- * the look split was rendered before clips existed, so a clip on any beat means it's out of date:
- * its older hash can't see clips.
+ * the look split was rendered before clips and music beds existed, so either means it's out of
+ * date: its older hash can't see them.
  */
 export const ownInputsMatch = (ctx: Context, post: Post, videoVersion: number): boolean => {
 	const draft = post.draft;
 	if (draft === undefined) return false;
 	if (draft.look !== undefined) return draft.inputHash === draftInputHash(post, videoVersion);
 	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
-	return !hasClips && draft.inputHash === legacyDraftInputHash(ctx, post);
+	return (
+		!hasClips && post.music === undefined && draft.inputHash === legacyDraftInputHash(ctx, post)
+	);
 };
 
 /**

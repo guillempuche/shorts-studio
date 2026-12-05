@@ -1,0 +1,416 @@
+// `audio voice`: the approved script read aloud, line by line in each line's voice, as the post's
+// audio. A voice-over then goes through `audio transcribe` like any speech.
+//
+// Each request is paid in one go (no provider keeps a request to fetch again), so each is reserved
+// before it's sent and kept as a piece in `audio/voice-parts/`, named by what it says and how: a
+// run stopped part-way pays again only for the pieces it didn't get back. The pieces and pauses
+// are joined at one loudness into a file of its own, kept as a `voice` attempt.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { AttemptLine } from "@shorts-studio/domain/attempts";
+import { VOICE } from "@shorts-studio/domain/direction";
+import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { voiceAmount } from "@shorts-studio/domain/models";
+import type { Post } from "@shorts-studio/domain/post";
+import {
+	type SegmentOrPause,
+	segmentsOf,
+	spokenScript,
+	voicesOf,
+} from "@shorts-studio/domain/spoken";
+import { Effect, Result, Schema } from "effect";
+import type { Context, LibraryVoice } from "../context.ts";
+import { ensureDir, fileHash, hashOf, readText, writeFileAtomic } from "../files.ts";
+import { audioAttemptFile, recordPostAttempt } from "../history.ts";
+import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
+import { chooseModel, costOf, type NamedModel } from "../models.ts";
+import { roundUsd, usd } from "../money.ts";
+import { defineOperation, p, type RunMode } from "../operation.ts";
+import { MediaTools, VoiceMaker } from "../ports.ts";
+import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { withRequestSlot } from "../slots.ts";
+import { agentStep } from "../steps.ts";
+import { withImagesLock } from "./image-requests.ts";
+import { checkCanPay, checkScriptApproved, refuseSilent } from "./paid-audio.ts";
+import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
+import { voiceKeyOf } from "./script.ts";
+
+const PARTS_DIR = join("audio", "voice-parts");
+
+type Maker = VoiceMaker["Service"];
+
+/** One request of the voice-over, priced, and whether its piece is already here. */
+interface Piece {
+	readonly kind: "say";
+	readonly voice: string;
+	readonly voiceId: string;
+	readonly model: NamedModel;
+	readonly text: string;
+	readonly speed: number;
+	/** Relative to the post's folder. */
+	readonly file: string;
+	readonly cached: boolean;
+	readonly cost: ReturnType<typeof costOf>;
+}
+
+type Step = Piece | { readonly kind: "pause"; readonly seconds: number };
+
+const PieceRow = Schema.Struct({
+	voice: Schema.String,
+	model: Schema.String,
+	characters: Schema.Int,
+	/** The units it's billed in: characters, or UTF-8 bytes for Fish. */
+	units: Schema.Finite,
+	estimateUsd: Schema.Finite,
+	/** Its piece is here from an earlier run: it costs nothing. */
+	cached: Schema.Boolean,
+});
+
+/** The script's spoken form, with its voice; a usage error when it has none or can't be read. */
+const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const script = post.script;
+	if (script === undefined) {
+		return yield* fail(
+			"not-found",
+			`${post.slug} has no script to read.`,
+			`Save one first: script set --post ${post.slug} --text <script>`,
+		);
+	}
+	const text = yield* readText(
+		join(postDir(ctx, post.slug), script.file),
+		`Save the script again: script set --post ${post.slug}`,
+	);
+	// The file is what gets spoken, so it must be the text the user approved, not an edit since.
+	if (hashOf(text) !== script.hash) {
+		return yield* fail(
+			"needs-approval",
+			`${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
+			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: script approve --post ${post.slug}`,
+		);
+	}
+	const read = spokenScript(text);
+	if (Result.isFailure(read)) {
+		return yield* fail(
+			"usage",
+			`The script can't be read aloud: ${read.failure}`,
+			"Fix that tag with script set; the user approves it again.",
+		);
+	}
+	const { voice } = read.success;
+	if (voice === undefined) {
+		return yield* fail(
+			"usage",
+			`${post.slug}'s script names no voice.`,
+			"Put voice: <name> at its top, with a name from brand.json's voices (voice search, then voice add), and save it with script set.",
+		);
+	}
+	return { ...read.success, voice };
+});
+
+/**
+ * Each voice the script names, from the library, checked: there, spoken by this provider, in the
+ * script's language, and as the user approved it.
+ */
+const voicesFor = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	maker: Maker,
+	names: ReadonlyArray<string>,
+	language: string | undefined,
+) {
+	const library = ctx.brand.voices ?? {};
+	const approved = post.script?.approvedVoices ?? {};
+	const found = new Map<string, LibraryVoice>();
+	for (const name of names) {
+		const voice = library[name];
+		if (voice === undefined) {
+			return yield* fail(
+				"usage",
+				`The script names the voice ${name}, which brand.json's voices don't have.`,
+				`Find one with voice search, then save it as ${name} with voice add.`,
+			);
+		}
+		if (voice.provider !== maker.provider) {
+			return yield* fail(
+				"usage",
+				`${name} is a ${voice.provider} voice, and the voice provider in use is ${maker.provider}.`,
+				`Set voice.provider to ${voice.provider} in config.json, or use a ${maker.provider} voice.`,
+			);
+		}
+		const spokenIn = language ?? (voice.languages.length === 1 ? voice.languages[0] : undefined);
+		if (spokenIn === undefined) {
+			return yield* fail(
+				"usage",
+				`${name} speaks ${voice.languages.join(", ")}, and the script doesn't say which language it's in.`,
+				"Put language: <code> at its top, e.g. language: ca, and save it with script set.",
+			);
+		}
+		if (!voice.languages.includes(spokenIn)) {
+			return yield* fail(
+				"usage",
+				`${name} doesn't list ${spokenIn}, the script's language; it speaks ${voice.languages.join(", ")}.`,
+				`Use a voice that speaks ${spokenIn} (voice search --language ${spokenIn}).`,
+			);
+		}
+		if (approved[name] !== voiceKeyOf(voice)) {
+			// Approval records the voices the saved script names; one saved before voices were read
+			// names none until it's saved again.
+			const saveFirst =
+				post.script?.spoken === undefined
+					? `Save the script again first (script set --post ${post.slug} --file <script.md>), then ask`
+					: "Ask";
+			return yield* fail(
+				"needs-approval",
+				`The voice ${name} isn't the one the user approved with the script, so nothing was spent.`,
+				`${saveFirst} the user to listen to it and approve the script again in their own terminal: script approve --post ${post.slug}`,
+			);
+		}
+		found.set(name, voice);
+	}
+	return found;
+});
+
+/** Every request and pause the voice-over takes, priced, and whether each piece is here already. */
+const planFor = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Maker) {
+	yield* checkScriptApproved(post, "audio voice");
+	const spoken = yield* spokenOf(ctx, post);
+	const voices = yield* voicesFor(ctx, post, maker, voicesOf(spoken), spoken.language);
+	const models = new Map<string, NamedModel>();
+	for (const [name, voice] of voices)
+		models.set(name, yield* chooseModel(ctx, maker, "voice", voice.model));
+	const modelOf = (name: string) => models.get(name) as NamedModel;
+	// A voice model always has its limits (models.ts checks it); the fallback only satisfies the type.
+	const segments = segmentsOf(spoken, (name) => modelOf(name).voice?.maxChars ?? 1000);
+	const dir = postDir(ctx, post.slug);
+	// The same words in the same voice share one piece: it's paid for once, the first time.
+	const planned = new Set<string>();
+	const plannedBefore = (file: string): boolean => {
+		const before = planned.has(file);
+		planned.add(file);
+		return before;
+	};
+	return segments.map((segment: SegmentOrPause): Step => {
+		if (segment.kind === "pause") return segment;
+		const model = modelOf(segment.voice);
+		const voiceId = (voices.get(segment.voice) as LibraryVoice).voiceId;
+		const file = join(
+			PARTS_DIR,
+			`${hashOf("voice", maker.provider, model.name, voiceId, segment.text, segment.speed).slice(0, 16)}.mp3`,
+		);
+		return {
+			...segment,
+			voiceId,
+			model,
+			file,
+			cached: plannedBefore(file) || existsSync(join(dir, file)),
+			cost: costOf(model, voiceAmount(model, segment.text)),
+		};
+	});
+});
+
+/** The voice-over's attempt id: the same pieces and pauses make the same file. */
+const voiceIdOf = (steps: ReadonlyArray<Step>): string =>
+	hashOf(
+		"voice-over",
+		...steps.map((step) => (step.kind === "pause" ? `pause ${step.seconds}` : step.file)),
+	).slice(0, 12);
+
+const piecesOf = (steps: ReadonlyArray<Step>): ReadonlyArray<Piece> =>
+	steps.flatMap((step) => (step.kind === "say" ? [step] : []));
+
+/** Reserves, speaks and keeps each piece not here yet, one request at a time in the provider's slot. */
+const speakMissing = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: Maker,
+	slug: string,
+	steps: ReadonlyArray<Step>,
+) {
+	const dir = postDir(ctx, slug);
+	yield* ensureDir(join(dir, PARTS_DIR));
+	for (const piece of piecesOf(steps).filter((piece) => !piece.cached)) {
+		// The same words in the same voice twice share one piece, made by the first.
+		if (existsSync(join(dir, piece.file))) continue;
+		const bytes = yield* withRequestSlot(
+			ctx,
+			maker.provider,
+			"audio voice",
+			slug,
+			paidCall(
+				ctx,
+				{ ...piece.cost, post: slug, note: `voice, ${piece.voice}` },
+				maker.speak(piece.model, { voiceId: piece.voiceId, text: piece.text, speed: piece.speed }),
+			),
+		);
+		yield* writeFileAtomic(join(dir, piece.file), bytes);
+		ctx.log(`voice: ${piece.voice} said ${[...piece.text].length} characters`);
+	}
+});
+
+/** Joins the pieces and pauses into the voice-over and makes it the post's audio. */
+const joinAndKeep = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: Maker,
+	post: Post,
+	steps: ReadonlyArray<Step>,
+) {
+	const dir = postDir(ctx, post.slug);
+	const media = yield* MediaTools;
+	const id = voiceIdOf(steps);
+	const file = audioAttemptFile("voice", id);
+	if (post.audio?.attempt === id && existsSync(join(dir, file))) return post;
+	yield* media.joinAudio({
+		parts: steps.map((step) =>
+			step.kind === "pause" ? { silenceSec: step.seconds } : { file: join(dir, step.file) },
+		),
+		output: join(dir, file),
+		lufs: VOICE.lufs,
+	});
+	yield* refuseSilent(join(dir, file), "The voice-over");
+	const hash = yield* fileHash(join(dir, file));
+	const durationSec = yield* media.duration(join(dir, file));
+	const pieces = piecesOf(steps);
+	const line: AttemptLine = {
+		type: "attempt",
+		id,
+		at: ctx.now().toISOString(),
+		job: "voice",
+		source: "generated",
+		provider: maker.provider,
+		model: [...new Set(pieces.map((piece) => piece.model.name))].join(","),
+		usd: roundUsd(pieces.reduce((sum, piece) => sum + piece.cost.usd, 0)),
+		file,
+		hash,
+		inputHash: id,
+		...(post.script === undefined ? {} : { script: post.script.hash }),
+	};
+	return yield* recordPostAttempt(ctx, post.slug, "audio voice", line, (current) => ({
+		...current,
+		audio: {
+			file,
+			hash,
+			origin: "ai",
+			kind: "speech",
+			durationSec,
+			source: "audio voice",
+			attempt: id,
+			...(current.script === undefined ? {} : { fromScript: current.script.hash }),
+		},
+	}));
+});
+
+/** Fails unless the post's audio is missing or an earlier voice-over: anything else is the user's. */
+const checkReplaceable = (post: Post): Effect.Effect<void, ShortsError> => {
+	const audio = post.audio;
+	if (
+		audio === undefined ||
+		(audio.attempt !== undefined && audio.kind === "speech" && audio.origin === "ai")
+	) {
+		return Effect.void;
+	}
+	return Effect.fail(
+		fail(
+			"conflict",
+			`${post.slug} has audio of its own (${audio.source}), so no voice-over was made.`,
+			audio.kind === "music"
+				? `For music under a voice-over, make the voice-over in a post without audio, then audio music --post <slug> --under.`
+				: "A post with its own audio needs no voice-over.",
+		),
+	);
+};
+
+const rowsOf = (steps: ReadonlyArray<Step>) =>
+	piecesOf(steps).map((piece) => ({
+		voice: piece.voice,
+		model: piece.model.name,
+		characters: [...piece.text].length,
+		units: piece.cost.units,
+		estimateUsd: piece.cached ? 0 : roundUsd(piece.cost.usd),
+		cached: piece.cached,
+	}));
+
+export const audioVoice = defineOperation({
+	name: "audio_voice",
+	description:
+		"Read the approved script aloud as the post's audio: each line in its voice from brand.json (voice: at the top, [voice: name] on a line), faster on hooks and slower on vulnerable lines ([moment: …]), with its pauses ([pause 0.6]) and emotion tags. Pieces already made are reused at no cost. Then transcribe it with audio transcribe. Spends money: try dryRun first.",
+	params: { post: p.string("Post slug") },
+	output: Schema.Struct({
+		pieces: Schema.Array(PieceRow),
+		pauses: Schema.Int,
+		estimateUsd: Schema.Finite,
+		dryRun: Schema.Boolean,
+		budget: Schema.optionalKey(Budget),
+		file: Schema.optionalKey(Schema.String),
+		durationSec: Schema.optionalKey(Schema.Finite),
+		...NextFields,
+	}),
+	surface: "cli-and-mcp",
+	spends: true,
+	hints: { readonly: false, destructive: false, idempotent: true, openWorld: true },
+	run: Effect.fn("audio_voice")(function* (input, ctx, mode: RunMode) {
+		const maker = yield* VoiceMaker;
+		const first = yield* readPost(ctx, input.post);
+		yield* refuseArchived(first, "audio voice");
+		yield* checkReplaceable(first);
+		const summary = (steps: ReadonlyArray<Step>) => ({
+			pieces: rowsOf(steps),
+			pauses: steps.filter((step) => step.kind === "pause").length,
+			estimateUsd: roundUsd(rowsOf(steps).reduce((sum, row) => sum + row.estimateUsd, 0)),
+		});
+
+		if (mode.dryRun) {
+			const steps = yield* planFor(ctx, first, maker);
+			const planned = summary(steps);
+			const budget = yield* budgetFor(
+				ctx,
+				{ post: first.slug, usd: planned.estimateUsd },
+				{ plannedUsd: mode.plannedUsd, keys: planned.estimateUsd > 0 ? maker.keys : [] },
+			);
+			const realRun = agentStep(
+				"audio_voice",
+				{ post: first.slug },
+				planned.estimateUsd > 0
+					? { yes: true, note: "once the user has seen the estimate" }
+					: { note: "it spends nothing" },
+			);
+			return { ...planned, dryRun: true, budget, ...nextAfterDryRun(budget, realRun) };
+		}
+
+		// One paid run at a time per post, as for images: two would pay for the same pieces.
+		const { post, steps } = yield* withImagesLock(
+			ctx,
+			input.post,
+			"audio voice",
+			Effect.gen(function* () {
+				const current = yield* readPost(ctx, input.post);
+				yield* checkReplaceable(current);
+				const steps = yield* planFor(ctx, current, maker);
+				yield* checkCanPay(ctx, maker.keys, summary(steps).estimateUsd > 0, mode);
+				yield* speakMissing(ctx, maker, input.post, steps);
+				return { post: yield* joinAndKeep(ctx, maker, current, steps), steps };
+			}),
+		);
+		return {
+			...summary(steps),
+			dryRun: false,
+			...(post.audio === undefined
+				? {}
+				: {
+						file: join(postDir(ctx, post.slug), post.audio.file),
+						durationSec: post.audio.durationSec,
+					}),
+			...(yield* nextOf(ctx, post)),
+		};
+	}),
+	render: (o) => {
+		const paid = o.pieces.filter((piece) => !piece.cached).length;
+		const head = o.dryRun
+			? `Would speak ${paid} of ${o.pieces.length} pieces (~${usd(o.estimateUsd)}), with ${o.pauses} pause${o.pauses === 1 ? "" : "s"}.`
+			: `Made the voice-over: ${o.file} (${o.durationSec?.toFixed(1)} s, ${paid} pieces spoken, ~${usd(o.estimateUsd)}).`;
+		const voices = [...new Set(o.pieces.map((piece) => `${piece.voice} (${piece.model})`))].join(
+			", ",
+		);
+		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
+		return `${head}\n  Voices: ${voices}${budget}\nNext: ${o.next}`;
+	},
+});

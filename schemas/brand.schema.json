@@ -81,6 +81,60 @@
       },
       "additionalProperties": true,
       "description": "Fonts, colours, text size, corner radius and caption layout, for captions, slides and covers."
+    },
+    "voices": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9-]{0,39}$": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The provider that speaks it, e.g. \"elevenlabs\"."
+            },
+            "voiceId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The provider's id for the voice."
+            },
+            "languages": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z]{2,3}$"
+                }
+              ],
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z]{2,3}$"
+              },
+              "description": "The languages it speaks well, as ISO 639 codes. A script in another language can't use it."
+            },
+            "vibe": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Words for how it sounds, e.g. [\"warm\", \"serious\"]."
+            },
+            "preview": {
+              "type": "string",
+              "description": "Where its sample is, for voice preview."
+            },
+            "model": {
+              "type": "string",
+              "description": "The voice model it speaks with. Unset: voice.model in config.json, else the provider's default."
+            }
+          },
+          "required": ["provider", "voiceId", "languages"],
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true,
+      "description": "The voice library, by name: the voices scripts name with voice: and [voice: …]. Set in brand.json only, with voice add."
     }
   },
   "additionalProperties": true

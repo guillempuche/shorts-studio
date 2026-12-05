@@ -57,8 +57,36 @@
         "approvedAt": {
           "type": "string"
         },
+        "approvedVoices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "hook": {
           "type": "string"
+        },
+        "spoken": {
+          "type": "object",
+          "properties": {
+            "voice": {
+              "type": "string"
+            },
+            "voices": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "language": {
+              "type": "string"
+            },
+            "music": {
+              "type": "string"
+            }
+          },
+          "required": ["voices"],
+          "additionalProperties": true
         }
       },
       "required": ["file", "hash"],
@@ -86,9 +114,47 @@
         },
         "source": {
           "type": "string"
+        },
+        "attempt": {
+          "type": "string"
+        },
+        "fromScript": {
+          "type": "string"
         }
       },
       "required": ["file", "hash", "origin", "kind", "durationSec", "source"],
+      "additionalProperties": true
+    },
+    "music": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "enum": ["mine", "others", "ai"]
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "string"
+        },
+        "fromScript": {
+          "type": "string"
+        },
+        "forVoice": {
+          "type": "string"
+        }
+      },
+      "required": ["file", "hash", "origin", "durationSec", "source"],
       "additionalProperties": true
     },
     "transcript": {

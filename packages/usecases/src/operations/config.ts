@@ -4,6 +4,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
+import type { Job } from "@shorts-studio/domain/models";
 import { DateTime, Effect, Schema } from "effect";
 import {
 	type Context,
@@ -27,6 +28,7 @@ import {
 	MediaTools,
 	type ProviderInfo,
 	Renderer,
+	RhythmFinder,
 	Transcriber,
 } from "../ports.ts";
 import { agentStep } from "../steps.ts";
@@ -39,13 +41,29 @@ const CheckRow = Schema.Struct({
 	code: Schema.optionalKey(ErrorCode),
 });
 
-const keyCheck = async (ctx: Context, provider: string, key: KeySpec): Promise<Check> =>
+/**
+ * Jobs only some posts need: until config.json chooses their provider, a missing key of theirs is
+ * a warning, so doctor stays green for someone who never makes a voice-over or music.
+ */
+const OPTIONAL_JOBS: ReadonlySet<Job> = new Set(["voice", "music"]);
+
+const isOptional = (ctx: Context, job: Job): boolean =>
+	OPTIONAL_JOBS.has(job) && ctx.config[job]?.provider === undefined;
+
+const keyCheck = async (
+	ctx: Context,
+	provider: string,
+	key: KeySpec,
+	required: boolean,
+): Promise<Check> =>
 	(await ctx.secret(key)) !== undefined
 		? { name: key.env, status: "ok", detail: `set (${provider} needs it)` }
 		: {
 				name: key.env,
-				status: "fail",
-				detail: `missing (${provider} needs it)`,
+				status: required ? "fail" : "warn",
+				detail: required
+					? `missing (${provider} needs it)`
+					: `missing (${provider} needs it for voice-overs and music, which no post makes until you set it)`,
 				// In backticks, so no full stop after the command reads as part of it.
 				fix:
 					process.platform === "darwin"
@@ -186,13 +204,18 @@ const withCode =
  */
 const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const offers = yield* jobOffers;
-	const providers: ReadonlyArray<ProviderInfo> = [
+	const tools: ReadonlyArray<ProviderInfo> = [
 		yield* MediaTools,
 		yield* ClipTools,
+		yield* RhythmFinder,
 		yield* Renderer,
 		yield* Downloader,
 		yield* FontDownloader,
-		...offers.map(({ offer }) => offer),
+	];
+	const providers: ReadonlyArray<ProviderInfo> = [...tools, ...offers.map(({ offer }) => offer)];
+	const requiredProviders = [
+		...tools,
+		...offers.filter(({ job }) => !isOptional(ctx, job)).map(({ offer }) => offer),
 	];
 	const modelRows = yield* modelChecks(ctx, offers);
 	const toolRows = yield* Effect.forEach(providers, (provider) => provider.checks, {
@@ -207,9 +230,13 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		providers.flatMap((provider) => provider.keys.map((key) => [key.env, { provider, key }])),
 	);
 	// keyCheck never rejects: `secret` reads a lookup that fails as unset.
+	const requiredKeys = new Set(
+		requiredProviders.flatMap((provider) => provider.keys.map((key) => key.env)),
+	);
 	const keyRows = yield* Effect.forEach(
 		[...keys.values()],
-		({ provider, key }) => Effect.promise(() => keyCheck(ctx, provider.provider, key)),
+		({ provider, key }) =>
+			Effect.promise(() => keyCheck(ctx, provider.provider, key, requiredKeys.has(key.env))),
 		{ concurrency: "unbounded" },
 	);
 	return [

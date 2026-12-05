@@ -6,16 +6,21 @@ import {
 	type Check,
 	ClipMaker,
 	ImageMaker,
+	MusicMaker,
 	type Ports,
 	Transcriber,
+	VoiceMaker,
 } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
+import { aubioLayer } from "./aubio.ts";
+import { elevenLabsMusicLayer, elevenLabsVoiceLayer } from "./elevenlabs.ts";
 import { type ProviderEnv, withEnv } from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { falVideoLayer } from "./fal-video.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
+import { fishLayer } from "./fish.ts";
 import { googleFontsLayer } from "./google-fonts.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
@@ -36,6 +41,15 @@ const IMAGE_MAKERS: Readonly<Record<string, ProviderLayer<ImageMaker>>> = {
 
 const CLIP_MAKERS: Readonly<Record<string, ProviderLayer<ClipMaker>>> = {
 	fal: falVideoLayer,
+};
+
+const VOICE_MAKERS: Readonly<Record<string, ProviderLayer<VoiceMaker>>> = {
+	elevenlabs: elevenLabsVoiceLayer,
+	"fish-audio": fishLayer,
+};
+
+const MUSIC_MAKERS: Readonly<Record<string, ProviderLayer<MusicMaker>>> = {
+	elevenlabs: elevenLabsMusicLayer,
 };
 
 /**
@@ -87,6 +101,25 @@ const clipMakerLayer = (name: string): ProviderLayer<ClipMaker> => {
 	return Layer.succeed(ClipMaker, { ...info, submit: () => failing, collect: () => failing });
 };
 
+const voiceMakerLayer = (name: string): ProviderLayer<VoiceMaker> => {
+	const layer = VOICE_MAKERS[name];
+	if (layer !== undefined) return layer;
+	const { info, failing } = unknownProvider("voice", name, VOICE_MAKERS);
+	return Layer.succeed(VoiceMaker, {
+		...info,
+		search: () => failing,
+		addToAccount: () => failing,
+		speak: () => failing,
+	});
+};
+
+const musicMakerLayer = (name: string): ProviderLayer<MusicMaker> => {
+	const layer = MUSIC_MAKERS[name];
+	if (layer !== undefined) return layer;
+	const { info, failing } = unknownProvider("music", name, MUSIC_MAKERS);
+	return Layer.succeed(MusicMaker, { ...info, compose: () => failing });
+};
+
 /** Every port, each from the provider the settings choose. */
 export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 	withEnv(
@@ -94,6 +127,9 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
 			imageMakerLayer(ctx.config.image?.provider ?? "fal"),
 			clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
+			voiceMakerLayer(ctx.config.voice?.provider ?? "elevenlabs"),
+			musicMakerLayer(ctx.config.music?.provider ?? "elevenlabs"),
+			aubioLayer,
 			ffmpegLayer,
 			ffmpegClipLayer,
 			ffmpegRendererLayer,

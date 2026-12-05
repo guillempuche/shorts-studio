@@ -214,6 +214,34 @@ describe("renderArgs", () => {
 	});
 });
 
+describe("renderArgs with a music bed", () => {
+	it("should only add the bed to the audio: the pictures, their inputs and the text stay as they were", () => {
+		// GIVEN two beats, the voice-over, captions as a text layer, with and without a bed
+		const layer = { kind: "layer", band: { top: 1200, height: 400 } } as const;
+		const without = renderArgs(twoBeats, "audio/voice.m4a", layer, "draft.mp4");
+		const withBed = renderArgs(twoBeats, "audio/voice.m4a", layer, "draft.mp4", "audio/music.m4a");
+
+		// THEN the bed is the last input, after the text layer, so no other input moves
+		const inputs = (args: ReadonlyArray<string>) =>
+			args.flatMap((arg, i) => (args[i - 1] === "-i" ? [arg] : []));
+		expect(inputs(withBed)).toEqual([...inputs(without), "audio/music.m4a"]);
+		// AND every picture filter is the same; only the audio mix is added
+		const videoPart = (args: ReadonlyArray<string>) =>
+			filterOf(args)
+				.split(";")
+				.filter((part) => !/(\[\d+:a\]|anull|amix|sidechain|\[bed\]|\[key\])/u.test(part));
+		expect(videoPart(withBed)).toEqual(videoPart(without));
+		// AND the bed ducks under the voice, mixed and limited into the output
+		expect(filterOf(withBed)).toContain("[2:a]anull,asplit=2[base][key]");
+		expect(filterOf(withBed)).toContain("[4:a]atrim=end=4.000000,asetpts=PTS-STARTPTS[bed]");
+		expect(filterOf(withBed)).toContain("[bed][key]sidechaincompress=");
+		expect(filterOf(withBed)).toContain(
+			"[base][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97[aout]",
+		);
+		expect(withBed).toContain("[aout]");
+	});
+});
+
 describe("motionExpressions", () => {
 	it("should never move the view past the image's edges", () => {
 		// GIVEN every motion type over a 3-second beat on an upscaled image

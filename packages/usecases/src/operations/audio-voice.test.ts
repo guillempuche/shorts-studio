@@ -1,0 +1,299 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { VOICE } from "@shorts-studio/domain/direction";
+import { changesSinceApproval, type Post } from "@shorts-studio/domain/post";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import type { Context, LibraryVoice } from "../context.ts";
+import { readHistory } from "../history.ts";
+import { readLedger } from "../ledger.ts";
+import type { RunMode } from "../operation.ts";
+import { postDir, readPost } from "../post-store.ts";
+import { fakeVoiceMaker } from "../test/audio-makers.ts";
+import { testContext } from "../test/context.ts";
+import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { seedPost } from "../test/posts.ts";
+import { attemptPick } from "./attempt.ts";
+import { audioVoice } from "./audio-voice.ts";
+import { postArchive } from "./lifecycle.ts";
+import { postShow } from "./post.ts";
+import { postHistory } from "./post-history.ts";
+import { scriptApprove, scriptSet } from "./script.ts";
+
+const SLUG = "2026-11-04-voice";
+const REAL: RunMode = { dryRun: false, confirmed: true };
+const DRY: RunMode = { dryRun: true, confirmed: false };
+
+const DEEP: LibraryVoice = { provider: "fake-voices", voiceId: "v-deep", languages: ["en"] };
+const BRIGHT: LibraryVoice = { provider: "fake-voices", voiceId: "v-bright", languages: ["en"] };
+
+/** A context whose library has `deep-narrator` and `bright-young`. */
+const withLibrary = (
+	voices: Readonly<Record<string, LibraryVoice>> = {
+		"deep-narrator": DEEP,
+		"bright-young": BRIGHT,
+	},
+) => testContext({ brand: { voices } });
+
+const TWO_SPEAKERS = [
+	"voice: deep-narrator",
+	"",
+	"[moment: hook] You were told sleep is for the weak.",
+	"[pause 0.5]",
+	"[voice: bright-young] I believed it.",
+].join("\n");
+
+/** A post whose script, saved with script set, the user approved in their terminal. */
+const approvedScript = async (ctx: Context, text = TWO_SPEAKERS) => {
+	await seedPost(ctx, SLUG);
+	await run(scriptSet.run({ post: SLUG, text, file: undefined, hook: undefined }, ctx, REAL));
+	await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
+	const maker = fakeVoiceMaker();
+	const media = fakeMediaTools();
+	return { maker, media, ports: fakePorts({ voiceMaker: maker, mediaTools: media }) };
+};
+
+const voice = (ctx: Context, mode: RunMode = REAL) => audioVoice.run({ post: SLUG }, ctx, mode);
+const postOf = (ctx: Context): Promise<Post> => Effect.runPromise(readPost(ctx, SLUG));
+
+describe("audio voice", () => {
+	it("should estimate each line in its voice without sending or reserving anything", async () => {
+		// GIVEN an approved script in two voices
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+
+		// WHEN its dry run runs
+		const result = await run(voice(ctx, DRY), ports);
+
+		// THEN it plans each voice's piece, priced by its characters, with the pause between
+		expect(result.pieces.map((piece) => [piece.voice, piece.characters])).toEqual([
+			["deep-narrator", 36],
+			["bright-young", 14],
+		]);
+		expect(result.pauses).toBe(1);
+		expect(result.estimateUsd).toBeCloseTo((36 + 14) * 0.0001);
+		// AND nothing was sent or reserved
+		expect(maker.spoken).toHaveLength(0);
+		expect(await Effect.runPromise(readLedger(ctx))).toHaveLength(0);
+	});
+
+	it("should speak each line in its voice, the hook faster, and make it the post's audio", async () => {
+		// GIVEN an approved script in two voices
+		const ctx = withLibrary();
+		const { maker, media, ports } = await approvedScript(ctx);
+
+		// WHEN the voice-over is made
+		const result = await run(voice(ctx), ports);
+
+		// THEN each line was spoken in its voice, the hook at its moment's speed
+		expect(maker.spoken.map((s) => [s.voiceId, s.speed])).toEqual([
+			["v-deep", VOICE.speedByMoment.hook],
+			["v-bright", 1],
+		]);
+		// AND the pieces were joined with the pause, at the voice-over's loudness
+		expect(
+			media.joins[0]?.parts.map((part) => ("file" in part ? "piece" : part.silenceSec)),
+		).toEqual(["piece", 0.5, "piece"]);
+		expect(media.joins[0]?.lufs).toBe(VOICE.lufs);
+		// AND it's the post's audio: AI speech, kept as a voice attempt
+		const post = await postOf(ctx);
+		expect(post.audio).toMatchObject({ origin: "ai", kind: "speech", source: "audio voice" });
+		const [line] = await run(readHistory(ctx, SLUG), ports);
+		expect(line).toMatchObject({ type: "attempt", job: "voice", id: post.audio?.attempt });
+		expect(readFileSync(join(postDir(ctx, SLUG), post.audio?.file ?? ""), "utf8")).toContain(
+			"I believed it.",
+		);
+		// AND it doesn't count as a change to approve again: it's the approved script, read aloud
+		expect(changesSinceApproval(post)).toEqual([]);
+		// AND each request was reserved and settled
+		expect((await Effect.runPromise(readLedger(ctx))).map((e) => e.type)).toEqual([
+			"reserve",
+			"settle",
+			"reserve",
+			"settle",
+		]);
+		// AND transcription comes next
+		expect(result.nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+
+	it("should pay again only for the pieces a stopped run didn't get back", async () => {
+		// GIVEN an approved script whose second request dropped the first time
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+		maker.drop.add(2);
+		await runFailure(voice(ctx), ports);
+
+		// WHEN it runs again
+		const result = await run(voice(ctx), ports);
+
+		// THEN only the missing piece was spoken again, and the dry-run price counts only it
+		expect(maker.spoken.map((s) => s.voiceId)).toEqual(["v-deep", "v-bright", "v-bright"]);
+		expect(result.pieces.map((piece) => piece.cached)).toEqual([true, false]);
+	});
+
+	it("should make nothing new when the script is read again unchanged", async () => {
+		// GIVEN a voice-over made once
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+		await run(voice(ctx), ports);
+
+		// WHEN it's made again
+		const again = await run(voice(ctx), ports);
+
+		// THEN nothing was spoken or paid, and no second attempt was recorded
+		expect(maker.spoken).toHaveLength(2);
+		expect(again.estimateUsd).toBe(0);
+		expect(await run(readHistory(ctx, SLUG), ports)).toHaveLength(1);
+	});
+
+	it("should refuse a script the user didn't approve, as theirs to approve", async () => {
+		// GIVEN a script saved but not approved
+		const ctx = withLibrary();
+		await seedPost(ctx, SLUG);
+		await run(
+			scriptSet.run(
+				{ post: SLUG, text: TWO_SPEAKERS, file: undefined, hook: undefined },
+				ctx,
+				REAL,
+			),
+		);
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(ctx), fakePorts());
+
+		// THEN it's the user's step
+		expect(error.code).toBe("needs-approval");
+		expect(error.nextSteps?.[0]).toMatchObject({ by: "user" });
+	});
+
+	it("should need approving again when a voice changes in the library after approval", async () => {
+		// GIVEN an approved script, then deep-narrator pointed at another voice
+		const ctx = withLibrary();
+		const { ports } = await approvedScript(ctx);
+		const changed = {
+			...ctx,
+			brand: {
+				voices: { "deep-narrator": { ...DEEP, voiceId: "v-other" }, "bright-young": BRIGHT },
+			},
+		};
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(changed), ports);
+
+		// THEN the user approves it again first
+		expect(error.code).toBe("needs-approval");
+		expect(error.message).toContain("deep-narrator");
+	});
+
+	it.each([
+		["a voice the library doesn't have", { "deep-narrator": DEEP }, "voice add"],
+		[
+			"a voice that doesn't list the script's language",
+			{ "deep-narrator": DEEP, "bright-young": { ...BRIGHT, languages: ["es"] } },
+			"doesn't list en",
+		],
+	])("should refuse %s before spending", async (_, voices, fix) => {
+		// GIVEN a script in English, and that library
+		const ctx = withLibrary(voices as Record<string, LibraryVoice>);
+		const { maker, ports } = await approvedScript(ctx, `language: en\n${TWO_SPEAKERS}`);
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(ctx), ports);
+
+		// THEN it's refused, saying why, and nothing was spoken
+		expect(error.code).toBe("usage");
+		expect(`${error.message} ${error.fix}`).toContain(fix);
+		expect(maker.spoken).toHaveLength(0);
+	});
+
+	it("should refuse a script.md changed by hand since it was saved, as the user didn't approve it", async () => {
+		// GIVEN an approved script, then its file rewritten without script set
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx);
+		writeFileSync(
+			join(postDir(ctx, SLUG), "script.md"),
+			`${TWO_SPEAKERS}\nA line nobody approved.`,
+		);
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(ctx), ports);
+
+		// THEN it's the user's to approve again, and nothing was spoken
+		expect(error.code).toBe("needs-approval");
+		expect(error.fix).toContain("script set");
+		expect(maker.spoken).toHaveLength(0);
+	});
+
+	it("should refuse a script with no voice, naming the line to add", async () => {
+		// GIVEN an approved script that names no voice
+		const ctx = withLibrary();
+		const { ports } = await approvedScript(ctx, "Just a story.");
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(ctx), ports);
+
+		// THEN it says to name one at the top
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain("voice: <name>");
+	});
+});
+
+describe("voice-overs in the history", () => {
+	/** Two voice-overs: the first, then one of a script changed and approved again. */
+	const twoVoiceOvers = async (ctx: Context) => {
+		const { ports } = await approvedScript(ctx);
+		await run(voice(ctx), ports);
+		const first = (await postOf(ctx)).audio?.attempt ?? "";
+		await run(
+			scriptSet.run(
+				{ post: SLUG, text: `${TWO_SPEAKERS}\nOne more line.`, file: undefined, hook: undefined },
+				ctx,
+				REAL,
+			),
+		);
+		await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
+		await run(voice(ctx), ports);
+		return { ports, first };
+	};
+
+	it("should offer the voice-over when the approved script names a voice and there's no audio", async () => {
+		// GIVEN an approved script with a voice, and no audio yet
+		const ctx = withLibrary();
+		await approvedScript(ctx);
+
+		// WHEN the post is shown
+		const { nextSteps } = await run(postShow.run({ post: SLUG }, ctx, REAL));
+
+		// THEN its next step is the voice-over's dry run
+		expect(nextSteps[0]).toMatchObject({ tool: "audio_voice", args: { post: SLUG, dryRun: true } });
+	});
+
+	it("should put an earlier voice-over back when the user picks it", async () => {
+		// GIVEN two voice-overs
+		const ctx = withLibrary();
+		const { ports, first } = await twoVoiceOvers(ctx);
+
+		// WHEN the user picks the first
+		await run(attemptPick.run({ post: SLUG, attempt: first }, ctx, REAL), ports);
+
+		// THEN it's the post's audio again
+		expect((await postOf(ctx)).audio?.attempt).toBe(first);
+	});
+
+	it("should keep the current voice-over when the post is archived, and remove the other", async () => {
+		// GIVEN two voice-overs, the second current
+		const ctx = withLibrary();
+		const { ports } = await twoVoiceOvers(ctx);
+		const history = await run(postHistory.run({ post: SLUG, beat: undefined }, ctx, REAL), ports);
+
+		// WHEN the post is archived
+		await run(postArchive.run({ post: SLUG }, ctx, REAL), ports);
+
+		// THEN the history listed both, the second current, and only its file is left
+		expect(history.audio.map((a) => [a.job, a.current])).toEqual([
+			["voice", false],
+			["voice", true],
+		]);
+		expect(history.audio.map((a) => existsSync(a.file))).toEqual([false, true]);
+	});
+});

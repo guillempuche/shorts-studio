@@ -34,6 +34,7 @@ import {
 	withPostLock,
 } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { pickAudio } from "./audio-pick.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
@@ -144,7 +145,7 @@ const checkPickable = (
 export const attemptPick = defineOperation({
 	name: "attempt_pick",
 	description:
-		"Make an earlier attempt the beat's image, or AI clip, again, and record that the user kept it. CLI only: judging them is the user's.",
+		"Make an earlier attempt the beat's image or AI clip, or the post's voice-over or music, again, and record that the user kept it. CLI only: judging them is the user's.",
 	params: {
 		post: p.string("Post slug"),
 		attempt: p.string("The attempt's id, as post history shows it"),
@@ -167,6 +168,15 @@ export const attemptPick = defineOperation({
 			input.post,
 			input.attempt,
 		);
+		if (chosen.job === "voice" || chosen.job === "music") {
+			const post = yield* pickAudio(ctx, input.post, chosen);
+			return {
+				beat: -1,
+				attempt: chosen.id,
+				file: join(postDir(ctx, input.post), chosen.file),
+				...(yield* nextOf(ctx, post)),
+			};
+		}
 		if (chosen.job === "clip") {
 			const post = yield* pickClip(ctx, input.post, chosen, mode);
 			const clip = post.beats?.items.find((b) => b.clip?.ai?.attempt === chosen.id)?.clip;
@@ -224,7 +234,8 @@ export const attemptPick = defineOperation({
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
-	render: (o) => `Beat ${o.beat} shows attempt ${o.attempt} again: ${o.file}\nNext: ${o.next}`,
+	render: (o) =>
+		`${o.beat < 0 ? "The post plays" : `Beat ${o.beat} shows`} attempt ${o.attempt} again: ${o.file}\nNext: ${o.next}`,
 });
 
 /** `post` with the image of attempt `id` marked as the user's choice. */

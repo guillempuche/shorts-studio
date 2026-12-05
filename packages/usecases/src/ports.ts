@@ -97,6 +97,86 @@ export class ClipMaker extends Context.Service<
 		}
 >()("shorts-studio/ClipMaker") {}
 
+/** A voice in a provider's library, as `voice search` lists it. */
+export interface FoundVoice {
+	readonly voiceId: string;
+	readonly name: string;
+	readonly languages: ReadonlyArray<string>;
+	/** How it sounds, in the provider's words: accent, age, use, mood. */
+	readonly tags: ReadonlyArray<string>;
+	/** A short sample to listen to. */
+	readonly previewUrl: string | undefined;
+	/** Its owner in a shared library, which adding it to the account needs. */
+	readonly ownerId: string | undefined;
+}
+
+/** What `voice search` looks for: words, and a language the voice must speak. */
+export interface VoiceQuery {
+	readonly text: string | undefined;
+	readonly language: string | undefined;
+	readonly limit: number;
+}
+
+/** One request to a voice model: the words, the voice, and how fast against its own pace. */
+export interface SpeakJob {
+	readonly voiceId: string;
+	readonly text: string;
+	readonly speed: number;
+}
+
+export class VoiceMaker extends Context.Service<
+	VoiceMaker,
+	ProviderInfo &
+		OwnModels & {
+			/** Voices in the provider's library. Free. */
+			search(query: VoiceQuery): Effect.Effect<ReadonlyArray<FoundVoice>, ShortsError>;
+			/**
+			 * Makes a library voice usable by the account, where the provider needs that, and gives
+			 * the id to speak it with. Free, but it can take one of the account's voice slots.
+			 */
+			addToAccount(voice: FoundVoice, name: string): Effect.Effect<string, ShortsError>;
+			/** The speech as an MP3. One paid request, answered in one go: nothing to resume. */
+			speak(model: Model, job: SpeakJob): Effect.Effect<Uint8Array, ShortsError>;
+		}
+>()("shorts-studio/VoiceMaker") {}
+
+/** What a music model is asked for. */
+export interface ComposeJob {
+	readonly prompt: string;
+	/** One within the model's `music` limits. */
+	readonly seconds: number;
+}
+
+export class MusicMaker extends Context.Service<
+	MusicMaker,
+	ProviderInfo &
+		OwnModels & {
+			/** The track as an MP3, without singing. One paid request, answered in one go. */
+			compose(model: Model, job: ComposeJob): Effect.Effect<Uint8Array, ShortsError>;
+		}
+>()("shorts-studio/MusicMaker") {}
+
+/** Finds the beat of music, to cut a post's beats on it. */
+export class RhythmFinder extends Context.Service<
+	RhythmFinder,
+	ProviderInfo & {
+		/**
+		 * When each musical beat of `file` falls, in seconds; undefined when no detector is installed
+		 * or it couldn't read the file.
+		 */
+		beats(file: string): Effect.Effect<ReadonlyArray<number> | undefined, ShortsError>;
+	}
+>()("shorts-studio/RhythmFinder") {}
+
+/** Pieces of speech and the silences between them, joined into one file. Takes absolute paths. */
+export interface AudioJoin {
+	readonly parts: ReadonlyArray<{ readonly file: string } | { readonly silenceSec: number }>;
+	/** An .m4a file. */
+	readonly output: string;
+	/** The loudness it's set to, in LUFS. */
+	readonly lufs: number;
+}
+
 export class MediaTools extends Context.Service<
 	MediaTools,
 	ProviderInfo & {
@@ -110,6 +190,10 @@ export class MediaTools extends Context.Service<
 		extractAudio(input: string, output: string): Effect.Effect<void, ShortsError>;
 		/** Copies the audio as is, without encoding it again. Paths are relative to `cwd`. */
 		copyAudio(cwd: string, input: string, output: string): Effect.Effect<void, ShortsError>;
+		/** Joins audio files and silences into one AAC file at one loudness. */
+		joinAudio(job: AudioJoin): Effect.Effect<void, ShortsError>;
+		/** Plays `file` on this machine's speakers until it ends. */
+		play(file: string): Effect.Effect<void, ShortsError>;
 	}
 >()("shorts-studio/MediaTools") {}
 
@@ -200,6 +284,11 @@ export interface DraftJob {
 	readonly beats: ReadonlyArray<RenderBeat>;
 	/** Undefined: a silent video. */
 	readonly audio: string | undefined;
+	/**
+	 * Music under the voice: set `underVoiceLu` under it and ducked while it speaks. Undefined, or
+	 * left out by older callers: no bed.
+	 */
+	readonly music?: string | undefined;
 	/** Undefined, or no captions and no hook: nothing is drawn over the beats. */
 	readonly text: DraftText | undefined;
 	readonly output: string;
@@ -367,6 +456,9 @@ export type Ports =
 	| Transcriber
 	| ImageMaker
 	| ClipMaker
+	| VoiceMaker
+	| MusicMaker
+	| RhythmFinder
 	| MediaTools
 	| ClipTools
 	| Renderer

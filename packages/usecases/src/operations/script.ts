@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { approvalOf, isScriptApproved } from "@shorts-studio/domain/post";
-import { Effect, Schema } from "effect";
+import { spokenScript, voicesOf } from "@shorts-studio/domain/spoken";
+import { Effect, Result, Schema } from "effect";
+import type { Context } from "../context.ts";
 import { hashOf, readText, writeFileAtomic } from "../files.ts";
 import { inputFile, RELATIVE_PATH, requireUser } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
@@ -66,6 +68,46 @@ const checkHook = (hook: string | undefined): Effect.Effect<string | undefined, 
 			);
 };
 
+/**
+ * What the script's header asks for, for next steps and `audio voice`; undefined for a script with
+ * no voice-over and no music. A tag that can't be read fails before the script is saved.
+ */
+const spokenSummary = (text: string) => {
+	const read = spokenScript(text);
+	if (Result.isFailure(read)) {
+		return Effect.fail(
+			fail(
+				"usage",
+				`The script can't be read aloud: ${read.failure}`,
+				"Fix that tag, then save the script again.",
+			),
+		);
+	}
+	const spoken = read.success;
+	if (spoken.voice === undefined && spoken.music === undefined) return Effect.succeed(undefined);
+	return Effect.succeed({
+		...(spoken.voice === undefined ? {} : { voice: spoken.voice }),
+		voices: [...voicesOf(spoken)],
+		...(spoken.language === undefined ? {} : { language: spoken.language }),
+		...(spoken.music === undefined ? {} : { music: spoken.music }),
+	});
+};
+
+/**
+ * Each voice the script names, as the library has it now (`provider:voiceId`), so a voice changed
+ * in brand.json after approval needs approving again before it speaks.
+ */
+export const approvedVoicesOf = (
+	ctx: Context,
+	names: ReadonlyArray<string>,
+): Record<string, string> =>
+	Object.fromEntries(names.map((name) => [name, voiceKeyOf(ctx.brand.voices?.[name])]));
+
+/** How a library voice is recorded in an approval; `missing` for one the library doesn't have. */
+export const voiceKeyOf = (
+	voice: { readonly provider: string; readonly voiceId: string } | undefined,
+): string => (voice === undefined ? "missing" : `${voice.provider}:${voice.voiceId}`);
+
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -87,16 +129,22 @@ export const scriptSet = defineOperation({
 	run: Effect.fn("script_set")(function* (input, ctx) {
 		const text = yield* scriptText(input);
 		const hook = yield* checkHook(input.hook);
+		const spoken = yield* spokenSummary(text);
 		const hash = hashOf(text);
 		yield* refuseArchived(yield* readPost(ctx, input.post), "script set");
 		yield* writeFileAtomic(join(postDir(ctx, input.post), SCRIPT_FILE), text);
 		const post = yield* updatePost(ctx, input.post, "script set", (post) => {
 			// The approval stays, and holds only if the text is unchanged; so does the hook, unless given.
-			const { hook: kept, ...script } = { ...post.script, file: SCRIPT_FILE, hash };
+			// What the header asks for is read again from the new text.
+			const { hook: kept, spoken: _, ...script } = { ...post.script, file: SCRIPT_FILE, hash };
 			const nextHook = hook === undefined ? kept : hook === "" ? undefined : hook;
 			return Effect.succeed({
 				...post,
-				script: { ...script, ...(nextHook === undefined ? {} : { hook: nextHook }) },
+				script: {
+					...script,
+					...(nextHook === undefined ? {} : { hook: nextHook }),
+					...(spoken === undefined ? {} : { spoken }),
+				},
 			});
 		});
 		return {
@@ -132,7 +180,16 @@ export const scriptApprove = defineOperation({
 						[agentStep("script_set", { post: input.post, text: "<script>" })],
 					);
 				}
-				return { ...post, script: { ...post.script, ...approvalOf(post), approvedAt } };
+				const voices = approvedVoicesOf(ctx, post.script.spoken?.voices ?? []);
+				return {
+					...post,
+					script: {
+						...post.script,
+						...approvalOf(post),
+						approvedAt,
+						...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
+					},
+				};
 			}),
 		);
 		return { approvedAt, ...(yield* nextOf(ctx, post)) };

@@ -70,6 +70,14 @@ export const Config = Schema.Struct({
 	),
 	transcribe: setting(ProviderChoice("transcribes audio"), "Transcription with word timings."),
 	image: setting(ProviderChoice("makes the images"), "One image per beat."),
+	voice: setting(
+		ProviderChoice("speaks voice-overs"),
+		'A voice-over read from the script (audio voice). Each voice in brand.json names its own provider; this one is searched by voice search. Default "elevenlabs".',
+	),
+	music: setting(
+		ProviderChoice("makes music"),
+		"Music for a post, or under its voice-over (audio music).",
+	),
 	clip: setting(
 		ProviderChoice("animates beats"),
 		"AI video from a beat's image, for beats the user marked in review (clip animate).",
@@ -124,6 +132,39 @@ export const Config = Schema.Struct({
 });
 export type Config = typeof Config.Type;
 
+/** A voice's name in the library, as a script names it: lowercase letters, digits and dashes. */
+export const VoiceName = Schema.String.check(
+	Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/u, {
+		message: "a voice's name is lowercase letters, digits and dashes, such as deep-narrator",
+	}),
+);
+
+/** A language a voice speaks well, as an ISO 639 code (`ca`, `es`, `en`). */
+const Language = Schema.String.check(
+	Schema.isPattern(/^[a-z]{2,3}$/u, {
+		message: "a language is an ISO 639 code such as ca, es or en",
+	}),
+);
+
+/** One voice of the library, as `voice add` saves it. */
+export const LibraryVoice = Schema.Struct({
+	provider: Schema.NonEmptyString.annotate({
+		description: 'The provider that speaks it, e.g. "elevenlabs".',
+	}),
+	voiceId: Schema.NonEmptyString.annotate({ description: "The provider's id for the voice." }),
+	languages: Schema.NonEmptyArray(Language).annotate({
+		description:
+			"The languages it speaks well, as ISO 639 codes. A script in another language can't use it.",
+	}),
+	vibe: setting(Schema.Array(Schema.String), 'Words for how it sounds, e.g. ["warm", "serious"].'),
+	preview: setting(Schema.String, "Where its sample is, for voice preview."),
+	model: setting(
+		Schema.String,
+		"The voice model it speaks with. Unset: voice.model in config.json, else the provider's default.",
+	),
+});
+export type LibraryVoice = typeof LibraryVoice.Type;
+
 /** brand.json: the creative identity. Every value can be overridden by `SHORTS_BRAND_<PATH>`. */
 export const Brand = Schema.Struct({
 	$schema: SchemaLink,
@@ -139,6 +180,10 @@ export const Brand = Schema.Struct({
 	look: setting(
 		Look,
 		"Fonts, colours, text size, corner radius and caption layout, for captions, slides and covers.",
+	),
+	voices: setting(
+		Schema.Record(VoiceName, LibraryVoice),
+		"The voice library, by name: the voices scripts name with voice: and [voice: …]. Set in brand.json only, with voice add.",
 	),
 });
 export type Brand = typeof Brand.Type;

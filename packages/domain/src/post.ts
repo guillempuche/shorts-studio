@@ -171,8 +171,23 @@ export const Post = Schema.Struct({
 			/** Each beat's image prompt as approved, in order ("" for none). */
 			approvedPrompts: Schema.optionalKey(Schema.Array(Schema.String)),
 			approvedAt: Schema.optionalKey(Schema.String),
+			/**
+			 * Each voice the script names, as `provider:voiceId`, when it was approved: a voice that
+			 * changes in the library afterwards needs approving again before it speaks.
+			 */
+			approvedVoices: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 			/** On-screen title for the first seconds of the draft (3–7 words). */
 			hook: Schema.optionalKey(Schema.String),
+			/** What the script's header asks for: a voice-over, its language, and music (spoken.ts). */
+			spoken: Schema.optionalKey(
+				Schema.Struct({
+					voice: Schema.optionalKey(Schema.String),
+					/** Every voice the script speaks with, its own first. */
+					voices: Schema.Array(Schema.String),
+					language: Schema.optionalKey(Schema.String),
+					music: Schema.optionalKey(Schema.String),
+				}),
+			),
 		}),
 	),
 	audio: Schema.optionalKey(
@@ -183,6 +198,27 @@ export const Post = Schema.Struct({
 			kind: Kind,
 			durationSec: Schema.Finite,
 			source: Schema.String,
+			/** Its line in history.jsonl, when `audio voice` or `audio music` made it. */
+			attempt: Schema.optionalKey(Schema.String),
+			/**
+			 * The approved script it was read or made from, by hash: it's what the user approved, so it
+			 * doesn't count as new audio to approve again.
+			 */
+			fromScript: Schema.optionalKey(Schema.String),
+		}),
+	),
+	/** Music under the voice-over (`audio music --under`), mixed into the draft and its own track in CapCut. */
+	music: Schema.optionalKey(
+		Schema.Struct({
+			file: Schema.String,
+			hash: Schema.String,
+			origin: Origin,
+			durationSec: Schema.Finite,
+			source: Schema.String,
+			attempt: Schema.optionalKey(Schema.String),
+			fromScript: Schema.optionalKey(Schema.String),
+			/** The voice-over it was made for, by attempt: a new voice-over needs a new bed. */
+			forVoice: Schema.optionalKey(Schema.String),
 		}),
 	),
 	transcript: Schema.optionalKey(
@@ -299,7 +335,11 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 	if (script?.approvedHash === undefined) return [];
 	const changes: Array<string> = [];
 	if (script.approvedHash !== script.hash) changes.push("the script");
-	if (script.approvedAudio !== post.audio?.hash) changes.push("the audio");
+	// Audio made from the approved script (`audio voice`, `audio music`) is what the user approved.
+	const audio = post.audio;
+	const madeFromApproved =
+		audio?.fromScript !== undefined && audio.fromScript === script.approvedHash;
+	if (script.approvedAudio !== audio?.hash && !madeFromApproved) changes.push("the audio");
 	const approved = script.approvedPrompts ?? [];
 	const current = promptsOf(post);
 	if (approved.length !== current.length) {
