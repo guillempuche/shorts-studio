@@ -40,6 +40,19 @@ prefix_rule(
     justification = "This step spends money. Show the --dry-run estimate first.",
     match = ["bin/shorts-studio --yes image generate --post x", "shorts-studio --json source transcribe --collection x"],
 )
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "clip", "animate"],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio clip animate --post x --beat 0"],
+    not_match = ["bin/shorts-studio clip import --post x --beat 0 --file a.mov"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "clip", "animate"],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio --yes clip animate --post x --beat 0"],
+)
 
 # Downloads use the user's browser session and platform accounts.
 prefix_rule(
