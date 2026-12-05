@@ -661,6 +661,8 @@ const NOUNS: Record<string, string> = {
 	audio: "Transcribe audio with word timings",
 	beat: "Split the audio into beats and give each an image prompt",
 	image: "Generate or attach one image per beat",
+	attempt: "Pick or reject the images each beat got, and report on them by model",
+	clip: "Put a video on a beat, in place of its image",
 	draft: "Render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
 	budget: "Spend against the daily and per-post caps",
