@@ -1,13 +1,14 @@
 ## ADDED Requirements
 
-### Requirement: Font downloads SHALL stay on the CLI
+### Requirement: Adding fonts SHALL stay on the CLI
 
-`font add --google` SHALL be CLI-only. It SHALL download each weight of the family once into the data folder's `fonts/`, writing each file whole or not at all. Nothing else SHALL download fonts.
+`font add` SHALL be CLI-only, with `--file` and with `--google`, since the brand's fonts change how every draft looks. `font add --google` SHALL download every asked weight of the family into the data folder's `fonts/`, adding all of them or none. Nothing else SHALL download fonts. `font list` SHALL be on the CLI and MCP.
 
 #### Scenario: An agent over MCP
 
 - **WHEN** an MCP client lists the tools
-- **THEN** there is no tool that downloads fonts
+- **THEN** there is no tool that adds or downloads fonts
+- **AND** `font_list` is there
 
 #### Scenario: The network drops halfway
 
@@ -17,7 +18,7 @@
 
 ### Requirement: Adding a font SHALL keep fonts/ consistent
 
-`font add --file` SHALL refuse a file that isn't a font, and SHALL refuse a family and weight that `fonts/` already has unless `--replace` is given.
+`font add --file` SHALL refuse a file that isn't a static TrueType or OpenType font (a WOFF web font, a collection or a variable font is refused, each with what to use instead), and SHALL refuse a family, weight and style that `fonts/` already has unless `--replace` is given. Files are written under `fonts.lock`, to a temporary name and renamed, so no reader sees half a file.
 
 #### Scenario: The same weight twice
 
@@ -27,7 +28,12 @@
 
 ### Requirement: The setup check SHALL name missing fonts
 
-`doctor` SHALL fail with code `missing-tool` when `brand.json` names a font family that isn't in `fonts/` or shipped, naming the family and how to add it. When `brand.json`'s `look` and `config.json`'s old `captions.*` keys both set a value, `doctor` SHALL warn that `look` wins.
+`doctor` SHALL fail with code `missing-tool` when `brand.json` names a font family that isn't in `fonts/` or shipped, naming the family and how to add it. It SHALL warn about files in `fonts/` it doesn't use, and a caption family with no bold face. With `render.text` set to `ass`, it SHALL fail when libass draws the caption family from anywhere but its file.
+
+#### Scenario: An old caption setting
+
+- **WHEN** `config.json` still has `captions.font`
+- **THEN** `doctor` reports it as a setting that moved to brand.json's `look.fonts.captions`
 
 #### Scenario: A font named but not added
 
@@ -37,7 +43,7 @@
 
 ### Requirement: A fork's layouts SHALL be checked before use
 
-`layout check --name <layout>` SHALL draw the layout with sample text at every size it supports and run the fit check, reporting every text box that overflows.
+`layout check --name <layout>` SHALL draw the layout with the longest text each box is meant to hold, in Latin, German, Japanese and Arabic, at every size its kind is drawn at, and run the fit check, reporting every text box that overflows and every stack that leaves the frame. It SHALL write one picture per size to look at.
 
 #### Scenario: A layout whose box is too small
 

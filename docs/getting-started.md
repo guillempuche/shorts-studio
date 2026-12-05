@@ -53,7 +53,7 @@ Run the same command with the two places swapped to bring them back on another m
 
 ## Settings
 
-Two optional files in the data folder hold your settings: `config.json` (providers, spending caps, captions, downloads) and `brand.json` (the style added to every image prompt). Start each with a `$schema` line, and your editor completes and checks them:
+Two optional files in the data folder hold your settings: `config.json` (providers, spending caps, captions, downloads) and `brand.json` (the style added to every image prompt, and the look: fonts, colours, text size and layouts, see [Fonts and the look](#fonts-and-the-look)). Start each with a `$schema` line, and your editor completes and checks them:
 
 ```json
 {
@@ -64,6 +64,32 @@ Two optional files in the data folder hold your settings: `config.json` (provide
 ```
 
 Any setting can also come from the environment, which wins over the file: `SHORTS_` and the setting's path in capitals, such as `SHORTS_IMAGE_MODEL=flux-dev` or `SHORTS_CAPS_DAILY_USD=10`. brand.json's settings use `SHORTS_BRAND_`, such as `SHORTS_BRAND_IMAGE_PROMPT_SUFFIX`. A command's flags win over both. `doctor` names any setting it can't read, and any key or `SHORTS_*` variable that names no setting, with the closest one (`caps.daily` → `caps.dailyUsd`). The built-in defaults apply until you fix it, and nothing is spent meanwhile. `budget show` says where each cap was set. A running MCP server keeps the settings and environment it started with, so restart it after a fix; a key added to the macOS Keychain needs no restart.
+
+### Fonts and the look
+
+Text is drawn in Inter, with colour emoji, until `brand.json` says otherwise; no font is looked up on your system. To use your own, add its files, then name the family in `brand.json`'s `look`:
+
+```bash
+shorts-studio font add --file ~/Downloads/Lora-Bold.ttf
+```
+
+```bash
+shorts-studio font add --google "Lora" --weights 400,700
+```
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/guillempuche/shorts-studio/main/schemas/brand.schema.json",
+  "look": {
+    "fonts": { "captions": "Lora", "titles": "Lora" },
+    "colours": { "accent": "#ffcc00" },
+    "textSize": 84,
+    "captionLayout": "bold-outline"
+  }
+}
+```
+
+Fonts go in the data folder's `fonts/`, as static `.ttf` or `.otf` files, so they travel with the data. `font list` shows them, `doctor` fails when the look names a family with no file, and `layout list` shows the layouts there are. Captions need a bold weight; the boxed caption layout needs `render.text: "takumi"`.
 
 Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts and CapCut exports render at once: by default one per 8 GB of memory (a container's limit when there is one), at least one; `doctor` shows the number. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
 
