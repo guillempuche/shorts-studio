@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workingSize } from "@shorts-studio/domain/clip";
+import { framesAvailable, workingSize } from "@shorts-studio/domain/clip";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/direction";
 import { ClipTools, Renderer } from "@shorts-studio/usecases/ports";
 import { Effect } from "effect";
@@ -101,8 +101,10 @@ describe("clips on real files", () => {
 			"variable.mp4",
 			"1080x1920",
 			60,
-			["-fps_mode", "vfr"],
-			"setpts='PTS+0.004*sin(N)/TB'",
+			// Every 7th frame dropped, the rest a few ms off the grid; on the encoder's default 1/60
+			// time base the jitter would round away, and the file would be steady 60 fps.
+			["-fps_mode", "vfr", "-enc_time_base", "1/90000", "-video_track_timescale", "90000"],
+			"select='not(eq(mod(n\\,7)\\,3))',settb=1/90000,setpts='PTS+0.004*sin(N)/TB'",
 		);
 		// A phone's portrait clip: stored landscape, shown turned a quarter.
 		const stored = sample(dir, "stored.mp4", "1920x1080", 30);
@@ -148,8 +150,10 @@ describe("clips on real files", () => {
 				color_primaries: "bt709",
 				pix_fmt: "yuv420p",
 			});
-			// AND it has 2.5 s of frames, with no rotation or HDR side data left
-			expect(frames).toBe(75);
+			// AND it has the frames the probe promised from 0.5 s (75, or 74 for the variable clip,
+			// whose jittered timestamps end it a few ms early), with no rotation or HDR side data left
+			expect(probed && frames).toBe(probed && framesAvailable(probed.durationSec, 0.5));
+			expect(frames).toBeGreaterThanOrEqual(74);
 			expect(
 				ffprobe([
 					"-select_streams",
