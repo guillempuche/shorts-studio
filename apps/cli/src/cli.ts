@@ -654,16 +654,19 @@ const warnSettings = (ctx: Context) =>
 
 const NOUNS: Record<string, string> = {
 	config: "Settings, folders, keys and tool checks",
-	models: "Image and transcription models, their prices, and the one each job uses",
+	models:
+		"The models of each job (images, clips, transcription, voices, music), their prices, and the one each job uses",
 	font: "The brand's font files: list them, or add one (CLI only)",
 	layout: "The layouts captions, slides and covers are drawn in, and checking one holds its text",
 	post: "Create, list, review and publish posts",
 	script: "The story the user approves before anything is spent",
+	voice: "The voice library in brand.json: search, listen and add the voices scripts name",
 	source: "Bring audio into a post, and download or transcribe saved collections",
-	audio: "Transcribe audio with word timings",
+	audio: "Read the script aloud, make music, and transcribe audio with word timings",
 	beat: "Split the audio into beats and give each an image prompt",
 	image: "Generate or attach one image per beat",
-	attempt: "Pick or reject the images and AI clips each beat got, and report on them by model",
+	attempt:
+		"Pick or reject the images, AI clips, voice-overs and music a post got, and report on them by model",
 	clip: "Put a video on a beat, in place of its image: your own, or an AI clip of the image",
 	draft: "Render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
