@@ -95,6 +95,9 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - run: nix build .#default --print-build-logs
       - run: ./result/bin/shorts-studio --version
+      # Renders a draft with ass and takumi in the build sandbox, with no network and no fonts
+      # or tools but the package's own (scripts/offline-render.sh).
+      - run: nix build .#checks.x86_64-linux.offline-render --print-build-logs
   openspec:
     name: OpenSpec
     runs-on: ubuntu-latest

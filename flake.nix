@@ -111,6 +111,21 @@
           };
         });
 
+        # Renders a draft with ass and takumi inside the build sandbox, which on Linux has no
+        # network and nothing outside the package's closure (scripts/offline-render.sh).
+        # macOS builds aren't sandboxed by default, so the check is Linux only.
+        checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          offline-render = pkgs.runCommand "shorts-studio-offline-render"
+            {
+              nativeBuildInputs = [ pkgs.ffmpeg-full pkgs.strace pkgs.jq ];
+              SHORTS_STUDIO = pkgs.lib.getExe self.packages.${system}.default;
+            }
+            ''
+              sh ${./scripts/offline-render.sh}
+              touch $out
+            '';
+        };
+
         devShells.default = pkgs.mkShell {
           buildInputs = [
             pkgs.nodejs_26
