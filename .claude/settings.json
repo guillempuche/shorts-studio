@@ -32,8 +32,12 @@
       "Read(**/*.p8)",
       "Bash(*shorts-studio *script approve*)",
       "Bash(*shorts-studio *post review*)",
+      "Bash(*shorts-studio *attempt pick*)",
+      "Bash(*shorts-studio *attempt reject*)",
       "Bash(*main.ts *script approve*)",
-      "Bash(*main.ts *post review*)"
+      "Bash(*main.ts *post review*)",
+      "Bash(*main.ts *attempt pick*)",
+      "Bash(*main.ts *attempt reject*)"
     ]
   },
   "claudeMdExcludes": ["**/docs/vendors/**"],
