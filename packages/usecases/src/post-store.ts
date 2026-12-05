@@ -1,11 +1,9 @@
-/**
- * Reading and writing `post.json`.
- *
- * Writes go through `updatePost`. It takes the post's lock, reads post.json again, applies the
- * change, adds one to the revision and writes the whole file back in one step. Long operations
- * (image generation, rendering) don't hold the lock while they work. They save each finished
- * piece with a short `updatePost`, so the agent and the user can work on the same post at once.
- */
+// Reading and writing `post.json`.
+//
+// Writes go through `updatePost`. It takes the post's lock, reads post.json again, applies the
+// change, adds one to the revision and writes the whole file back in one step. Long operations
+// (image generation, rendering) don't hold the lock while they work. They save each finished
+// piece with a short `updatePost`, so the agent and the user can work on the same post at once.
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -147,41 +145,56 @@ export const createPost = Effect.fn("createPost")(function* (
 });
 
 /**
- * Applies `change` to the latest post.json while holding the post's lock. Keep `change` quick:
- * other commands on this post wait while it runs.
+ * Runs `use` holding the post's lock, which every write of its post.json and history.jsonl takes.
+ * Keep `use` quick: other commands on this post wait while it runs.
  */
-export const updatePost = <E>(
+export const withPostLock = <A, E, R>(
 	ctx: Context,
 	slug: string,
 	command: string,
-	change: (post: Post) => Effect.Effect<Post, E>,
-): Effect.Effect<Post, E | ShortsError> =>
+	use: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ShortsError, R> =>
 	existingPost(ctx, slug).pipe(
 		Effect.andThen(
-			withLock(
-				join(postDir(ctx, slug), "post.json.lock"),
-				command,
-				busyPost(slug),
-				Effect.gen(function* () {
-					const current = yield* readPost(ctx, slug);
-					// Writes go to the folder the post was read from, and only while the file names that
-					// folder: a copied folder must not change the original's post.
-					if (current.slug !== slug) {
-						const file = manifestPath(ctx, slug);
-						return yield* fail(
-							"failed",
-							`${file} names the post "${current.slug}", but its folder is "${slug}".`,
-							`Set "slug" to "${slug}" in ${file}, or rename the folder back.`,
-						);
-					}
-					const next = yield* change(current);
-					const written: Post = { ...next, revision: current.revision + 1 };
-					yield* writePost(ctx, slug, written);
-					return written;
-				}),
-				{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
-			),
+			withLock(join(postDir(ctx, slug), "post.json.lock"), command, busyPost(slug), use, {
+				processStartedAt: ctx.processStartedAt,
+				machine: ctx.machineId(),
+			}),
 		),
+	);
+
+/**
+ * Applies `change` to the latest post.json while holding the post's lock. Keep `change` quick:
+ * other commands on this post wait while it runs. It may add history lines too: they're written
+ * under the same lock, before the post.
+ */
+export const updatePost = <E, R = never>(
+	ctx: Context,
+	slug: string,
+	command: string,
+	change: (post: Post) => Effect.Effect<Post, E, R>,
+): Effect.Effect<Post, E | ShortsError, R> =>
+	withPostLock(
+		ctx,
+		slug,
+		command,
+		Effect.gen(function* () {
+			const current = yield* readPost(ctx, slug);
+			// Writes go to the folder the post was read from, and only while the file names that
+			// folder: a copied folder must not change the original's post.
+			if (current.slug !== slug) {
+				const file = manifestPath(ctx, slug);
+				return yield* fail(
+					"failed",
+					`${file} names the post "${current.slug}", but its folder is "${slug}".`,
+					`Set "slug" to "${slug}" in ${file}, or rename the folder back.`,
+				);
+			}
+			const next = yield* change(current);
+			const written: Post = { ...next, revision: current.revision + 1 };
+			yield* writePost(ctx, slug, written);
+			return written;
+		}),
 	);
 
 /**

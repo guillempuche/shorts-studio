@@ -1,0 +1,154 @@
+// `post history`: every attempt at each beat's image, with what made it, what it cost and what
+// the user thought of it, so the user and the agent can compare them before the user picks one.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type AttemptLine, attemptsOf, verdictsOf } from "@shorts-studio/domain/attempts";
+import type { Beat } from "@shorts-studio/domain/post";
+import { Effect, Schema } from "effect";
+import { readHistory } from "../history.ts";
+import { parseBeatList } from "../inputs.ts";
+import { usd } from "../money.ts";
+import { defineOperation, p } from "../operation.ts";
+import { postDir, readPost } from "../post-store.ts";
+import { NextFields, nextOf } from "./post.ts";
+
+const Attempt = Schema.Struct({
+	id: Schema.String,
+	at: Schema.String,
+	source: Schema.Literals(["generated", "imported"]),
+	provider: Schema.String,
+	model: Schema.String,
+	seed: Schema.optionalKey(Schema.Int),
+	prompt: Schema.optionalKey(Schema.String),
+	/** What it cost; unknown for an image made before history was kept. */
+	usd: Schema.optionalKey(Schema.Finite),
+	experiment: Schema.optionalKey(Schema.String),
+	/** Made by `image generate --try`. */
+	tried: Schema.Boolean,
+	/** Made before history was kept. */
+	before: Schema.Boolean,
+	/** The user's latest verdict on it, if any. */
+	verdict: Schema.optionalKey(Schema.Literals(["kept", "rejected"])),
+	reason: Schema.optionalKey(Schema.String),
+	/** It's the beat's image now. */
+	current: Schema.Boolean,
+	/** Absolute path to its image. */
+	file: Schema.String,
+	/** Its file is still there to pick; `post archive` removes the files of the ones not kept. */
+	fileThere: Schema.Boolean,
+});
+
+const BeatAttempts = Schema.Struct({
+	beat: Schema.Int,
+	/** The beat is in the post's plan as it is now; attempts from an earlier plan keep its numbers. */
+	inPlan: Schema.Boolean,
+	prompt: Schema.optionalKey(Schema.String),
+	attempts: Schema.Array(Attempt),
+	/** The beat's image when it was made before history was kept and hasn't been replaced since. */
+	earlier: Schema.optionalKey(Schema.Struct({ file: Schema.String, model: Schema.String })),
+});
+
+export const postHistory = defineOperation({
+	name: "post_history",
+	description:
+		"Show every attempt at each beat's image: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
+	params: {
+		post: p.string("Post slug"),
+		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
+	},
+	output: Schema.Struct({
+		slug: Schema.String,
+		beats: Schema.Array(BeatAttempts),
+		/** The command the user runs to make an attempt the beat's image again. */
+		pick: Schema.String,
+		...NextFields,
+	}),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("post_history")(function* (input, ctx) {
+		const only = yield* parseBeatList(input.beat);
+		const post = yield* readPost(ctx, input.post);
+		const lines = yield* readHistory(ctx, input.post);
+		const verdicts = verdictsOf(lines);
+		const dir = postDir(ctx, input.post);
+		const planned = post.beats?.items ?? [];
+
+		const viewOf = (attempt: AttemptLine, beat: Beat | undefined) => {
+			const verdict = verdicts.get(attempt.id);
+			const file = join(dir, attempt.file);
+			return {
+				id: attempt.id,
+				at: attempt.at,
+				source: attempt.source,
+				provider: attempt.provider,
+				model: attempt.model,
+				...(attempt.seed === undefined ? {} : { seed: attempt.seed }),
+				...(attempt.prompt === undefined ? {} : { prompt: attempt.prompt }),
+				...(attempt.usd === undefined ? {} : { usd: attempt.usd }),
+				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
+				tried: attempt.tried === true,
+				before: attempt.before === true,
+				...(verdict === undefined ? {} : { verdict: verdict.verdict }),
+				...(verdict?.reason === undefined ? {} : { reason: verdict.reason }),
+				current: beat?.image?.attempt === attempt.id,
+				file,
+				fileThere: existsSync(file),
+			};
+		};
+
+		const made = attemptsOf(lines);
+		const indexes = [
+			...new Set([...planned.map((b) => b.index), ...made.flatMap((a) => a.beat ?? [])]),
+		]
+			.filter((index) => only.length === 0 || only.includes(index))
+			.sort((a, b) => a - b);
+		const beats = indexes.map((index) => {
+			const beat = planned.find((b) => b.index === index);
+			const image = beat?.image;
+			return {
+				beat: index,
+				inPlan: beat !== undefined,
+				...(beat?.prompt === undefined ? {} : { prompt: beat.prompt }),
+				attempts: made.filter((a) => a.beat === index).map((a) => viewOf(a, beat)),
+				...(image === undefined || image.attempt !== undefined
+					? {}
+					: { earlier: { file: join(dir, image.file), model: image.model } }),
+			};
+		});
+		return {
+			slug: post.slug,
+			beats,
+			pick: `attempt pick --post ${post.slug} --attempt <id>`,
+			...(yield* nextOf(ctx, post)),
+		};
+	}),
+	render: (o) => {
+		const lines = o.beats.flatMap((beat) => [
+			`beat ${beat.beat}${beat.inPlan ? "" : " (an earlier plan)"}${beat.prompt === undefined ? "" : `: ${beat.prompt}`}`,
+			...(beat.earlier === undefined
+				? []
+				: [`  * from before history  ${beat.earlier.model}  ${beat.earlier.file}`]),
+			...beat.attempts.map((a) =>
+				[
+					`  ${a.current ? "*" : " "} ${a.id}  ${a.model}`,
+					a.seed === undefined ? "" : ` seed ${a.seed}`,
+					a.usd === undefined ? "  cost unknown" : `  ${usd(a.usd)}`,
+					a.tried ? "  tried" : "",
+					a.experiment === undefined ? "" : `  [${a.experiment}]`,
+					a.verdict === undefined
+						? ""
+						: `  ${a.verdict}${a.reason === undefined ? "" : `: ${a.reason}`}`,
+					a.fileThere ? "" : "  (file removed)",
+				].join(""),
+			),
+			...(beat.attempts.length === 0 && beat.earlier === undefined ? ["  no attempts yet"] : []),
+		]);
+		return [
+			...(lines.length === 0 ? ["No beats yet."] : lines),
+			`* is the beat's image. To use another, the user runs: ${o.pick}`,
+			`Next: ${o.next}`,
+		].join("\n");
+	},
+});

@@ -1,11 +1,9 @@
-/**
- * `post.json`: the one file that records everything about a post.
- *
- * Commands write it; a hand edit is checked on the next read. Every generated output is saved
- * with an `inputHash`, the hash of everything it was made from. A change to any of those
- * inputs (a new prompt, a re-cut beat) then marks it stale. The stage is worked out from this
- * file, never stored: see `stageOf`.
- */
+// `post.json`: the one file that records everything about a post.
+//
+// Commands write it; a hand edit is checked on the next read. Every generated output is saved
+// with an `inputHash`, the hash of everything it was made from. A change to any of those
+// inputs (a new prompt, a re-cut beat) then marks it stale. The stage is worked out from this
+// file, never stored: see `stageOf`.
 
 import { Schema, Struct } from "effect";
 import { Moment, MotionType } from "./direction.ts";
@@ -51,7 +49,19 @@ export const Pending = Schema.Struct({
 	inputHash: Schema.String,
 	seed: Schema.Int,
 	ledgerId: Schema.String,
+	/** The beat's prompt it was sent for, without the brand's style. Older requests don't have it. */
+	prompt: Schema.optionalKey(Schema.String),
+	/** What was reserved for it, for its attempt's record. Older requests don't have it. */
+	usd: Schema.optionalKey(Schema.Finite),
+	/** The brand's style it was sent with, for its attempt's record. Older requests don't have it. */
+	style: Schema.optionalKey(Schema.String),
+	/** Sent by `image generate --try`: once fetched, it's an attempt beside the current image. */
+	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** The experiment its attempt is tagged with (`--experiment`). */
+	experiment: Schema.optionalKey(Schema.String),
 });
+
+export type Pending = typeof Pending.Type;
 
 export const BeatImage = Schema.Struct({
 	...Generated,
@@ -61,6 +71,10 @@ export const BeatImage = Schema.Struct({
 	source: Schema.Literals(["generated", "imported"]),
 	/** The beat's prompt it was made from, without the brand's style. Older images don't have it. */
 	prompt: Schema.optionalKey(Schema.String),
+	/** Its line in the post's history.jsonl. Images made before history was kept don't have one. */
+	attempt: Schema.optionalKey(Schema.String),
+	/** The user chose it with `attempt pick`, so `image generate` keeps it like an imported one. */
+	picked: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const Beat = Schema.Struct({

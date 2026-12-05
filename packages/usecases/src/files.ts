@@ -1,12 +1,11 @@
-/**
- * Small file helpers every writer uses: hashes, all-or-nothing writes and lock files.
- */
+// Small file helpers every writer uses: hashes, all-or-nothing writes and lock files.
 
 import { createHash } from "node:crypto";
 import {
 	appendFileSync,
 	closeSync,
 	createReadStream,
+	existsSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
@@ -102,6 +101,75 @@ export const readJsonFile = <S extends Schema.Codec<unknown, unknown>>(
 			),
 		),
 	);
+
+/** A JSON-lines file as read: its entries, and whether its last line has no line end. */
+export interface JsonLines<A> {
+	readonly entries: ReadonlyArray<A>;
+	readonly endsMidLine: boolean;
+}
+
+/** What a JSON-lines file's reader says to do about a line it can't read. */
+export interface JsonLinesFixes {
+	/** The file was there a moment ago and is gone. */
+	readonly missing: string;
+	/** The last line, unended and not even JSON: a write was cut off. */
+	readonly cutOff: string;
+	/** Any other bad line, such as a hand edit. */
+	readonly badLine: string;
+	/**
+	 * Leave out an unended last line that isn't JSON, instead of failing: for a reader that doesn't
+	 * hold the file's lock, since a writer may be halfway through that line.
+	 */
+	readonly skipUnendedLast?: boolean;
+}
+
+const isJson = (line: string): boolean =>
+	Result.isSuccess(Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))(line));
+
+/**
+ * Every line of a JSON-lines file, each read through `schema`; a file that isn't there has none.
+ * A line that doesn't read fails the whole read, naming the line an editor shows.
+ */
+export const readJsonLines = <S extends Schema.Codec<unknown, unknown>>(
+	file: string,
+	schema: S,
+	fixes: JsonLinesFixes,
+): Effect.Effect<JsonLines<S["Type"]>, ShortsError> =>
+	// Read when the Effect runs, not when it's built: a caller may build it before taking the lock.
+	Effect.suspend(() =>
+		existsSync(file) ? readText(file, fixes.missing) : Effect.succeed(""),
+	).pipe(Effect.flatMap((text) => parseJsonLines(file, text, schema, fixes)));
+
+const parseJsonLines = <S extends Schema.Codec<unknown, unknown>>(
+	file: string,
+	text: string,
+	schema: S,
+	fixes: JsonLinesFixes,
+): Effect.Effect<JsonLines<S["Type"]>, ShortsError> => {
+	const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
+	// Some editors save a byte-order mark first; it isn't part of the first line's JSON.
+	// Numbered before blank lines are dropped, so an error names the line an editor shows.
+	const numbered = text
+		.replace(/^\uFEFF/, "")
+		.split("\n")
+		.map((line, i) => ({ line, number: i + 1 }))
+		.filter(({ line }) => line.trim() !== "");
+	const endsMidLine = text !== "" && !text.endsWith("\n");
+	const last = numbered.at(-1);
+	const cutOff = last !== undefined && endsMidLine && !isJson(last.line);
+	const lines = cutOff && fixes.skipUnendedLast === true ? numbered.slice(0, -1) : numbered;
+	return Effect.forEach(lines, ({ line, number }) =>
+		decode(line).pipe(
+			Effect.mapError((error) =>
+				fail(
+					"failed",
+					`${file} line ${number} is corrupt:\n${error.message}`,
+					cutOff && number === last.number ? fixes.cutOff : fixes.badLine,
+				),
+			),
+		),
+	).pipe(Effect.map((entries) => ({ entries, endsMidLine })));
+};
 
 /** Writes a value through its Schema as indented JSON, all or nothing. */
 export const writeJsonFile = <S extends Schema.Codec<unknown, unknown>>(

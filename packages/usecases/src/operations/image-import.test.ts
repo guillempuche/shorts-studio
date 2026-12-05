@@ -6,6 +6,7 @@ import type { Context } from "../context.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePng, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { historyOf } from "../test/history.ts";
 import { failurePastLockWait } from "../test/lock.ts";
 import { readyForImages, seedPost } from "../test/posts.ts";
 import { imageImport } from "./image-import.ts";
@@ -61,17 +62,38 @@ describe("image import", () => {
 		// WHEN it is imported for beat 1
 		const result = await run(imageImport.run({ post: SLUG, beat: 1, file: png }, ctx, MODE));
 
-		// THEN a copy sits in the post's images folder
-		const copy = join(postDir(ctx, SLUG), "images", "beat-01-imported.png");
-		expect(result.file).toBe(copy);
-		expect(readFileSync(copy)).toEqual(Buffer.from(fakePng("my picture")));
-		// AND beat 1 records it as imported, while beat 0 is untouched
+		// THEN a copy sits in the post's images folder, named for beat 1 and its attempt
 		const beats = (await Effect.runPromise(readPost(ctx, SLUG))).beats?.items;
-		expect(beats?.[1]?.image).toMatchObject({
-			file: "images/beat-01-imported.png",
-			source: "imported",
-		});
+		const image = beats?.[1]?.image;
+		expect(image?.file).toBe(`images/beat-01-${image?.attempt}.png`);
+		expect(result.file).toBe(join(postDir(ctx, SLUG), image?.file ?? ""));
+		expect(readFileSync(result.file)).toEqual(Buffer.from(fakePng("my picture")));
+		// AND beat 1 records it as imported, while beat 0 is untouched
+		expect(image?.source).toBe("imported");
 		expect(beats?.[0]?.image).toBeUndefined();
+		// AND the post's history records it as an attempt, at no cost
+		expect(historyOf(postDir(ctx, SLUG))).toEqual([
+			expect.objectContaining({ id: image?.attempt, beat: 1, source: "imported", usd: 0 }),
+		]);
+	});
+
+	it("should keep the image it replaces, as an earlier attempt", async () => {
+		// GIVEN beat 1 given an image of its own
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, readyForImages());
+		const first = await run(
+			imageImport.run({ post: SLUG, beat: 1, file: ownImage(ctx, "first.png") }, ctx, MODE),
+		);
+
+		// WHEN another is imported for it
+		const second = await run(
+			imageImport.run({ post: SLUG, beat: 1, file: ownImage(ctx, "second.png") }, ctx, MODE),
+		);
+
+		// THEN both files stay, each with its line in the history
+		expect(second.file).not.toBe(first.file);
+		expect(existsSync(first.file)).toBe(true);
+		expect(historyOf(postDir(ctx, SLUG)).map((line) => line.type)).toEqual(["attempt", "attempt"]);
 	});
 
 	it("should refuse a file that isn't a JPEG, PNG or WebP image", async () => {
@@ -119,7 +141,7 @@ describe("image import", () => {
 		const result = await run(imageImport.run({ post: SLUG, beat: 1, file: png }, ctx, MODE));
 
 		// THEN the copy is a .png
-		expect(result.file).toBe(join(postDir(ctx, SLUG), "images", "beat-01-imported.png"));
+		expect(result.file).toMatch(/beat-01-[0-9a-f]{12}\.png$/);
 	});
 
 	it("should refuse a beat the plan doesn't have", async () => {

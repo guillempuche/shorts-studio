@@ -1,4 +1,9 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fakeImageMaker, fakeTranscriber } from "./fakes.ts";
+import { historyContract } from "./history.contract.ts";
+import { fakeHistory } from "./history.ts";
 import { imageMakerContract } from "./image-maker.contract.ts";
 import { transcriberContract } from "./transcriber.contract.ts";
 
@@ -17,4 +22,11 @@ imageMakerContract("the in-memory fake", {
 transcriberContract("the in-memory fake", {
 	make: async ({ answer }) =>
 		fakeTranscriber(undefined, { answer: answer === "unknown" ? "dropped" : answer }),
+});
+
+historyContract("the in-memory fake", {
+	make: async () => ({
+		history: fakeHistory(),
+		postDir: mkdtempSync(join(tmpdir(), "shorts-history-fake-")),
+	}),
 });

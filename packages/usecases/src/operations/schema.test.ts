@@ -50,7 +50,7 @@ describe("schema show", () => {
 		// THEN its input lists the command's parameters, with dryRun since it spends
 		const schema = result.schema as { input: { properties: object }; output: object };
 		expect(Object.keys(schema.input.properties).sort()).toEqual(
-			["beat", "dryRun", "model", "post", "reroll"].sort(),
+			["beat", "dryRun", "experiment", "model", "post", "reroll", "try"].sort(),
 		);
 		expect(schema.output).toBeDefined();
 	});

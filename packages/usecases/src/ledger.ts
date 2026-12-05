@@ -1,19 +1,16 @@
-/**
- * The spend ledger: `ledger.jsonl` in the data folder. Commands only ever add lines to it.
- *
- * Every paid call reserves its estimated cost before it's sent. All processes share one lock
- * for this, so five posts generating at once can't all pass the daily cap. The reservation is
- * settled when the result arrives, or released if the call failed before anything was billed.
- * These providers don't report the actual charge, so a call settles at what it reserved. Each
- * line keeps its units and the price of one, so totals don't move when a price changes later.
- */
+// The spend ledger: `ledger.jsonl` in the data folder. Commands only ever add lines to it.
+//
+// Every paid call reserves its estimated cost before it's sent. All processes share one lock
+// for this, so five posts generating at once can't all pass the daily cap. The reservation is
+// settled when the result arrives, or released if the call failed before anything was billed.
+// These providers don't report the actual charge, so a call settles at what it reserved. Each
+// line keeps its units and the price of one, so totals don't move when a price changes later.
 
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fail, type Reason, type ShortsError } from "@shorts-studio/domain/errors";
 import { Unit } from "@shorts-studio/domain/models";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
 	type Context,
 	capSetBy,
@@ -24,7 +21,7 @@ import {
 	settingsIssueLine,
 } from "./context.ts";
 import { daysNow } from "./days.ts";
-import { appendText, ensureDir, readText } from "./files.ts";
+import { appendText, ensureDir, type JsonLines, readJsonLines } from "./files.ts";
 import { requireKey } from "./inputs.ts";
 import { lockBusy, withLock } from "./lock.ts";
 import { roundUsd, usd, usdOf } from "./money.ts";
@@ -65,24 +62,9 @@ export type LedgerEntry = typeof LedgerEntry.Type;
 
 export const ledgerFile = (ctx: Context): string => join(ctx.paths.data, "ledger.jsonl");
 const EntryLine = Schema.fromJsonString(LedgerEntry);
-const decodeEntry = Schema.decodeUnknownEffect(EntryLine);
 
 /** The ledger as read: its entries, and whether a hand edit left its last line unended. */
-interface LedgerFile {
-	readonly entries: ReadonlyArray<LedgerEntry>;
-	readonly endsMidLine: boolean;
-}
-
-/** A corrupt line fails the read, since the caps can't be trusted past it. */
-const readLedgerFile = (ctx: Context): Effect.Effect<LedgerFile, ShortsError> => {
-	const file = ledgerFile(ctx);
-	// Read when the Effect runs, not when it's built: a caller may build it before taking the lock.
-	return Effect.suspend(() =>
-		existsSync(file)
-			? readText(file, "The ledger was removed while it was being read; run the command again.")
-			: Effect.succeed(""),
-	).pipe(Effect.flatMap((text) => parseLedger(file, text)));
-};
+type LedgerFile = JsonLines<LedgerEntry>;
 
 /**
  * A line cut off mid-write: the last one, with no line end and not even JSON. A reservation's
@@ -96,31 +78,13 @@ const CUT_OFF_FIX =
 const BAD_LINE_FIX =
 	"This file is the record of what was spent, and the caps are checked against it, so what to do with that line is the user's decision.";
 
-const isJson = (line: string): boolean =>
-	Result.isSuccess(Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))(line));
-
-const parseLedger = (file: string, text: string): Effect.Effect<LedgerFile, ShortsError> => {
-	// Some editors save a byte-order mark first; it isn't part of the first line's JSON.
-	// Numbered before blank lines are dropped, so an error names the line an editor shows.
-	const lines = text
-		.replace(/^\uFEFF/, "")
-		.split("\n")
-		.map((line, i) => ({ line, number: i + 1 }))
-		.filter(({ line }) => line.trim() !== "");
-	const endsMidLine = text !== "" && !text.endsWith("\n");
-	const last = lines.at(-1)?.number;
-	return Effect.forEach(lines, ({ line, number }) =>
-		decodeEntry(line).pipe(
-			Effect.mapError((error) =>
-				fail(
-					"failed",
-					`${file} line ${number} is corrupt:\n${error.message}`,
-					number === last && endsMidLine && !isJson(line) ? CUT_OFF_FIX : BAD_LINE_FIX,
-				),
-			),
-		),
-	).pipe(Effect.map((entries) => ({ entries, endsMidLine })));
-};
+/** A corrupt line fails the read, since the caps can't be trusted past it. */
+const readLedgerFile = (ctx: Context): Effect.Effect<LedgerFile, ShortsError> =>
+	readJsonLines(ledgerFile(ctx), LedgerEntry, {
+		missing: "The ledger was removed while it was being read; run the command again.",
+		cutOff: CUT_OFF_FIX,
+		badLine: BAD_LINE_FIX,
+	});
 
 /** Every entry. A corrupt line fails the read, since the caps can't be trusted past it. */
 export const readLedger = (ctx: Context): Effect.Effect<ReadonlyArray<LedgerEntry>, ShortsError> =>

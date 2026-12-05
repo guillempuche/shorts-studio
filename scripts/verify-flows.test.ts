@@ -30,6 +30,17 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["cli", "mcp"]);
 	});
 
+	it("should need the attempts flow for a change to how images are made or kept", () => {
+		// GIVEN a change to image generate's --try
+		const paths = ["packages/usecases/src/operations/image-try.ts"];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN the attempts are walked, on both surfaces
+		expect(flows).toEqual(["cli", "mcp", "attempts"]);
+	});
+
 	it("should need the concurrency flow only for the locks and slots themselves", () => {
 		// GIVEN a change to the slots, and another to an operation that only uses them
 		// WHEN the flows are picked

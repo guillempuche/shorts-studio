@@ -24,6 +24,11 @@ import {
 	run,
 	runFailure,
 } from "../test/fakes.ts";
+import {
+	generateImages,
+	type ImageFlags,
+	leaveRequestSaved as leaveSaved,
+} from "../test/images.ts";
 import { failurePastLockWait } from "../test/lock.ts";
 import { approveAsIs, approvedAsIs, readyForImages, seedPost } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";
@@ -39,47 +44,31 @@ const ready = async (ctx: Context = testContext(), maker: FakeImageMaker = fakeI
 	return { ctx, maker, ports: fakePorts({ imageMaker: maker }) };
 };
 
-const generate = (
-	ctx: Context,
-	input: { readonly beat?: string; readonly reroll?: boolean; readonly model?: string } = {},
-	dryRun = false,
-) =>
-	imageGenerate.run(
-		{ post: SLUG, beat: input.beat, reroll: input.reroll ?? false, model: input.model },
-		ctx,
-		{ dryRun, confirmed: true },
-	);
+const generate = (ctx: Context, flags: ImageFlags = {}, dryRun = false) =>
+	generateImages(ctx, SLUG, flags, dryRun);
 
 /** A real run without the CLI's `--yes`, as the CLI runs one whose dry run estimated $0. */
 const generateUnconfirmed = (ctx: Context, beat?: string) =>
-	imageGenerate.run({ post: SLUG, beat, reroll: false, model: undefined }, ctx, {
-		dryRun: false,
-		confirmed: false,
-	});
+	imageGenerate.run(
+		{ post: SLUG, beat, reroll: false, model: undefined, try: false, experiment: undefined },
+		ctx,
+		{
+			dryRun: false,
+			confirmed: false,
+		},
+	);
 
 const ledgerOf = (ctx: Context) => Effect.runPromise(readLedger(ctx));
 const postOf = (ctx: Context) => Effect.runPromise(readPost(ctx, SLUG));
 
-/**
- * Sends `beat`'s request, then cuts the run short while it waits for the image, so the request
- * is saved in post.json and paid for, but not fetched.
- */
-const leaveRequestSaved = async (
+/** Leaves `beat`'s request saved and not fetched, sent with `model` if given. */
+const leaveRequestSaved = (
 	ctx: Context,
 	maker: FakeImageMaker,
 	ports: ReturnType<typeof fakePorts>,
 	beat: string,
 	model?: string,
-) => {
-	maker.answer = "never";
-	const waits = maker.waits;
-	const fiber = Effect.runFork(
-		generate(ctx, { beat, ...(model === undefined ? {} : { model }) }).pipe(Effect.provide(ports)),
-	);
-	await vi.waitUntil(() => maker.waits === waits + 1);
-	await Effect.runPromise(Fiber.interrupt(fiber));
-	maker.answer = "image";
-};
+) => leaveSaved(ctx, SLUG, maker, ports, { beat, ...(model === undefined ? {} : { model }) });
 
 /** `maker`, recording each submit (by prompt) and each collect (by request), in order. */
 const recordingCalls = (maker: FakeImageMaker) => {
@@ -188,7 +177,8 @@ describe("image generate", () => {
 		const { ctx, maker, ports } = await ready();
 		await run(generate(ctx), ports);
 		const seed = maker.submits[1]?.seed;
-		rmSync(join(postDir(ctx, SLUG), "images", "beat-01.jpg"));
+		const madeFirst = (await postOf(ctx)).beats?.items[1]?.image?.file ?? "";
+		rmSync(join(postDir(ctx, SLUG), madeFirst));
 
 		// WHEN images are generated again
 		const result = await run(generate(ctx), ports);
@@ -197,7 +187,8 @@ describe("image generate", () => {
 		expect(result.planned.map((p) => p.action)).toEqual(["skip", "generate"]);
 		expect(maker.submits).toHaveLength(3);
 		expect(maker.submits[2]?.seed).toBe(seed);
-		expect(existsSync(join(postDir(ctx, SLUG), "images", "beat-01.jpg"))).toBe(true);
+		const madeAgain = (await postOf(ctx)).beats?.items[1]?.image?.file ?? "";
+		expect(existsSync(join(postDir(ctx, SLUG), madeAgain))).toBe(true);
 	});
 
 	it("should pay once per beat and nothing on a re-run", async () => {
@@ -389,7 +380,9 @@ describe("image generate", () => {
 		await run(generate(ctx, { beat: "0" }), ports);
 
 		// THEN the image is saved and recorded on the beat
-		expect((await postOf(ctx)).beats?.items[0]?.image?.file).toBe("images/beat-00.jpg");
+		expect((await postOf(ctx)).beats?.items[0]?.image?.file).toMatch(
+			/^images\/beat-00-[0-9a-f]{12}\.jpg$/,
+		);
 	});
 
 	it("should regenerate only the rerolled beat, with a new seed", async () => {
@@ -465,7 +458,7 @@ describe("image generate", () => {
 
 		// THEN the dry run fetches the saved request and estimates only the new one
 		expect(dry.planned).toEqual([
-			{ beat: 0, action: "generate", estimateUsd: 0.01, fetchesSaved: true },
+			{ beat: 0, model: "fake-fast", action: "generate", estimateUsd: 0.01, fetchesSaved: true },
 		]);
 		// AND the run fetched the saved request before it sent the new one
 		expect(calls).toEqual(["collect req-1", "submit a green door", "collect req-2"]);
@@ -1275,10 +1268,21 @@ describe("image generate after a failure, and its provider's request limit", () 
 		const maker = fakeImageMaker();
 		maker.collectDelayMs = 20;
 		const one = (slug: string) =>
-			imageGenerate.run({ post: slug, beat: undefined, reroll: false, model: undefined }, ctx, {
-				dryRun: false,
-				confirmed: true,
-			});
+			imageGenerate.run(
+				{
+					post: slug,
+					beat: undefined,
+					reroll: false,
+					model: undefined,
+					try: false,
+					experiment: undefined,
+				},
+				ctx,
+				{
+					dryRun: false,
+					confirmed: true,
+				},
+			);
 
 		// WHEN both make their images at once
 		await run(

@@ -1,13 +1,12 @@
-/**
- * After the draft: the user's evening review, the finished video, where it was published, and
- * archiving. The review is the user's decision, so it is CLI-only. Saving the final file,
- * recording where it was published and archiving are bookkeeping, which an agent may do when
- * told to.
- */
+// After the draft: the user's evening review, the finished video, where it was published, and
+// archiving. The review is the user's decision, so it is CLI-only. Saving the final file,
+// recording where it was published and archiving are bookkeeping, which an agent may do when
+// told to.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
+import { attemptsOf, keptIds } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	currentReview,
@@ -18,11 +17,14 @@ import {
 	stageOf,
 } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import type { Context } from "../context.ts";
 import { fileHash, fileStep } from "../files.ts";
+import { readHistory } from "../history.ts";
 import { inputFile, parseBeatList, RELATIVE_PATH, requireUser } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 /** One `<beat>:<note>` part: a whole beat number, then a note that isn't empty. */
@@ -242,21 +244,88 @@ export const postPublish = defineOperation({
 	render: (o) => `Published on: ${o.platforms.join(", ")}.\nNext: ${o.next}`,
 });
 
+/**
+ * Removes the files of the post's attempts the user didn't keep and no beat shows, and says which
+ * it removed. Their lines stay, so any of them can be made again. A file it can't remove is named
+ * on stderr and left: the post is archived all the same.
+ */
+const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Post) {
+	const lines = yield* readHistory(ctx, post.slug);
+	const kept = keptIds(lines, post);
+	const shown = new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.file ?? []));
+	const removed: Array<string> = [];
+	for (const attempt of attemptsOf(lines)) {
+		const file = join(postDir(ctx, post.slug), attempt.file);
+		if (kept.has(attempt.id) || shown.has(attempt.file) || !existsSync(file)) continue;
+		try {
+			rmSync(file);
+			removed.push(attempt.file);
+		} catch (error) {
+			ctx.log(`Couldn't remove ${file}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	return removed;
+});
+
+/**
+ * Fails while a beat's request is paid for and not fetched: once archived, nothing fetches it.
+ * A post archived already is left as it is.
+ */
+const refuseSavedRequests = (ctx: Context, post: Post): Effect.Effect<void, ShortsError> => {
+	const waiting = (post.beats?.items ?? []).filter((beat) => beat.pending !== undefined);
+	if (post.archivedAt !== undefined || waiting.length === 0) return Effect.void;
+	const fetch = fetchSavedFix(ctx, post.slug, waiting);
+	return Effect.fail(
+		fail(
+			"conflict",
+			`${post.slug} has images paid for and not fetched yet, so it wasn't archived: an archived post can't fetch them.`,
+			`Run ${fetch.cli} first: it ${fetch.what}. Then archive it.`,
+		),
+	);
+};
+
 export const postArchive = defineOperation({
 	name: "post_archive",
 	description:
-		"Archive a post. It no longer shows in post list, unless you list by stage archived. Its files stay where they are.",
+		"Archive a post. It no longer shows in post list, unless you list by stage archived. Removes the image files of attempts the user didn't keep; their history stays, and the rest of the post's files stay where they are.",
 	params: { post: p.string("Post slug") },
-	output: Schema.Struct({ archivedAt: Schema.String, ...NextFields }),
+	output: Schema.Struct({
+		archivedAt: Schema.String,
+		/** Attempts' image files it removed, relative to the post's folder. */
+		removed: Schema.Array(Schema.String),
+		...NextFields,
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
-	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	hints: { readonly: false, destructive: true, idempotent: true, openWorld: false },
 	run: Effect.fn("post_archive")(function* (input, ctx) {
-		// Archiving again keeps the first time.
-		const post = yield* updatePost(ctx, input.post, "post archive", (current) =>
-			Effect.succeed({ ...current, archivedAt: current.archivedAt ?? ctx.now().toISOString() }),
+		// Read first outside the lock: a post that isn't there has no folder to lock.
+		yield* readPost(ctx, input.post);
+		// Under the images lock, so no run is making an image while the others are removed.
+		const { post, removed } = yield* withImagesLock(
+			ctx,
+			input.post,
+			"post archive",
+			Effect.gen(function* () {
+				// Archiving again keeps the first time.
+				const post = yield* updatePost(ctx, input.post, "post archive", (current) =>
+					refuseSavedRequests(ctx, current).pipe(
+						Effect.as({ ...current, archivedAt: current.archivedAt ?? ctx.now().toISOString() }),
+					),
+				);
+				return { post, removed: yield* removeUnkept(ctx, post) };
+			}),
 		);
-		return { archivedAt: post.archivedAt ?? "", ...(yield* nextOf(ctx, post)) };
+		return { archivedAt: post.archivedAt ?? "", removed, ...(yield* nextOf(ctx, post)) };
 	}),
-	render: (o) => `Archived at ${o.archivedAt}.\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Archived at ${o.archivedAt}.`,
+			...(o.removed.length === 0
+				? []
+				: [
+						`Removed ${o.removed.length} image${o.removed.length === 1 ? "" : "s"} of attempts not kept.`,
+					]),
+			`Next: ${o.next}`,
+		].join("\n"),
 });

@@ -1,0 +1,119 @@
+// Recording attempts. Every image a beat gets is written to a file of its own, which never moves,
+// and gets a line in the post's history; post.json names the current one. A command records an
+// attempt and, when it's the new current image, points the beat at it, in one update under the
+// post's lock.
+
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import type { AttemptLine, HistoryLine } from "@shorts-studio/domain/attempts";
+import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { Effect } from "effect";
+import type { Context } from "./context.ts";
+import { hashOf } from "./files.ts";
+import { AttemptHistory } from "./ports.ts";
+import { postDir, updatePost } from "./post-store.ts";
+
+/** A post's history. Without the post's lock, a line still being written is left out. */
+export const readHistory = (ctx: Context, slug: string, { locked = false } = {}) =>
+	AttemptHistory.use((history) => history.read(postDir(ctx, slug), { locked }));
+
+/** The attempt id of a paid request: from its reservation, so fetching it again gives the same. */
+export const attemptIdOf = (ledgerId: string): string => ledgerId.replaceAll("-", "").slice(0, 12);
+
+export const newAttemptId = (): string => attemptIdOf(randomUUID());
+
+/** Where an attempt's image is kept, relative to the post's folder: `images/beat-03-<id>.jpg`. */
+export const attemptFile = (beat: number, id: string, extension: string): string =>
+	join("images", `beat-${String(beat).padStart(2, "0")}-${id}${extension}`);
+
+/** The brand's style as `fullPrompt` adds it, for the record. */
+export const styleOf = (ctx: Context): string | undefined =>
+	ctx.brand.imagePrompt?.suffix?.trim() || undefined;
+
+/**
+ * The line for a beat's image made before history was kept, so replacing it doesn't lose the way
+ * back. Its id comes from the file, so recording it twice gives one attempt.
+ */
+const lineBeforeHistory = (beat: Beat, at: string): ReadonlyArray<AttemptLine> => {
+	const image = beat.image;
+	if (image === undefined || image.attempt !== undefined) return [];
+	return [
+		{
+			type: "attempt",
+			id: hashOf(image.file, image.hash).slice(0, 12),
+			at,
+			job: "image",
+			beat: beat.index,
+			source: image.source,
+			provider: image.provider,
+			model: image.model,
+			seed: image.seed,
+			...(image.prompt === undefined ? {} : { prompt: image.prompt }),
+			file: image.file,
+			hash: image.hash,
+			inputHash: image.inputHash,
+			before: true,
+		},
+	];
+};
+
+/** The beat's image as `line` made it. */
+export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
+	file: line.file,
+	hash: line.hash,
+	inputHash: line.inputHash,
+	provider: line.provider,
+	model: line.model,
+	seed: line.seed ?? 0,
+	source: line.source,
+	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
+	attempt: line.id,
+});
+
+/**
+ * Beat `index` made current from `line`, recording first the image it replaces when that one
+ * predates history: the lines to add and the post to write, for an `updatePost` change.
+ */
+export const makeCurrent = (
+	post: Post,
+	index: number,
+	line: AttemptLine,
+	at: string,
+	change: (beat: Beat) => Beat = (beat) => beat,
+): { readonly lines: ReadonlyArray<HistoryLine>; readonly post: Post } => {
+	const replaced = post.beats?.items.find((beat) => beat.index === index);
+	return {
+		lines: replaced === undefined ? [] : lineBeforeHistory(replaced, at),
+		post: mapBeats(post, (beat) =>
+			beat.index === index ? { ...change(beat), image: imageOf(line) } : beat,
+		),
+	};
+};
+
+/**
+ * Records `line` as an attempt at beat `line.beat`, and with `current` makes it the beat's image;
+ * `change` applies to the beat either way. One update, so the line and the post are written
+ * together under the post's lock.
+ */
+export const recordAttempt = (
+	ctx: Context,
+	slug: string,
+	command: string,
+	line: AttemptLine,
+	{
+		current,
+		change = (beat) => beat,
+	}: {
+		readonly current: boolean;
+		readonly change?: (beat: Beat) => Beat;
+	},
+) =>
+	updatePost(ctx, slug, command, (post) =>
+		AttemptHistory.use((history) => {
+			const index = line.beat ?? -1;
+			const next = current
+				? makeCurrent(post, index, line, line.at, change)
+				: { lines: [], post: mapBeats(post, (b) => (b.index === index ? change(b) : b)) };
+			return history.append(postDir(ctx, slug), [...next.lines, line]).pipe(Effect.as(next.post));
+		}),
+	);

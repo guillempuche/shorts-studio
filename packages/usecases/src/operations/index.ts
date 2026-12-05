@@ -1,9 +1,8 @@
-/**
- * Every operation, in the order `--help` lists them. Adding one here puts it on both the CLI
- * and MCP. The parity test checks that they agree.
- */
+// Every operation, in the order `--help` lists them. Adding one here puts it on both the CLI
+// and MCP. The parity test checks that they agree.
 
 import type { Operation } from "../operation.ts";
+import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
 import { beatPlan, beatSet } from "./beat.ts";
 import { budgetShow } from "./budget.ts";
@@ -15,6 +14,7 @@ import { imageImport } from "./image-import.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
 import { modelsList } from "./models.ts";
 import { postCreate, postList, postShow } from "./post.ts";
+import { postHistory } from "./post-history.ts";
 import { makeSchemaShow } from "./schema.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
@@ -27,6 +27,7 @@ const all: Array<Operation> = [
 	postCreate,
 	postList,
 	postShow,
+	postHistory,
 	scriptSet,
 	scriptApprove,
 	sourceImport,
@@ -37,6 +38,9 @@ const all: Array<Operation> = [
 	beatSet,
 	imageGenerate,
 	imageImport,
+	attemptPick,
+	attemptReject,
+	attemptReport,
 	draftRender,
 	postReview,
 	capcutExport,

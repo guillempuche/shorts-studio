@@ -1,19 +1,17 @@
-/**
- * `image import`: put your own image (from Midjourney, a photo) on a beat. `image generate`
- * leaves imported images alone unless the beat is rerolled. It refuses a beat whose request is
- * paid for and not fetched, and waits while `image generate` runs on the post.
- */
+// `image import`: put your own image (from Midjourney, a photo) on a beat. `image generate`
+// leaves imported images alone unless the beat is rerolled. It refuses a beat whose request is
+// paid for and not fetched, and waits while `image generate` runs on the post.
 
 import { closeSync, copyFileSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { fail } from "@shorts-studio/domain/errors";
-import { type Beat, mapBeats } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import { ensureDir, fileHash, fileStep, hashOf } from "../files.ts";
+import { attemptFile, newAttemptId, recordAttempt } from "../history.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { fetchSavedFix, withImagesLock } from "./image.ts";
+import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /**
@@ -54,7 +52,8 @@ export const imageImport = defineOperation({
 	output: Schema.Struct({ file: Schema.String, ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
-	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	// Each call keeps the image as a new attempt, so calling it twice records two.
+	hints: { readonly: false, destructive: false, idempotent: false, openWorld: false },
 	run: Effect.fn("image_import")(function* (input, ctx) {
 		const source = yield* inputFile(input.file, "Check the path and try again.");
 		const format = imageFormatOf(
@@ -94,33 +93,34 @@ export const imageImport = defineOperation({
 				}
 				const dir = postDir(ctx, input.post);
 				yield* ensureDir(join(dir, "images"));
-				const file = join(
-					"images",
-					// Named by what it holds, so a PNG called .jpg is saved as .png.
-					`beat-${String(input.beat).padStart(2, "0")}-imported${format}`,
-				);
+				// Named by what it holds, so a PNG called .jpg is saved as .png, and by its own
+				// attempt, so the image it replaces stays.
+				const id = newAttemptId();
+				const file = attemptFile(input.beat, id, format);
 				yield* fileStep(
 					() => copyFileSync(source, join(dir, file)),
 					`Check that ${source} is readable, then run it again.`,
 				);
 				const hash = yield* fileHash(join(dir, file));
-				const attach = (b: Beat): Beat =>
-					b.index !== input.beat
-						? b
-						: {
-								...b,
-								image: {
-									file,
-									hash,
-									inputHash: hashOf("imported", hash),
-									provider: "import",
-									model: "none",
-									seed: 0,
-									source: "imported",
-								},
-							};
-				const written = yield* updatePost(ctx, input.post, "image import", (current) =>
-					Effect.succeed(mapBeats(current, attach)),
+				const written = yield* recordAttempt(
+					ctx,
+					input.post,
+					"image import",
+					{
+						type: "attempt",
+						id,
+						at: ctx.now().toISOString(),
+						job: "image",
+						beat: input.beat,
+						source: "imported",
+						provider: "import",
+						model: "none",
+						usd: 0,
+						file,
+						hash,
+						inputHash: hashOf("imported", hash),
+					},
+					{ current: true },
 				);
 				return { post: written, file: join(dir, file) };
 			}),
