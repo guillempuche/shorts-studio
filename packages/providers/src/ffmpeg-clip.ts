@@ -4,6 +4,7 @@
 //
 // HDR needs ffmpeg's `zscale` (libzimg), which Nix's ffmpeg-full has and many builds don't.
 
+import { extname } from "node:path";
 import { workingSize } from "@shorts-studio/domain/clip";
 import { CLIP, FRAME } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
@@ -12,6 +13,8 @@ import {
 	type ClipConversion,
 	type ClipProbe,
 	ClipTools,
+	type PictureSize,
+	SLIDE_PHOTO_MAX,
 } from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Result, Schema } from "effect";
 import { ProviderEnv } from "./env.ts";
@@ -252,6 +255,36 @@ const zscaleCheck = async (ctx: ProviderContext): Promise<ReadonlyArray<Check>> 
 			];
 };
 
+/** At most `SLIDE_PHOTO_MAX` on the long side, never enlarged. */
+const SLIDE_PHOTO_SCALE = `scale='min(${SLIDE_PHOTO_MAX},iw)':'min(${SLIDE_PHOTO_MAX},ih)':force_original_aspect_ratio=decrease`;
+
+/** JPEG at a quality a slide can't tell apart; a PNG output keeps its transparency. */
+const pictureQuality = (output: string): ReadonlyArray<string> =>
+	extname(output).toLowerCase() === ".png" ? [] : ["-q:v", "2"];
+
+/**
+ * ffmpeg's arguments for a slide's picture. ffmpeg turns an image by its EXIF orientation on its
+ * own, and the copy keeps no orientation, so Takumi, which ignores it, draws it upright too. A
+ * damaged file fails (`explode`) instead of becoming a blank slide.
+ */
+export const photoArgs = (input: string, output: string): ReadonlyArray<string> => [
+	...["-hide_banner", "-loglevel", "error", "-err_detect", "explode", "-xerror", "-y"],
+	...["-i", input, "-vf", SLIDE_PHOTO_SCALE, "-frames:v", "1"],
+	...pictureQuality(output),
+	output,
+];
+
+/**
+ * ffmpeg's arguments for frame `frame` of a working copy, counted from 0, as a slide's picture.
+ * No `explode`: the working copy is one shorts-studio wrote and checked when the clip came in.
+ */
+export const frameArgs = (input: string, frame: number, output: string): ReadonlyArray<string> => [
+	...["-hide_banner", "-loglevel", "error", "-y", "-i", input],
+	...["-vf", `select=eq(n\\,${frame}),${SLIDE_PHOTO_SCALE}`, "-frames:v", "1"],
+	...pictureQuality(output),
+	output,
+];
+
 const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 	const probe = Effect.fn("ffmpeg.probeClip")(function* (file: string) {
 		const result = yield* runTool(ctx, "ffprobe", [
@@ -361,6 +394,49 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 			"Check that the beat's image is a JPEG, PNG or WebP ffmpeg can read, and ffmpeg with doctor.",
 		);
 
+	/** A picture's size as ffprobe reads it from the file just written. */
+	const pictureSize = Effect.fn("ffmpeg.pictureSize")(function* (file: string) {
+		const result = yield* runTool(ctx, "ffprobe", [
+			...["-v", "error", "-select_streams", "v:0"],
+			...["-show_entries", "stream=width,height", "-of", "csv=p=0", file],
+		]);
+		const [width, height] = result.stdout.trim().split(",").map(Number);
+		if (result.code !== 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
+			return yield* fail(
+				"failed",
+				`ffprobe couldn't read the size of ${file}: ${result.stderr.trim() || "no size"}`,
+				"Check ffmpeg with doctor, then run it again.",
+			);
+		}
+		const size: PictureSize = { width: width as number, height: height as number };
+		return size;
+	});
+
+	const photo = (input: string, output: string) =>
+		runFfmpeg(ctx, undefined, photoArgs(input, output), "").pipe(
+			// ffmpeg refusing the file means it isn't a whole picture: the agent picks another. A
+			// missing ffmpeg stays `missing-tool`, so doctor's fix is the one given.
+			Effect.mapError((error) =>
+				error.code === "failed"
+					? fail(
+							"usage",
+							// ffmpeg's own log is several lines of decoder detail; the slide list wants one.
+							`${input} isn't a whole JPEG, PNG or WebP picture: ffmpeg couldn't read all of it`,
+							"Export the picture again, or pick another.",
+						)
+					: error,
+			),
+			Effect.andThen(pictureSize(output)),
+		);
+
+	const frame = (input: string, index: number, output: string) =>
+		runFfmpeg(
+			ctx,
+			undefined,
+			frameArgs(input, index, output),
+			"Import the clip again: its working copy can't be read.",
+		).pipe(Effect.andThen(pictureSize(output)));
+
 	return {
 		provider: "ffmpeg",
 		keys: [],
@@ -370,6 +446,8 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 		convert,
 		frames,
 		still,
+		photo,
+		frame,
 	};
 };
 

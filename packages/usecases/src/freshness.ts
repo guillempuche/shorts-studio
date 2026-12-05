@@ -10,12 +10,14 @@ import { join } from "node:path";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { coversBeat } from "@shorts-studio/domain/clip";
 import { CAPTION_LIMITS, IMAGE_SIZE, MUSIC, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
+import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
@@ -240,6 +242,8 @@ export interface Freshness {
 	readonly draft: "none" | "current" | "look" | "stale";
 	/** What `capcut export` checks: the draft was rendered from the post's own inputs as they are now. */
 	readonly exportMatches: boolean;
+	/** Each rendered platform of the carousel; one missing here has nothing rendered. */
+	readonly carousel: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>;
 }
 
 /** A post whose every output is up to date. */
@@ -252,6 +256,7 @@ export const UP_TO_DATE: Freshness = {
 	clipRequests: [],
 	draft: "current",
 	exportMatches: true,
+	carousel: {},
 };
 
 const transcriptOf = (post: Post): Freshness["transcript"] => {
@@ -347,6 +352,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			clipRequests: beats.flatMap((beat) => (beat.clipRequest === undefined ? [] : [beat.index])),
 			draft: draftFreshness(),
 			exportMatches,
+			carousel: yield* carouselFreshness(ctx, post),
 		};
 		return freshness;
 	});

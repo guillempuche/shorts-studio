@@ -2,7 +2,7 @@
 // frame for frame. pnpm test:integration (needs Nix's ffmpeg-full: libx265 and zscale).
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { framesAvailable, workingSize } from "@shorts-studio/domain/clip";
@@ -231,5 +231,86 @@ describe("clips on real files", () => {
 			{ encoding: "utf8" },
 		);
 		expect(peakOf(stderr)).toBeLessThan(0);
+	}, 60_000);
+});
+
+describe("slide pictures on real files", () => {
+	let dir: string;
+	beforeAll(() => {
+		dir = realpathSync(mkdtempSync(join(tmpdir(), "shorts-studio-slides-")));
+	});
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	/** A JPEG of ffmpeg's test picture at `size`. */
+	const jpeg = (name: string, size: string): string => {
+		const file = join(dir, name);
+		ffmpeg(["-f", "lavfi", "-i", `testsrc2=s=${size}`, "-frames:v", "1", "-q:v", "2", file]);
+		return file;
+	};
+
+	/** `file` with an EXIF orientation of 6 (turn a quarter clockwise), as a phone saves it. */
+	const turnedJpeg = (file: string): string => {
+		const bytes = readFileSync(file);
+		const orientation6 = [0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0];
+		const tiff = Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, ...orientation6, 0, 0, 0, 0]);
+		const body = Buffer.concat([Buffer.from("Exif\0\0", "binary"), tiff]);
+		const length = body.length + 2;
+		const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, length >> 8, length & 255]), body]);
+		const turned = join(dir, "turned.jpg");
+		writeFileSync(turned, Buffer.concat([bytes.subarray(0, 2), app1, bytes.subarray(2)]));
+		return turned;
+	};
+
+	it("should turn a phone photo upright by its orientation", async () => {
+		// GIVEN a 400×200 JPEG saved with orientation 6
+		const input = turnedJpeg(jpeg("wide.jpg", "400x200"));
+
+		// WHEN it becomes a slide's picture
+		const tools = await clipTools();
+		const size = await Effect.runPromise(tools.photo(input, join(dir, "upright.jpg")));
+
+		// THEN it's 200×400, as it's shown
+		expect(size).toEqual({ width: 200, height: 400 });
+	}, 60_000);
+
+	it("should shrink a panorama to 4096 px and refuse a cut-off file", async () => {
+		// GIVEN a 6000×1000 panorama, and a JPEG with its last two thirds cut off
+		const panorama = jpeg("panorama.jpg", "6000x1000");
+		const whole = readFileSync(jpeg("whole.jpg", "1080x1920"));
+		const cut = join(dir, "cut.jpg");
+		writeFileSync(cut, whole.subarray(0, Math.floor(whole.length / 3)));
+		const tools = await clipTools();
+
+		// WHEN each becomes a slide's picture
+		const shrunk = await Effect.runPromise(tools.photo(panorama, join(dir, "panorama-out.jpg")));
+		const refused = await Effect.runPromise(
+			Effect.flip(tools.photo(cut, join(dir, "cut-out.jpg"))),
+		);
+
+		// THEN the panorama keeps its shape at 4096 wide, and the cut file is a usage error
+		expect(shrunk.width).toBe(4096);
+		expect(Math.abs(shrunk.height - 683)).toBeLessThanOrEqual(1);
+		expect(refused.code).toBe("usage");
+	}, 60_000);
+
+	it("should take exactly frame 45 of a working copy", async () => {
+		// GIVEN a 3 s 1080×1920 clip at 30 fps whose frames show their own number
+		const clip = join(dir, "numbered.mp4");
+		ffmpeg([
+			...["-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30:d=3"],
+			...["-vf", "drawtext=text='%{n}':fontsize=400:fontcolor=white:x=100:y=100"],
+			...["-c:v", "libx264", "-pix_fmt", "yuv420p", clip],
+		]);
+		const reference = join(dir, "reference.png");
+		ffmpeg(["-i", clip, "-vf", "select=eq(n\\,45)", "-frames:v", "1", reference]);
+
+		// WHEN frame 45 becomes a slide's picture, as a PNG to compare without loss
+		const tools = await clipTools();
+		const out = join(dir, "frame-45.png");
+		const size = await Effect.runPromise(tools.frame(clip, 45, out));
+
+		// THEN it's the same picture as ffmpeg's own frame 45
+		expect(size).toEqual({ width: 1080, height: 1920 });
+		expect(readFileSync(out).equals(readFileSync(reference))).toBe(true);
 	}, 60_000);
 });

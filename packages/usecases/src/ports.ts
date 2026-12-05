@@ -242,8 +242,28 @@ export class ClipTools extends Context.Service<
 		frames(file: string): Effect.Effect<number, ShortsError>;
 		/** A 1080×1920 JPEG of an image, small enough to send inline to a clip model. */
 		still(input: string, output: string): Effect.Effect<void, ShortsError>;
+		/**
+		 * The picture a carousel slide shows: turned upright by its orientation, at most
+		 * `SLIDE_PHOTO_MAX` on its long side, PNG or JPEG by `output`'s extension. Fails with `usage`
+		 * when `input` isn't a whole picture. Takes absolute paths.
+		 */
+		photo(input: string, output: string): Effect.Effect<PictureSize, ShortsError>;
+		/** One frame of a working copy, counted from its start, made as `photo` makes pictures. */
+		frame(input: string, frame: number, output: string): Effect.Effect<PictureSize, ShortsError>;
 	}
 >()("shorts-studio/ClipTools") {}
+
+/** A picture's size in pixels, as it's shown. */
+export interface PictureSize {
+	readonly width: number;
+	readonly height: number;
+}
+
+/**
+ * The longest side a slide's picture keeps: enough for any slide and its crop, and well inside
+ * what Takumi decodes (about 8192 px a side).
+ */
+export const SLIDE_PHOTO_MAX = 4096;
 
 /** A font file text can be drawn with: the brand's, in the data folder's `fonts/`, or shipped. */
 export interface FontFile {
@@ -448,6 +468,8 @@ export interface SheetJob {
 export class LayoutDrawer extends Context.Service<
 	LayoutDrawer,
 	{
+		/** Changes when the same job would draw other pixels: part of a carousel's look. */
+		readonly version: string;
 		measure(job: PictureJob): Effect.Effect<ReadonlyArray<BoxFit>, ShortsError>;
 		/** A PNG. */
 		draw(job: PictureJob): Effect.Effect<Uint8Array, ShortsError>;

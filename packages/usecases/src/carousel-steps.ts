@@ -1,0 +1,123 @@
+// What each platform's carousel needs next, for `post show`'s steps: check and render while the
+// slides are written, the user's review once they're rendered, the user's notes after a fix
+// request. Approving stays the user's: their step names the render they look at.
+
+import {
+	type Carousel,
+	type CarouselPlatform,
+	carouselStatusOf,
+	currentCarouselReview,
+} from "@shorts-studio/domain/carousel";
+import type { NextStep } from "@shorts-studio/domain/next-step";
+import type { Post } from "@shorts-studio/domain/post";
+import type { CarouselFreshness } from "./carousel-checks.ts";
+import { agentNote, agentStep, userStep } from "./steps.ts";
+
+/** A post that's only a carousel: no script, audio or beats, so no video steps either. */
+export const isCarouselOnly = (post: Post): boolean =>
+	post.carousel !== undefined &&
+	post.script === undefined &&
+	post.audio === undefined &&
+	post.beats === undefined;
+
+/** The arguments every carousel step takes: Instagram's shape as last rendered, else to fill in. */
+const argsOf = (post: Post, carousel: Carousel, platform: CarouselPlatform) => ({
+	post: post.slug,
+	platform,
+	...(platform === "instagram"
+		? { aspect: carousel.instagram?.render?.aspect ?? "<4:5 or 3:4>" }
+		: {}),
+});
+
+/** The user's review of the render they look at, named so a newer render can't be approved unseen. */
+const reviewStep = (post: Post, carousel: Carousel, platform: CarouselPlatform): NextStep => {
+	const render = carousel[platform]?.render?.id ?? "<render>";
+	return userStep(
+		`carousel review --post ${post.slug} --platform ${platform} --render ${render} --decision <decision>`,
+		`the user looks at carousel/${platform}/ and decides in their own terminal`,
+	);
+};
+
+/** The user's notes on the slides, one step each. */
+const fixNotes = (post: Post, carousel: Carousel, platform: CarouselPlatform) => {
+	const review = currentCarouselReview(carousel, platform);
+	return [
+		...(review?.note === undefined
+			? []
+			: [agentNote(`the user's note on the ${platform} carousel: "${review.note}"`)]),
+		...(review?.slideNotes ?? []).map(({ slide, title, note }) =>
+			agentNote(
+				`${platform} slide ${slide} ("${title}"): "${note}": change it with slide set --post ${post.slug} --slide ${slide}`,
+			),
+		),
+	];
+};
+
+/** One platform's steps, from its status. */
+const platformSteps = (
+	post: Post,
+	carousel: Carousel,
+	platform: CarouselPlatform,
+	fresh: CarouselFreshness | undefined,
+): ReadonlyArray<NextStep> => {
+	const args = argsOf(post, carousel, platform);
+	const checkThenRender = [agentStep("carousel_check", args), agentStep("carousel_render", args)];
+	switch (carouselStatusOf(carousel, platform, fresh?.matches ?? false)) {
+		case "written":
+			return checkThenRender;
+		// A new look renders again before the review, as a draft's does.
+		case "rendered":
+			return fresh?.lookChanged
+				? [agentStep("carousel_render", args), reviewStep(post, carousel, platform)]
+				: [reviewStep(post, carousel, platform)];
+		// The notes come first; rendering does nothing until a fix (or a new look) changes something.
+		case "needs-fix":
+			return fresh?.matches && !fresh.lookChanged
+				? [
+						...fixNotes(post, carousel, platform),
+						agentNote(
+							`once the fixes are made, check and render the ${platform} slides again: carousel render --post ${post.slug} --platform ${platform}`,
+						),
+					]
+				: [...fixNotes(post, carousel, platform), ...checkThenRender];
+		case "rejected":
+			return [
+				userStep(
+					`carousel remove --post ${post.slug} --platform ${platform}`,
+					`the user rejected the ${platform} carousel: ask them whether to rework it (carousel set) or drop it`,
+				),
+			];
+		case "approved":
+			return [
+				userStep(
+					undefined,
+					`the ${platform} slides are approved: post them from carousel/${platform}/`,
+				),
+			];
+	}
+};
+
+/** Every platform's carousel steps, in the carousel's platform order. */
+export const carouselStepsOf = (
+	post: Post,
+	fresh: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>,
+): ReadonlyArray<NextStep> => {
+	const carousel = post.carousel;
+	if (carousel === undefined) return [];
+	return carousel.platforms.flatMap((platform) =>
+		platformSteps(post, carousel, platform, fresh[platform]),
+	);
+};
+
+/** Whether a carousel still waits on the user's review or the agent's fixes: not a post to archive yet. */
+export const carouselInProgress = (
+	post: Post,
+	fresh: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>,
+): boolean => {
+	const carousel = post.carousel;
+	if (carousel === undefined) return false;
+	return carousel.platforms.some((platform) => {
+		const status = carouselStatusOf(carousel, platform, fresh[platform]?.matches ?? false);
+		return status !== "approved" && status !== "rejected";
+	});
+};

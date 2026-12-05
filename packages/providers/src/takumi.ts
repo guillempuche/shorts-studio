@@ -318,6 +318,7 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 		}).pipe(Effect.map((measured) => fitOf(box, design, measured)));
 
 	const drawer: LayoutDrawer["Service"] = {
+		version: `takumi-${TAKUMI_VERSION}+${LAYOUT_STYLES_VERSION}`,
 		measure: (job) =>
 			Effect.gen(function* () {
 				const engine = yield* engineFor(job.fonts);

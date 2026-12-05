@@ -4,7 +4,7 @@
 // told to.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 import { attemptsOf, currentIds, keptIds } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
@@ -22,7 +22,13 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep } from "../files.ts";
 import { readHistory } from "../history.ts";
-import { inputFile, parseBeatList, RELATIVE_PATH, requireUser } from "../inputs.ts";
+import {
+	inputFile,
+	parseBeatList,
+	parseNumberedNotes,
+	RELATIVE_PATH,
+	requireUser,
+} from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
@@ -30,25 +36,11 @@ import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
-/** One `<beat>:<note>` part: a whole beat number, then a note that isn't empty. */
-const BEAT_NOTE = /^(\d+)\s*:\s*(\S.*)$/s;
-
 /** `"3:too dark;5:wrong face"` → per-beat notes. */
-const parseBeatNotes = (
-	value: string | undefined,
-): Effect.Effect<ReadonlyArray<{ beat: number; note: string }>, ShortsError> => {
-	if (value === undefined) return Effect.succeed([]);
-	const matches = value
-		.split(";")
-		.map((part) => part.trim())
-		.filter(Boolean)
-		.map((part) => BEAT_NOTE.exec(part));
-	return matches.every((match) => match !== null)
-		? Effect.succeed(matches.map(([, beat, note]) => ({ beat: Number(beat), note: String(note) })))
-		: Effect.fail(
-				fail("usage", `"${value}" isn't a list of beat notes.`, 'Use "3:too dark;5:wrong face".'),
-			);
-};
+const parseBeatNotes = (value: string | undefined) =>
+	Effect.map(parseNumberedNotes(value, "beat", '"3:too dark;5:wrong face"'), (notes) =>
+		notes.map(({ number, note }) => ({ beat: number, note })),
+	);
 
 /** A platform may be recorded for an approved draft, a final video, or a post already published. */
 const publishable = (post: Post): boolean =>
@@ -266,10 +258,23 @@ export const postPublish = defineOperation({
 	render: (o) => `Published on: ${o.platforms.join(", ")}.\nNext: ${o.next}`,
 });
 
+/** Slide pictures in `images/` no slide shows: copies made for slides since changed or dropped. */
+const unusedSlideCopies = (ctx: Context, post: Post): ReadonlyArray<string> => {
+	const images = join(postDir(ctx, post.slug), "images");
+	const shown = new Set((post.carousel?.slides ?? []).flatMap((slide) => slide.photo?.file ?? []));
+	return existsSync(images)
+		? readdirSync(images)
+				.filter((name) => name.startsWith("slide-"))
+				.map((name) => `images/${name}`)
+				.filter((file) => !shown.has(file))
+		: [];
+};
+
 /**
- * Removes the files of the post's attempts the user didn't keep and no beat shows, and says which
- * it removed. Their lines stay, so any of them can be made again. A file it can't remove is named
- * on stderr and left: the post is archived all the same.
+ * Removes the files of the post's attempts the user didn't keep and no beat shows, and the slide
+ * pictures no slide shows, and says which it removed. Attempt lines stay, so any of them can be
+ * made again. A file it can't remove is named on stderr and left: the post is archived all the
+ * same.
  */
 const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Post) {
 	const lines = yield* readHistory(ctx, post.slug);
@@ -277,14 +282,17 @@ const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Po
 	// What the beats show now: their images, and the videos their AI clips were made from.
 	const current = currentIds(post);
 	const shown = new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.file ?? []));
+	const unkept = attemptsOf(lines)
+		.filter((attempt) => !kept.has(attempt.id) && !current.has(attempt.id))
+		.map((attempt) => attempt.file)
+		.filter((file) => !shown.has(file));
 	const removed: Array<string> = [];
-	for (const attempt of attemptsOf(lines)) {
-		const file = join(postDir(ctx, post.slug), attempt.file);
-		if (kept.has(attempt.id) || current.has(attempt.id) || shown.has(attempt.file)) continue;
+	for (const relative of [...unkept, ...unusedSlideCopies(ctx, post)]) {
+		const file = join(postDir(ctx, post.slug), relative);
 		if (!existsSync(file)) continue;
 		try {
 			rmSync(file);
-			removed.push(attempt.file);
+			removed.push(relative);
 		} catch (error) {
 			ctx.log(`Couldn't remove ${file}: ${error instanceof Error ? error.message : String(error)}`);
 		}
@@ -355,7 +363,7 @@ export const postArchive = defineOperation({
 			...(o.removed.length === 0
 				? []
 				: [
-						`Removed ${o.removed.length} image${o.removed.length === 1 ? "" : "s"} of attempts not kept.`,
+						`Removed ${o.removed.length} file${o.removed.length === 1 ? "" : "s"} nothing kept or shows: ${o.removed.join(", ")}.`,
 					]),
 			`Next: ${o.next}`,
 		].join("\n"),

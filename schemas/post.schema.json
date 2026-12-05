@@ -824,6 +824,299 @@
       },
       "additionalProperties": true
     },
+    "carousel": {
+      "type": "object",
+      "properties": {
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["instagram", "tiktok"]
+          }
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": ["hook", "point", "proof", "cta"]
+              },
+              "title": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "layout": {
+                "type": "string"
+              },
+              "photo": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": ["beat", "attempt", "clip", "file"]
+                  },
+                  "sourceHash": {
+                    "type": "string"
+                  },
+                  "beat": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "attempt": {
+                    "type": "string"
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": ["mine", "others", "ai"]
+                  }
+                },
+                "required": ["file", "hash", "width", "height", "source", "sourceHash"],
+                "additionalProperties": true
+              },
+              "focus": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": ["x", "y"],
+                "additionalProperties": true
+              }
+            },
+            "required": ["role", "title", "layout"],
+            "additionalProperties": true
+          }
+        },
+        "instagram": {
+          "type": "object",
+          "properties": {
+            "render": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "aspect": {
+                  "type": "string",
+                  "enum": ["4:5", "3:4"]
+                },
+                "inputHash": {
+                  "type": "string"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "slides": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "hash": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["file", "hash"],
+                    "additionalProperties": true
+                  }
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "width", "height", "inputHash", "look", "slides", "at"],
+              "additionalProperties": true
+            },
+            "review": {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": ["approve", "fix", "reject"]
+                },
+                "at": {
+                  "type": "string"
+                },
+                "render": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "slideNotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "slide": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["slide", "title", "note"],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": ["decision", "at", "render"],
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "tiktok": {
+          "type": "object",
+          "properties": {
+            "render": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "aspect": {
+                  "type": "string",
+                  "enum": ["4:5", "3:4"]
+                },
+                "inputHash": {
+                  "type": "string"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "slides": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "hash": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["file", "hash"],
+                    "additionalProperties": true
+                  }
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "width", "height", "inputHash", "look", "slides", "at"],
+              "additionalProperties": true
+            },
+            "review": {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": ["approve", "fix", "reject"]
+                },
+                "at": {
+                  "type": "string"
+                },
+                "render": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "slideNotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "slide": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["slide", "title", "note"],
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "required": ["decision", "at", "render"],
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "required": ["platforms", "slides"],
+      "additionalProperties": true
+    },
     "archivedAt": {
       "type": "string"
     }

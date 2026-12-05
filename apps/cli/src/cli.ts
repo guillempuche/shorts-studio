@@ -671,6 +671,9 @@ const NOUNS: Record<string, string> = {
 	caption: "Fix a caption word's spelling, drop a filler word, or move where a caption breaks",
 	draft: "Preview, check and render the reviewable draft video",
 	capcut: "Hand an approved draft to CapCut desktop",
+	carousel:
+		"Slides people swipe through, from the post's own pictures: write, check and render them per platform, and the user's review",
+	slide: "Change one slide of a post's carousel",
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
 	note: "A note per post for your notes app, in the folder notes.dir names",
 	budget: "Spend against the daily and per-post caps",

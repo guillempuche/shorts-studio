@@ -329,6 +329,22 @@ export const SLIDE_SIZES = [
 	{ width: 1080, height: 1440 },
 ] as const;
 
+// --- Carousels (docs/research/carousels.md) ------------------------------------------------
+
+/** How many slides a carousel has: enough to tell a story, few enough to swipe to the end. */
+export const CAROUSEL_LENGTH = { minimum: 5, maximum: 10 } as const;
+
+/**
+ * Pixels from each edge, on a 1080-wide slide, that an app covers with its own buttons and text.
+ * Text there is a warning, never a refusal: the brand may choose to put it there. Instagram puts
+ * nothing over a feed carousel's picture (its dots sit below it); TikTok's numbers are its 9:16
+ * ad template's, the only ones it publishes.
+ */
+export const SAFE_AREAS = {
+	tiktok: { top: 240, bottom: 660, left: 120, right: 120 },
+	instagram: { top: 0, bottom: 0, left: 0, right: 0 },
+} as const;
+
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
 export const hookDuration = (title: string): number => {
 	const words = title.trim().split(/\s+/).filter(Boolean).length;

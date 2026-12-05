@@ -74,9 +74,14 @@ export type FakeLayoutDrawer = LayoutDrawer["Service"] & {
 	readonly sheets: Array<SheetJob>;
 };
 
+/** A PNG signature followed by what was drawn, so two different pictures never hash alike. */
+const fakePng = (drawn: unknown): Uint8Array =>
+	new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new TextEncoder().encode(JSON.stringify(drawn))]);
+
 /**
- * Measures each box as if every letter were 0.6 em wide, and draws a PNG signature. With
- * `unavailable`, every call fails as a machine without Takumi does.
+ * Measures each box as if every letter were 0.6 em wide, and draws a PNG signature followed by
+ * the job's text, size and crop. With `unavailable`, every call fails as a machine without Takumi
+ * does.
  */
 export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {}) => {
 	const missing = fail(
@@ -96,6 +101,7 @@ export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {
 			}),
 		);
 	const drawer: FakeLayoutDrawer = {
+		version: "fake-drawer-1",
 		measured: [],
 		drawn: [],
 		sheets: [],
@@ -120,12 +126,18 @@ export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {
 				? Effect.fail(missing)
 				: Effect.sync(() => {
 						drawer.drawn.push(job);
-						return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+						return fakePng([
+							job.layout.name,
+							job.text,
+							job.size,
+							job.photo?.position,
+							job.look.colours,
+						]);
 					}),
-		drawPhoto: () =>
+		drawPhoto: (photo, size) =>
 			options.unavailable
 				? Effect.fail(missing)
-				: Effect.succeed(new Uint8Array([0x89, 0x50, 0x4e, 0x47])),
+				: Effect.succeed(fakePng(["photo", size, photo.position])),
 		missingLetters: (text, fonts, role) => {
 			if (options.unavailable) return Effect.fail(missing);
 			const hasEmoji = fonts.chains[role].includes("Noto Color Emoji");

@@ -7,8 +7,10 @@
 
 import { Schema, Struct } from "effect";
 import { CaptionEdits } from "./caption-edits.ts";
+import { Carousel } from "./carousel.ts";
 import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
+import { Decision } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
 
@@ -16,8 +18,7 @@ export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =
 	"https://raw.githubusercontent.com/guillempuche/shorts-studio/main/schemas/post.schema.json";
 
-export { Origin };
-export const Decision = Schema.Literals(["approve", "fix", "reject"]);
+export { Decision, Origin };
 export const Platform = Schema.Literals(["instagram", "tiktok", "youtube", "other"]);
 export const Kind = Schema.Literals(["speech", "music"]);
 
@@ -292,6 +293,8 @@ export const Post = Schema.Struct({
 	),
 	/** Each platform's caption, hashtags and cover hook (`copy set`). */
 	copy: Schema.optionalKey(PostCopy),
+	/** Slides people swipe through, from the post's own pictures, reviewed per platform. */
+	carousel: Schema.optionalKey(Carousel),
 	archivedAt: Schema.optionalKey(Schema.String),
 });
 export type Post = typeof Post.Type;
