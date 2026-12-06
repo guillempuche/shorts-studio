@@ -11,7 +11,7 @@ import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { fakeLayoutDrawer } from "../test/fonts.ts";
-import { withDraft } from "../test/posts.ts";
+import { lastingAudio, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { captionFix } from "./caption.ts";
@@ -204,5 +204,24 @@ describe("a draft from before the look", () => {
 		// THEN the draft matched before and no longer does
 		expect(ownInputsMatch(ctx, before, 1)).toBe(true);
 		expect(ownInputsMatch(ctx, after, 1)).toBe(false);
+	});
+});
+
+describe("draft check, against the platforms' limits", () => {
+	it("should pass a 200-second draft, with its length as a warning, never a problem", async () => {
+		// GIVEN a draft with nothing wrong, over 200 s of audio
+		const ctx = testContext();
+		await seedWithTranscript(ctx, SLUG, lastingAudio(withDraft(), 200), steadyWords(12));
+
+		// WHEN it's checked
+		const result = await run(check(ctx), fakePorts({ layoutDrawer: fakeLayoutDrawer() }));
+
+		// THEN it passes, exiting 0, and warns for YouTube and Instagram
+		expect(result.problems).toEqual([]);
+		expect(result.lengthWarnings?.map((warning) => warning.platform)).toEqual([
+			"instagram",
+			"youtube",
+		]);
+		expect(draftCheck.render?.(result)).toContain("Warning: Instagram");
 	});
 });

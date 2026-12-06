@@ -22,6 +22,11 @@ import type { Context } from "../context.ts";
 import { imageInputHash } from "../freshness.ts";
 import { makeCurrent, readHistory } from "../history.ts";
 import { requireUser } from "../inputs.ts";
+import {
+	audioLengthWarnings,
+	LengthWarningsField,
+	lengthWarningLines,
+} from "../length-warnings.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
 import { AttemptHistory } from "../ports.ts";
@@ -34,7 +39,7 @@ import {
 	withPostLock,
 } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
-import { pickAudio } from "./audio-pick.ts";
+import { pickAudio, slotOf } from "./audio-pick.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
@@ -154,6 +159,7 @@ export const attemptPick = defineOperation({
 		beat: Schema.Int,
 		attempt: Schema.String,
 		file: Schema.String,
+		...LengthWarningsField,
 		...NextFields,
 	}),
 	surface: "cli-only",
@@ -174,6 +180,8 @@ export const attemptPick = defineOperation({
 				beat: -1,
 				attempt: chosen.id,
 				file: join(postDir(ctx, input.post), chosen.file),
+				// A bed plays under the voice-over, so picking one back leaves the post's length as it was.
+				...(slotOf(chosen) === "audio" ? audioLengthWarnings(post) : {}),
 				...(yield* nextOf(ctx, post)),
 			};
 		}
@@ -235,7 +243,11 @@ export const attemptPick = defineOperation({
 		};
 	}),
 	render: (o) =>
-		`${o.beat < 0 ? "The post plays" : `Beat ${o.beat} shows`} attempt ${o.attempt} again: ${o.file}\nNext: ${o.next}`,
+		[
+			`${o.beat < 0 ? "The post plays" : `Beat ${o.beat} shows`} attempt ${o.attempt} again: ${o.file}`,
+			...lengthWarningLines(o.lengthWarnings),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 /** `post` with the image of attempt `id` marked as the user's choice. */

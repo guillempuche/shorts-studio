@@ -17,6 +17,7 @@ import {
 	type SegmentOrPause,
 	segmentsOf,
 	spokenScript,
+	spokenSeconds,
 	voicesOf,
 } from "@shorts-studio/domain/spoken";
 import { Effect, Result, Schema } from "effect";
@@ -24,6 +25,13 @@ import type { Context, LibraryVoice } from "../context.ts";
 import { ensureDir, fileHash, hashOf, readText, writeFileAtomic } from "../files.ts";
 import { audioAttemptFile, recordPostAttempt } from "../history.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
+import {
+	audioLengthWarnings,
+	LengthWarningsField,
+	lengthWarningLines,
+	lengthWarningsOf,
+	shortenApprovedScript,
+} from "../length-warnings.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
@@ -190,7 +198,7 @@ const planFor = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Ma
 		planned.add(file);
 		return before;
 	};
-	return segments.map((segment: SegmentOrPause): Step => {
+	const steps = segments.map((segment: SegmentOrPause): Step => {
 		if (segment.kind === "pause") return segment;
 		const model = modelOf(segment.voice);
 		const voiceId = (voices.get(segment.voice) as LibraryVoice).voiceId;
@@ -207,6 +215,7 @@ const planFor = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Ma
 			cost: costOf(model, voiceAmount(model, segment.text)),
 		};
 	});
+	return { spoken, steps };
 });
 
 /** The voice-over's attempt id: the same pieces and pauses make the same file. */
@@ -333,7 +342,7 @@ const rowsOf = (steps: ReadonlyArray<Step>) =>
 export const audioVoice = defineOperation({
 	name: "audio_voice",
 	description:
-		"Read the approved script aloud as the post's audio: each line in its voice from brand.json (voice: at the top, [voice: name] on a line), faster on hooks and slower on vulnerable lines ([moment: …]), with its pauses ([pause 0.6]) and emotion tags. Pieces already made are reused at no cost. Then transcribe it with audio transcribe. Spends money: try dryRun first.",
+		"Read the approved script aloud as the post's audio: each line in its voice from brand.json (voice: at the top, [voice: name] on a line), faster on hooks and slower on vulnerable lines ([moment: …]), with its pauses ([pause 0.6]) and emotion tags. Pieces already made are reused at no cost. Warns (lengthWarnings) when the voice-over, or on a dry run the script's estimated length, runs past a platform's limit. Then transcribe it with audio transcribe. Spends money: try dryRun first.",
 	params: { post: p.string("Post slug") },
 	output: Schema.Struct({
 		pieces: Schema.Array(PieceRow),
@@ -343,6 +352,7 @@ export const audioVoice = defineOperation({
 		budget: Schema.optionalKey(Budget),
 		file: Schema.optionalKey(Schema.String),
 		durationSec: Schema.optionalKey(Schema.Finite),
+		...LengthWarningsField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -360,7 +370,7 @@ export const audioVoice = defineOperation({
 		});
 
 		if (mode.dryRun) {
-			const steps = yield* planFor(ctx, first, maker);
+			const { spoken, steps } = yield* planFor(ctx, first, maker);
 			const planned = summary(steps);
 			const budget = yield* budgetFor(
 				ctx,
@@ -374,7 +384,16 @@ export const audioVoice = defineOperation({
 					? { yes: true, note: "once the user has seen the estimate" }
 					: { note: "it spends nothing" },
 			);
-			return { ...planned, dryRun: true, budget, ...nextAfterDryRun(budget, realRun) };
+			return {
+				...planned,
+				dryRun: true,
+				budget,
+				// Before anything is spoken, the script's words are the only measure of its length.
+				...lengthWarningsOf(first, spokenSeconds(spoken), shortenApprovedScript(first.slug), {
+					estimated: true,
+				}),
+				...nextAfterDryRun(budget, realRun),
+			};
 		}
 
 		// One paid run at a time per post, as for images: two would pay for the same pieces.
@@ -385,7 +404,7 @@ export const audioVoice = defineOperation({
 			Effect.gen(function* () {
 				const current = yield* readPost(ctx, input.post);
 				yield* checkReplaceable(current);
-				const steps = yield* planFor(ctx, current, maker);
+				const { steps } = yield* planFor(ctx, current, maker);
 				yield* checkCanPay(ctx, maker.keys, summary(steps).estimateUsd > 0, mode);
 				yield* speakMissing(ctx, maker, input.post, steps);
 				return { post: yield* joinAndKeep(ctx, maker, current, steps), steps };
@@ -399,6 +418,7 @@ export const audioVoice = defineOperation({
 				: {
 						file: join(postDir(ctx, post.slug), post.audio.file),
 						durationSec: post.audio.durationSec,
+						...audioLengthWarnings(post),
 					}),
 			...(yield* nextOf(ctx, post)),
 		};
@@ -412,6 +432,7 @@ export const audioVoice = defineOperation({
 			", ",
 		);
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}\n  Voices: ${voices}${budget}\nNext: ${o.next}`;
+		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
+		return `${head}\n  Voices: ${voices}${budget}${warnings.join("")}\nNext: ${o.next}`;
 	},
 });

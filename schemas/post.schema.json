@@ -724,6 +724,9 @@
         },
         "at": {
           "type": "string"
+        },
+        "durationSec": {
+          "type": "number"
         }
       },
       "required": ["file", "hash", "at"],

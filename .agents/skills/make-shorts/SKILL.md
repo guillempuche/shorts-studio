@@ -13,6 +13,7 @@ The order of the steps. The rules behind them are in [AGENTS.md](https://github.
 
 1. `doctor`: everything must be ✓. Stop and tell the user about any ✗.
 2. `post list`: continue posts already in progress before starting new ones. `post show --post <slug>` names the next step every time.
+3. A result with `lengthWarnings` runs longer than a platform takes: past 3 minutes YouTube no longer counts it as a Short, and Instagram stops showing it to new audiences. Take a warning's `fix` yourself only when it's `by: agent`: a shorter script before the user approves it, or shorter music on a dry run. Otherwise tell the user once, with the seconds over, and carry on. A longer post is still valid, and never remake paid audio shorter unasked.
 
 ## Flow A: original audio (a reel, a recording, a track)
 

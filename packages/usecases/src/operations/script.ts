@@ -7,12 +7,19 @@
 import { join } from "node:path";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvalOf, isScriptApproved } from "@shorts-studio/domain/post";
-import { spokenScript, voicesOf } from "@shorts-studio/domain/spoken";
+import { approvalOf, isScriptApproved, type Post } from "@shorts-studio/domain/post";
+import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { hashOf, readText, writeFileAtomic } from "../files.ts";
 import { inputFile, RELATIVE_PATH, requireUser } from "../inputs.ts";
+import {
+	LengthWarningsField,
+	lengthWarningLines,
+	lengthWarningsOf,
+	shortenApprovedScript,
+	shortenScript,
+} from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
@@ -68,29 +75,41 @@ const checkHook = (hook: string | undefined): Effect.Effect<string | undefined, 
 			);
 };
 
-/**
- * What the script's header asks for, for next steps and `audio voice`; undefined for a script with
- * no voice-over and no music. A tag that can't be read fails before the script is saved.
- */
-const spokenSummary = (text: string) => {
-	const read = spokenScript(text);
-	if (Result.isFailure(read)) {
-		return Effect.fail(
+/** What the script says aloud. A tag that can't be read fails before the script is saved. */
+const readSpoken = (text: string): Effect.Effect<Spoken, ShortsError> =>
+	Effect.fromResult(
+		Result.mapError(spokenScript(text), (why) =>
 			fail(
 				"usage",
-				`The script can't be read aloud: ${read.failure}`,
+				`The script can't be read aloud: ${why}`,
 				"Fix that tag, then save the script again.",
 			),
-		);
-	}
-	const spoken = read.success;
-	if (spoken.voice === undefined && spoken.music === undefined) return Effect.succeed(undefined);
-	return Effect.succeed({
+		),
+	);
+
+/**
+ * What the script's header asks for, for next steps and `audio voice`; undefined for a script with
+ * no voice-over and no music.
+ */
+const spokenSummary = (spoken: Spoken) => {
+	if (spoken.voice === undefined && spoken.music === undefined) return undefined;
+	return {
 		...(spoken.voice === undefined ? {} : { voice: spoken.voice }),
 		voices: [...voicesOf(spoken)],
 		...(spoken.language === undefined ? {} : { language: spoken.language }),
 		...(spoken.music === undefined ? {} : { music: spoken.music }),
-	});
+	};
+};
+
+/**
+ * A voice-over the script would read past a platform's limit, guessed from its words. The agent
+ * shortens it while it waits for approval; once approved, shortening it is the user's call. A
+ * script without a voice-over isn't read aloud.
+ */
+const scriptLengthWarnings = (post: Post, spoken: Spoken) => {
+	if (spoken.voice === undefined) return {};
+	const fix = isScriptApproved(post) ? shortenApprovedScript(post.slug) : shortenScript(post.slug);
+	return lengthWarningsOf(post, spokenSeconds(spoken), fix, { estimated: true });
 };
 
 /**
@@ -111,7 +130,7 @@ export const voiceKeyOf = (
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
-		"Save the post's script (story, hook, beats, CTA), passed inline as text or read from a Markdown file. Use one of the two. Replacing an approved script clears the approval; a new hook alone doesn't, since the draft review shows it.",
+		"Save the post's script (story, hook, beats, CTA), passed inline as text or read from a Markdown file. Use one of the two. Replacing an approved script clears the approval; a new hook alone doesn't, since the draft review shows it. Warns (lengthWarnings) when its voice-over would run past a platform's limit, estimated from its words.",
 	params: {
 		post: p.string("Post slug"),
 		text: p.optional(p.string("The script, in Markdown")),
@@ -122,14 +141,20 @@ export const scriptSet = defineOperation({
 			),
 		),
 	},
-	output: Schema.Struct({ file: Schema.String, approved: Schema.Boolean, ...NextFields }),
+	output: Schema.Struct({
+		file: Schema.String,
+		approved: Schema.Boolean,
+		...LengthWarningsField,
+		...NextFields,
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("script_set")(function* (input, ctx) {
 		const text = yield* scriptText(input);
 		const hook = yield* checkHook(input.hook);
-		const spoken = yield* spokenSummary(text);
+		const spoken = yield* readSpoken(text);
+		const summary = spokenSummary(spoken);
 		const hash = hashOf(text);
 		yield* refuseArchived(yield* readPost(ctx, input.post), "script set");
 		yield* writeFileAtomic(join(postDir(ctx, input.post), SCRIPT_FILE), text);
@@ -143,18 +168,23 @@ export const scriptSet = defineOperation({
 				script: {
 					...script,
 					...(nextHook === undefined ? {} : { hook: nextHook }),
-					...(spoken === undefined ? {} : { spoken }),
+					...(summary === undefined ? {} : { spoken: summary }),
 				},
 			});
 		});
 		return {
 			file: join(postDir(ctx, input.post), SCRIPT_FILE),
 			approved: isScriptApproved(post),
+			...scriptLengthWarnings(post, spoken),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
 	render: (o) =>
-		`Saved ${o.file}${o.approved ? " (unchanged, still approved)" : ""}\nNext: ${o.next}`,
+		[
+			`Saved ${o.file}${o.approved ? " (unchanged, still approved)" : ""}`,
+			...lengthWarningLines(o.lengthWarnings),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 export const scriptApprove = defineOperation({

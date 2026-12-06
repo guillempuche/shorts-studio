@@ -212,8 +212,35 @@ describe("post finalize", () => {
 		const post = await postOf(ctx);
 		expect(stageOf(post)).toBe("final");
 		expect(post.final?.hash).toBe(sha256("final cut"));
+		expect(post.final?.durationSec).toBe(58);
 		// AND no other copy is left in the post's folder
 		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should warn when the finished video runs past 180 s, the fix the user's in CapCut", async () => {
+		// GIVEN an approved draft and a 200-second finished video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+
+		// WHEN it is finalized
+		const result = await run(
+			postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE),
+			fakePorts({ mediaTools: fakeMediaTools({ durationSec: 200 }) }),
+		);
+
+		// THEN it's saved all the same, warning for YouTube and Instagram
+		expect(stageOf(await postOf(ctx))).toBe("final");
+		expect(result.lengthWarnings?.map((warning) => warning.platform)).toEqual([
+			"instagram",
+			"youtube",
+		]);
+		// AND the fix is to trim it and record it again
+		expect(result.lengthWarnings?.[0]?.fix).toMatchObject({
+			by: "user",
+			cli: `post finalize --post ${SLUG} --file <final.mp4>`,
+		});
+		expect(postFinalize.render?.(result)).toContain("Warning: Instagram");
 	});
 
 	it("should replace an earlier final video, recording the new one", async () => {

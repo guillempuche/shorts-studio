@@ -6,6 +6,7 @@ import { postDir } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
+import { expectValidStep } from "../test/steps.ts";
 import { sourceImport } from "./source.ts";
 
 const SLUG = "2026-11-04-source";
@@ -86,5 +87,67 @@ describe("source import", () => {
 		// THEN it is a usage error naming the folder
 		expect(error.code).toBe("usage");
 		expect(error.message).toContain(folder);
+	});
+});
+
+describe("source import, against the platforms' limits", () => {
+	const importLasting = async (ctx: Context, durationSec: number) =>
+		run(
+			importFile(ctx, userFile(ctx, "talk.m4a")),
+			fakePorts({ mediaTools: fakeMediaTools({ durationSec }) }),
+		);
+
+	it("should import a 200-second recording, warning that YouTube and Instagram stop at 180 s", async () => {
+		// GIVEN a post with no copy yet, and a 200 s recording
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN it is imported
+		const result = await importLasting(ctx, 200);
+
+		// THEN it succeeds and warns, 20 s over, for each platform past its limit
+		expect(
+			result.lengthWarnings?.map(({ platform, limitSec, overSec }) => [
+				platform,
+				limitSec,
+				overSec,
+			]),
+		).toEqual([
+			["instagram", 180, 20],
+			["youtube", 180, 20],
+		]);
+		// AND the fix is the user's: only they choose to cut their recording
+		for (const warning of result.lengthWarnings ?? []) {
+			expect(warning.fix.by).toBe("user");
+			expectValidStep(warning.fix, warning.platform);
+		}
+		// AND the text says so
+		expect(sourceImport.render?.(result)).toContain(
+			"Warning: YouTube counts a vertical video as a Short up to 180 s: 20 s over.",
+		);
+	});
+
+	it("should give no length warning for a 60-second recording", async () => {
+		// GIVEN a post and a 60 s recording
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN it is imported
+		const result = await importLasting(ctx, 60);
+
+		// THEN there's no length warning
+		expect(result.lengthWarnings).toBeUndefined();
+	});
+
+	it("should check only the platforms the post has copy for", async () => {
+		// GIVEN a post with copy for TikTok only, and a 200 s recording
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { copy: { tiktok: { description: "a story" } } });
+
+		// WHEN it is imported
+		const result = await importLasting(ctx, 200);
+
+		// THEN TikTok's 600 s isn't reached, so there's no warning
+		expect(result.lengthWarnings).toBeUndefined();
 	});
 });

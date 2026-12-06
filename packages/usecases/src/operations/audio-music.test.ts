@@ -13,6 +13,8 @@ import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
+import { expectValidStep } from "../test/steps.ts";
+import { attemptPick } from "./attempt.ts";
 import { audioMusic } from "./audio-music.ts";
 import { audioVoice } from "./audio-voice.ts";
 import { beatPlan } from "./beat.ts";
@@ -188,7 +190,7 @@ describe("audio music", () => {
 	});
 
 	it("should refuse a length the model doesn't make, before spending", async () => {
-		// GIVEN an approved script asking for music, and a model that makes 3–120 s
+		// GIVEN an approved script asking for music, and a model that makes 3–300 s
 		const ctx = testContext();
 		const { maker, ports } = await approved(ctx, "music: slow warm piano\nA story.");
 
@@ -197,7 +199,7 @@ describe("audio music", () => {
 
 		// THEN it names the range, and nothing was sent
 		expect(error.code).toBe("usage");
-		expect(error.message).toContain("3–120 s");
+		expect(error.message).toContain("3–300 s");
 		expect(maker.composed).toHaveLength(0);
 	});
 
@@ -250,5 +252,94 @@ describe("beat plan on music", () => {
 		expect(result.rhythm).toBe("grid");
 		const lengths = result.beats.map((beat) => beat.end - beat.start);
 		expect(new Set(lengths.map((l) => l.toFixed(2))).size).toBe(1);
+	});
+});
+
+describe("audio music, against the platforms' limits", () => {
+	it("should warn on the dry run that 200 s of music runs past 180 s, with a shorter run to estimate", async () => {
+		// GIVEN an approved script that asks only for music
+		const ctx = testContext();
+		const { maker, ports } = await approved(ctx, "music: slow warm piano\nA story in pictures.");
+
+		// WHEN 200 s of it is estimated
+		const estimate = await run(music(ctx, { seconds: 200 }, DRY), ports);
+
+		// THEN nothing is spent, and it warns for YouTube and Instagram before anything is paid
+		expect(maker.composed).toEqual([]);
+		const [warning] = estimate.lengthWarnings ?? [];
+		expect(warning).toMatchObject({ platform: "instagram", limitSec: 180, overSec: 20 });
+		// AND the agent's fix is a dry run of music that fits
+		expect(warning?.fix).toMatchObject({
+			by: "agent",
+			tool: "audio_music",
+			args: { post: SLUG, seconds: 180, dryRun: true },
+		});
+		expectValidStep(warning?.fix ?? { by: "user" }, "audio music's fix");
+	});
+
+	it("should leave shorter music to the user once 200 s of it is paid for", async () => {
+		// GIVEN an approved script that asks only for music
+		const ctx = testContext();
+		await approved(ctx, "music: slow warm piano\nA story in pictures.");
+		const long = fakePorts({
+			musicMaker: fakeMusicMaker(),
+			mediaTools: fakeMediaTools({ durationSec: 200 }),
+		});
+
+		// WHEN 200 s of it is made
+		const made = await run(music(ctx, { seconds: 200 }), long);
+
+		// THEN it warns, and the fix is the user's: more music costs again
+		expect(made.lengthWarnings?.[0]?.fix).toMatchObject({
+			by: "user",
+			cli: `audio music --post ${SLUG} --seconds 180 --dry-run`,
+		});
+	});
+
+	it("should leave a bed's length to its voice-over, which warned already", async () => {
+		// GIVEN a 200 s voice-over from an approved script that also asks for music
+		const ctx = testContext({
+			brand: {
+				voices: { narrator: { provider: "fake-voices", voiceId: "v-deep", languages: ["en"] } },
+			},
+		});
+		await approved(ctx, "voice: narrator\nmusic: soft strings\nHello there.");
+		const long = fakePorts({
+			musicMaker: fakeMusicMaker(),
+			voiceMaker: fakeVoiceMaker(),
+			mediaTools: fakeMediaTools({ durationSec: 200 }),
+		});
+		await run(audioVoice.run({ post: SLUG }, ctx, REAL), long);
+
+		// WHEN a bed is estimated under it
+		const estimate = await run(music(ctx, { under: true }, DRY), long);
+
+		// THEN the bed brings no warning of its own
+		expect(estimate.track).toBe("bed");
+		expect(estimate.lengthWarnings).toBeUndefined();
+	});
+
+	it("should give no length warning when the user picks a bed back", async () => {
+		// GIVEN a 200 s voice-over with a bed under it
+		const ctx = testContext({
+			brand: {
+				voices: { narrator: { provider: "fake-voices", voiceId: "v-deep", languages: ["en"] } },
+			},
+		});
+		await approved(ctx, "voice: narrator\nmusic: soft strings\nHello there.");
+		const long = fakePorts({
+			musicMaker: fakeMusicMaker(),
+			voiceMaker: fakeVoiceMaker(),
+			mediaTools: fakeMediaTools({ durationSec: 200 }),
+		});
+		await run(audioVoice.run({ post: SLUG }, ctx, REAL), long);
+		await run(music(ctx, { under: true }), long);
+		const bed = (await postOf(ctx)).music?.attempt ?? "";
+
+		// WHEN the user picks the bed
+		const picked = await run(attemptPick.run({ post: SLUG, attempt: bed }, ctx, REAL), long);
+
+		// THEN the bed's length warns about nothing: it's under the voice
+		expect(picked.lengthWarnings).toBeUndefined();
 	});
 });

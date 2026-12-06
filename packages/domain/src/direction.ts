@@ -5,6 +5,7 @@
 // numbers are well-supported starting points, not values proven best for 60-second shorts.
 
 import { Number as N, Schema } from "effect";
+import type { CopyPlatform } from "./copy.ts";
 
 export const Moment = Schema.Literals([
 	"hook",
@@ -354,6 +355,47 @@ export const hookDuration = (title: string): number => {
 	});
 };
 
+// --- Platform length (docs/research/platform-length.md) -----------------------------------
+
+/**
+ * How long a post may run on each platform, and what happens past it: YouTube no longer counts a
+ * vertical video as a Short, Instagram stops recommending a Reel to new audiences, and TikTok's
+ * app records no longer. Only warnings: the platforms change these without notice. `checked` is
+ * the day each was read on the platform's own help page.
+ */
+export const LengthMeaning = Schema.Literals(["short", "reach", "record"]);
+export type LengthMeaning = typeof LengthMeaning.Type;
+
+interface PlatformLength {
+	readonly maxSec: number;
+	/** What going past it costs: not a Short, no reach to new audiences, or no recording. */
+	readonly means: LengthMeaning;
+	readonly source: string;
+	/** The day it was read on the platform's help page, as YYYY-MM-DD. */
+	readonly checked: string;
+}
+
+export const PLATFORM_LENGTH = {
+	youtube: {
+		maxSec: 180,
+		means: "short",
+		source: "https://support.google.com/youtube/answer/10059070",
+		checked: "2026-12-06",
+	},
+	instagram: {
+		maxSec: 180,
+		means: "reach",
+		source: "https://help.instagram.com/2720958398006062",
+		checked: "2026-12-06",
+	},
+	tiktok: {
+		maxSec: 600,
+		means: "record",
+		source: "https://www.tiktok.com/support/faq_detail?id=7581821547946580492",
+		checked: "2026-12-06",
+	},
+} as const satisfies Readonly<Record<CopyPlatform, PlatformLength>>;
+
 // --- Clips -----------------------------------------------------------------------------------
 
 /** What a clip beat does with the clip's own sound: leave it out, or play it under the audio. */
@@ -373,13 +415,15 @@ export const CENTRE: Focus = { x: 0.5, y: 0.5 };
 
 /**
  * A voice-over: its loudness and how fast each story moment speaks, against the voice's own pace
- * of about 160 words a minute (docs/research/sound.md: faster on hooks, slower on reflective lines).
+ * (`wordsPerMinute`; docs/research/sound.md: faster on hooks, slower on reflective lines).
  */
 export const VOICE = {
 	/** The joined voice-over's loudness, in LUFS: the mix's target. */
 	lufs: -14,
 	/** Speed against the voice's own; a moment not named here speaks at its own pace. */
 	speedByMoment: { hook: 1.1, tension: 1.05, vulnerable: 0.9 } as Partial<Record<Moment, number>>,
+	/** The voices' own pace, for guessing a script's length before it's spoken. */
+	wordsPerMinute: 160,
 	/** The longest pause a script may ask for, in seconds: longer reads as a mistake. */
 	maxPauseSec: 3,
 } as const;

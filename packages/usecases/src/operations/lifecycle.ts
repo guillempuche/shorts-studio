@@ -29,6 +29,7 @@ import {
 	RELATIVE_PATH,
 	requireUser,
 } from "../inputs.ts";
+import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
@@ -152,12 +153,17 @@ export const postReview = defineOperation({
 export const postFinalize = defineOperation({
 	name: "post_finalize",
 	description:
-		"Record the finished video (usually exported from CapCut) as the post's final.mp4. The draft should be approved first.",
+		"Record the finished video (usually exported from CapCut) as the post's final.mp4. The draft should be approved first. Warns (lengthWarnings) when it runs past a platform's limit.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to the finished video; ${RELATIVE_PATH}`),
 	},
-	output: Schema.Struct({ file: Schema.String, durationSec: Schema.Finite, ...NextFields }),
+	output: Schema.Struct({
+		file: Schema.String,
+		durationSec: Schema.Finite,
+		...LengthWarningsField,
+		...NextFields,
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -196,13 +202,26 @@ export const postFinalize = defineOperation({
 				const changed = changedMeanwhile(current, "post finalize", finalizable);
 				if (changed !== undefined) return Effect.fail(changed);
 				return fileStep(() => renameSync(staged, target), writable).pipe(
-					Effect.as({ ...current, final: { file, hash, at: ctx.now().toISOString() } }),
+					Effect.as({
+						...current,
+						final: { file, hash, at: ctx.now().toISOString(), durationSec },
+					}),
 				);
 			});
 		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(staged, { force: true }))));
-		return { file: target, durationSec, ...(yield* nextOf(ctx, post)) };
+		return {
+			file: target,
+			durationSec,
+			...postLengthWarnings(post),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
-	render: (o) => `Final video saved: ${o.file} (${o.durationSec.toFixed(1)} s)\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Final video saved: ${o.file} (${o.durationSec.toFixed(1)} s)`,
+			...lengthWarningLines(o.lengthWarnings),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 /** An http or https address with a host: `https://` alone isn't one. */
