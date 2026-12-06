@@ -9,6 +9,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { MANIFEST_VERSION, Post, SCHEMA_URL, Slug } from "@shorts-studio/domain/post";
+import { type UnknownKey, unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { ensureDir, fileStep, readText, writeFileAtomic } from "./files.ts";
@@ -76,6 +77,22 @@ const notFound = (ctx: Context, slug: string): Effect.Effect<never, ShortsError>
 	);
 
 const decodePost = Schema.decodeUnknownEffect(Post, { errors: "all" });
+// Fails on keys no field takes, where `decodePost` drops them; a post written by commands has none.
+const decodeExactPost = Schema.decodeUnknownEffect(Post, {
+	errors: "all",
+	onExcessProperty: "error",
+});
+
+/**
+ * The keys no field takes in each post as `readPost` read it, by the decoded object: a post
+ * changed since is a new object, so a save of work done after the check isn't refused.
+ */
+const unknownKeysByPost = new WeakMap<Post, ReadonlyArray<UnknownKey>>();
+
+/** The keys in `post`'s post.json that no field takes, as `readPost` found them. */
+export const unknownKeysOf = (post: Post): ReadonlyArray<UnknownKey> =>
+	unknownKeysByPost.get(post) ?? [];
+
 const encodePost = Schema.encodeEffect(Schema.fromJsonString(Post, { space: 2 }));
 
 /**
@@ -101,12 +118,21 @@ export const readPost = Effect.fn("readPost")(function* (ctx: Context, slug: str
 				"restore it from a backup or version control",
 			),
 	});
-	return yield* decodePost(json).pipe(
-		Effect.mapError((error) =>
-			unreadable(
-				ctx,
-				`${file} is not a valid post file:\n${error.message}`,
-				"fix the fields named in the message, or undo the hand edit",
+	// The exact decode first, so a post written by commands is decoded once, as `post list` needs.
+	return yield* decodeExactPost(json).pipe(
+		Effect.catch((exactError) =>
+			decodePost(json).pipe(
+				// It read without its unknown keys, so they're all that failed the exact decode.
+				Effect.tap((post) =>
+					Effect.sync(() => unknownKeysByPost.set(post, unknownKeysIn(exactError.issue))),
+				),
+				Effect.mapError((error) =>
+					unreadable(
+						ctx,
+						`${file} is not a valid post file:\n${error.message}`,
+						"fix the fields named in the message, or undo the hand edit",
+					),
+				),
 			),
 		),
 	);
@@ -198,13 +224,39 @@ export const updatePost = <E, R = never>(
 	);
 
 /**
- * Fails when `post` is archived: an archived post no longer changes or spends. Commands call it
- * right after their first read, before they reserve or write anything. `updatePost` itself doesn't,
- * so a command already running when the post was archived still saves what it paid for.
+ * Fails when `post` has keys no field takes: a write would drop them, losing a hand edit. Renaming
+ * or removing them is the user's, as the agent doesn't edit post.json. A newer shorts-studio may
+ * have written a field this one doesn't know, so the fix also says to update.
+ */
+export const refuseUnknownKeys = (
+	post: Post,
+	command: string,
+): Effect.Effect<void, ShortsError> => {
+	const keys = unknownKeysOf(post);
+	if (keys.length === 0) return Effect.void;
+	const mend = unknownKeysFix(keys);
+	return Effect.fail(
+		fail(
+			"failed",
+			`${post.slug}'s post.json has ${keys.length === 1 ? "a key" : "keys"} no field takes, so ${command} didn't run; a write would drop ${keys.length === 1 ? "it" : "them"}:\n${keys.map((key) => `  ${unknownKeyLine(key)}`).join("\n")}`,
+			`Ask the user to ${mend}.`,
+			[userStep(undefined, `the user's: ${mend}`)],
+		),
+	);
+};
+
+/** What the user does about `keys`: the same words in the refusal and in `post show`'s next step. */
+export const unknownKeysFix = (keys: ReadonlyArray<UnknownKey>): string =>
+	`rename or remove ${keys.map((key) => key.path).join(", ")} in post.json, or, if a newer shorts-studio wrote ${keys.length === 1 ? "it" : "them"}, update this one`;
+
+/**
+ * Fails when `post` is archived, then when it has keys no field takes (`refuseUnknownKeys`): an
+ * archived post no longer changes or spends. Commands call it right after their first read,
+ * before they reserve or write anything. `updatePost` itself doesn't, so a command already running when the post was archived still saves what it paid for.
  */
 export const refuseArchived = (post: Post, command: string): Effect.Effect<void, ShortsError> =>
 	post.archivedAt === undefined
-		? Effect.void
+		? refuseUnknownKeys(post, command)
 		: Effect.fail(
 				fail(
 					"conflict",

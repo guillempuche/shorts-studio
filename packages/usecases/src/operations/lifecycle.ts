@@ -32,7 +32,7 @@ import {
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, refuseUnknownKeys, updatePost } from "../post-store.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
@@ -357,8 +357,9 @@ export const postArchive = defineOperation({
 	spends: false,
 	hints: { readonly: false, destructive: true, idempotent: true, openWorld: false },
 	run: Effect.fn("post_archive")(function* (input, ctx) {
-		// Read first outside the lock: a post that isn't there has no folder to lock.
-		yield* readPost(ctx, input.post);
+		// Read first outside the lock: a post that isn't there has no folder to lock. Archiving an
+		// archived post again is fine, so only keys the write would drop refuse it.
+		yield* refuseUnknownKeys(yield* readPost(ctx, input.post), "post archive");
 		// Under the images lock, so no run is making an image while the others are removed.
 		const { post, removed } = yield* withImagesLock(
 			ctx,

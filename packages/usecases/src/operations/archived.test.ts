@@ -1,12 +1,12 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { readLedger } from "../ledger.ts";
-import { readPost } from "../post-store.ts";
+import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePng, runFailure } from "../test/fakes.ts";
-import { seedUpToDate, withDraft } from "../test/posts.ts";
+import { handEdit, seedUpToDate, withDraft } from "../test/posts.ts";
 import { imageGenerate } from "./image.ts";
 import { operations } from "./index.ts";
 
@@ -66,6 +66,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		carousel_remove: { post: SLUG },
 		post_finalize: { post: SLUG, file: files.video },
 		post_publish: { post: SLUG, platform: "instagram", url: "https://instagram.com/p/x" },
+		post_archive: { post: SLUG },
 	}) as Readonly<Record<string, Record<string, unknown>>>;
 
 /** Writes the user's own files outside the posts folder. */
@@ -136,5 +137,43 @@ describe("an archived post", () => {
 		// THEN it fails with conflict, saying the post is archived
 		expect(error.code).toBe("conflict");
 		expect(error.message).toContain("is archived");
+	});
+});
+
+describe("a post with keys no field takes", () => {
+	it("should refuse every command that changes it or spends on it, before anything happens", async () => {
+		// GIVEN an approved post, up to date, whose brief got a misspelt key by hand
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, {
+			...withDraft(),
+			review: { decision: "approve", at: "2026-11-04T20:00:00.000Z", draftHash: "d1" },
+		});
+		handEdit(ctx, SLUG, (json) => ({ ...json, brief: { titles: "Morning" } }));
+		const table = argumentsFor(userFiles(join(ctx.paths.data, "mine")));
+		const before = (await Effect.runPromise(readPost(ctx, SLUG))).revision;
+		const takesPost = operations.filter(
+			(op) => op.params["post"] !== undefined && op.params["post"].optional !== true,
+		);
+
+		// Archiving writes post.json, so it would drop the key too; creating fails on any existing post.
+		const changing = takesPost.filter(
+			(op) => op.name !== "post_create" && (op.name === "post_archive" || !ALLOWED.has(op.name)),
+		);
+		for (const op of changing) {
+			// WHEN each operation runs on it with valid arguments
+			const input = table[op.name];
+			expect(input, `${op.name} is missing from the table`).toBeDefined();
+			const error = await runFailure(op.run(input ?? {}, ctx, MODE));
+
+			// THEN it fails, naming the key
+			expect(error.code, op.name).toBe("failed");
+			expect(error.message, op.name).toContain("brief.titles isn't a field");
+			// AND nothing was reserved, and post.json still holds the key
+			expect(await Effect.runPromise(readLedger(ctx)), op.name).toEqual([]);
+			expect((await Effect.runPromise(readPost(ctx, SLUG))).revision, op.name).toBe(before);
+			expect(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"), op.name).toContain(
+				"titles",
+			);
+		}
 	});
 });

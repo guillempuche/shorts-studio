@@ -1,6 +1,6 @@
 // Posts seeded at a given stage, as if the commands that record each step had already run.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -23,6 +23,16 @@ export const seedPost = (ctx: Context, slug: string, fields: PostFields = {}): P
 			),
 		),
 	);
+
+/** Edits a post's post.json by hand, as the user would: `edit` gets and returns its JSON. */
+export const handEdit = (
+	ctx: Context,
+	slug: string,
+	edit: (json: Record<string, unknown>) => Record<string, unknown>,
+): void => {
+	const file = join(postDir(ctx, slug), "post.json");
+	writeFileSync(file, JSON.stringify(edit(JSON.parse(readFileSync(file, "utf8")))));
+};
 
 /** These fields with the script approved as they stand, as `script approve` records it. */
 export const approvedAsIs = (fields: PostFields): PostFields => {
