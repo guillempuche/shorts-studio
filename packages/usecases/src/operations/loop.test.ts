@@ -173,7 +173,13 @@ describe("the daily loop", () => {
 		const finalize = w.steps().find((step) => step.tool === "post_finalize");
 		await w.follow(finalize, { file: userFile(ctx, "final.mp4", "final cut") });
 		expect(await w.stage()).toBe("final");
-		await w.follow(w.nextTool(), { platform: "instagram", url: "https://instagram.com/p/x" });
+		// The user, asked, says they turned on the platform's AI label for the generated images.
+		expect(w.nextTool()?.fill).toEqual(["platform", "url", "aiLabel"]);
+		await w.follow(w.nextTool(), {
+			platform: "instagram",
+			url: "https://instagram.com/p/x",
+			aiLabel: "on",
+		});
 		expect(await w.stage()).toBe("posted");
 		const archive = w.steps().find((step) => step.tool === "post_archive");
 		await w.follow(archive);

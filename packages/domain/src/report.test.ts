@@ -25,17 +25,24 @@ const row = (fields: Partial<ReportRow> = {}): ReportRow => ({
 	attempts: 0,
 	spentUsd: 0,
 	urls: {},
+	aiLabels: {},
 	...fields,
 });
 
 describe("reportRowOf", () => {
-	it("should take the title, hook and URLs from the post, and the rest from its facts", () => {
-		// GIVEN a post with a title, a hook and two published platforms
+	it("should take the title, hook, URLs and AI labels from the post, and the rest from its facts", () => {
+		// GIVEN a post with a title, a hook and two published platforms, TikTok's AI label on and
+		// Instagram's recorded before labels were
 		const given = post({
 			brief: { title: "Paris on a budget" },
 			script: { file: "script.md", hash: "s", hook: "Paris for 40 euros?" },
 			published: [
-				{ platform: "tiktok", url: "https://tiktok.com/@a/video/1", at: "2026-12-05T18:00:00Z" },
+				{
+					platform: "tiktok",
+					url: "https://tiktok.com/@a/video/1",
+					at: "2026-12-05T18:00:00Z",
+					aiLabel: "on",
+				},
 				{ platform: "instagram", url: "https://instagram.com/p/x", at: "2026-12-05T18:01:00Z" },
 			],
 		});
@@ -52,6 +59,7 @@ describe("reportRowOf", () => {
 			attempts: 9,
 			spentUsd: 0.1235,
 			urls: { tiktok: "https://tiktok.com/@a/video/1", instagram: "https://instagram.com/p/x" },
+			aiLabels: { tiktok: "on" },
 		});
 	});
 });
@@ -66,11 +74,11 @@ describe("toCsv", () => {
 
 		// THEN the header names every column, and each tricky cell is one quoted cell
 		expect(header).toBe(
-			"post,title,created,stage,experiments,hook,attempts,spent_usd,instagram,tiktok,youtube,other",
+			"post,title,created,stage,experiments,hook,attempts,spent_usd,instagram,tiktok,youtube,other,instagram_ai_label,tiktok_ai_label,youtube_ai_label,other_ai_label",
 		);
 		// (a quoted line break stays inside its cell; records end with CRLF)
 		expect(line).toBe(
-			'2026-12-05-paris,"Two\nlines",2026-12-05T09:00:00.000Z,posted,,"Paris, for ""40"" euros?",0,0,,,,',
+			'2026-12-05-paris,"Two\nlines",2026-12-05T09:00:00.000Z,posted,,"Paris, for ""40"" euros?",0,0,,,,,,,,',
 		);
 	});
 

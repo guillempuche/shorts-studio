@@ -743,6 +743,10 @@
           },
           "at": {
             "type": "string"
+          },
+          "aiLabel": {
+            "type": "string",
+            "enum": ["on", "off"]
           }
         },
         "required": ["platform", "url", "at"],

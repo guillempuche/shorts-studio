@@ -38,6 +38,10 @@ const propertiesOf = (
 		const url = row.urls[platform];
 		return url === undefined ? [] : [[platform, url] as const];
 	}),
+	...URL_PLATFORMS.flatMap((platform) => {
+		const label = row.aiLabels[platform];
+		return label === undefined ? [] : [[`${platform}-ai-label`, label] as const];
+	}),
 	["synced", syncedAt],
 ];
 
