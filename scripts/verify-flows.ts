@@ -109,6 +109,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/usecases/src/post-captions.ts",
 			"packages/usecases/src/draft-problems.ts",
 			"packages/usecases/src/operations/draft-preview.ts",
+			"packages/usecases/src/still-picture.ts",
 			"packages/usecases/src/operations/draft-check.ts",
 			"packages/usecases/src/operations/caption.ts",
 			"apps/mcp/src/mcp.ts",
@@ -178,6 +179,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/providers/src/ffmpeg-clip.ts",
 		],
 		walk: "Walk .agents/skills/verify/references/slides.md: carousel set (its refusals, a phone photo turned on its side, a clip frame), carousel check with an overflow fixed by slide set, carousel render for TikTok and Instagram 4:5 and 3:4, every slide and clean crop looked at, 10 slides cut to 6, carousel review refused from the agent's shell, and the same over MCP.",
+	},
+	{
+		id: "cover",
+		paths: [
+			"packages/domain/src/cover.ts",
+			"packages/usecases/src/covers.ts",
+			"packages/usecases/src/still-picture.ts",
+			"packages/usecases/src/operations/cover.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/cover.md: cover render for Instagram (copy hook, --at on a zoomed image), TikTok (script hook, --at on a clip) and YouTube (--text, --beat), each picture and Instagram's and TikTok's 1080×1440 grid crop looked at; the refusals (no hook, --at with --beat, a 12-word hook, a layout above Instagram's grid, a hand-made covers/instagram.png until --force); post show saying a cover is out of date after copy set; a second run with no --at or --beat keeping the picture; the same over MCP.",
 	},
 	{
 		id: "skill",
