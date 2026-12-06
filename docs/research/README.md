@@ -10,6 +10,7 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 | [captions.md](captions.md)             | Reading speed, caption grouping, word highlight, emphasis, safe zones, hook text |
 | [text-rendering.md](text-rendering.md) | How libass and Takumi draw the same captions: five languages, sizes, emoji       |
 | [platform-copy.md](platform-copy.md)   | Each platform's caption, hashtag and title limits, which `copy set` warns about  |
+| [carousels.md](carousels.md)           | Slide sizes per platform, and what each app covers on a slide                    |
 
 **Evidence strength** is one of:
 

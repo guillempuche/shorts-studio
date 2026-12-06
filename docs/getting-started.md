@@ -37,6 +37,7 @@ audio/
 clips/
 capcut/
 previews/
+carousel/
 *.mp4
 *.lock
 *.tmp
@@ -47,10 +48,10 @@ previews/
 To back up the media, [rclone](https://rclone.org) copies them to any object storage, such as Cloudflare R2. With a remote called `r2` set up by `rclone config`:
 
 ```bash
-rclone copy "<data folder>" r2:<bucket>/shorts-studio --include "**/images/**" --include "**/audio/**" --include "**/clips/**" --include "**/*.mp4"
+rclone copy "<data folder>" r2:<bucket>/shorts-studio --include "**/images/**" --include "**/audio/**" --include "**/clips/**" --include "**/carousel/**" --include "**/*.mp4"
 ```
 
-Run the same command with the two places swapped to bring them back on another machine. Nothing runs it for you yet.
+Run the same command with the two places swapped to bring them back on another machine. Nothing runs it for you yet. Rendered carousel slides are PNGs of 3–5 MB each, so a carousel for both platforms adds about 150 MB to a post; on a machine without them, `post show` gives the carousel's status from `post.json` and asks to render the slides again.
 
 ## Settings
 
