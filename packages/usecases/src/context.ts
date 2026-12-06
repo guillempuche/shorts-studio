@@ -39,8 +39,20 @@ export const DEFAULT_CAPS = { dailyUsd: 5, monthlyUsd: 100, postUsd: 2 } as cons
 /** Requests in flight to one provider, across every post and process, unless config.json says. */
 export const DEFAULT_PROVIDER_PARALLEL = 3;
 
-/** Memory each render slot stands for by default: a draft's ffmpeg peaks at a few GB. */
-export const MEMORY_PER_RENDER_SLOT = 8 * 1024 ** 3;
+/**
+ * Memory each render slot stands for by default: the costliest job that holds one, with room to
+ * spare (docs/research/render-memory.md).
+ */
+export const MEMORY_PER_RENDER_SLOT = 4 * 1024 ** 3;
+
+/** Memory left to the machine itself before render slots are counted: the system, agents, a browser. */
+export const MEMORY_KEPT_BACK = 4 * 1024 ** 3;
+
+/**
+ * Cores each render slot stands for by default: one draft already keeps 10 cores busy, so more
+ * drafts at once than this finish no sooner in all (docs/research/render-memory.md).
+ */
+export const CORES_PER_RENDER_SLOT = 5;
 
 /** A count of 1 or more. */
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -90,7 +102,7 @@ export const Config = Schema.Struct({
 		Schema.Struct({
 			slots: setting(
 				Count,
-				"How many drafts and CapCut exports render at once on this machine. Default: one per 8 GB of memory (the container's limit when there is one), at least one.",
+				"How many drafts, CapCut exports and clip conversions run at once on this machine. Default: one per 4 GB of memory after 4 GB kept for the system, and one per 5 cores, whichever is fewer, at least one (a container's limits when there are).",
 			),
 			text: setting(
 				Schema.Literals(["ass", "takumi"]),
@@ -287,6 +299,8 @@ export interface Context {
 	readonly timeZone: DateTime.TimeZone;
 	/** Memory this process may use: the container's limit when there is one, else the machine's. */
 	readonly memoryBytes: number;
+	/** CPU cores this process may use: the container's share when there is one, else the machine's. */
+	readonly cores: number;
 	/**
 	 * This machine's id, kept in its cache folder: lock files record it, so a lock that came over
 	 * with a synced folder is told apart from this machine's own. Unlike the host name, it doesn't
@@ -307,9 +321,23 @@ export interface Context {
 	readonly log: (line: string) => void;
 }
 
-/** How many renders run at once on this machine: `render.slots`, else one per 8 GB, at least one. */
+/** The default number of render slots, and what memory and cores each allow. */
+export interface DefaultRenderSlots {
+	readonly slots: number;
+	readonly byMemory: number;
+	readonly byCores: number;
+}
+
+/** One slot per share of memory after what's kept back, and per share of cores; at least one. */
+export const defaultRenderSlots = (memoryBytes: number, cores: number): DefaultRenderSlots => {
+	const byMemory = Math.floor((memoryBytes - MEMORY_KEPT_BACK) / MEMORY_PER_RENDER_SLOT);
+	const byCores = Math.floor(cores / CORES_PER_RENDER_SLOT);
+	return { slots: Math.max(1, Math.min(byMemory, byCores)), byMemory, byCores };
+};
+
+/** How many renders run at once on this machine: `render.slots`, else the default. */
 export const renderSlots = (ctx: Context): number =>
-	ctx.config.render?.slots ?? Math.max(1, Math.floor(ctx.memoryBytes / MEMORY_PER_RENDER_SLOT));
+	ctx.config.render?.slots ?? defaultRenderSlots(ctx.memoryBytes, ctx.cores).slots;
 
 /** How many requests to `provider` are in flight at once, across every post and process. */
 export const providerParallel = (ctx: Context, provider: string): number =>

@@ -75,6 +75,42 @@ describe("config check (doctor)", () => {
 		);
 	});
 
+	it("should say how many renders run at once, and which limit set the number", async () => {
+		// GIVEN a machine of 16 GB and 10 cores, and the same with render.slots set
+		const ports = fakePorts();
+
+		// WHEN the check runs on each
+		const byDefault = await run(configCheck.run({}, testContext(), MODE), ports);
+		const set = await run(
+			configCheck.run({}, testContext({ config: { render: { slots: 4 } } }), MODE),
+			ports,
+		);
+
+		// THEN the default's row names the cores first, since they held it to 2, then the memory
+		expect(byDefault.checks).toContainEqual(
+			expect.objectContaining({
+				name: "render slots",
+				detail:
+					"2: 2 by cores (one per 5 of 10); 3 by memory (one per 4 GB of 16 GB, 4 GB kept back). render.slots in config.json changes it",
+			}),
+		);
+		// AND a machine too small for either still gets one, and the row says why
+		const small = await run(
+			configCheck.run({}, testContext({ memoryBytes: 4 * 1024 ** 3, cores: 2 }), MODE),
+			ports,
+		);
+		expect(small.checks).toContainEqual(
+			expect.objectContaining({
+				name: "render slots",
+				detail: expect.stringMatching(/^1 \(at least one\): /),
+			}),
+		);
+		// AND a set number says so
+		expect(set.checks).toContainEqual(
+			expect.objectContaining({ name: "render slots", detail: "4 (set by render.slots)" }),
+		);
+	});
+
 	it("should report a settings file that couldn't be read", async () => {
 		// GIVEN a config.json that wasn't valid, so the defaults apply
 		const ctx = testContext({ settingsIssues: [BROKEN_CONFIG] });

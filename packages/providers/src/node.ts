@@ -3,7 +3,8 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, hostname, totalmem } from "node:os";
+import * as os from "node:os";
+import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 import { closest } from "@shorts-studio/domain/closest";
 import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
@@ -108,11 +109,18 @@ export const machineIdOf = (cache: string): string => {
  * Memory this process may use: a container's limit when there is one and it's below the machine's
  * memory, else the machine's. `constrainedMemory` is 0, or absent in some runtimes, without one.
  */
-export const memoryLimit = (
-	machine: number = totalmem(),
-	constrained: number | undefined = process.constrainedMemory?.(),
-): number =>
+export const memoryLimit = (machine: number, constrained: number | undefined): number =>
 	constrained !== undefined && constrained > 0 && constrained < machine ? constrained : machine;
+
+/**
+ * CPU cores this process may use: what `availableParallelism` says, which follows a container's
+ * CPU share where the runtime reads it, else the machine's cores; at least one.
+ */
+export const coreLimit = (available: number | undefined, machine: number): number =>
+	Math.max(1, available ?? machine);
+
+/** Read off the module, so a runtime without it (some Bun builds) gives undefined, not a load error. */
+const availableCores = (): number | undefined => os.availableParallelism?.();
 
 type Risk = SettingsIssue["risk"];
 
@@ -609,7 +617,8 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		now: () => new Date(),
 		processStartedAt: (pid) => processStartedAt(pid),
 		timeZone: timeZoneFrom(env, settingsWarnings),
-		memoryBytes: memoryLimit(),
+		memoryBytes: memoryLimit(totalmem(), process.constrainedMemory?.()),
+		cores: coreLimit(availableCores(), cpus().length),
 		machineId: once(() => machineIdOf(paths.cache)),
 		settingsWarnings,
 		interactive: process.stdin.isTTY === true,

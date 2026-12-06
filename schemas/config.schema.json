@@ -238,7 +238,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "How many drafts and CapCut exports render at once on this machine. Default: one per 8 GB of memory (the container's limit when there is one), at least one."
+          "description": "How many drafts, CapCut exports and clip conversions run at once on this machine. Default: one per 4 GB of memory after 4 GB kept for the system, and one per 5 cores, whichever is fewer, at least one (a container's limits when there are)."
         },
         "text": {
           "type": "string",

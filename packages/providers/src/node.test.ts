@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { DateTime, Redacted } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { elapsedSeconds, machineIdOf, makeContext, memoryLimit, processStartedAt } from "./node.ts";
+import {
+	coreLimit,
+	elapsedSeconds,
+	machineIdOf,
+	makeContext,
+	memoryLimit,
+	processStartedAt,
+} from "./node.ts";
 
 describe("makeContext", () => {
 	it("should keep the defaults when config.json is invalid, and record why", () => {
@@ -719,5 +726,22 @@ describe("memoryLimit", () => {
 		expect(memoryLimit(16 * GB, 0)).toBe(16 * GB);
 		expect(memoryLimit(16 * GB, undefined)).toBe(16 * GB);
 		expect(memoryLimit(16 * GB, 2 ** 62)).toBe(16 * GB);
+	});
+});
+
+describe("coreLimit", () => {
+	it("should take the cores the runtime says this process may use", () => {
+		// GIVEN a container given 2 of the machine's 10 cores
+		// WHEN the cores are counted
+		// THEN they're the container's 2
+		expect(coreLimit(2, 10)).toBe(2);
+	});
+
+	it("should count the machine's cores where the runtime can't say, and never fewer than one", () => {
+		// GIVEN a runtime without availableParallelism, and one that answers 0
+		// WHEN the cores are counted
+		// THEN they're the machine's, or one
+		expect(coreLimit(undefined, 8)).toBe(8);
+		expect(coreLimit(0, 0)).toBe(1);
 	});
 });
