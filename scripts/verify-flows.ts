@@ -158,6 +158,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "On sandbox posts: source import of over-180.wav (200 s) warns for YouTube and Instagram, over-600.wav (620 s) for TikTok too, tone.wav for nothing, all exit 0; copy set for tiktok only quiets the 200 s post; post show, draft check (exit 0) and draft render keep the warning; script set of a 600-word voice-over warns as an estimate with script_set as the agent's fix; audio music --dry-run --seconds 200 warns before spending; the same lengthWarnings over mcp serve.",
 	},
 	{
+		id: "capcut-project",
+		paths: [
+			"packages/domain/src/capcut-draft.ts",
+			"packages/domain/src/capcut-template.generated.ts",
+			"packages/usecases/src/capcut-project.ts",
+			"packages/providers/src/capcut-app.ts",
+		],
+		walk: "On an approved sandbox post (the approval is the user's, or built in memory): capcut export without --project writes no capcut/project/; with --project it writes capcut/project/<slug>-<time>/ with draft_info.json equal to draft_content.json and draft_meta_info.json, every media path in them exists, and the segments end at the draft's frames in microseconds; the same over MCP. SHORTS_CAPCUT_APP at a folder whose Contents/Info.plist says another CFBundleVersion gives projectWarning. A project that can't be written leaves projectLeftOut and the plain export whole (in memory, test helpers). Opening the project in CapCut desktop is the user's check: not walked.",
+	},
+	{
 		id: "notes",
 		paths: [
 			"packages/domain/src/note.ts",

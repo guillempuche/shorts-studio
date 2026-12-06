@@ -5,15 +5,26 @@
 // format that breaks between versions. So the hand-off is plain media: one clip per beat, in
 // order, with its motion already applied; the audio; the captions as SRT; and a clean draft to
 // line the clips up against. CapCut desktop imports SRT; the mobile app can't.
+//
+// `--project` also writes a CapCut desktop project with all of it on the timeline, as an
+// experiment (capcut-project.ts). The plain media is always written first, and a project that
+// can't be written is only reported, so the experiment never costs a post its export.
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { FRAME, framesOf, MUSIC, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";
+import {
+	type CapcutProject,
+	type ExportedMedia,
+	PROJECT_FOLDER,
+	writeCapcutProject,
+} from "../capcut-project.ts";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
@@ -31,6 +42,10 @@ const FOLDER = "capcut";
 
 const OVERLAY_FILE = "text-overlay.mov";
 
+/** Beat `i`'s clip, inside the export folder: numbered from 1 to sort, named by beat from 0. */
+const clipFile = (i: number): string =>
+	join("clips", `${String(i + 1).padStart(2, "0")}-beat-${String(i).padStart(2, "0")}.mp4`);
+
 /** Beats whose clip is someone else's video, for the README: publishing it is the user's call. */
 const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
 	beats.length === 0
@@ -43,17 +58,47 @@ const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
 /** The music under the voice-over, as its own track. */
 const MUSIC_FILE = "music.m4a";
 
+/** What the project's timeline holds, as the README names it. */
+const projectContents = (muted: boolean, overlay: boolean): string =>
+	[
+		"the clips",
+		...(muted ? [] : ["audio"]),
+		"captions",
+		...(overlay ? ["the styled-caption overlay"] : []),
+	]
+		.join(", ")
+		.replace(/, ([^,]*)$/, " and $1");
+
+/** The experiment first: when it opens, the steps after it are already done. */
+const projectNote = (
+	project: CapcutProject | undefined,
+	muted: boolean,
+	overlay: boolean,
+): ReadonlyArray<string> =>
+	project === undefined
+		? []
+		: [
+				`CapCut project (an experiment): ${PROJECT_FOLDER}/${basename(project.dir)} has ${projectContents(muted, overlay)} on the timeline.`,
+				`Quit CapCut, copy that folder into ${project.projectsDir ?? "CapCut's projects folder"}, and open CapCut: the project is listed under that name.`,
+				`It's written for CapCut ${CAPCUT_TARGET}, in a format CapCut doesn't publish. If it won't open, rebuild the draft with the steps below.`,
+				...(project.warning === undefined ? [] : [project.warning]),
+				"Exporting again replaces these files, also under a copy you made: copy the new project instead.",
+				"",
+			];
+
 const instructions = (
 	clips: number,
 	muted: boolean,
 	overlay: boolean,
 	fromOthers: ReadonlyArray<number>,
 	music: boolean,
+	project: CapcutProject | undefined,
 ): string =>
 	[
 		"Rebuilding this draft in CapCut desktop",
 		"",
 		...othersNote(fromOthers),
+		...projectNote(project, muted, overlay),
 		`1. New project, 9:16. Import the ${clips} files in clips/ and drag them onto the timeline in name order.`,
 		muted
 			? "2. The audio isn't included: it's someone else's. Publish with the platform's in-app sound."
@@ -106,11 +151,35 @@ const overlayPlan = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 });
 
 /**
+ * The experiment, after the plain export is whole: a project it couldn't write, even by a bug, is
+ * the reason why, never a failed export. An interruption still stops the export.
+ */
+const projectOrWhyNot = (ctx: Context, media: ExportedMedia) =>
+	writeCapcutProject(ctx, media).pipe(
+		Effect.catch((error) => Effect.succeed({ why: `${error.message} ${error.fix}` })),
+		Effect.catchDefect((defect) =>
+			Effect.succeed({
+				why: `writing it failed unexpectedly (${String(defect)}). This is a bug: please report it.`,
+			}),
+		),
+	);
+
+/** The output's fields for the experiment: none when it wasn't asked for. */
+const projectFields = (project: CapcutProject | { readonly why: string } | undefined) => {
+	if (project === undefined) return {};
+	if ("why" in project) return { projectLeftOut: project.why };
+	return {
+		project: project.dir,
+		...(project.warning === undefined ? {} : { projectWarning: project.warning }),
+	};
+};
+
+/**
  * The run itself, under the post's render lock: it reads the post again there, and holds a render
  * slot only while ffmpeg runs.
  */
 const runCapcutExport = Effect.fnUntraced(function* (
-	input: { readonly post: string; readonly mute: boolean },
+	input: { readonly post: string; readonly mute: boolean; readonly project: boolean },
 	ctx: Context,
 	inSlot: InRenderSlot,
 ) {
@@ -184,11 +253,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 				beats: [{ ...beat, start: 0, end: framesOf(beat) / FRAME.fps }],
 				audio: undefined,
 				text: undefined,
-				output: join(
-					FOLDER,
-					"clips",
-					`${String(i + 1).padStart(2, "0")}-beat-${String(i).padStart(2, "0")}.mp4`,
-				),
+				output: join(FOLDER, clipFile(i)),
 			}),
 		{ discard: true },
 	);
@@ -244,10 +309,27 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			),
 	});
 	const withOverlay = plan.draw && leftOut === undefined;
+	const project = input.project
+		? yield* projectOrWhyNot(ctx, {
+				slug: input.post,
+				out,
+				clips: renderBeats.map((beat, i) => ({ file: clipFile(i), frames: framesOf(beat) })),
+				voice: muted ? undefined : { file: "audio.m4a", seconds: post.audio.durationSec },
+				music: music === undefined ? undefined : { file: MUSIC_FILE, seconds: music.durationSec },
+				overlay: withOverlay ? OVERLAY_FILE : undefined,
+			})
+		: undefined;
 	const fromOthers = clipsFromOthers(beats);
 	yield* writeFileAtomic(
 		join(out, "README.txt"),
-		instructions(beats.length, muted, withOverlay, fromOthers, music !== undefined),
+		instructions(
+			beats.length,
+			muted,
+			withOverlay,
+			fromOthers,
+			music !== undefined,
+			project !== undefined && "dir" in project ? project : undefined,
+		),
 	);
 	return {
 		dir: out,
@@ -255,6 +337,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		muted,
 		...(withOverlay ? { textOverlay: join(out, OVERLAY_FILE) } : {}),
 		...(leftOut === undefined ? {} : { textOverlayLeftOut: leftOut }),
+		...projectFields(project),
 		...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 		...(yield* nextOf(ctx, post, { exported: true })),
 	};
@@ -263,10 +346,13 @@ const runCapcutExport = Effect.fnUntraced(function* (
 export const capcutExport = defineOperation({
 	name: "capcut_export",
 	description:
-		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, music.m4a when there is music under the voice, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound.",
+		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, music.m4a when there is music under the voice, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound. --project, an experiment, also writes a CapCut desktop project in capcut/project/ with all of it on the timeline; CapCut's format isn't published, so the plain export is always written too.",
 	params: {
 		post: p.string("Post slug"),
 		mute: p.boolean("Leave the audio out even if it's yours, and every video's own sound"),
+		project: p.boolean(
+			`Also write a CapCut desktop project with everything on the timeline (an experiment, for CapCut ${CAPCUT_TARGET})`,
+		),
 	},
 	output: Schema.Struct({
 		dir: Schema.String,
@@ -278,6 +364,12 @@ export const capcutExport = defineOperation({
 		textOverlayLeftOut: Schema.optionalKey(Schema.String),
 		/** Beats whose clip is someone else's video, which the README names too. */
 		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
+		/** With --project: the CapCut project's folder. */
+		project: Schema.optionalKey(Schema.String),
+		/** With --project: why there's no project this time. The plain export is whole. */
+		projectLeftOut: Schema.optionalKey(Schema.String),
+		/** With --project: why the installed CapCut may not open the project. */
+		projectWarning: Schema.optionalKey(Schema.String),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -302,6 +394,9 @@ export const capcutExport = defineOperation({
 				: [
 						`Someone else's video on beats ${o.clipsFromOthers.join(", ")}: publishing it is the user's call.`,
 					]),
+			...(o.project === undefined ? [] : [`CapCut project (an experiment): ${o.project}`]),
+			...(o.projectWarning === undefined ? [] : [`Warning: ${o.projectWarning}`]),
+			...(o.projectLeftOut === undefined ? [] : [`No CapCut project: ${o.projectLeftOut}`]),
 			"See README.txt there for the CapCut steps.",
 			`Next: ${o.next}`,
 		].join("\n"),

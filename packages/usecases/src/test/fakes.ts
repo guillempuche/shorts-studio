@@ -12,6 +12,7 @@ import type { KeySpec } from "../context.ts";
 import {
 	AttemptHistory,
 	type AudioJoin,
+	CapcutApp,
 	type Check,
 	ClipMaker,
 	ClipTools,
@@ -32,6 +33,7 @@ import {
 	VoiceMaker,
 } from "../ports.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
+import { fakeCapcutApp } from "./capcut-app.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
@@ -372,6 +374,7 @@ export const fakePorts = (
 		readonly layoutDrawer?: LayoutDrawer["Service"];
 		readonly fontDownloader?: FontDownloader["Service"];
 		readonly notes?: NotesFolder["Service"];
+		readonly capcutApp?: CapcutApp["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -390,6 +393,7 @@ export const fakePorts = (
 		Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
 		Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
 		Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
+		Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

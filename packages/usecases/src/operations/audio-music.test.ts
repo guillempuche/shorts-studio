@@ -147,7 +147,7 @@ describe("audio music", () => {
 		);
 
 		// WHEN it's exported for CapCut
-		await run(capcutExport.run({ post: BED, mute: false }, ctx, REAL), ports);
+		await run(capcutExport.run({ post: BED, mute: false, project: false }, ctx, REAL), ports);
 
 		// THEN the draft and the clean draft were rendered with the bed
 		const withBed = renderer.renders.filter((job) => job.music === made.music?.file);
