@@ -164,6 +164,17 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/notes.md: note export into the sandbox's notes/ folder, again (unchanged), over a hand-made note (conflict), with notes.dir unset (failed); post report as md, csv to a file and json, with each filter.",
 	},
 	{
+		id: "slides",
+		paths: [
+			"packages/domain/src/carousel.ts",
+			"packages/usecases/src/carousel",
+			"packages/usecases/src/slide-photos.ts",
+			"packages/usecases/src/operations/carousel",
+			"packages/providers/src/ffmpeg-clip.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/slides.md: carousel set (its refusals, a phone photo turned on its side, a clip frame), carousel check with an overflow fixed by slide set, carousel render for TikTok and Instagram 4:5 and 3:4, every slide and clean crop looked at, 10 slides cut to 6, carousel review refused from the agent's shell, and the same over MCP.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",

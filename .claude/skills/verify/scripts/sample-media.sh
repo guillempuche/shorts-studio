@@ -14,6 +14,10 @@
 # Homebrew's default build lacks it, to put first on PATH. With `clips-4k`, also long-4k.mp4:
 # 10 minutes of 3840x2160, which takes a few minutes to make.
 #
+# With `slides`, also photos for carousel slides in $SANDBOX/media/slides: portrait.jpg
+# (1080x1920), small.jpg (720x1280), turned.jpg (stored 1920x1080 with EXIF orientation 6, as a
+# phone saves a portrait photo) and cut.jpg (a JPEG cut off after its first third).
+#
 # A change that needs another kind of file adds it here, so every flow uses the same files.
 
 set -eu
@@ -81,6 +85,25 @@ clips | clips-4k)
 	hdr hlg arib-std-b67
 	hdr pq smpte2084
 	no_zscale
+	;;
+slides)
+	mkdir -p "$out/slides"
+	ffmpeg $quiet -f lavfi -i "testsrc2=size=1080x1920" -frames:v 1 -q:v 2 "$out/slides/portrait.jpg"
+	ffmpeg $quiet -f lavfi -i "testsrc2=size=720x1280" -frames:v 1 -q:v 2 "$out/slides/small.jpg"
+	# A phone photo stored landscape with EXIF orientation 6: shown portrait, 1080x1920.
+	ffmpeg $quiet -f lavfi -i "testsrc2=size=1920x1080" -frames:v 1 -q:v 2 "$out/slides/stored.jpg"
+	node -e '
+		const fs = require("node:fs");
+		const [stored, turned] = process.argv.slice(1);
+		const jpeg = fs.readFileSync(stored);
+		const tiff = Buffer.from([0x4d,0x4d,0,0x2a,0,0,0,8,0,1,0x01,0x12,0,3,0,0,0,1,0,6,0,0,0,0,0,0]);
+		const body = Buffer.concat([Buffer.from("Exif\0\0", "binary"), tiff]);
+		const app1 = Buffer.concat([Buffer.from([0xff,0xe1,(body.length+2)>>8,(body.length+2)&255]), body]);
+		fs.writeFileSync(turned, Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]));
+	' "$out/slides/stored.jpg" "$out/slides/turned.jpg"
+	rm "$out/slides/stored.jpg"
+	# The first third of a JPEG: a download cut short.
+	head -c "$(($(wc -c <"$out/slides/portrait.jpg") / 3))" "$out/slides/portrait.jpg" >"$out/slides/cut.jpg"
 	;;
 esac
 if [ "${1:-}" = clips-4k ]; then

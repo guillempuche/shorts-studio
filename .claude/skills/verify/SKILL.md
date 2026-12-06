@@ -58,6 +58,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **The `look` flow** has its own walk: [references/look.md](references/look.md). Read it when `pnpm verify:flows` prints `look`.
 - **The `notes` flow** has its own walk: [references/notes.md](references/notes.md). Read it when `pnpm verify:flows` prints `notes`.
 - **The `preview` flow** has its own walk: [references/preview.md](references/preview.md). Read it when `pnpm verify:flows` prints `preview`.
+- **The `slides` flow** has its own walk: [references/slides.md](references/slides.md). Read it when `pnpm verify:flows` prints `slides`.
 
 ## 4. When a step fails
 
