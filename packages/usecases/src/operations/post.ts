@@ -17,6 +17,7 @@ import {
 	Stage,
 	stageOf,
 } from "@shorts-studio/domain/post";
+import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Result, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
@@ -29,7 +30,15 @@ import type { Budget } from "../ledger.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
-import { createPost, DATED, postDir, readPost, readPosts } from "../post-store.ts";
+import {
+	createPost,
+	DATED,
+	postDir,
+	readPost,
+	readPosts,
+	unknownKeysFix,
+	unknownKeysOf,
+} from "../post-store.ts";
 import { agentNote, agentStep, BEAT_ITEM, userStep } from "../steps.ts";
 
 /** `next` and `nextSteps`, for every output that moves a post on. */
@@ -403,6 +412,12 @@ const nextOfFresh = (
 		...(options.exported ? ["capcut_export"] : []),
 		...(options.noted ? ["note_export"] : []),
 	];
+	// Every command that would move the post on refuses it until its unknown keys are fixed. An
+	// archived post no longer changes, so no write can drop them.
+	const unknown = unknownKeysOf(post);
+	if (unknown.length > 0 && post.archivedAt === undefined) {
+		return nextFields([userStep(undefined, `the user's: ${unknownKeysFix(unknown)}`)]);
+	}
 	const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
 	return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
 };
@@ -570,6 +585,8 @@ const PostSummary = Schema.Struct({
 	title: Schema.optionalKey(Schema.String),
 	/** Each carousel platform's status, apart from the video's stage. */
 	carousel: Schema.optionalKey(CarouselStatuses),
+	/** Keys in its post.json that no field takes; commands that change it refuse it until fixed. */
+	unknownKeys: Schema.optionalKey(Schema.Array(UnknownKey)),
 });
 
 /**
@@ -578,9 +595,11 @@ const PostSummary = Schema.Struct({
  */
 const summary = (post: Post): typeof PostSummary.Type => {
 	const carousel = post.carousel;
+	const unknownKeys = unknownKeysOf(post);
 	return {
 		slug: post.slug,
 		stage: stageOf(post),
+		...(unknownKeys.length === 0 ? {} : { unknownKeys }),
 		...(post.brief?.title !== undefined ? { title: post.brief.title } : {}),
 		...(carousel === undefined
 			? {}
@@ -695,8 +714,11 @@ export const postList = defineOperation({
 					}),
 		})),
 	render: (o) => {
-		const posts = o.posts.map(
-			(post) => `${post.stage.padEnd(16)} ${post.slug}${post.title ? `  ${post.title}` : ""}`,
+		const posts = o.posts.map((post) =>
+			[
+				`${post.stage.padEnd(16)} ${post.slug}${post.title ? `  ${post.title}` : ""}`,
+				...(post.unknownKeys ?? []).map((key) => `  ! ${unknownKeyLine(key)}`),
+			].join("\n"),
 		);
 		const broken = (o.unreadable ?? []).map(
 			({ slug, error }) =>
@@ -728,6 +750,8 @@ export const postShow = defineOperation({
 		staleCaptionEdits: Schema.optionalKey(Schema.Int),
 		/** Each carousel platform's status, its files on this machine checked too. */
 		carousel: Schema.optionalKey(CarouselStatuses),
+		/** Keys in post.json that no field takes; commands that change the post refuse it until fixed. */
+		unknownKeys: Schema.optionalKey(Schema.Array(UnknownKey)),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -739,6 +763,7 @@ export const postShow = defineOperation({
 		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
 		const warnings = warningsOf(post.copy);
 		const stale = staleEdits(post.captionEdits, post.transcript?.hash ?? "");
+		const unknownKeys = unknownKeysOf(post);
 		const fresh = yield* freshnessOf(ctx, post);
 		return {
 			slug: post.slug,
@@ -749,6 +774,7 @@ export const postShow = defineOperation({
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
 			...postLengthWarnings(post),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
+			...(unknownKeys.length === 0 ? {} : { unknownKeys }),
 			...(post.carousel === undefined
 				? {}
 				: {
@@ -793,6 +819,7 @@ export const postShow = defineOperation({
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			...lengthWarningLines(o.lengthWarnings, "  warning: "),
+			...(o.unknownKeys ?? []).map((key) => `  warning: ${unknownKeyLine(key)}`),
 			...carouselLines(post, o.carousel),
 			`Next: ${o.next}`,
 		];

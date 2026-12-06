@@ -33,6 +33,7 @@ import {
 	RhythmFinder,
 	Transcriber,
 } from "../ports.ts";
+import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
 
 const CheckRow = Schema.Struct({
@@ -166,6 +167,37 @@ const ledgerCheck = (ctx: Context): Effect.Effect<Check> =>
 		}),
 	);
 
+/**
+ * Posts whose post.json has keys no field takes: commands that change them refuse them until the
+ * user fixes the keys. Not blocking, since every other post works. A posts folder that can't be
+ * listed has its own row.
+ */
+const postKeysCheck = (ctx: Context): Effect.Effect<ReadonlyArray<Check>> =>
+	readPosts(ctx).pipe(
+		Effect.map(({ posts }) => {
+			const withKeys = posts.flatMap(({ slug, post }) => {
+				const keys = unknownKeysOf(post);
+				// An archived post no longer changes, so no write can drop its keys.
+				return keys.length === 0 || post.archivedAt !== undefined
+					? []
+					: [`${slug}: ${keys.map((key) => key.path).join(", ")}`];
+			});
+			if (withKeys.length === 0)
+				return [{ name: "post keys", status: "ok" as const, detail: "none unknown" }];
+			const one = withKeys.length === 1;
+			return [
+				{
+					name: "post keys",
+					status: "warn" as const,
+					detail: `${withKeys.length} post${one ? " has" : "s have"} keys no field takes:\n${withKeys.join("\n")}`,
+					fix: `Commands that change ${one ? "it" : "them"} refuse until the user renames or removes the keys; post show --post <slug> names the field each one most likely meant.`,
+					code: "failed" as const,
+				},
+			];
+		}),
+		Effect.orElseSucceed((): ReadonlyArray<Check> => []),
+	);
+
 const gib = (bytes: number): string => `${Number((bytes / 1024 ** 3).toFixed(1))} GB`;
 
 /** How many renders run at once here, and which limit set that number. */
@@ -251,6 +283,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		...settingsChecks(ctx),
 		folderCheck("data folder", ctx.paths.data, ctx.pathsFrom.data, "SHORTS_DATA_DIR"),
 		folderCheck("posts folder", ctx.paths.posts, ctx.pathsFrom.posts, "SHORTS_POSTS_DIR"),
+		...(yield* postKeysCheck(ctx)),
 		folderCheck("cache folder", ctx.paths.cache, ctx.pathsFrom.cache, "SHORTS_CACHE_DIR"),
 		renderSlotsCheck(ctx),
 		...providerSettingsChecks(
@@ -344,7 +377,7 @@ export const configShow = defineOperation({
 export const configCheck = defineOperation({
 	name: "config_check",
 	description:
-		"Check that this machine can run shorts-studio: the settings, the data and posts folders, the spend ledger, ffmpeg with libass, ffprobe, yt-dlp, and the API keys of the providers in use. Fails and lists the fixes when something it needs is missing.",
+		"Check that this machine can run shorts-studio: the settings, the data and posts folders, keys in posts that no field takes, the spend ledger, ffmpeg with libass, ffprobe, yt-dlp, and the API keys of the providers in use. Fails and lists the fixes when something it needs is missing.",
 	params: {},
 	output: Schema.Struct({ checks: Schema.Array(CheckRow) }),
 	surface: "cli-and-mcp",

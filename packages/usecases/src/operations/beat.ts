@@ -19,7 +19,7 @@ import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import { RhythmFinder } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, unknownKeysOf, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { clipRequestHeld } from "./clip.ts";
@@ -457,7 +457,8 @@ export const beatSet = defineOperation({
 	run: Effect.fn("beat_set")(function* (input, ctx) {
 		const patches = yield* checkPatches(yield* patchesOf(input));
 		const post = yield* updatePost(ctx, input.post, "beat set", (current) => {
-			if (current.archivedAt !== undefined)
+			// `refuseArchived` also refuses a post with unknown keys.
+			if (current.archivedAt !== undefined || unknownKeysOf(current).length > 0)
 				return refuseArchived(current, "beat set").pipe(Effect.as(current));
 			const beats = current.beats;
 			if (beats === undefined) {
