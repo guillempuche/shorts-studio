@@ -420,6 +420,27 @@
                 ],
                 "additionalProperties": true
               },
+              "flagged": {
+                "type": "object",
+                "properties": {
+                  "attempt": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "seed": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "inputHash": {
+                    "type": "string"
+                  }
+                },
+                "required": ["attempt", "prompt", "seed", "inputHash"],
+                "additionalProperties": true
+              },
               "clip": {
                 "type": "object",
                 "properties": {

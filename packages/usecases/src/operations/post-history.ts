@@ -30,6 +30,8 @@ const Attempt = Schema.Struct({
 	tried: Schema.Boolean,
 	/** Made before history was kept. */
 	before: Schema.Boolean,
+	/** Flagged by the provider's safety checker, so it wasn't put on the beat. */
+	flagged: Schema.Boolean,
 	/** The user's latest verdict on it, if any. */
 	verdict: Schema.optionalKey(Schema.Literals(["kept", "rejected"])),
 	reason: Schema.optionalKey(Schema.String),
@@ -95,6 +97,7 @@ export const postHistory = defineOperation({
 				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
 				tried: attempt.tried === true,
 				before: attempt.before === true,
+				flagged: attempt.flagged === true,
 				...(verdict === undefined ? {} : { verdict: verdict.verdict }),
 				...(verdict?.reason === undefined ? {} : { reason: verdict.reason }),
 				current:
@@ -154,6 +157,7 @@ export const postHistory = defineOperation({
 					a.seed === undefined ? "" : ` seed ${a.seed}`,
 					a.usd === undefined ? "  cost unknown" : `  ${usd(a.usd)}`,
 					a.tried ? "  tried" : "",
+					a.flagged ? "  flagged" : "",
 					a.experiment === undefined ? "" : `  [${a.experiment}]`,
 					a.verdict === undefined
 						? ""

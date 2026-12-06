@@ -10,13 +10,13 @@ import { defaultModelOf } from "./models.ts";
 
 export interface ImageMakerHarness {
 	/**
-	 * The provider, with its service answering every request with an image, by giving up on it,
-	 * by refusing it with an HTTP 4xx, or without saying whether it took it on (a 5xx, or a
-	 * dropped connection), or out of reach (a local port that was just closed), and with or
-	 * without its API key set.
+	 * The provider, with its service answering every request with an image, with an image its
+	 * safety checker flagged, by giving up on it, by refusing it with an HTTP 4xx, or without
+	 * saying whether it took it on (a 5xx, or a dropped connection), or out of reach (a local port
+	 * that was just closed), and with or without its API key set.
 	 */
 	readonly make: (setup: {
-		readonly answer: "image" | "ended" | "refused" | "unknown" | "unreachable";
+		readonly answer: "image" | "flagged" | "ended" | "refused" | "unknown" | "unreachable";
 		readonly withKey: boolean;
 	}) => Promise<ImageMaker["Service"]>;
 }
@@ -43,14 +43,31 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			const maker = await harness.make({ answer: "image", withKey: true });
 
 			// WHEN an image is submitted, then collected
-			const bytes = await Effect.runPromise(
+			const image = await Effect.runPromise(
 				maker
 					.submit(defaultModelOf(maker), "a red door", 7)
 					.pipe(Effect.flatMap((request) => maker.collect(request))),
 			);
 
-			// THEN it comes back as bytes
-			expect(bytes.length).toBeGreaterThan(0);
+			// THEN it comes back as bytes, not flagged
+			expect(image.bytes.length).toBeGreaterThan(0);
+			expect(image.flagged).toBe(false);
+		});
+
+		it("should return an image its safety checker flagged, with the flag", async () => {
+			// GIVEN a provider whose service flags the image it makes
+			const maker = await harness.make({ answer: "flagged", withKey: true });
+
+			// WHEN an image is submitted, then collected
+			const image = await Effect.runPromise(
+				maker
+					.submit(defaultModelOf(maker), "a red door", 7)
+					.pipe(Effect.flatMap((request) => maker.collect(request))),
+			);
+
+			// THEN the image still comes back, since it's paid for, flagged
+			expect(image.bytes.length).toBeGreaterThan(0);
+			expect(image.flagged).toBe(true);
 		});
 
 		it("should end a request the service gave up on, so it isn't waited on again", async () => {

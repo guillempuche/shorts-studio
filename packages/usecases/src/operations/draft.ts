@@ -37,7 +37,7 @@ import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
-import { NextFields, nextOf, nextStep } from "./post.ts";
+import { flaggedFix, NextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";
 
@@ -72,15 +72,23 @@ const checkUpToDate = (ctx: Context, post: Post) =>
 		yield* checkClips(post, fresh.clips);
 		const missing = fresh.images.filter(({ why }) => why === "none" || why === "file-gone");
 		if (missing.length > 0) {
-			const fixes = missing.map(({ beat, imported }) =>
-				imported
-					? `image import --post ${post.slug} --beat ${beat} --file <image>`
-					: `image generate --post ${post.slug} --beat ${beat} --dry-run`,
-			);
+			// A flagged beat's own request is skipped, so a plain image generate wouldn't make it.
+			const flagged = missing.filter((image) => image.flagged === true).map(({ beat }) => beat);
+			const fixes = missing
+				.filter((image) => image.flagged !== true)
+				.map(({ beat, imported }) =>
+					imported
+						? `image import --post ${post.slug} --beat ${beat} --file <image>`
+						: `image generate --post ${post.slug} --beat ${beat} --dry-run`,
+				);
+			const makeThem = `Make ${fixes.length === 1 ? "it" : "them"} first: ${fixes.join("; ")}`;
 			return yield* fail(
 				"not-found",
 				`${post.slug} has no image file for ${beatsNamed(missing.map(({ beat }) => beat))}, so nothing was rendered.`,
-				`Make ${missing.length === 1 ? "it" : "them"} first: ${fixes.join("; ")}`,
+				[
+					...(flagged.length === 0 ? [] : [`${flaggedFix(post.slug, flagged)}.`]),
+					...(fixes.length === 0 ? [] : [makeThem]),
+				].join(" "),
 			);
 		}
 		const outOfDate = [

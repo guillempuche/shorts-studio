@@ -13,6 +13,7 @@ import { PostCopy } from "./copy.ts";
 import { Decision } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
+import { BeatFlag } from "./safety-flag.ts";
 
 export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =
@@ -141,6 +142,8 @@ export const Beat = Schema.Struct({
 	seed: Schema.optionalKey(Schema.Int),
 	image: Schema.optionalKey(BeatImage),
 	pending: Schema.optionalKey(Pending),
+	/** Its last planned image request came back flagged by the provider's safety checker. */
+	flagged: Schema.optionalKey(BeatFlag),
 	/** Video shown in place of the image: no image or prompt needed, and no motion. */
 	clip: Schema.optionalKey(BeatClip),
 	clipRequest: Schema.optionalKey(ClipRequest),

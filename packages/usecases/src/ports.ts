@@ -66,13 +66,20 @@ export interface QueuedRequest {
 
 export type ImageRequest = QueuedRequest;
 
+/** A fetched image, and whether the provider's safety checker flagged it. */
+export interface CollectedImage {
+	readonly bytes: Uint8Array;
+	/** False when the provider reports no flag. */
+	readonly flagged: boolean;
+}
+
 export class ImageMaker extends Context.Service<
 	ImageMaker,
 	ProviderInfo &
 		OwnModels & {
 			submit(model: Model, prompt: string, seed: number): Effect.Effect<ImageRequest, ShortsError>;
 			/** Waits for the image. Fails with reason `RequestEnded` when the provider gave up on it. */
-			collect(request: ImageRequest): Effect.Effect<Uint8Array, ShortsError>;
+			collect(request: ImageRequest): Effect.Effect<CollectedImage, ShortsError>;
 		}
 >()("shorts-studio/ImageMaker") {}
 

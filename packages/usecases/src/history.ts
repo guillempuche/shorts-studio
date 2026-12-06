@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { AttemptLine, HistoryLine } from "@shorts-studio/domain/attempts";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { withoutFlag } from "@shorts-studio/domain/safety-flag";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
@@ -76,7 +77,8 @@ export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
 
 /**
  * Beat `index` made current from `line`, recording first the image it replaces when that one
- * predates history: the lines to add and the post to write, for an `updatePost` change.
+ * predates history: the lines to add and the post to write, for an `updatePost` change. A new
+ * image clears the beat's flag: it no longer waits for a fix.
  */
 export const makeCurrent = (
 	post: Post,
@@ -89,7 +91,7 @@ export const makeCurrent = (
 	return {
 		lines: replaced === undefined ? [] : lineBeforeHistory(replaced, at),
 		post: mapBeats(post, (beat) =>
-			beat.index === index ? { ...change(beat), image: imageOf(line) } : beat,
+			beat.index === index ? { ...withoutFlag(change(beat)), image: imageOf(line) } : beat,
 		),
 	};
 };

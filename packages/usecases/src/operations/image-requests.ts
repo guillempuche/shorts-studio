@@ -268,9 +268,37 @@ export const madeWithSaved = (saved: Pending, fallbackPrompt?: string): MadeWith
 	};
 };
 
+/** Where a fetched image goes. */
+export interface Placement {
+	/** It becomes the beat's image, unless the provider flagged it. */
+	readonly current: boolean;
+	/**
+	 * It's the request the run planned for the beat, not an older one fetched on the way, so a
+	 * flag on it is the beat's to fix.
+	 */
+	readonly planned: boolean;
+}
+
+/**
+ * The beat once its image is fetched: no longer waiting for it, and with the image's seed when the
+ * image becomes the beat's. A flagged image doesn't; when it was planned for the beat, the beat
+ * records the flag instead, so the same request isn't paid for again and next steps name it.
+ */
+const beatAfterFetch =
+	(made: MadeWith, attempt: string, flagged: boolean, { current, planned }: Placement) =>
+	(beat: Beat): Beat => {
+		const fetched = withoutPending(beat);
+		if (!current) return fetched;
+		if (!flagged) return { ...fetched, seed: made.seed };
+		if (!planned || made.prompt === undefined) return fetched;
+		const flag = { attempt, prompt: made.prompt, seed: made.seed, inputHash: made.inputHash };
+		return { ...fetched, flagged: flag };
+	};
+
 /**
  * Fetches a sent request's image, keeps it in a file of its own and records it as an attempt, then
- * settles the request's reservation. With `current`, the image also becomes the beat's.
+ * settles the request's reservation. With `current`, the image also becomes the beat's, unless the
+ * provider's safety checker flagged it. Returns whether it did.
  */
 export const collectAndSave = Effect.fn("collectAndSave")(function* (
 	ctx: Context,
@@ -279,7 +307,7 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 	index: number,
 	request: ImageRequest & { readonly ledgerId: string },
 	made: MadeWith,
-	current: boolean,
+	placement: Placement,
 	again: string,
 ) {
 	const forgetRequest = release(ctx, request.ledgerId).pipe(
@@ -290,7 +318,7 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 		),
 		Effect.ignore,
 	);
-	const bytes = yield* maker.collect(request).pipe(
+	const { bytes, flagged } = yield* maker.collect(request).pipe(
 		Effect.catchReasons("ShortsError", {
 			// The provider ended this request without an image, so it will never finish: forget it
 			// and free the reservation.
@@ -359,10 +387,11 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 			inputHash: made.inputHash,
 			...(made.experiment === undefined ? {} : { experiment: made.experiment }),
 			...(made.tried ? { tried: true as const } : {}),
+			...(flagged ? { flagged: true as const } : {}),
 		},
 		{
-			current,
-			change: (b) => (current ? { ...withoutPending(b), seed: made.seed } : withoutPending(b)),
+			current: placement.current && !flagged,
+			change: beatAfterFetch(made, id, flagged, placement),
 		},
 	);
 
@@ -370,10 +399,13 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 	// reservation counts the same amount as a settled one.
 	yield* Effect.ignore(settle(ctx, request.ledgerId, request.requestId));
 	ctx.log(
-		current
-			? `beat ${index}: saved ${file}`
-			: `beat ${index}: saved ${file} beside the beat's image (attempt ${id})`,
+		flagged
+			? `beat ${index}: saved ${file}, flagged by ${maker.provider}'s safety checker, so it isn't the beat's image (attempt ${id})`
+			: placement.current
+				? `beat ${index}: saved ${file}`
+				: `beat ${index}: saved ${file} beside the beat's image (attempt ${id})`,
 	);
+	return flagged;
 });
 
 /**
@@ -571,7 +603,7 @@ export const stoppedByCap = Effect.fnUntraced(function* (
 
 /**
  * Fetches `beat`'s saved request, whatever the plan: it's paid for. Its image is kept as an attempt
- * either way; with `current` it also becomes the beat's image.
+ * either way; with `current` it also becomes the beat's image. Returns whether it was flagged.
  */
 const fetchSaved = Effect.fn("fetchSaved")(function* (
 	ctx: Context,
@@ -582,24 +614,28 @@ const fetchSaved = Effect.fn("fetchSaved")(function* (
 	resumed: boolean,
 ) {
 	const saved = beat.pending;
-	if (saved === undefined) return;
+	if (saved === undefined) return false;
 	// Logged when the step runs, inside its request slot, not while it still waits for one.
 	ctx.log(`beat ${beat.index}: resuming request ${saved.requestId}`);
 	// An older request doesn't record its prompt: a resumed one was sent for the beat's as it is.
 	const made = madeWithSaved(saved, resumed ? beat.prompt : undefined);
-	yield* collectAndSave(
+	// Only the resumed request is the one planned: an older one is fetched on the way.
+	return yield* collectAndSave(
 		ctx,
 		maker,
 		slug,
 		beat.index,
 		saved,
 		made,
-		current,
+		{ current, planned: resumed },
 		againOf(slug, beat, made),
 	);
 });
 
-/** Sends a new request for one step, then fetches its image and records it. */
+/**
+ * Sends a new request for one step, then fetches its image and records it. Returns whether it was
+ * flagged.
+ */
 const generateOne = Effect.fn("generateOne")(function* (
 	ctx: Context,
 	maker: Maker,
@@ -608,7 +644,7 @@ const generateOne = Effect.fn("generateOne")(function* (
 	experiment: string | undefined,
 ) {
 	const request = yield* sendRequest(ctx, maker, step.model, slug, { ...step, experiment });
-	yield* collectAndSave(
+	return yield* collectAndSave(
 		ctx,
 		maker,
 		slug,
@@ -626,7 +662,7 @@ const generateOne = Effect.fn("generateOne")(function* (
 			tried: step.tried,
 		},
 		// A try is made beside the beat's image; anything else replaces it.
-		!step.tried,
+		{ current: !step.tried, planned: true },
 		againOf(slug, step.beat, { tried: step.tried, model: step.model.name, seed: step.seed }),
 	);
 });
@@ -646,7 +682,7 @@ const byBeat = (steps: ReadonlyArray<Step>): ReadonlyArray<ReadonlyArray<Step>> 
  * behind; `fetchedIsCurrent` says, from the beat's step that fetches it, whether its image becomes
  * the beat's. Then the new requests, beats `CONCURRENCY` at a time, a beat's own one after another.
  * Each request holds one of the provider's slots while it's in flight, so posts running at once
- * share the provider's limit.
+ * share the provider's limit. Returns the beats with an image the provider flagged, in order.
  */
 export const runPlan = Effect.fn("runPlan")(function* (
 	ctx: Context,
@@ -663,6 +699,13 @@ export const runPlan = Effect.fn("runPlan")(function* (
 ) {
 	const saved: Array<Step> = [];
 	const markSaved = (step: Step) => Effect.tap(() => Effect.sync(() => saved.push(step)));
+	const flaggedBeats = new Set<number>();
+	const noteFlagged = (step: Step) =>
+		Effect.flatMap((flagged: boolean) =>
+			Effect.sync(() => {
+				if (flagged) flaggedBeats.add(step.beat.index);
+			}),
+		);
 	const inSlot = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		withRequestSlot(ctx, maker.provider, "image generate", slug, effect);
 
@@ -674,7 +717,9 @@ export const runPlan = Effect.fn("runPlan")(function* (
 		fetching,
 		(step) => {
 			const current = fetchedIsCurrent(step);
-			const fetch = fetchSaved(ctx, maker, slug, step.beat, current, step.action === "resume");
+			const fetch = fetchSaved(ctx, maker, slug, step.beat, current, step.action === "resume").pipe(
+				noteFlagged(step),
+			);
 			// Only a resumed request finishes its step: the others still need a new image, or keep theirs.
 			return inSlot(step.action === "resume" ? fetch.pipe(markSaved(step)) : fetch);
 		},
@@ -691,7 +736,10 @@ export const runPlan = Effect.fn("runPlan")(function* (
 						Effect.suspend(() =>
 							stopped()
 								? Effect.void
-								: generateOne(ctx, maker, slug, step, experiment).pipe(markSaved(step)),
+								: generateOne(ctx, maker, slug, step, experiment).pipe(
+										noteFlagged(step),
+										markSaved(step),
+									),
 						),
 					),
 				{ discard: true },
@@ -702,4 +750,5 @@ export const runPlan = Effect.fn("runPlan")(function* (
 			stoppedByCap(ctx, slug, reason, saved),
 		),
 	);
+	return [...flaggedBeats].sort((a, b) => a - b);
 });
