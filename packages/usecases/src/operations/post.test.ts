@@ -8,7 +8,14 @@ import { postDir, readPost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
-import { approvedAsIs, type PostFields, seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
+import {
+	approvedAsIs,
+	handEdit,
+	type PostFields,
+	seedPost,
+	seedUpToDate,
+	withDraft,
+} from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";
 import { imageGenerate } from "./image.ts";
 import { postArchive } from "./lifecycle.ts";
@@ -184,6 +191,84 @@ describe("post list", () => {
 		expect(all.posts.map((p) => p.slug)).toEqual(["2026-11-04-doing"]);
 		// AND the archived list shows only it
 		expect(archived.posts.map((p) => p.slug)).toEqual(["2026-11-04-done"]);
+	});
+});
+
+describe("a post with keys no field takes", () => {
+	const SLUG = "2026-11-04-keys";
+
+	it("should be listed with its stage, naming the key under it", async () => {
+		// GIVEN two posts, one with a misspelt key added by hand
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+		await seedPost(ctx, "2026-11-04-b", { brief: { title: "B" } });
+		handEdit(ctx, "2026-11-04-b", (json) => ({ ...json, brief: { title: "B", titles: "C" } }));
+
+		// WHEN posts are listed
+		const listed = await run(postList.run({ stage: undefined }, ctx, MODE));
+
+		// THEN both are listed, and only the edited one names its key
+		expect(listed.posts).toEqual([
+			{
+				slug: "2026-11-04-b",
+				stage: "idea",
+				title: "B",
+				unknownKeys: [{ path: "brief.titles", closest: "brief.title" }],
+			},
+			{ slug: "2026-11-04-a", stage: "idea" },
+		]);
+		// AND the text names it under its post
+		expect(postList.render?.(listed).split("\n")[1]).toBe(
+			"  ! brief.titles isn't a field; the closest is brief.title.",
+		);
+	});
+
+	it("should be shown with the key, a warning, and the user's fix as next", async () => {
+		// GIVEN a post with a key that looks like no field
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, approvedAsIs({ script: { file: "script.md", hash: "s" } }));
+		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN it names the key with the fields the file has
+		expect(shown.unknownKeys?.map((key) => key.path)).toEqual(["zzz"]);
+		expect(postShow.render?.(shown)).toContain("  warning: zzz isn't a field; the file has ");
+		// AND the next step is the user's fix, not a command that would refuse it
+		expect(shown.nextSteps).toEqual([
+			{
+				by: "user",
+				note: "the user's: rename or remove zzz in post.json, or, if a newer shorts-studio wrote it, update this one",
+			},
+		]);
+	});
+
+	it("should list an archived post's keys without asking the user to fix them", async () => {
+		// GIVEN an archived post with a key added by hand, which no write can drop any more
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { archivedAt: "2026-11-05T09:00:00.000Z" });
+		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN the key is listed, but next isn't the fix
+		expect(shown.unknownKeys?.map((key) => key.path)).toEqual(["zzz"]);
+		expect(shown.next).not.toContain("rename or remove");
+	});
+
+	it("should show a post written by commands as before", async () => {
+		// GIVEN a post only commands wrote
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN it names no keys, and next is a command
+		expect(shown.unknownKeys).toBeUndefined();
+		expect(shown.nextSteps[0]?.by).toBe("agent");
 	});
 });
 

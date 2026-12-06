@@ -8,6 +8,7 @@ import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 import { closest } from "@shorts-studio/domain/closest";
 import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
+import { listed, unexpectedKeys } from "@shorts-studio/domain/unknown-keys";
 import {
 	Brand,
 	type CapsFrom,
@@ -17,15 +18,7 @@ import {
 	Config as Settings,
 	type SettingsIssue,
 } from "@shorts-studio/usecases/context";
-import {
-	DateTime,
-	Option,
-	Redacted,
-	Result,
-	Schema,
-	type SchemaAST,
-	type SchemaIssue,
-} from "effect";
+import { DateTime, Option, Redacted, Result, Schema, type SchemaAST } from "effect";
 import { runProcess, startPiped, tryRun } from "./process.ts";
 
 /** Base URLs of the paid services, by provider. Tests and local fakes override them. */
@@ -191,18 +184,18 @@ const unknownKeys = <S extends Schema.Codec<unknown, unknown>>(
 		saved,
 	);
 	if (Result.isSuccess(strict)) return [];
-	return unexpectedKeys(strict.failure.issue).map(({ path, siblings }) => {
+	return unexpectedKeys(strict.failure.issue).map(({ path, fields }) => {
 		const name = path.join(".");
 		const movedTo = MOVED_SETTINGS[name];
 		if (movedTo !== undefined) {
 			return { source: file, risk: riskOf(name), text: `${name} moved to ${movedTo}.` };
 		}
 		const group = path.slice(0, -1);
-		const near = closest(path.at(-1) ?? "", siblings);
+		const near = closest(path.at(-1) ?? "", fields);
 		const meant = near === undefined ? undefined : [...group, near].join(".");
 		const where = group.length === 0 ? "the file" : group.join(".");
 		// `$schema` only points editors at the file's Schema, so it isn't listed as a setting.
-		const settingKeys = siblings.filter((key) => !key.startsWith("$"));
+		const settingKeys = fields.filter((key) => !key.startsWith("$"));
 		return {
 			source: file,
 			// A key in caps, or one meant as a cap, may leave a cap at its default.
@@ -217,43 +210,6 @@ const unknownKeys = <S extends Schema.Codec<unknown, unknown>>(
 		};
 	});
 };
-
-/** Every key a strict decode found unexpected: its path, and the keys its object takes. */
-const unexpectedKeys = (
-	issue: SchemaIssue.Issue,
-	path: ReadonlyArray<string> = [],
-): Array<{ readonly path: ReadonlyArray<string>; readonly siblings: ReadonlyArray<string> }> => {
-	switch (issue._tag) {
-		case "Pointer":
-			return unexpectedKeys(issue.issue, [...path, ...issue.path.map(String)]);
-		case "Filter":
-		case "Encoding":
-			return unexpectedKeys(issue.issue, path);
-		case "Composite":
-		case "AnyOf":
-			return issue.issues.flatMap((inner) => unexpectedKeys(inner, path));
-		case "UnexpectedKey":
-			return [
-				{
-					path,
-					siblings:
-						issue.ast._tag === "Objects"
-							? issue.ast.propertySignatures.flatMap(({ name }) =>
-									typeof name === "string" ? [name] : [],
-								)
-							: [],
-				},
-			];
-		default:
-			return [];
-	}
-};
-
-/** `a, b and c`. */
-const listed = (names: ReadonlyArray<string>): string =>
-	names.length <= 1
-		? (names[0] ?? "nothing")
-		: `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /**
  * The settings a `SHORTS_…` variable can set: every leaf of the file's Schema, by path. A
