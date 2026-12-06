@@ -1,0 +1,18 @@
+# Covers
+
+The still each platform shows before a short plays, and the part of it a profile grid keeps. See [README.md](README.md) for the evidence levels. Checked on 2026-12-06.
+
+## Rules
+
+| Rule                                                                                                                                                                  | Evidence                                       | Source                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Reel's cover is drawn at 1080×1920, the video's own size.                                                                                                           | Weak (vendor guides agree)                     | [Buffer: Instagram image sizes](https://buffer.com/resources/instagram-image-size/)                                                                                                                                                                                                     |
+| Instagram's profile grid shows each post as a 3:4 tile since 2025, so a 9:16 cover is cut to its centred 1080×1440. Guides date the change from January to late 2025. | Weak (vendor guides agree; no Meta page found) | [Buffer: the grid changed](https://buffer.com/resources/instagram-grid/); [Kapwing: the new grid](https://www.kapwing.com/resources/instagrams-new-grid-layout-size-and-dimensions-2025/); [Planoly: the vertical grid](https://planoly.com/blog/guide-to-instagrams-new-vertical-grid) |
+| TikTok's profile grid cuts a 9:16 cover to about 3:4 around its centre. One guide says square.                                                                        | Weak (vendor guides disagree)                  | [moda.app: TikTok sizes](https://moda.app/resources/sizes/tiktok); [socialk.it: grid planner](https://socialk.it/en/tools/tiktok-grid-planner); square: [SocialRails](https://socialrails.com/blog/tiktok-thumbnail-size-guide)                                                         |
+| Nothing found on how much of a Short's cover YouTube's shelf shows.                                                                                                   | —                                              | —                                                                                                                                                                                                                                                                                       |
+
+## What shorts-studio does with it
+
+- `cover render` draws at 1080×1920 (`COVER` in [`direction.ts`](../../packages/domain/src/direction.ts)).
+- For Instagram the hook's text must lie inside the centred 1080×1440, or `cover render` refuses and says by how many pixels. For TikTok the same check only warns, since its crop is less certain. YouTube has no check.
+- Both grid numbers are the weakest here: check them in the apps when they change their grids.

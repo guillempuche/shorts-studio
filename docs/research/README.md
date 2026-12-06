@@ -12,6 +12,7 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 | [render-memory.md](render-memory.md)     | What a render holds in memory, before and after joining the stills; slot sizes   |
 | [platform-copy.md](platform-copy.md)     | Each platform's caption, hashtag and title limits, which `copy set` warns about  |
 | [carousels.md](carousels.md)             | Slide sizes per platform, and what each app covers on a slide                    |
+| [covers.md](covers.md)                   | Cover size, and the part of it each profile grid shows                           |
 | [platform-length.md](platform-length.md) | How long a post can run on each platform before it stops being a short           |
 | [image-safety.md](image-safety.md)       | What FAL returns for an image its safety checker flags                           |
 

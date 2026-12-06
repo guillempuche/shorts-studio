@@ -38,6 +38,7 @@ clips/
 capcut/
 previews/
 carousel/
+covers/
 *.mp4
 *.lock
 *.tmp
@@ -48,7 +49,7 @@ carousel/
 To back up the media, [rclone](https://rclone.org) copies them to any object storage, such as Cloudflare R2. With a remote called `r2` set up by `rclone config`:
 
 ```bash
-rclone copy "<data folder>" r2:<bucket>/shorts-studio --include "**/images/**" --include "**/audio/**" --include "**/clips/**" --include "**/carousel/**" --include "**/*.mp4"
+rclone copy "<data folder>" r2:<bucket>/shorts-studio --include "**/images/**" --include "**/audio/**" --include "**/clips/**" --include "**/carousel/**" --include "**/covers/**" --include "**/*.mp4"
 ```
 
 Run the same command with the two places swapped to bring them back on another machine. Nothing runs it for you yet. Rendered carousel slides are PNGs of 3–5 MB each, so a carousel for both platforms adds about 150 MB to a post; on a machine without them, `post show` gives the carousel's status from `post.json` and asks to render the slides again.
@@ -86,12 +87,13 @@ shorts-studio font add --google "Lora" --weights 400,700
     "fonts": { "captions": "Lora", "titles": "Lora" },
     "colours": { "accent": "#ffcc00" },
     "textSize": 84,
-    "captionLayout": "bold-outline"
+    "captionLayout": "bold-outline",
+    "coverLayout": "cover-hook"
   }
 }
 ```
 
-Fonts go in the data folder's `fonts/`, as static `.ttf` or `.otf` files, so they travel with the data. `font list` shows them, `doctor` fails when the look names a family with no file, and `layout list` shows the layouts there are. Captions need a bold weight; the boxed caption layout needs `render.text: "takumi"`.
+Fonts go in the data folder's `fonts/`, as static `.ttf` or `.otf` files, so they travel with the data. `font list` shows them, `doctor` fails when the look names a family with no file, and `layout list` shows the layouts there are; `captionLayout` picks the captions' and `coverLayout` the covers'. Captions need a bold weight; the boxed caption layout needs `render.text: "takumi"`.
 
 Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts, CapCut exports and clip conversions run at once: by default as many as the machine's memory and cores allow, at least one; `doctor` shows the number and which limit set it, and the [config schema](../schemas/config.schema.json) the rule. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
 
