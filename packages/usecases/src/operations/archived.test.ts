@@ -16,6 +16,7 @@ const MODE = { dryRun: false, confirmed: true } as const;
 /**
  * Commands that only read a post, look at or check its draft, archive it, or write its note
  * outside the post (the note follows the post to the end), which an archived post still allows.
+ * So does `cover render`: a cover is often drawn again after posting, and changes nothing else.
  */
 const ALLOWED = new Set([
 	"post_show",
@@ -25,6 +26,7 @@ const ALLOWED = new Set([
 	"draft_check",
 	"draft_preview",
 	"carousel_check",
+	"cover_render",
 ]);
 
 /** Five text-only slides: a carousel `carousel set` would take on an open post. */
@@ -59,6 +61,13 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		post_review: { post: SLUG, decision: "approve" },
 		capcut_export: { post: SLUG, mute: false },
 		copy_set: { post: SLUG, platform: "tiktok", cta: "Follow for more" },
+		cover_render: {
+			post: SLUG,
+			platform: "tiktok",
+			beat: 0,
+			text: "Walk before nine",
+			force: false,
+		},
 		carousel_set: { post: SLUG, slides: SLIDES },
 		slide_set: { post: SLUG, slide: 1, title: "Walk after nine" },
 		carousel_render: { post: SLUG, platform: "tiktok", force: false },

@@ -22,6 +22,7 @@ import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
+import { CoverStates, coverStates } from "../covers.ts";
 import { daysNow, isDay } from "../days.ts";
 import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
 import { readHistory } from "../history.ts";
@@ -597,6 +598,16 @@ const carouselLines = (
 	];
 };
 
+/** Each recorded cover, for `post show`'s text: its hook, and what changed since it was drawn. */
+const coverLines = (covers: typeof CoverStates.Type | undefined): ReadonlyArray<string> =>
+	Object.entries(covers ?? {}).map(([platform, cover]) => {
+		const stale =
+			cover.stale.length === 0
+				? ""
+				: ` (out of date: ${cover.stale.join(", ")}; cover render --platform ${platform})`;
+		return `  ${platform} cover: "${cover.hook}"${stale}`;
+	});
+
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {
 	const review = currentReview(post);
@@ -772,6 +783,8 @@ export const postShow = defineOperation({
 		staleCaptionEdits: Schema.optionalKey(Schema.Int),
 		/** Each carousel platform's status, its files on this machine checked too. */
 		carousel: Schema.optionalKey(CarouselStatuses),
+		/** Each platform's recorded cover, and why it's out of date (`cover render` again). */
+		covers: Schema.optionalKey(CoverStates),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -801,6 +814,7 @@ export const postShow = defineOperation({
 							(platform) => fresh.carousel[platform]?.matches ?? false,
 						),
 					}),
+			...(post.covers === undefined ? {} : { covers: yield* coverStates(ctx, post) }),
 			...nextOfFresh(ctx, post, fresh),
 			manifest: post,
 		};
@@ -838,6 +852,7 @@ export const postShow = defineOperation({
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			...lengthWarningLines(o.lengthWarnings, "  warning: "),
 			...carouselLines(post, o.carousel),
+			...coverLines(o.covers),
 			`Next: ${o.next}`,
 		];
 		return lines.join("\n");

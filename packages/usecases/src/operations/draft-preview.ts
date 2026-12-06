@@ -8,9 +8,9 @@
 // their folder in whole under a short lock, so two runs never leave a mix.
 
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { FRAME, frameOf, motionAt, motionOf, PREVIEW } from "@shorts-studio/domain/direction";
+import { FRAME, PREVIEW } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import {
@@ -32,34 +32,11 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { type DraftText, LayoutDrawer, Renderer, type StillPicture } from "../ports.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { withRenderSlot } from "../slots.ts";
+import { pictureAt, previewable, scopedTempDir } from "../still-picture.ts";
 import { draftTextAndCaptions } from "./draft.ts";
-import { nextStep } from "./post.ts";
 
 const PREVIEWS = "previews";
 const SHEETS = "sheets";
-
-/** What beat `beat` shows on frame `frame` of the draft, from its files. */
-const pictureAt = (dir: string, beat: Beat, frame: number): StillPicture => {
-	const intoBeat = frame - frameOf(beat.start);
-	if (beat.clip !== undefined) {
-		// A held clip keeps its last frame for the rest of the beat; one the beat outgrew shows its
-		// last frame too, and the result says it's too short.
-		const clipFrame = Math.min(intoBeat, beat.clip.frames - 1);
-		return {
-			kind: "clip",
-			file: join(dir, beat.clip.file),
-			second: clipFrame / FRAME.fps,
-			focus: beat.clip.focus,
-		};
-	}
-	if (beat.image === undefined) return { kind: "none" };
-	const frames = Math.max(1, frameOf(beat.end) - frameOf(beat.start));
-	return {
-		kind: "image",
-		file: join(dir, beat.image.file),
-		view: motionAt(motionOf(beat.moment, beat.motion), intoBeat, frames),
-	};
-};
 
 /** A picture whose file is gone shows as nothing, as `draft check` reports it. */
 const withFile = (picture: StillPicture, exists: (file: string) => boolean): StillPicture =>
@@ -85,30 +62,9 @@ const staleWarnings = (fresh: Freshness): ReadonlyArray<string> => [
 	),
 ];
 
-/** The beats and audio a preview needs, or what to do first. */
-const previewable = (ctx: Context, post: Post) =>
-	Effect.gen(function* () {
-		const beats = post.beats?.items ?? [];
-		if (post.audio === undefined || beats.length === 0) {
-			return yield* fail(
-				"not-found",
-				`${post.slug} has no beats to preview yet.`,
-				yield* nextStep(ctx, post),
-			);
-		}
-		return { audio: post.audio, beats };
-	});
-
 /** The previews folder, made if needed. */
 const previewsDir = (ctx: Context, slug: string) =>
 	Effect.as(ensureDir(join(postDir(ctx, slug), PREVIEWS)), join(postDir(ctx, slug), PREVIEWS));
-
-/** A scoped folder inside `parent`, removed when the scope closes, whatever happened. */
-const scopedTempDir = (parent: string, prefix: string) =>
-	Effect.acquireRelease(
-		fileStep(() => mkdtempSync(join(parent, prefix)), `Check that ${parent} can be written.`),
-		(dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
-	);
 
 const AtResult = Schema.Struct({
 	frame: Schema.Int,

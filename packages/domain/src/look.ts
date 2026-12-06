@@ -56,6 +56,10 @@ export const Look = Schema.Struct({
 		Schema.String,
 		`The caption layout: one \`layout list\` shows. Default "${DEFAULT_LOOK.captionLayout}".`,
 	),
+	coverLayout: optional(
+		Schema.String,
+		`The cover layout \`cover render\` draws in: one \`layout list\` shows. Default "${DEFAULT_LOOK.coverLayout}".`,
+	),
 });
 export type Look = typeof Look.Type;
 
@@ -69,6 +73,7 @@ export interface ResolvedLook {
 	readonly textSize: number;
 	readonly cornerRadius: number;
 	readonly captionLayout: string;
+	readonly coverLayout: string;
 }
 
 /** `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` as `#rrggbbaa`, lower case. */
@@ -109,4 +114,5 @@ export const resolveLook = (look: Look | undefined): ResolvedLook => ({
 	textSize: look?.textSize ?? DEFAULT_LOOK.textSize,
 	cornerRadius: look?.cornerRadius ?? DEFAULT_LOOK.cornerRadius,
 	captionLayout: look?.captionLayout ?? DEFAULT_LOOK.captionLayout,
+	coverLayout: look?.coverLayout ?? DEFAULT_LOOK.coverLayout,
 });
