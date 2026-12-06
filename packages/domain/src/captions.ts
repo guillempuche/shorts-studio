@@ -244,3 +244,35 @@ export const toSrt = (groups: ReadonlyArray<CaptionGroup>): string =>
 	groups
 		.map((g, i) => `${i + 1}\n${srtTime(g.start)} --> ${srtTime(g.end)}\n${g.text}\n`)
 		.join("\n");
+
+/** One caption read back from an SRT file, its times in seconds. */
+export interface SrtCue {
+	readonly start: number;
+	readonly end: number;
+	readonly text: string;
+}
+
+const SRT_TIMES = /^(\d+):(\d{2}):(\d{2}),(\d{3}) --> (\d+):(\d{2}):(\d{2}),(\d{3})$/;
+
+const secondsOf = (h: string, m: string, s: string, ms: string): number =>
+	Number(h) * 3600 + Number(m) * 60 + Number(s) + Number(ms) / 1000;
+
+/** The captions `toSrt` wrote, in order. A block without a times line is skipped. */
+export const fromSrt = (srt: string): ReadonlyArray<SrtCue> =>
+	srt
+		.replace(/\r\n/g, "\n")
+		.split(/\n{2,}/)
+		.flatMap((block) => {
+			// A block is the cue's number, its times line, then the text's lines.
+			const [, times, ...text] = block.trim().split("\n");
+			const match = times?.match(SRT_TIMES);
+			if (match === null || match === undefined) return [];
+			const [, h1 = "", m1 = "", s1 = "", ms1 = "", h2 = "", m2 = "", s2 = "", ms2 = ""] = match;
+			return [
+				{
+					start: secondsOf(h1, m1, s1, ms1),
+					end: secondsOf(h2, m2, s2, ms2),
+					text: text.join("\n"),
+				},
+			];
+		});

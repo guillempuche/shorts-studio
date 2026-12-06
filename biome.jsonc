@@ -21,7 +21,9 @@
       // file's nested settings (scopes, gates, roles) into empty keys.
       "!.claude/git-workflow.md",
       // scripts/skills-sync.ts writes it from .agents/skills/, and --check compares it byte for byte.
-      "!apps/mcp/src/skills.generated.ts"
+      "!apps/mcp/src/skills.generated.ts",
+      // scripts/capcut-template.ts writes it from a project CapCut saved.
+      "!packages/domain/src/capcut-template.generated.ts"
     ]
   },
   "formatter": {

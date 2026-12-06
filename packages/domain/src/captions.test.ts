@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CAPTION_STYLE, groupCaptions, toAss, toSrt } from "./captions.ts";
+import { DEFAULT_CAPTION_STYLE, fromSrt, groupCaptions, toAss, toSrt } from "./captions.ts";
 import { CAPTION_LAYOUT, CAPTION_LIMITS } from "./direction.ts";
 import type { Word } from "./post.ts";
 
@@ -150,6 +150,31 @@ describe("toAss and toSrt", () => {
 		expect(ass).toContain("Dialogue: 0,0:00:01.26,0:00:02.49,Caption,,0,0,0,,hello there");
 		// AND SRT carries the same times with the text unchanged
 		expect(srt).toContain("1\n00:00:01,250 --> 00:00:02,500\nhello {there}");
+	});
+
+	it("should read back the captions toSrt wrote, past an hour and over two lines", () => {
+		// GIVEN two captions, one past the first hour and one on two lines
+		const groups = [
+			{ start: 0.04, end: 1.5, text: 'Say "hi" é', words: [] },
+			{ start: 3725.25, end: 3726, text: "first line\nsecond line", words: [] },
+		];
+
+		// WHEN they're written as SRT with Windows line ends and read back
+		const cues = fromSrt(toSrt(groups).replace(/\n/g, "\r\n"));
+
+		// THEN each comes back with its times and text
+		expect(cues).toEqual([
+			{ start: 0.04, end: 1.5, text: 'Say "hi" é' },
+			{ start: 3725.25, end: 3726, text: "first line\nsecond line" },
+		]);
+	});
+
+	it("should read no captions from an empty file or blocks without times", () => {
+		// GIVEN an empty file, and a block whose times line is broken
+		// WHEN they're read
+		// THEN there are no captions
+		expect(fromSrt("")).toEqual([]);
+		expect(fromSrt("1\nnot a time\nHello\n")).toEqual([]);
 	});
 
 	it("should place captions at the layout's bottom margin and show the hook title from the start", () => {

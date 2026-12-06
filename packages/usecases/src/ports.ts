@@ -533,6 +533,24 @@ export class NotesFolder extends Context.Service<
 	}
 >()("shorts-studio/NotesFolder") {}
 
+/**
+ * CapCut desktop on this machine, only looked at: never started, and nothing of it changed. A
+ * CapCut project is written for one version of it, so `capcut export --project` warns when the
+ * installed one differs.
+ */
+export class CapcutApp extends Context.Service<
+	CapcutApp,
+	{
+		/**
+		 * The installed version as CapCut writes it in its projects (`10.0.0-beta5`), or undefined
+		 * when none is found here, or on a system where it can't be read.
+		 */
+		version(): Effect.Effect<string | undefined>;
+		/** The folder CapCut keeps its projects in, or undefined on a system it doesn't run on. */
+		readonly projectsDir: string | undefined;
+	}
+>()("shorts-studio/CapcutApp") {}
+
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
 export type Ports =
 	| Transcriber
@@ -549,4 +567,5 @@ export type Ports =
 	| ShippedFonts
 	| LayoutDrawer
 	| FontDownloader
-	| NotesFolder;
+	| NotesFolder
+	| CapcutApp;
