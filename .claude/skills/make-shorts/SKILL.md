@@ -40,6 +40,16 @@ The order of the steps. The rules behind them are in [AGENTS.md](https://github.
 5. Continue from Flow A step 3 (`audio transcribe`, `beat plan`, prompts). With `music:` and a voice, `audio music --post <slug> --under --dry-run` puts the bed under it before the draft; `post show` offers it.
 6. The prompts need the user's approval again before images, as in Flow A step 7: the voice-over itself doesn't, since it's the approved script read aloud.
 
+## Flow C: a carousel (5–10 slides people swipe through)
+
+A carousel tells the post's story with its own pictures: a beat's image, an image from `post history`, a frame of a beat's clip, or the user's own photos for a post that's only a carousel. Nothing new is generated for it.
+
+1. Pick 5–10 moments of the story. The first slide's role is `hook`, the last's `cta`; the ones between are `point` or `proof`. Write each as one line of title (at most 8 words, 60 characters) and, only where it helps, a body (25 words, 180 characters). Choose each slide's picture and where its crop sits (`focus`, 0 to 1). `layout list` shows the slide layouts; without one, a slide with an image gets `photo-bottom` and one without gets `text-only`.
+2. `carousel set --post <slug> --slides '[…]'` (or `--from slides.json`; `--platforms tiktok` for one platform only). It names every slide that breaks a rule and saves nothing until all pass. Over MCP the slides go inline.
+3. `carousel check --post <slug> --platform tiktok` (Instagram also needs `--aspect 4:5` or `--aspect 3:4`): fix each problem it lists with `slide set --post <slug> --slide N …`, then check again. Its warnings don't stop anything: text that can reach under the app's own buttons is the brand's choice, so mention it to the user rather than moving the text unasked.
+4. `carousel render --post <slug> --platform tiktok` (and Instagram with its aspect). Look at every `slide-NN.png` it lists before handing it on.
+5. **Stop.** The user looks at `carousel/<platform>/` and runs the `carousel review … --render <id>` that `post show` names, in their own terminal. Never review it: it refuses without a terminal anyway. For `fix`, `post show` lists each slide's note: change that slide with `slide set`, then check and render again.
+
 ## Five a day
 
 - Morning: take each post to step 7 and hand the user all five scripts at once.
