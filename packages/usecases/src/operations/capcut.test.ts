@@ -547,6 +547,22 @@ describe("capcut export", () => {
 			);
 		});
 
+		it("should name in the steps only what the project holds, no captions for a post without words", async () => {
+			// GIVEN an approved draft whose captions file is empty, as a post without words leaves it
+			const ctx = testContext();
+			const dir = await reviewed(ctx, "approve");
+			writeFileSync(join(dir, "captions.srt"), "");
+
+			// WHEN it's exported with --project
+			await exportWith(ctx);
+
+			// THEN the project has no text track, and the steps don't promise captions
+			expect(draftOf(dir).tracks.map((track) => track.type)).toEqual(["video", "audio"]);
+			expect(readFileSync(join(dir, "capcut", "README.txt"), "utf8")).toContain(
+				"has the clips and audio on the timeline",
+			);
+		});
+
 		it("should warn when the installed CapCut is another release, and still write the project", async () => {
 			// GIVEN CapCut 9.8 installed, and another post with a patch of the target's release
 			const ctx = testContext();
@@ -591,6 +607,7 @@ describe("capcut export", () => {
 			// THEN there's no project, and the output says why
 			expect(result.project).toBeUndefined();
 			expect(result.projectLeftOut).toContain("writable");
+			expect(result.projectLeftOut).toContain(`capcut export --post ${SLUG} --project`);
 			// AND the plain export is whole, its steps without the project
 			const out = join(dir, "capcut");
 			expect(existsSync(join(out, "captions.srt"))).toBe(true);

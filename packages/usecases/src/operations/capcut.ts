@@ -59,26 +59,22 @@ const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
 const MUSIC_FILE = "music.m4a";
 
 /** What the project's timeline holds, as the README names it. */
-const projectContents = (muted: boolean, overlay: boolean): string =>
+const projectContents = ({ audio, captions, overlay }: CapcutProject["holds"]): string =>
 	[
 		"the clips",
-		...(muted ? [] : ["audio"]),
-		"captions",
+		...(audio ? ["audio"] : []),
+		...(captions ? ["captions"] : []),
 		...(overlay ? ["the styled-caption overlay"] : []),
 	]
 		.join(", ")
 		.replace(/, ([^,]*)$/, " and $1");
 
 /** The experiment first: when it opens, the steps after it are already done. */
-const projectNote = (
-	project: CapcutProject | undefined,
-	muted: boolean,
-	overlay: boolean,
-): ReadonlyArray<string> =>
+const projectNote = (project: CapcutProject | undefined): ReadonlyArray<string> =>
 	project === undefined
 		? []
 		: [
-				`CapCut project (an experiment): ${PROJECT_FOLDER}/${basename(project.dir)} has ${projectContents(muted, overlay)} on the timeline.`,
+				`CapCut project (an experiment): ${PROJECT_FOLDER}/${basename(project.dir)} has ${projectContents(project.holds)} on the timeline.`,
 				`Quit CapCut, copy that folder into ${project.projectsDir ?? "CapCut's projects folder"}, and open CapCut: the project is listed under that name.`,
 				`It's written for CapCut ${CAPCUT_TARGET}, in a format CapCut doesn't publish. If it won't open, rebuild the draft with the steps below.`,
 				...(project.warning === undefined ? [] : [project.warning]),
@@ -98,7 +94,7 @@ const instructions = (
 		"Rebuilding this draft in CapCut desktop",
 		"",
 		...othersNote(fromOthers),
-		...projectNote(project, muted, overlay),
+		...projectNote(project),
 		`1. New project, 9:16. Import the ${clips} files in clips/ and drag them onto the timeline in name order.`,
 		muted
 			? "2. The audio isn't included: it's someone else's. Publish with the platform's in-app sound."
