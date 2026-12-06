@@ -10,6 +10,7 @@ import { CaptionEdits } from "./caption-edits.ts";
 import { Carousel } from "./carousel.ts";
 import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
+import { Covers } from "./cover.ts";
 import { Decision } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
@@ -304,6 +305,8 @@ export const Post = Schema.Struct({
 	copy: Schema.optionalKey(PostCopy),
 	/** Slides people swipe through, from the post's own pictures, reviewed per platform. */
 	carousel: Schema.optionalKey(Carousel),
+	/** Each platform's cover, as `cover render` last drew it. */
+	covers: Schema.optionalKey(Covers),
 	archivedAt: Schema.optionalKey(Schema.String),
 });
 export type Post = typeof Post.Type;

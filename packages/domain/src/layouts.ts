@@ -6,11 +6,25 @@
 // their own as JSON in the data folder's `layouts/`, checked by the same Schema.
 
 import { Schema } from "effect";
-import { CAPTION_LAYOUT, FRAME, HOOK_LAYOUT } from "./direction.ts";
+import { CAPTION_LAYOUT, COVER, FRAME, HOOK_LAYOUT } from "./direction.ts";
 import type { FontRole } from "./look.ts";
 
 /** Lines are this many font sizes apart, in every layout. */
 export const LINE_HEIGHT = 1.2;
+
+/**
+ * How each style draws past its letters, shared by the drawer and the checks of where text lands.
+ * The outline widths are the ASS template's, at caption size, so both renderers look alike.
+ */
+export const OUTLINE = { caption: 6, hook: 7 } as const;
+/** A shadow's offset right and down, in pixels. */
+export const SHADOW_OFFSET = 2;
+/** Around boxed text, in ems. */
+export const BOX_PADDING = { block: 0.2, inline: 0.45 } as const;
+
+/** The outline's width around text of `fontSize`, in proportion to the caption's. */
+export const outlineWidth = (fontSize: number): number =>
+	Math.round((OUTLINE.caption * fontSize) / CAPTION_LAYOUT.fontSize);
 
 /** Narrowest a stack's text may be, so a word still fits on a line. */
 const MIN_TEXT_WIDTH = 400;
@@ -114,19 +128,87 @@ export const stackHeight = (stack: Stack, textSize: number): number =>
 	stack.boxes.reduce((sum, box) => sum + boxHeight(box, textSize), 0) +
 	(stack.boxes.length - 1) * (stack.gap ?? DEFAULT_GAP);
 
-/** Rows a stack can reach on a frame of `height`: its top and bottom. */
-export const stackRows = (
+/** Where a stack `tall` pixels high sits on a frame of `height`, by its anchor and edge. */
+const rowsOf = (
 	stack: Stack,
-	textSize: number,
+	tall: number,
 	height: number,
 ): { readonly top: number; readonly bottom: number } => {
-	const tall = stackHeight(stack, textSize);
 	if (stack.anchor === "top") return { top: stack.edge, bottom: stack.edge + tall };
 	if (stack.anchor === "bottom")
 		return { top: height - stack.edge - tall, bottom: height - stack.edge };
 	const middle = height / 2 + stack.edge;
 	return { top: middle - tall / 2, bottom: middle + tall / 2 };
 };
+
+/** Rows a stack can reach on a frame of `height`: its top and bottom. */
+export const stackRows = (
+	stack: Stack,
+	textSize: number,
+	height: number,
+): { readonly top: number; readonly bottom: number } =>
+	rowsOf(stack, stackHeight(stack, textSize), height);
+
+/** A box's height once drawn with `lines` lines: boxed text adds its box's padding. */
+const drawnBoxHeight = (box: Box, lines: number, textSize: number): number => {
+	const fontSize = box.size * textSize;
+	const padding = box.style === "boxed" ? 2 * BOX_PADDING.block * fontSize : 0;
+	return lines * LINE_HEIGHT * fontSize + padding;
+};
+
+/** How far a box's drawing reaches above and below its rows: an outline's stroke, a shadow. */
+const inkOf = (box: Box, textSize: number): { readonly above: number; readonly below: number } => {
+	if (box.style === "boxed") return { above: 0, below: 0 };
+	const outline = box.style === "outline" ? outlineWidth(box.size * textSize) : 0;
+	return { above: outline, below: outline + SHADOW_OFFSET };
+};
+
+/**
+ * Rows a stack's drawing takes when its boxes hold `lines` lines each (in box order, as
+ * `LayoutDrawer.measure` counts them), outline and shadow included: where text really lands, not
+ * where it could.
+ */
+export const drawnRows = (
+	stack: Stack,
+	lines: ReadonlyArray<number>,
+	textSize: number,
+	height: number,
+): { readonly top: number; readonly bottom: number } => {
+	// A box `lines` doesn't count is taken as full, as `stackHeight` does.
+	const tall =
+		stack.boxes.reduce(
+			(sum, box, i) => sum + drawnBoxHeight(box, lines[i] ?? box.maxLines, textSize),
+			0,
+		) +
+		(stack.boxes.length - 1) * (stack.gap ?? DEFAULT_GAP);
+	const rows = rowsOf(stack, tall, height);
+	const ink = stack.boxes.map((box) => inkOf(box, textSize));
+	return {
+		top: rows.top - Math.max(...ink.map((reach) => reach.above)),
+		bottom: rows.bottom + Math.max(...ink.map((reach) => reach.below)),
+	};
+};
+
+/** Pixels from each edge of a picture that text should keep out of. */
+export interface ClearEdges {
+	readonly top: number;
+	readonly bottom: number;
+	readonly left: number;
+	readonly right: number;
+}
+
+/** How far a stack at `rows` reaches into each of `clear`'s edges on a frame of `height`; 0 or less is clear. */
+export const reachInto = (
+	stack: Stack,
+	rows: { readonly top: number; readonly bottom: number },
+	clear: ClearEdges,
+	height: number,
+): ClearEdges => ({
+	top: clear.top - rows.top,
+	bottom: rows.bottom - (height - clear.bottom),
+	left: clear.left - stack.left,
+	right: clear.right - stack.right,
+});
 
 /**
  * Video text slides in from the top and pops up from the bottom (TEXT_MOTION), and the band it's
@@ -325,8 +407,11 @@ export const SHIPPED_LAYOUTS: ReadonlyArray<Layout> = [
 export const sizesOf = (
 	kind: LayoutKind,
 	slideSizes: ReadonlyArray<{ readonly width: number; readonly height: number }>,
-): ReadonlyArray<{ readonly width: number; readonly height: number }> =>
-	kind === "caption" ? [{ width: FRAME.width, height: FRAME.height }] : slideSizes;
+): ReadonlyArray<{ readonly width: number; readonly height: number }> => {
+	if (kind === "caption") return [{ width: FRAME.width, height: FRAME.height }];
+	if (kind === "cover") return [COVER.size];
+	return slideSizes;
+};
 
 /** The one box of `role` in `layout`, if it has one. */
 export const boxOf = (layout: Layout, role: BoxRole): Box | undefined =>

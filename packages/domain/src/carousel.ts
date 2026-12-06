@@ -9,7 +9,7 @@
 import { Schema } from "effect";
 import { Decision } from "./decision.ts";
 import { CAROUSEL_LENGTH, Focus, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./direction.ts";
-import { type Layout, stackRows } from "./layouts.ts";
+import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import { Origin } from "./origin.ts";
 import type { Problem } from "./problems.ts";
 
@@ -194,8 +194,8 @@ const BIDI_CONTROL = /[\u202a-\u202e\u2066-\u2069]/u;
 /** "slide 3", from its index. */
 export const slideName = (index: number): string => `slide ${index + 1}`;
 
-/** What's wrong with one piece of slide text against its limit. */
-const textProblems = (
+/** What's wrong with one piece of slide or cover text against its limit. */
+export const textProblems = (
 	where: string,
 	text: string,
 	limit: { readonly maxWords: number; readonly maxChars: number },
@@ -318,15 +318,9 @@ export const safeAreaProblems = (
 	size: { readonly width: number; readonly height: number },
 	textSize: number,
 ): ReadonlyArray<Problem> => {
-	const safe = SAFE_AREAS[platform];
 	return layout.stacks.flatMap((stack) => {
 		const rows = stackRows(stack, textSize, size.height);
-		const reach = {
-			top: safe.top - rows.top,
-			bottom: rows.bottom - (size.height - safe.bottom),
-			left: safe.left - stack.left,
-			right: safe.right - stack.right,
-		};
+		const reach = reachInto(stack, rows, SAFE_AREAS[platform], size.height);
 		return (Object.keys(reach) as ReadonlyArray<keyof typeof reach>)
 			.filter((edge) => reach[edge] > 0)
 			.map((edge) => ({
