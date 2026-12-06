@@ -182,8 +182,20 @@ const finishedSteps = (post: Post, stage: Stage): ReadonlyArray<NextStep> =>
 		? [publishStep(post, "<platform>", "instagram, tiktok or youtube")]
 		: [
 				publishStep(post, "<another platform>", "for another platform"),
+				statsStep(post),
 				agentStep("post_archive", { post: post.slug }, { or: true }),
 			];
+
+/** Once the platform shows numbers, a day or more after posting; archiving doesn't stop it. */
+const statsStep = (post: Post): NextStep =>
+	agentStep(
+		"post_stats",
+		{ post: post.slug, platform: "<platform>", views: "<views>" },
+		{
+			or: true,
+			note: "once the platform's insights show numbers; any of likes, comments, shares, saves, follows, avgWatchSec, completedPct, stayedPct too",
+		},
+	);
 
 /** The user's polish step, which comes before any upload: the time to hear about the AI label. */
 const polishStep = (post: Post): NextStep =>
@@ -477,7 +489,7 @@ const nextOfFresh = (
 		...(options.noted ? ["note_export"] : []),
 	];
 	// Every command that would move the post on refuses it until its unknown keys are fixed. An
-	// archived post no longer changes, so no write can drop them.
+	// archived post doesn't move on: only `post stats` still writes it, and its refusal names the fix.
 	const unknown = unknownKeysOf(post);
 	if (unknown.length > 0 && post.archivedAt === undefined) {
 		return nextFields([userStep(undefined, `the user's: ${unknownKeysFix(unknown)}`)]);

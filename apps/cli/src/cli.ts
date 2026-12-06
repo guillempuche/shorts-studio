@@ -170,7 +170,7 @@ export const cliOutput = (argv: ReadonlyArray<string>): Layer.Layer<never> =>
 			});
 
 /** The flags that pick several posts, replacing a single required `--post`. */
-const batchFlags = {
+export const batchFlags = {
 	post: p.optional(p.string("Post slug, or several separated by commas")).flag("post"),
 	inStage: p.optional(p.literals(Stage.literals, "Every post at this stage")).flag("in-stage"),
 	day: p.optional(p.string("Every post created that day: today or YYYY-MM-DD")).flag("day"),
@@ -180,14 +180,14 @@ const batchFlags = {
  * How many posts a batch runs at once. Only on commands that never ask the user, so not on the
  * user's own decisions, which are CLI-only.
  */
-const parallelFlag = {
+export const parallelFlag = {
 	parallel: p
 		.optional(p.int("Run on up to this many posts at once (default 1, one after another)"))
 		.flag("parallel"),
 };
 
 /** A command acting on one existing post (a required `post`) can run on several. */
-const isBatchable = (op: Operation): boolean =>
+export const isBatchable = (op: Operation): boolean =>
 	op.params["post"] !== undefined &&
 	op.params["post"].optional !== true &&
 	op.name !== "post_create";

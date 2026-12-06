@@ -17,6 +17,7 @@ const MODE = { dryRun: false, confirmed: true } as const;
  * Commands that only read a post, look at or check its draft, archive it, or write its note
  * outside the post (the note follows the post to the end), which an archived post still allows.
  * So does `cover render`: a cover is often drawn again after posting, and changes nothing else.
+ * And `post stats`: a platform's numbers come after the post is done.
  */
 const ALLOWED = new Set([
 	"post_show",
@@ -27,6 +28,7 @@ const ALLOWED = new Set([
 	"draft_preview",
 	"carousel_check",
 	"cover_render",
+	"post_stats",
 ]);
 
 /** Five text-only slides: a carousel `carousel set` would take on an open post. */
@@ -75,6 +77,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		carousel_remove: { post: SLUG },
 		post_finalize: { post: SLUG, file: files.video },
 		post_publish: { post: SLUG, platform: "instagram", url: "https://instagram.com/p/x" },
+		post_stats: { post: SLUG, platform: "instagram", views: 10 },
 		post_archive: { post: SLUG },
 	}) as Readonly<Record<string, Record<string, unknown>>>;
 
@@ -164,9 +167,11 @@ describe("a post with keys no field takes", () => {
 			(op) => op.params["post"] !== undefined && op.params["post"].optional !== true,
 		);
 
-		// Archiving writes post.json, so it would drop the key too; creating fails on any existing post.
+		// Archiving and recording numbers write post.json, so they would drop the key too; creating
+		// fails on any existing post.
+		const writesAnyway = new Set(["post_archive", "post_stats"]);
 		const changing = takesPost.filter(
-			(op) => op.name !== "post_create" && (op.name === "post_archive" || !ALLOWED.has(op.name)),
+			(op) => op.name !== "post_create" && (writesAnyway.has(op.name) || !ALLOWED.has(op.name)),
 		);
 		for (const op of changing) {
 			// WHEN each operation runs on it with valid arguments

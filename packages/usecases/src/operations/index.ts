@@ -31,6 +31,7 @@ import { noteExport } from "./note.ts";
 import { postCreate, postList, postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
 import { postReport } from "./post-report.ts";
+import { postStats } from "./post-stats.ts";
 import { makeSchemaShow } from "./schema.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
@@ -87,6 +88,7 @@ const all: Array<Operation> = [
 	carouselRemove,
 	postFinalize,
 	postPublish,
+	postStats,
 	noteExport,
 	postReport,
 	postArchive,

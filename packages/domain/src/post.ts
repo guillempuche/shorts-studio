@@ -15,6 +15,7 @@ import { Decision } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
 import { BeatFlag } from "./safety-flag.ts";
+import { Reading } from "./stats.ts";
 
 export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =
@@ -41,6 +42,8 @@ export const PublishedEntry = Schema.Struct({
 	url: Schema.String,
 	at: Schema.String,
 	aiLabel: Schema.optionalKey(AiLabel),
+	/** How it did there, one reading per day, oldest first (`post stats`). */
+	stats: Schema.optionalKey(Schema.Array(Reading)),
 });
 export type PublishedEntry = typeof PublishedEntry.Type;
 

@@ -19,9 +19,12 @@ import {
 	aliasCommand,
 	batchCode,
 	batchError,
+	batchFlags,
 	cliOutput,
+	isBatchable,
 	jsonRequested,
 	nounCommands,
+	parallelFlag,
 	root,
 } from "./cli.ts";
 import { platform } from "./platform.ts";
@@ -287,6 +290,22 @@ describe("CLI commands", () => {
 
 		// THEN each operation's noun is a command group
 		for (const op of operations) expect(nouns.has(commandPath(op.name)[0]), op.name).toBe(true);
+	});
+
+	it("should give no command on posts a param the batch flags would replace", () => {
+		// GIVEN the flags every command on one post gains, but --post, which they replace
+		const taken = new Set([...Object.keys(batchFlags), ...Object.keys(parallelFlag)]);
+		taken.delete("post");
+
+		// WHEN each operation's params are read
+		const clashes = operations.filter(isBatchable).flatMap((op) =>
+			Object.keys(op.params)
+				.filter((key) => taken.has(key))
+				.map((key) => `${op.name}.${key}`),
+		);
+
+		// THEN none takes one of their names, so its own flag isn't lost on the CLI
+		expect(clashes).toEqual([]);
 	});
 
 	it("should describe every command group in the help, not repeat its name", () => {

@@ -181,6 +181,11 @@ describe("the daily loop", () => {
 			aiLabel: "on",
 		});
 		expect(await w.stage()).toBe("posted");
+		// Once Instagram shows numbers, the user reads them out.
+		const stats = w.steps().find((step) => step.tool === "post_stats");
+		expect(stats?.fill).toEqual(["platform", "views"]);
+		await w.follow(stats, { platform: "instagram", views: 1200 });
+		expect(await w.stage()).toBe("posted");
 		const archive = w.steps().find((step) => step.tool === "post_archive");
 		await w.follow(archive);
 

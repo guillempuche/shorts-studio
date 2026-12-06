@@ -1,22 +1,24 @@
-// `post report`: one row per post (stage, experiments, hook, attempts, spend, where it was
-// published) as a Markdown table, CSV or JSON, so the user can compare posts in a spreadsheet or
-// a database. It changes nothing.
+// `post report`: one row per post (how it was made, where it was published and how it did there)
+// as a Markdown table, CSV or JSON, so the user can compare posts in a spreadsheet or a database.
+// It changes nothing.
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { fail } from "@shorts-studio/domain/errors";
-import { type Post, Stage, stageOf } from "@shorts-studio/domain/post";
+import { Platform, type Post, Stage, stageOf } from "@shorts-studio/domain/post";
 import {
 	type PostFacts,
 	ReportRow,
 	reportRowOf,
+	sortRows,
 	toCsv,
 	toMarkdownTable,
 } from "@shorts-studio/domain/report";
+import { isRate, latestReading, Metric } from "@shorts-studio/domain/stats";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { daysNow, isDay } from "../days.ts";
+import { dayFlag, daysBetween, localDayOf } from "../days.ts";
 import { writeFileAtomic } from "../files.ts";
 import { readHistory } from "../history.ts";
 import { RELATIVE_PATH } from "../inputs.ts";
@@ -44,30 +46,41 @@ export const factsOf = Effect.fn("factsOf")(function* (
 		experiments: experimentsOf(attempts),
 		attempts: attempts.length,
 		spentUsd: spent(ledger, { post: post.slug }),
+		daysAfter: daysAfterOf(ctx, post),
 	};
 	return facts;
 });
 
-/** A day given as `today` or YYYY-MM-DD, as that date; anything else is a usage error. */
-const dayOf = (ctx: Context, flag: string, day: string | undefined) => {
-	const date = day === "today" ? daysNow(ctx).today : day;
-	return date === undefined || isDay(date)
-		? Effect.succeed(date)
-		: Effect.fail(
-				fail(
-					"usage",
-					`--${flag} "${day}" isn't a day that exists.`,
-					"Use today or a date written YYYY-MM-DD.",
-				),
-			);
-};
+/** Days from each platform's publish day to its latest reading, in the machine's time zone. */
+const daysAfterOf = (ctx: Context, post: Post): PostFacts["daysAfter"] =>
+	Object.fromEntries(
+		(post.published ?? []).flatMap((entry) => {
+			const latest = latestReading(entry.stats ?? []);
+			const publishedOn = localDayOf(ctx, entry.at);
+			return latest === undefined || publishedOn === undefined
+				? []
+				: [[entry.platform, daysBetween(publishedOn, latest.day)]];
+		}),
+	);
 
-const textOf = (format: Format, rows: ReadonlyArray<ReportRow>): string =>
+const textOf = (format: Format, rows: ReadonlyArray<ReportRow>, platform?: Platform): string =>
 	format === "csv"
 		? toCsv(rows)
 		: format === "json"
 			? `${JSON.stringify(rows, null, 2)}\n`
-			: toMarkdownTable(rows);
+			: toMarkdownTable(rows, platform);
+
+/** A rate (watch time, percentages) means something only within one platform's audience. */
+const refuseRateWithoutPlatform = (sort: Metric | undefined, platform: Platform | undefined) =>
+	sort !== undefined && isRate(sort) && platform === undefined
+		? Effect.fail(
+				fail(
+					"usage",
+					`--sort ${sort} compares viewers of one platform, so it needs --platform.`,
+					`Add --platform instagram, tiktok or youtube, or sort by a count such as views.`,
+				),
+			)
+		: Effect.void;
 
 /**
  * Writes the report to `file`. A file already there is replaced only with `force`: the path comes
@@ -87,12 +100,22 @@ const writeReport = (file: string, text: string, force: boolean) =>
 export const postReport = defineOperation({
 	name: "post_report",
 	description:
-		"One row per post: stage, experiments, the draft's hook, attempts, spend and each platform's URL and AI label, as a Markdown table, CSV or JSON. Filter by stage, day, a first day (since) or experiment. Archived posts are listed only by stage archived, as in post list. Written to out when given (a file already there only with force), else printed. Changes no post.",
+		"One row per post: stage, experiments, the draft's hook, attempts, spend, each platform's URL and AI label, length, beats, models, and each platform's latest numbers (post stats) with how many days after publishing they were read, as a Markdown table (counts summed over platforms, or one platform's numbers with platform), CSV or JSON (every number). Filter by stage, day, a first day (since), experiment, platform (published there) or published. sort orders by a number, highest first, those without it last: counts are summed over platforms; a rate (avgWatchSec, completedPct, stayedPct) needs platform. Archived posts are listed only by stage archived, as in post list, or when sorting or with published. Written to out when given (a file already there only with force), else printed. Changes no post.",
 	params: {
 		stage: p.optional(p.literals(Stage.literals, "Only posts at this stage")),
 		day: p.optional(p.string("Only posts of this day: today or YYYY-MM-DD")),
 		since: p.optional(p.string("Only posts from this day on: today or YYYY-MM-DD")),
 		experiment: p.optional(p.string("Only posts with an attempt tagged with this experiment")),
+		platform: p.optional(
+			p.literals(Platform.literals, "Only posts published there; Markdown shows its numbers"),
+		),
+		published: p.boolean("Only posts published somewhere, archived ones included"),
+		sort: p.optional(
+			p.literals(
+				Metric.literals,
+				"Order by this number, highest first, posts without it last; archived posts included",
+			),
+		),
 		format: p.optional(p.literals(FORMATS, "md (default), csv or json")),
 		out: p.optional(
 			p.string(`File to write the report to, instead of printing it; ${RELATIVE_PATH}`),
@@ -112,8 +135,9 @@ export const postReport = defineOperation({
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_report")(function* (input, ctx) {
-		const day = yield* dayOf(ctx, "day", input.day);
-		const since = yield* dayOf(ctx, "since", input.since);
+		const day = yield* dayFlag(ctx, "day", input.day);
+		const since = yield* dayFlag(ctx, "since", input.since);
+		yield* refuseRateWithoutPlatform(input.sort, input.platform);
 		const format = input.format ?? "md";
 		const { posts, unreadable } = yield* readPosts(ctx);
 		const ledger = yield* readLedger(ctx);
@@ -121,22 +145,32 @@ export const postReport = defineOperation({
 		const inRange = (slug: string) =>
 			(day === undefined || slug.startsWith(day)) &&
 			(since === undefined || slug.slice(0, 10) >= since);
-		// Archived posts show only when asked for by stage, as in post list.
+		// Archived posts show when asked for by stage, as in post list, or when comparing how posts
+		// did: the skill archives a post once it's up, before its numbers come.
+		const withArchived = input.sort !== undefined || input.published;
 		const atStage = (post: Post) =>
-			input.stage === undefined ? stageOf(post) !== "archived" : stageOf(post) === input.stage;
+			input.stage === undefined
+				? withArchived || stageOf(post) !== "archived"
+				: stageOf(post) === input.stage;
+		const platforms = (post: Post) => (post.published ?? []).map((entry) => entry.platform);
+		const publishedAsAsked = (post: Post) =>
+			input.platform === undefined
+				? !input.published || platforms(post).length > 0
+				: platforms(post).includes(input.platform);
 		const rows: Array<ReportRow> = [];
 		for (const { slug, post } of posts) {
-			if (!inRange(slug) || !atStage(post)) continue;
+			if (!inRange(slug) || !atStage(post) || !publishedAsAsked(post)) continue;
 			const facts = yield* factsOf(ctx, post, ledger);
 			if (input.experiment !== undefined && !facts.experiments.includes(input.experiment)) continue;
 			rows.push(reportRowOf(post, facts));
 		}
-		const text = textOf(format, rows);
+		const sorted = input.sort === undefined ? rows : sortRows(rows, input.sort, input.platform);
+		const text = textOf(format, sorted, input.platform);
 		const file = input.out === undefined ? undefined : resolve(input.out);
 		if (file !== undefined) yield* writeReport(file, text, input.force);
 		return {
 			format,
-			rows,
+			rows: sorted,
 			...(file === undefined ? { text } : { file }),
 			// A post that can't be read has no stage, so a report by stage leaves it out, as batches do.
 			unreadable: unreadable

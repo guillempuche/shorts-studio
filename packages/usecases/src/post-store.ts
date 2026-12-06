@@ -251,7 +251,8 @@ export const unknownKeysFix = (keys: ReadonlyArray<UnknownKey>): string =>
 
 /**
  * Fails when `post` is archived, then when it has keys no field takes (`refuseUnknownKeys`): an
- * archived post no longer changes or spends. Commands call it right after their first read,
+ * archived post no longer changes or spends, but for its numbers (`post stats`, which calls
+ * `refuseUnknownKeys` alone). Commands call it right after their first read,
  * before they reserve or write anything. `updatePost` itself doesn't, so a command already running when the post was archived still saves what it paid for.
  */
 export const refuseArchived = (post: Post, command: string): Effect.Effect<void, ShortsError> =>

@@ -299,11 +299,15 @@ export const postPublish = defineOperation({
 				changedMeanwhile(current, "post publish", publishable) ?? missingAiLabel(current, input);
 			if (refused !== undefined) return Effect.fail(refused);
 			const others = (current.published ?? []).filter((entry) => entry.platform !== input.platform);
+			// Recorded again, say for a corrected URL: it keeps the day it went up, and so the age of
+			// its readings.
+			const earlier = current.published?.find((entry) => entry.platform === input.platform);
 			const entry = {
 				platform: input.platform,
 				url: input.url,
-				at: ctx.now().toISOString(),
+				at: earlier?.at ?? ctx.now().toISOString(),
 				...(input.aiLabel === undefined ? {} : { aiLabel: input.aiLabel }),
+				...(earlier?.stats === undefined ? {} : { stats: earlier.stats }),
 			};
 			return Effect.succeed({ ...current, published: [...others, entry] });
 		});
