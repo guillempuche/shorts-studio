@@ -2,7 +2,7 @@
 // a table, a spreadsheet or a note, so the user can compare posts by stage and experiment.
 
 import { Schema } from "effect";
-import { Platform, type Post, Stage } from "./post.ts";
+import { AiLabel, Platform, type Post, Stage } from "./post.ts";
 
 /** What a post's history and the spend ledger say about it, read by the use case. */
 export interface PostFacts {
@@ -14,6 +14,7 @@ export interface PostFacts {
 }
 
 const optionalUrl = Schema.optionalKey(Schema.String);
+const optionalLabel = Schema.optionalKey(AiLabel);
 
 export const ReportRow = Schema.Struct({
 	post: Schema.String,
@@ -31,6 +32,13 @@ export const ReportRow = Schema.Struct({
 		tiktok: optionalUrl,
 		youtube: optionalUrl,
 		other: optionalUrl,
+	}),
+	/** The user's AI label decision, by platform: absent when unpublished or not recorded. */
+	aiLabels: Schema.Struct({
+		instagram: optionalLabel,
+		tiktok: optionalLabel,
+		youtube: optionalLabel,
+		other: optionalLabel,
 	}),
 });
 export type ReportRow = typeof ReportRow.Type;
@@ -51,6 +59,11 @@ export const reportRowOf = (post: Post, facts: PostFacts): ReportRow => ({
 	attempts: facts.attempts,
 	spentUsd: roundedUsd(facts.spentUsd),
 	urls: Object.fromEntries((post.published ?? []).map((entry) => [entry.platform, entry.url])),
+	aiLabels: Object.fromEntries(
+		(post.published ?? []).flatMap((entry) =>
+			entry.aiLabel === undefined ? [] : [[entry.platform, entry.aiLabel]],
+		),
+	),
 });
 
 /** Each column: its header, and the cell's text for a row. */
@@ -65,6 +78,11 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: ReportRow) => string]> = [
 	["spent_usd", (row) => String(row.spentUsd)],
 	...URL_PLATFORMS.map(
 		(platform) => [platform, (row: ReportRow) => row.urls[platform] ?? ""] as const,
+	),
+	// After the URLs, so the columns before them keep their places.
+	...URL_PLATFORMS.map(
+		(platform) =>
+			[`${platform}_ai_label`, (row: ReportRow) => row.aiLabels[platform] ?? ""] as const,
 	),
 ];
 

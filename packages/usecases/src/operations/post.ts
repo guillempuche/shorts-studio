@@ -2,6 +2,13 @@
 // command that moves the post forward, and `nextSteps`, the same steps as data an agent can call.
 
 import { join } from "node:path";
+import {
+	AI_LABEL_REMINDER,
+	AiParts,
+	aiPartsOf,
+	describeAiParts,
+	hasAiParts,
+} from "@shorts-studio/domain/ai-parts";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { staleEdits } from "@shorts-studio/domain/caption-edits";
 import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/carousel";
@@ -104,26 +111,38 @@ const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
 	];
 };
 
-/** What a finished video leads to: publishing it, then archiving it. */
-const finishedSteps = (post: Post, stage: Stage): ReadonlyArray<NextStep> => {
-	const thisPost = { post: post.slug };
-	return stage === "final"
-		? [
-				agentStep(
-					"post_publish",
-					{ ...thisPost, platform: "<platform>", url: "<url>" },
-					{ note: "instagram, tiktok or youtube" },
-				),
-			]
-		: [
-				agentStep(
-					"post_publish",
-					{ ...thisPost, platform: "<another platform>", url: "<url>" },
-					{ note: "for another platform" },
-				),
-				agentStep("post_archive", thisPost, { or: true }),
-			];
+/**
+ * A `post_publish` step for `platform`. A post with parts made by AI also needs the user's label
+ * decision, so the step asks for it and says why.
+ */
+const publishStep = (post: Post, platform: string, note: string): NextStep => {
+	const publishArgs = { post: post.slug, platform, url: "<url>" };
+	return hasAiParts(aiPartsOf(post))
+		? agentStep(
+				"post_publish",
+				{ ...publishArgs, aiLabel: "<on|off>" },
+				{ note: `${note}; ${AI_LABEL_REMINDER}: ask them, and pass their answer as --ai-label` },
+			)
+		: agentStep("post_publish", publishArgs, { note });
 };
+
+/** What a finished video leads to: publishing it, then archiving it. */
+const finishedSteps = (post: Post, stage: Stage): ReadonlyArray<NextStep> =>
+	stage === "final"
+		? [publishStep(post, "<platform>", "instagram, tiktok or youtube")]
+		: [
+				publishStep(post, "<another platform>", "for another platform"),
+				agentStep("post_archive", { post: post.slug }, { or: true }),
+			];
+
+/** The user's polish step, which comes before any upload: the time to hear about the AI label. */
+const polishStep = (post: Post): NextStep =>
+	userStep(
+		undefined,
+		hasAiParts(aiPartsOf(post))
+			? `polish in CapCut desktop; ${AI_LABEL_REMINDER}`
+			: "polish in CapCut desktop",
+	);
 
 /** The steps before the draft that redo what's missing or out of date, or none once all is there. */
 const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep> | undefined => {
@@ -347,7 +366,7 @@ const videoStepsOf = (post: Post, fresh: Freshness): ReadonlyArray<NextStep> => 
 			return fresh.exportMatches
 				? [
 						agentStep("capcut_export", thisPost),
-						userStep(undefined, "polish in CapCut desktop"),
+						polishStep(post),
 						agentStep("post_finalize", { ...thisPost, file: "<final.mp4>" }),
 					]
 				: [agentStep("draft_render", thisPost), ...reviewSteps(post)];
@@ -552,6 +571,21 @@ const carouselLines = (
 	];
 };
 
+/** Each platform the post went up on, with the user's AI label decision, for `post show`'s text. */
+const publishedLines = (post: Post): ReadonlyArray<string> => {
+	// A post nothing AI made never needed a label, so a missing one isn't worth a word.
+	const labelWanted = hasAiParts(aiPartsOf(post));
+	return (post.published ?? []).map((entry) => {
+		const label =
+			entry.aiLabel !== undefined
+				? `, AI label ${entry.aiLabel}`
+				: labelWanted
+					? ", AI label not recorded"
+					: "";
+		return `  published on ${entry.platform}: ${entry.url}${label}`;
+	});
+};
+
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {
 	const review = currentReview(post);
@@ -719,6 +753,8 @@ export const postShow = defineOperation({
 		attempts: Schema.Int,
 		/** Beats whose clip is someone else's video: publishing it is the user's responsibility. */
 		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
+		/** What AI made, when anything: platforms ask for their AI label on realistic AI content. */
+		aiParts: Schema.optionalKey(AiParts),
 		/** Where the copy goes over a platform's limits (`copy set` saved it all the same). */
 		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
 		/** Caption edits made on an earlier transcript: they aren't applied to the new words. */
@@ -734,6 +770,7 @@ export const postShow = defineOperation({
 	run: Effect.fn("post_show")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);
 		const fromOthers = clipsFromOthers(post.beats?.items ?? []);
+		const aiParts = aiPartsOf(post);
 		const warnings = warningsOf(post.copy);
 		const stale = staleEdits(post.captionEdits, post.transcript?.hash ?? "");
 		const fresh = yield* freshnessOf(ctx, post);
@@ -743,6 +780,7 @@ export const postShow = defineOperation({
 			dir: postDir(ctx, post.slug),
 			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
+			...(hasAiParts(aiParts) ? { aiParts } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
 			...(post.carousel === undefined
@@ -776,6 +814,7 @@ export const postShow = defineOperation({
 				: [
 						`  someone else's video on ${o.clipsFromOthers.length === 1 ? "beat" : "beats"} ${o.clipsFromOthers.join(", ")}: publishing it is the user's responsibility`,
 					]),
+			...(o.aiParts === undefined ? [] : [`  made by AI: ${describeAiParts(o.aiParts)}`]),
 			...(o.staleCaptionEdits === undefined
 				? []
 				: [
@@ -786,6 +825,7 @@ export const postShow = defineOperation({
 				: "  script: none",
 			post.draft ? `  draft: ${post.draft.file}` : "  draft: none",
 			...reviewLines(post),
+			...publishedLines(post),
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			...carouselLines(post, o.carousel),

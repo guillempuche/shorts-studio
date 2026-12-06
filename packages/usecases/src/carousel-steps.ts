@@ -2,6 +2,7 @@
 // slides are written, the user's review once they're rendered, the user's notes after a fix
 // request. Approving stays the user's: their step names the render they look at.
 
+import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/domain/ai-parts";
 import {
 	type Carousel,
 	type CarouselPlatform,
@@ -28,6 +29,19 @@ const argsOf = (post: Post, carousel: Carousel, platform: CarouselPlatform) => (
 		? { aspect: carousel.instagram?.render?.aspect ?? "<4:5 or 3:4>" }
 		: {}),
 });
+
+/**
+ * Whether a slide may show a picture AI made: the post's video shows AI images or clips, and a
+ * slide shows one of the post's own pictures, not a file the user brought. Slides have no sound,
+ * so AI audio doesn't count. A reminder, so it errs toward reminding.
+ */
+const mayShowAi = (post: Post, carousel: Carousel): boolean => {
+	const { images, clips } = aiPartsOf(post);
+	return (
+		images.length + clips.length > 0 &&
+		carousel.slides.some((slide) => slide.photo !== undefined && slide.photo.source !== "file")
+	);
+};
 
 /** The user's review of the render they look at, named so a newer render can't be approved unseen. */
 const reviewStep = (post: Post, carousel: Carousel, platform: CarouselPlatform): NextStep => {
@@ -91,7 +105,9 @@ const platformSteps = (
 			return [
 				userStep(
 					undefined,
-					`the ${platform} slides are approved: post them from carousel/${platform}/`,
+					mayShowAi(post, carousel)
+						? `the ${platform} slides are approved: post them from carousel/${platform}/; ${AI_LABEL_REMINDER}`
+						: `the ${platform} slides are approved: post them from carousel/${platform}/`,
 				),
 			];
 	}

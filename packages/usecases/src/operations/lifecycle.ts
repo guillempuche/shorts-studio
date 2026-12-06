@@ -6,9 +6,11 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
+import { aiPartsOf, describeAiParts, hasAiParts } from "@shorts-studio/domain/ai-parts";
 import { attemptsOf, currentIds, keptIds } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
+	AiLabel,
 	currentReview,
 	Decision,
 	type Mark,
@@ -29,9 +31,10 @@ import {
 	RELATIVE_PATH,
 	requireUser,
 } from "../inputs.ts";
-import { defineOperation, p } from "../operation.ts";
+import { defineOperation, type InputOf, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { agentStep, userStep } from "../steps.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
@@ -213,14 +216,48 @@ const isAddress = (text: string): boolean => {
 	);
 };
 
+const publishParams = {
+	post: p.string("Post slug"),
+	platform: p.literals(Platform.literals, "Where it was published"),
+	url: p.string("The post's public URL"),
+	aiLabel: p.optional(
+		p.literals(
+			AiLabel.literals,
+			"Whether the user turned on the platform's AI label: on or off. Needed when the post has parts made by AI",
+		),
+	),
+};
+
+/**
+ * Why `post` can't be recorded as published yet: it has parts AI made and no AI label decision.
+ * Turning the label on is the user's act in the platform's app, so the agent asks them.
+ */
+const missingAiLabel = (
+	post: Post,
+	input: InputOf<typeof publishParams>,
+): ShortsError | undefined => {
+	const parts = aiPartsOf(post);
+	if (input.aiLabel !== undefined || !hasAiParts(parts)) return undefined;
+	const ask = `ask the user whether they turned on ${input.platform}'s AI label when they uploaded`;
+	const publish = agentStep("post_publish", {
+		post: input.post,
+		platform: input.platform,
+		url: input.url,
+		aiLabel: "<on|off>",
+	});
+	return fail(
+		"usage",
+		`${input.post} has parts made by AI (${describeAiParts(parts)}), so recording it as published needs --ai-label on|off. Nothing was recorded.`,
+		`First ${ask}, then run: ${publish.cli}`,
+		[userStep(undefined, ask), publish],
+	);
+};
+
 export const postPublish = defineOperation({
 	name: "post_publish",
-	description: "Record where the post was published (platform and URL). Run once per platform.",
-	params: {
-		post: p.string("Post slug"),
-		platform: p.literals(Platform.literals, "Where it was published"),
-		url: p.string("The post's public URL"),
-	},
+	description:
+		"Record where the post was published (platform and URL). Run once per platform. A post with parts made by AI also needs aiLabel: whether the user turned on the platform's AI label when they uploaded. It's the user's answer, so ask them; shorts-studio never sets the label.",
+	params: publishParams,
 	output: Schema.Struct({ platforms: Schema.Array(Platform), ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -239,16 +276,17 @@ export const postPublish = defineOperation({
 		yield* refuseArchived(before, "post publish");
 		if (!publishable(before)) yield* refuseUnapproved(ctx, before, "post publish");
 		const post = yield* updatePost(ctx, input.post, "post publish", (current) => {
-			const changed = changedMeanwhile(current, "post publish", publishable);
-			if (changed !== undefined) return Effect.fail(changed);
+			const refused =
+				changedMeanwhile(current, "post publish", publishable) ?? missingAiLabel(current, input);
+			if (refused !== undefined) return Effect.fail(refused);
 			const others = (current.published ?? []).filter((entry) => entry.platform !== input.platform);
-			return Effect.succeed({
-				...current,
-				published: [
-					...others,
-					{ platform: input.platform, url: input.url, at: ctx.now().toISOString() },
-				],
-			});
+			const entry = {
+				platform: input.platform,
+				url: input.url,
+				at: ctx.now().toISOString(),
+				...(input.aiLabel === undefined ? {} : { aiLabel: input.aiLabel }),
+			};
+			return Effect.succeed({ ...current, published: [...others, entry] });
 		});
 		return {
 			platforms: (post.published ?? []).map((entry) => entry.platform),

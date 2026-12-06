@@ -22,6 +22,7 @@ const row: ReportRow = {
 	attempts: 9,
 	spentUsd: 0.42,
 	urls: { tiktok: "https://tiktok.com/@a/video/1" },
+	aiLabels: { tiktok: "on" },
 };
 
 const SYNCED = "2026-12-05T18:02:00.000Z";
@@ -31,7 +32,7 @@ const propertiesOf = (text: string) => parseYaml(text.split("---\n")[1] ?? "");
 
 describe("noteOf", () => {
 	it("should write the row as frontmatter a notes app reads, then the copy", () => {
-		// GIVEN a posted post's row and its TikTok copy
+		// GIVEN a posted post's row, its TikTok AI label on, and its TikTok copy
 		// WHEN its note is written
 		const note = noteOf(row, post, SYNCED);
 
@@ -47,6 +48,7 @@ describe("noteOf", () => {
 			attempts: 9,
 			"spent-usd": 0.42,
 			tiktok: "https://tiktok.com/@a/video/1",
+			"tiktok-ai-label": "on",
 			synced: SYNCED,
 		});
 		// AND the body has the title, the copy, and says edits are replaced

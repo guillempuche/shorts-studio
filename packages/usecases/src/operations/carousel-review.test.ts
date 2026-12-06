@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
+import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -176,6 +177,54 @@ describe("carousel review", () => {
 		// THEN it was approved, and is written again
 		expect(approved.status).toBe("approved");
 		expect(listed.posts[0]?.carousel?.tiktok).toBe("written");
+	});
+});
+
+describe("the AI label on an approved carousel", () => {
+	it("should remind the user about the label when the slides show the post's generated images", async () => {
+		// GIVEN TikTok's slides over beat 0's generated image, approved
+		const ctx = testContext();
+		const render = await renderedTiktok(ctx);
+		await run(review(ctx, render, "approve"));
+
+		// WHEN the post is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN the user's step to post the slides names the platform's AI label
+		const post = shown.nextSteps.find((step) => step.note?.includes("tiktok slides are approved"));
+		expect(post?.note).toContain("AI label");
+	});
+
+	it("should leave the label out when the post's pictures are the user's own", async () => {
+		// GIVEN slides over beat 0's image, imported, approved
+		const ctx = testContext();
+		await seedWithImages(ctx, SLUG);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					mapBeats(post, (beat) =>
+						beat.image === undefined
+							? beat
+							: { ...beat, image: { ...beat.image, source: "imported" as const } },
+					),
+				),
+			),
+		);
+		await setSlides(ctx, SLUG, slideInputs());
+		const { render } = await run(
+			carouselRender.run(
+				{ post: SLUG, platform: "tiktok", aspect: undefined, force: false },
+				ctx,
+				MODE,
+			),
+		);
+		await run(review(ctx, render, "approve"));
+
+		// WHEN the post is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN no step mentions the label
+		expect(JSON.stringify(shown.nextSteps)).not.toContain("AI label");
 	});
 });
 
