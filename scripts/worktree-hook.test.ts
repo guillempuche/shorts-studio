@@ -357,6 +357,7 @@ describe("worktree-hook.sh session-start: packages and tools", () => {
 		expect(f.calls().filter((call) => call.startsWith("pnpm"))).toHaveLength(2);
 	});
 
+	// A 1 s install, then the waiting session's 1 s polls: about 3 s here, more on a busy CI runner.
 	it("should install once when two sessions open together", async () => {
 		// GIVEN a new worktree and a slow install
 		const { lane, fakes: f } = freshLane();
@@ -372,7 +373,7 @@ describe("worktree-hook.sh session-start: packages and tools", () => {
 
 		// THEN pnpm ran once
 		expect(f.calls().filter((call) => call.startsWith("pnpm"))).toHaveLength(1);
-	});
+	}, 15_000);
 
 	it("should take over a lock left by a session that's gone", () => {
 		// GIVEN a lock held by a process that no longer runs

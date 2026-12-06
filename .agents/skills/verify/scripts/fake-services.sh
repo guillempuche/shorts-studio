@@ -48,7 +48,9 @@ answers() {
 	[ "$(curl --noproxy "*" -s --max-time 1 "$(sed -n 1p "$1")/.well-known/shorts-fake" 2>/dev/null)" = "$(sed -n 2p "$1")" ]
 }
 
-status=0
+# All the fakes start before any is waited for, since each Node start takes a while and a busy
+# machine would otherwise pay for it four times over.
+started=''
 for id in fal together elevenlabs fish-audio; do
 	file="$dir/fakes/$id.url"
 	# A fake already running for this run is kept: a second one would only compete for its file.
@@ -59,8 +61,15 @@ for id in fal together elevenlabs fish-audio; do
 	rm -f "$file"
 	nohup node --disable-warning=ExperimentalWarning "$repo/packages/providers/src/test/$id-server.ts" \
 		--url-file "$file" >"$dir/fakes/$id.log" 2>&1 &
-	pid=$!
-	echo "$pid" >>"$dir/fakes.pid"
+	echo "$!" >>"$dir/fakes.pid"
+	started="$started $id:$!"
+done
+
+status=0
+for entry in $started; do
+	id=${entry%%:*}
+	pid=${entry#*:}
+	file="$dir/fakes/$id.url"
 	# Up to 10 s for the fake to listen; stop waiting as soon as it has died.
 	tries=0
 	while [ ! -f "$file" ] && [ "$tries" -lt 100 ] && kill -0 "$pid" 2>/dev/null; do
