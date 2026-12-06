@@ -278,9 +278,10 @@ describe("a post with a video and a carousel", () => {
 		// WHEN the post is shown
 		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
 
-		// THEN publishing elsewhere and the carousel review are offered, archiving isn't
+		// THEN publishing elsewhere, its numbers and the carousel review are offered, archiving isn't
 		expect(shown.nextSteps.map((s) => s.tool ?? s.cli?.split(" ").slice(0, 2).join(" "))).toEqual([
 			"post_publish",
+			"post_stats",
 			"carousel review",
 		]);
 	});

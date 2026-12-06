@@ -1,7 +1,9 @@
 // Days and months in the machine's time zone, not UTC: a call made at 00:30 counts toward the
 // new day's cap, and a post made then is dated that day.
 
-import { DateTime, Duration, Option } from "effect";
+import { isDay } from "@shorts-studio/domain/day";
+import { fail } from "@shorts-studio/domain/errors";
+import { DateTime, Duration, Effect } from "effect";
 import type { Context } from "./context.ts";
 
 /**
@@ -50,14 +52,27 @@ export const daysBetween = (from: string, to: string): number =>
 		),
 	);
 
-/** Whether `day` is written YYYY-MM-DD and exists: `2026-13-45` and `2026-02-30` don't. */
-export const isDay = (day: string): boolean =>
-	/^\d{4}-\d{2}-\d{2}$/.test(day) &&
-	Option.match(DateTime.make(`${day}T00:00:00Z`), {
-		onNone: () => false,
-		// A date past the month's end rolls over into the next, so it reads back as another day.
-		onSome: (at) => DateTime.formatIsoDateUtc(at) === day,
-	});
+export { isDay } from "@shorts-studio/domain/day";
 
 /** The local calendar now, from one reading of the clock. */
 export const daysNow = (ctx: Context): LocalDays => localDays(ctx.timeZone, ctx.now());
+
+/** The local day an instant written in post.json (`at`) falls on; none when a hand edit broke it. */
+export const localDayOf = (ctx: Context, at: string): string | undefined => {
+	const instant = new Date(at);
+	return Number.isNaN(instant.getTime()) ? undefined : localDays(ctx.timeZone, instant).today;
+};
+
+/** A `--<flag>` given as `today` or YYYY-MM-DD, as that date; anything else is a usage error. */
+export const dayFlag = (ctx: Context, flag: string, day: string | undefined) => {
+	const date = day === "today" ? daysNow(ctx).today : day;
+	return date === undefined || isDay(date)
+		? Effect.succeed(date)
+		: Effect.fail(
+				fail(
+					"usage",
+					`--${flag} "${day}" isn't a day that exists.`,
+					"Use today or a date written YYYY-MM-DD.",
+				),
+			);
+};

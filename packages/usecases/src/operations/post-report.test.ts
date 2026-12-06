@@ -7,7 +7,7 @@ import { postDir } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { sharedHistory } from "../test/history.ts";
-import { seedPost } from "../test/posts.ts";
+import { handEdit, seedPost } from "../test/posts.ts";
 import { postReport } from "./post-report.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -17,6 +17,9 @@ const NO_FILTERS = {
 	day: undefined,
 	since: undefined,
 	experiment: undefined,
+	platform: undefined,
+	published: false,
+	sort: undefined,
 	format: undefined,
 	out: undefined,
 	force: false,
@@ -184,5 +187,130 @@ describe("post report", () => {
 		// THEN it fails, naming the file
 		expect(error.code).toBe("failed");
 		expect(error.fix).toContain("posts.csv");
+	});
+
+	describe("with numbers", () => {
+		const published = (
+			platform: "instagram" | "tiktok",
+			stats?: ReadonlyArray<{ day: string; views?: number; completedPct?: number }>,
+		) => ({
+			published: [
+				{
+					platform,
+					url: `https://${platform}.com/p/1`,
+					at: "2026-11-01T18:00:00.000Z",
+					...(stats === undefined ? {} : { stats }),
+				},
+			],
+		});
+
+		/** Three published posts: 300 views, none recorded, and 1200 views on an archived one. */
+		const readPosts = async (ctx: Context) => {
+			await seedPost(
+				ctx,
+				"2026-11-03-few",
+				published("instagram", [{ day: "2026-11-04", views: 300 }]),
+			);
+			await seedPost(ctx, "2026-11-02-unread", published("tiktok"));
+			await seedPost(ctx, "2026-11-01-many", {
+				...published("tiktok", [{ day: "2026-11-04", views: 1200, completedPct: 40 }]),
+				archivedAt: "2026-11-02T09:00:00.000Z",
+			});
+			await seedPost(ctx, "2026-11-01-draft");
+		};
+
+		it("should sort by views, the archived post included, the one without numbers last", async () => {
+			// GIVEN three published posts, one archived, one without numbers, and one not published
+			const ctx = testContext();
+			await readPosts(ctx);
+
+			// WHEN the report is sorted by views
+			const result = await run(report(ctx, { sort: "views" }));
+
+			// THEN the two with views come first by views, then the rest, newest first
+			expect(result.rows.map((row) => row.post)).toEqual([
+				"2026-11-01-many",
+				"2026-11-03-few",
+				"2026-11-02-unread",
+				"2026-11-01-draft",
+			]);
+			expect(result.rows[0]?.stats.tiktok).toEqual({
+				day: "2026-11-04",
+				daysAfter: 3,
+				views: 1200,
+				completedPct: 40,
+			});
+		});
+
+		it("should refuse sorting by a rate without a platform, and sort by it with one", async () => {
+			// GIVEN the posts
+			const ctx = testContext();
+			await readPosts(ctx);
+
+			// WHEN the report is sorted by the share who watched to the end, without and with TikTok
+			const error = await runFailure(report(ctx, { sort: "completedPct" }));
+			const tiktok = await run(report(ctx, { sort: "completedPct", platform: "tiktok" }));
+
+			// THEN the first fails with usage naming --platform, the second keeps TikTok's posts
+			expect(error.code).toBe("usage");
+			expect(error.message).toContain("--platform");
+			expect(tiktok.rows.map((row) => row.post)).toEqual(["2026-11-01-many", "2026-11-02-unread"]);
+			expect(tiktok.text).toContain("tiktok_completed_pct");
+		});
+
+		it("should list only published posts with published, archived ones included", async () => {
+			// GIVEN the posts
+			const ctx = testContext();
+			await readPosts(ctx);
+
+			// WHEN the report keeps published posts, then runs with no filter
+			const onlyPublished = await run(report(ctx, { published: true }));
+			const plain = await run(report(ctx));
+
+			// THEN the first has the three published posts, the plain one leaves the archived one out
+			expect(onlyPublished.rows.map((row) => row.post)).toEqual([
+				"2026-11-03-few",
+				"2026-11-02-unread",
+				"2026-11-01-many",
+			]);
+			expect(plain.rows.map((row) => row.post)).not.toContain("2026-11-01-many");
+		});
+
+		it("should still list a post whose publish time a hand edit broke, without its numbers' age", async () => {
+			// GIVEN the posts, one of them with a publish time that isn't a time
+			const ctx = testContext();
+			await readPosts(ctx);
+			handEdit(ctx, "2026-11-03-few", (json) => ({
+				...json,
+				published: [{ ...(json["published"] as Array<object>)[0], at: "yesterday" }],
+			}));
+
+			// WHEN the report is sorted by views
+			const result = await run(report(ctx, { sort: "views" }));
+
+			// THEN the post is listed with its views, and no days after publishing
+			const few = result.rows.find((row) => row.post === "2026-11-03-few");
+			expect(few?.stats.instagram).toEqual({ day: "2026-11-04", views: 300 });
+		});
+
+		it("should give every platform's numbers in CSV", async () => {
+			// GIVEN the posts
+			const ctx = testContext();
+			await readPosts(ctx);
+
+			// WHEN the report is CSV, sorted by views
+			const result = await run(report(ctx, { sort: "views", format: "csv" }));
+
+			// THEN the archived post's row has TikTok's views and the share who watched to the end
+			const [header = "", first = ""] = (result.text ?? "").split("\r\n");
+			const cells = Object.fromEntries(
+				header.split(",").map((name, i) => [name, first.split(",")[i]]),
+			);
+			expect(cells).toMatchObject({
+				tiktok_views: "1200",
+				tiktok_completed_pct: "40",
+				tiktok_days_after: "3",
+			});
+		});
 	});
 });

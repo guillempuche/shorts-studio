@@ -26,7 +26,7 @@ import { factsOf } from "./post-report.ts";
 
 export const noteExport = defineOperation({
 	name: "note_export",
-	description: `Write the post's note into the notes folder (notes.dir): <slug>.md, with its stage, experiments, hook, attempts, spend and URLs as properties, then its copy. It writes over a note only when that note has ${MARKER_KEY}: ${MARKER_VALUE}, and only when something besides the sync time changed. The user's own notes link to it.`,
+	description: `Write the post's note into the notes folder (notes.dir): <slug>.md, with its stage, experiments, hook, attempts, spend, URLs, length, beats, models and each platform's latest numbers (post stats) as properties, then its copy. It writes over a note only when that note has ${MARKER_KEY}: ${MARKER_VALUE}, and only when something besides the sync time changed. The user's own notes link to it.`,
 	params: { post: p.string("Post slug") },
 	output: Schema.Struct({
 		file: Schema.String,

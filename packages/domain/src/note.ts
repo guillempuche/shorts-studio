@@ -8,8 +8,9 @@
 import { Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
-import type { Post } from "./post.ts";
+import type { Platform, Post } from "./post.ts";
 import { type ReportRow, URL_PLATFORMS } from "./report.ts";
+import { METRIC_COLUMN, METRICS } from "./stats.ts";
 
 export const MARKER_KEY = "shorts-studio";
 export const MARKER_VALUE = "generated";
@@ -42,8 +43,32 @@ const propertiesOf = (
 		const label = row.aiLabels[platform];
 		return label === undefined ? [] : [[`${platform}-ai-label`, label] as const];
 	}),
+	...(row.lengthSec === undefined ? [] : [["length-sec", row.lengthSec] as const]),
+	["beats", row.beats],
+	["models", row.models],
+	...URL_PLATFORMS.flatMap((platform) => readingProperties(row, platform)),
 	["synced", syncedAt],
 ];
+
+/** A platform's latest reading, when it has one: its day, its age, and the numbers it holds. */
+const readingProperties = (
+	row: ReportRow,
+	platform: Platform,
+): ReadonlyArray<readonly [string, unknown]> => {
+	const reading = row.stats[platform];
+	if (reading === undefined) return [];
+	return [
+		[`${platform}-read`, reading.day],
+		...(reading.daysAfter === undefined
+			? []
+			: [[`${platform}-days-after`, reading.daysAfter] as const]),
+		...METRICS.flatMap((metric) => {
+			const value = reading[metric];
+			const key = `${platform}-${METRIC_COLUMN[metric].replaceAll("_", "-")}`;
+			return value === undefined ? [] : [[key, value] as const];
+		}),
+	];
+};
 
 export const noteOf = (row: ReportRow, post: Post, syncedAt: string): string => {
 	const frontmatter = propertiesOf(row, syncedAt)

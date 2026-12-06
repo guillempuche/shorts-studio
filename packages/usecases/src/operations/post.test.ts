@@ -903,7 +903,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		expect(steps[0]?.tool).toBeUndefined();
 	});
 
-	it("should offer publishing or archiving a published post, whatever is out of date before", () => {
+	it("should offer publishing elsewhere, recording its numbers or archiving a published post, whatever is out of date before", () => {
 		// GIVEN a published post whose beat 1's image no longer matches its prompt
 		const post = postOf({
 			...withDraft(),
@@ -918,8 +918,8 @@ describe("nextStepsOf, following what's out of date", () => {
 			images: [{ beat: 1, imported: false, why: "changed" }],
 		});
 
-		// THEN they're publishing on another platform, or archiving
-		expect(steps.map((step) => step.tool)).toEqual(["post_publish", "post_archive"]);
+		// THEN they're publishing on another platform, recording its numbers, or archiving
+		expect(steps.map((step) => step.tool)).toEqual(["post_publish", "post_stats", "post_archive"]);
 	});
 
 	it("should have no steps for an archived post, and say it's archived", () => {

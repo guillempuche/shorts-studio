@@ -3,6 +3,17 @@
 
 import { Schema } from "effect";
 import { AiLabel, Platform, type Post, Stage } from "./post.ts";
+import {
+	COUNTS,
+	isRate,
+	latestReading,
+	METRIC_COLUMN,
+	METRICS,
+	type Metric,
+	type Reading,
+	ReadingDay,
+	ReadingNumbers,
+} from "./stats.ts";
 
 /** What a post's history and the spend ledger say about it, read by the use case. */
 export interface PostFacts {
@@ -11,10 +22,22 @@ export interface PostFacts {
 	readonly experiments: ReadonlyArray<string>;
 	readonly attempts: number;
 	readonly spentUsd: number;
+	/** Days from each platform's publish day to its latest reading, in the machine's time zone. */
+	readonly daysAfter: Partial<Record<Platform, number>>;
 }
+
+/** A platform's latest numbers, the day they were read, and how long after publishing. */
+export const LatestReading = Schema.Struct({
+	day: ReadingDay,
+	/** Absent when the publish time can't be read, say after a hand edit. */
+	daysAfter: Schema.optionalKey(Schema.Int),
+	...ReadingNumbers,
+});
+export type LatestReading = typeof LatestReading.Type;
 
 const optionalUrl = Schema.optionalKey(Schema.String);
 const optionalLabel = Schema.optionalKey(AiLabel);
+const optionalReading = Schema.optionalKey(LatestReading);
 
 export const ReportRow = Schema.Struct({
 	post: Schema.String,
@@ -40,6 +63,18 @@ export const ReportRow = Schema.Struct({
 		youtube: optionalLabel,
 		other: optionalLabel,
 	}),
+	/** What was published: the final video's length, else the draft's. */
+	lengthSec: Schema.optionalKey(Schema.Finite),
+	beats: Schema.Int,
+	/** The models of the generated images and AI clips the post shows, each once. */
+	models: Schema.Array(Schema.String),
+	/** How it did, by platform: absent until `post stats` records a reading there. */
+	stats: Schema.Struct({
+		instagram: optionalReading,
+		tiktok: optionalReading,
+		youtube: optionalReading,
+		other: optionalReading,
+	}),
 });
 export type ReportRow = typeof ReportRow.Type;
 
@@ -48,6 +83,32 @@ export const URL_PLATFORMS = Platform.literals;
 
 /** Dollars to the hundredth of a cent: an image costs a fraction of a cent. */
 const roundedUsd = (usd: number): number => Math.round(usd * 10_000) / 10_000;
+
+/**
+ * The models behind what each beat shows, in beat order, each once. A beat counts by its clip when
+ * it has one, since the video shows that; an imported image or clip has no model.
+ */
+export const modelsOf = (post: Post): ReadonlyArray<string> => {
+	const models = (post.beats?.items ?? []).flatMap((beat) => {
+		if (beat.clip !== undefined) return beat.clip.ai === undefined ? [] : [beat.clip.ai.model];
+		return beat.image?.source === "generated" ? [beat.image.model] : [];
+	});
+	return [...new Set(models)];
+};
+
+const withDaysAfter = (reading: Reading, daysAfter: number | undefined): LatestReading =>
+	daysAfter === undefined ? reading : { ...reading, daysAfter };
+
+/** Each platform's latest reading, with how long after publishing it was taken. */
+const statsOf = (post: Post, facts: PostFacts): ReportRow["stats"] =>
+	Object.fromEntries(
+		(post.published ?? []).flatMap((entry) => {
+			const latest = latestReading(entry.stats ?? []);
+			return latest === undefined
+				? []
+				: [[entry.platform, withDaysAfter(latest, facts.daysAfter[entry.platform])]];
+		}),
+	);
 
 export const reportRowOf = (post: Post, facts: PostFacts): ReportRow => ({
 	post: post.slug,
@@ -64,10 +125,49 @@ export const reportRowOf = (post: Post, facts: PostFacts): ReportRow => ({
 			entry.aiLabel === undefined ? [] : [[entry.platform, entry.aiLabel]],
 		),
 	),
+	...lengthOf(post),
+	beats: post.beats?.items.length ?? 0,
+	models: modelsOf(post),
+	stats: statsOf(post, facts),
 });
 
-/** Each column: its header, and the cell's text for a row. */
-const COLUMNS: ReadonlyArray<readonly [string, (row: ReportRow) => string]> = [
+const lengthOf = (post: Post): { readonly lengthSec?: number } => {
+	const seconds = post.final?.durationSec ?? post.draft?.durationSec;
+	return seconds === undefined ? {} : { lengthSec: seconds };
+};
+
+/**
+ * A row's `metric`: on `platform`'s latest reading, or, without one, a count summed over the
+ * platforms that have it. A rate isn't summed, so it's absent without a platform.
+ */
+export const metricOf = (
+	row: ReportRow,
+	metric: Metric,
+	platform?: Platform,
+): number | undefined => {
+	if (platform !== undefined) return row.stats[platform]?.[metric];
+	if (isRate(metric)) return undefined;
+	const values = URL_PLATFORMS.flatMap((each) => row.stats[each]?.[metric] ?? []);
+	return values.length === 0 ? undefined : values.reduce((sum, value) => sum + value, 0);
+};
+
+/** Rows by `metric`, highest first, those without it last; ties keep their order. */
+export const sortRows = (
+	rows: ReadonlyArray<ReportRow>,
+	metric: Metric,
+	platform?: Platform,
+): ReadonlyArray<ReportRow> =>
+	rows
+		.map((row) => ({ row, value: metricOf(row, metric, platform) }))
+		.sort((a, b) => (b.value ?? Number.NEGATIVE_INFINITY) - (a.value ?? Number.NEGATIVE_INFINITY))
+		.map(({ row }) => row);
+
+type Column = readonly [string, (row: ReportRow) => string];
+
+const cellOf = (value: number | undefined): string => (value === undefined ? "" : String(value));
+
+/** The columns every format starts with: how the post was made, and where it went. */
+const MADE_COLUMNS: ReadonlyArray<Column> = [
 	["post", (row) => row.post],
 	["title", (row) => row.title ?? ""],
 	["created", (row) => row.created],
@@ -84,6 +184,36 @@ const COLUMNS: ReadonlyArray<readonly [string, (row: ReportRow) => string]> = [
 		(platform) =>
 			[`${platform}_ai_label`, (row: ReportRow) => row.aiLabels[platform] ?? ""] as const,
 	),
+	["length_sec", (row) => cellOf(row.lengthSec)],
+	["beats", (row) => String(row.beats)],
+	["models", (row) => row.models.join("; ")],
+];
+
+/** One platform's latest reading: its day, its age, and every number. */
+const readingColumns = (platform: Platform, prefix: string): ReadonlyArray<Column> => [
+	[`${prefix}read`, (row) => row.stats[platform]?.day ?? ""],
+	[`${prefix}days_after`, (row) => cellOf(row.stats[platform]?.daysAfter)],
+	...METRICS.map(
+		(metric) =>
+			[
+				`${prefix}${METRIC_COLUMN[metric]}`,
+				(row: ReportRow) => cellOf(row.stats[platform]?.[metric]),
+			] as const,
+	),
+];
+
+/** CSV: every platform's every number, so a spreadsheet can compare any of them. */
+const CSV_COLUMNS: ReadonlyArray<Column> = [
+	...MADE_COLUMNS,
+	...URL_PLATFORMS.flatMap((platform) => readingColumns(platform, `${platform}_`)),
+];
+
+/** Markdown, read on screen: the counts summed over platforms, or one platform's reading. */
+const markdownColumns = (platform: Platform | undefined): ReadonlyArray<Column> => [
+	...MADE_COLUMNS,
+	...(platform === undefined
+		? COUNTS.map((count) => [count, (row: ReportRow) => cellOf(metricOf(row, count))] as const)
+		: readingColumns(platform, `${platform}_`)),
 ];
 
 /**
@@ -97,7 +227,10 @@ const csvCell = (text: string): string => {
 };
 
 export const toCsv = (rows: ReadonlyArray<ReportRow>): string =>
-	[COLUMNS.map(([header]) => header), ...rows.map((row) => COLUMNS.map(([, cell]) => cell(row)))]
+	[
+		CSV_COLUMNS.map(([header]) => header),
+		...rows.map((row) => CSV_COLUMNS.map(([, cell]) => cell(row))),
+	]
 		.map((cells) => cells.map(csvCell).join(","))
 		.join("\r\n")
 		.concat("\r\n");
@@ -106,12 +239,14 @@ export const toCsv = (rows: ReadonlyArray<ReportRow>): string =>
 const markdownCell = (text: string): string =>
 	text.replaceAll("|", "\\|").replaceAll(/\r?\n/gu, " ");
 
-export const toMarkdownTable = (rows: ReadonlyArray<ReportRow>): string =>
-	[
-		COLUMNS.map(([header]) => header),
-		COLUMNS.map(() => "---"),
-		...rows.map((row) => COLUMNS.map(([, cell]) => markdownCell(cell(row)))),
+export const toMarkdownTable = (rows: ReadonlyArray<ReportRow>, platform?: Platform): string => {
+	const columns = markdownColumns(platform);
+	return [
+		columns.map(([header]) => header),
+		columns.map(() => "---"),
+		...rows.map((row) => columns.map(([, cell]) => markdownCell(cell(row)))),
 	]
 		.map((cells) => `| ${cells.join(" | ")} |`)
 		.join("\n")
 		.concat("\n");
+};
