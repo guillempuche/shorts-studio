@@ -87,7 +87,7 @@ const writeReport = (file: string, text: string, force: boolean) =>
 export const postReport = defineOperation({
 	name: "post_report",
 	description:
-		"One row per post: stage, experiments, the draft's hook, attempts, spend and each platform's URL, as a Markdown table, CSV or JSON. Filter by stage, day, a first day (since) or experiment. Archived posts are listed only by stage archived, as in post list. Written to out when given (a file already there only with force), else printed. Changes no post.",
+		"One row per post: stage, experiments, the draft's hook, attempts, spend and each platform's URL and AI label, as a Markdown table, CSV or JSON. Filter by stage, day, a first day (since) or experiment. Archived posts are listed only by stage archived, as in post list. Written to out when given (a file already there only with force), else printed. Changes no post.",
 	params: {
 		stage: p.optional(p.literals(Stage.literals, "Only posts at this stage")),
 		day: p.optional(p.string("Only posts of this day: today or YYYY-MM-DD")),

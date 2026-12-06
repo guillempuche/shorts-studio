@@ -80,7 +80,8 @@ describe("capcut export", () => {
 		);
 
 		// THEN the first step is the user's polishing, and no step exports again
-		expect(result.nextSteps[0]).toMatchObject({ by: "user", note: "polish in CapCut desktop" });
+		expect(result.nextSteps[0]?.by).toBe("user");
+		expect(result.nextSteps[0]?.note).toContain("polish in CapCut desktop");
 		expect(result.nextSteps.some((step) => step.tool === "capcut_export")).toBe(false);
 	});
 

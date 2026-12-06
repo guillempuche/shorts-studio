@@ -1144,3 +1144,105 @@ describe("post show, against the platforms' limits", () => {
 		expect((await show(ctx)).lengthWarnings).toBeUndefined();
 	});
 });
+
+describe("the AI label", () => {
+	const SLUG = "2026-12-06-label";
+	const postOf = (fields: PostFields): Post => ({
+		manifestVersion: 1,
+		slug: SLUG,
+		createdAt: "2026-12-06T09:00:00.000Z",
+		revision: 1,
+		...fields,
+	});
+	const approved = { review: { decision: "approve" as const, at: "x", draftHash: "d1" } };
+	const final = { file: "final.mp4", hash: "f", at: "2026-12-06T10:00:00.000Z" };
+	/** `withDraft()` with imported images: nothing in it is made by AI. */
+	const ownImages = (): PostFields => {
+		const fields = withDraft();
+		const items = (fields.beats?.items ?? []).map((beat) =>
+			beat.image === undefined
+				? beat
+				: { ...beat, image: { ...beat.image, source: "imported" as const } },
+		);
+		return { ...fields, beats: { inputHash: "b", items } };
+	};
+
+	it("should remind the user about the label while polishing an approved post of generated images", () => {
+		// GIVEN an approved draft of generated images
+		const post = postOf({ ...withDraft(), ...approved });
+
+		// WHEN its steps are worked out
+		const steps = nextStepsOf(post, UP_TO_DATE);
+
+		// THEN the user's polish step, before any upload, names the platform's AI label
+		expect(steps.find((step) => step.by === "user")?.note).toContain("AI label");
+	});
+
+	it.each([
+		["final", { final }],
+		[
+			"posted",
+			{ final, published: [{ platform: "instagram" as const, url: "https://x", at: "y" }] },
+		],
+	])("should ask for the label decision in the publish step of a %s post", (_, extra) => {
+		// GIVEN a post of generated images at that stage
+		const post = postOf({ ...withDraft(), ...approved, ...extra });
+
+		// WHEN its steps are worked out
+		const steps = nextStepsOf(post, UP_TO_DATE);
+
+		// THEN its publish step names the AI label and takes --ai-label as a value to fill
+		const publish = steps.find((step) => step.tool === "post_publish");
+		expect(publish?.note).toContain("AI label");
+		expect(publish?.cli).toContain("--ai-label <on|off>");
+		expect(publish?.fill).toContain("aiLabel");
+	});
+
+	it("should leave the label out of the steps of a post nothing AI made", () => {
+		// GIVEN an approved post, and a finished one, of imported images and the user's own audio
+		// WHEN their steps are worked out
+		const polishing = nextStepsOf(postOf({ ...ownImages(), ...approved }), UP_TO_DATE);
+		const finished = nextStepsOf(postOf({ ...ownImages(), ...approved, final }), UP_TO_DATE);
+
+		// THEN no step mentions the label
+		expect(JSON.stringify([...polishing, ...finished])).not.toContain("AI label");
+	});
+
+	it("should list what AI made and each platform's label in post show", async () => {
+		// GIVEN a post of generated images published on instagram with the label on, and on tiktok
+		// before the label was recorded
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, {
+			...withDraft(),
+			...approved,
+			final,
+			published: [
+				{ platform: "instagram", url: "https://x.com/1", at: "y", aiLabel: "on" },
+				{ platform: "tiktok", url: "https://x.com/2", at: "y" },
+			],
+		});
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		const text = postShow.render?.(shown) ?? "";
+
+		// THEN the result lists beats 0–1 as made by AI, and the text each platform's label
+		expect(shown.aiParts?.images).toEqual([0, 1]);
+		expect(text).toContain("made by AI: generated images on beats 0–1");
+		expect(text).toContain("instagram: https://x.com/1, AI label on");
+		expect(text).toContain("tiktok: https://x.com/2, AI label not recorded");
+	});
+
+	it("should list no AI parts in post show for a post nothing AI made", async () => {
+		// GIVEN imported images and the user's own audio
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, ownImages());
+
+		// WHEN it is shown
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		// THEN there are none
+		expect(shown.aiParts).toBeUndefined();
+		expect(postShow.render?.(shown)).not.toContain("made by AI");
+	});
+});
