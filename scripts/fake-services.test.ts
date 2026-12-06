@@ -23,7 +23,10 @@ const alive = (pid: number): boolean => {
 	}
 };
 
-describe("fake-services.sh", () => {
+/** Each run starts four Node processes: about 0.5 s here, several times that on a busy CI runner. */
+const START_TIMEOUT_MS = 20_000;
+
+describe("fake-services.sh", { timeout: START_TIMEOUT_MS }, () => {
 	it("should start every fake in the run's folder, and stop them and their files", async () => {
 		// GIVEN a verify run's scratch folder
 		const sandbox = join(tempFolder(), "verify run");
