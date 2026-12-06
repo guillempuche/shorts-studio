@@ -93,7 +93,7 @@ shorts-studio font add --google "Lora" --weights 400,700
 
 Fonts go in the data folder's `fonts/`, as static `.ttf` or `.otf` files, so they travel with the data. `font list` shows them, `doctor` fails when the look names a family with no file, and `layout list` shows the layouts there are. Captions need a bold weight; the boxed caption layout needs `render.text: "takumi"`.
 
-Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts and CapCut exports render at once: by default one per 8 GB of memory (a container's limit when there is one), at least one; `doctor` shows the number. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
+Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts, CapCut exports and clip conversions run at once: by default as many as the machine's memory and cores allow, at least one; `doctor` shows the number and which limit set it, and the [config schema](../schemas/config.schema.json) the rule. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
 
 ```json
 { "render": { "slots": 2 }, "providers": { "fal": { "parallel": 2 } } }

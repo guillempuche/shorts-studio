@@ -26,20 +26,23 @@ export const tempDir = (): string => {
 	return dir;
 };
 
+/** A context's data, posts and cache folders inside `root`. */
+export const foldersIn = (root: string): Context["paths"] => ({
+	data: join(root, "data"),
+	posts: join(root, "posts"),
+	cache: join(root, "cache"),
+});
+
 /**
- * A Context in a temporary folder. No API key is set unless `secrets` names its variable. A cap
- * `config` sets reads as set in config.json, unless `capsFrom` says otherwise.
+ * A Context in a temporary folder, or in `paths` when given. No API key is set unless `secrets`
+ * names its variable. A cap `config` sets reads as set in config.json, unless `capsFrom` says
+ * otherwise.
  */
 export const testContext = (
 	overrides: Partial<Context> & { readonly secrets?: Readonly<Record<string, string>> } = {},
 ): Context => {
-	const root = tempDir();
 	const { secrets = {}, ...rest } = overrides;
-	const paths = rest.paths ?? {
-		data: join(root, "data"),
-		posts: join(root, "posts"),
-		cache: join(root, "cache"),
-	};
+	const paths = rest.paths ?? foldersIn(tempDir());
 	const capFrom = (cap: keyof CapsFrom) =>
 		rest.config?.caps?.[cap] === undefined ? "default" : join(paths.data, "config.json");
 	return {
@@ -62,8 +65,9 @@ export const testContext = (
 		// As on Windows: no process's start is known, so a lock is judged as before the probe.
 		processStartedAt: async () => undefined,
 		timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
-		// 16 GB: two render slots by default.
+		// 16 GB and 10 cores: two render slots by default, held by the cores.
 		memoryBytes: 16 * 1024 ** 3,
+		cores: 10,
 		machineId: () => "test-machine",
 		interactive: true,
 		agentShell: undefined,

@@ -41,7 +41,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/providers/src/piped",
 			"packages/providers/src/ass-fonts",
 		],
-		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one. Then draft render --force with SHORTS_RENDER_TEXT=takumi: the same frame from each renderer, side by side, shows the same text in the same place. After the user approves it, capcut export writes capcut/text-overlay.mov, whose pix_fmt has alpha (yuva…).",
+		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one. Then draft render --force with SHORTS_RENDER_TEXT=takumi: the same frame from each renderer, side by side, shows the same text in the same place. After the user approves it, capcut export writes capcut/text-overlay.mov, whose pix_fmt has alpha (yuva…). When the change touches how the draft is rendered, measure it before and after: node scripts/measure-render.ts -- bin/shorts-studio draft render --post <slug> --force, on the branch and in a worktree of origin/main pointed at the same SHORTS_SANDBOX_DIR, and compare the two drafts' frames with ffmpeg -f framemd5.",
 	},
 	{
 		id: "binary",

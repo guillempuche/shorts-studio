@@ -1,0 +1,161 @@
+// The image beats' part of a draft's ffmpeg graph. Each image is read once and upscaled on its
+// own, then every still goes through one zoompan, which moves each for exactly its beat's frames.
+// One looping input per beat held about 130 MB each for the whole run; a still now costs about
+// 28 MB (docs/research/render-memory.md). The frames are the same as with one chain per beat.
+
+import {
+	FRAME,
+	framesOf,
+	type ImageBeat,
+	isClipBeat,
+	type Motion,
+	motionCurve,
+	type RenderBeat,
+	type Travel,
+} from "@shorts-studio/domain/direction";
+
+/** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
+const UPSCALE = { width: 2496, height: 4448 } as const;
+
+/** A number the way ffmpeg's filters get it: six decimals. */
+export const fixed = (n: number): string => n.toFixed(6);
+/** A zoom written the way earlier versions did, so their drafts' commands stay the same. */
+const zoomLiteral = (zoom: number): string => (zoom === 1 ? "1" : fixed(zoom));
+
+/** One axis of the view: the room left by the zoom, times where the curve puts the view in it. */
+const position = (axis: "iw" | "ih", travel: Travel, t: string): string =>
+	travel.from === 0.5 && travel.to === 0.5
+		? `${axis}/2-(${axis}/zoom/2)`
+		: `(${axis}-${axis}/zoom)*(${travel.from}+${fixed(travel.to - travel.from)}*${t})`;
+
+/** zoompan's expressions for moving one still. */
+export interface MotionExpressions {
+	readonly z: string;
+	readonly x: string;
+	readonly y: string;
+}
+
+/**
+ * zoompan expressions for one beat, from the same numbers as `motionAt`. zoompan's `on` counts
+ * every frame it has made, so a beat whose still starts at output frame `firstFrame` counts its
+ * own frames from `on-firstFrame`. x and y always stay within [0, size − size/zoom], so the view
+ * never leaves the image.
+ */
+export const motionExpressions = (
+	motion: Motion,
+	frames: number,
+	firstFrame = 0,
+): MotionExpressions => {
+	const curve = motionCurve(motion, frames);
+	const frame = firstFrame === 0 ? "on" : `(on-${firstFrame})`;
+	const t = `(${frame}/${Math.max(1, frames - 1)})`;
+	const { from, to, ease } = curve.zoom;
+	const change = to - from;
+	const z =
+		ease === "none"
+			? zoomLiteral(from)
+			: `${zoomLiteral(from)}${change < 0 ? "-" : "+"}${fixed(Math.abs(change))}*${
+					ease === "punch" ? `min(${frame}/${curve.punchFrames},1)` : t
+				}`;
+	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
+};
+
+/**
+ * One expression that is `leaves[in]` for zoompan's input frame `in`, the still being moved. A
+ * balanced tree of `if(lt(in,…))`, so it nests ⌈log₂ n⌉ deep: ffmpeg refuses about 97 nested
+ * `if`s or 100 summed terms, fewer than a long post's beats. `first` is the `in` of
+ * `leaves[0]`, for the halves the tree recurses into.
+ */
+export const byStill = (leaves: ReadonlyArray<string>, first = 0): string => {
+	const [leaf] = leaves;
+	if (leaf === undefined || leaves.every((other) => other === leaf)) return leaf ?? "";
+	const half = Math.ceil(leaves.length / 2);
+	return `if(lt(in,${first + half}),${byStill(leaves.slice(0, half), first)},${byStill(leaves.slice(half), first + half)})`;
+};
+
+/**
+ * An image beat's input: the image read once. Only its first frame is used, so an animated image
+ * can't push later beats' stills along.
+ */
+export const imageInput = (beat: ImageBeat): ReadonlyArray<string> => ["-i", beat.image];
+
+/** Input `i`'s first frame upscaled on its own, as `[s{i}]`: the same pixels as before joining. */
+const upscaledStill = (i: number): string =>
+	`[${i}:v]trim=end_frame=1,scale=${UPSCALE.width}:${UPSCALE.height},setsar=1[s${i}]`;
+
+/** A run of image beats with no clip between them, and where it sits in the moving stills. */
+interface Stretch {
+	/** The index of its first beat, which labels it `[v{beat}]`. */
+	readonly beat: number;
+	/** Its first frame in the moving stills, which hold only image beats' frames. */
+	readonly from: number;
+	readonly frames: number;
+}
+
+/** The stretches of image beats between clip beats, in order. */
+const stretchesOf = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<Stretch> => {
+	// `next` is the beat right after a stretch: an image beat there extends it, a clip ends it.
+	const stretches: Array<Stretch & { next: number }> = [];
+	let from = 0;
+	beats.forEach((beat, i) => {
+		if (isClipBeat(beat)) return;
+		const frames = framesOf(beat);
+		const last = stretches.at(-1);
+		if (last?.next === i) {
+			stretches[stretches.length - 1] = { ...last, frames: last.frames + frames, next: i + 1 };
+		} else {
+			stretches.push({ beat: i, from, frames, next: i + 1 });
+		}
+		from += frames;
+	});
+	return stretches;
+};
+
+/** One zoompan moving each still `in` for its beat's frames, with that beat's motion. */
+const zoompanOf = (stills: ReadonlyArray<ImageBeat>): string => {
+	let firstFrame = 0;
+	const moves = stills.map((beat) => {
+		const frames = framesOf(beat);
+		// zoompan's `d` is how many frames it makes from one input frame: here, the beat's.
+		const move = { ...motionExpressions(beat.motion, frames, firstFrame), d: String(frames) };
+		firstFrame += frames;
+		return move;
+	});
+	const pick = (key: "z" | "x" | "y" | "d") => byStill(moves.map((move) => move[key]));
+	return (
+		`zoompan=z='${pick("z")}':x='${pick("x")}':y='${pick("y")}':d='${pick("d")}'` +
+		`:s=${FRAME.width}x${FRAME.height}:fps=${FRAME.fps},setsar=1`
+	);
+};
+
+/**
+ * The filters for every image beat, ending in one `[v{i}]` per stretch, labelled by its first
+ * beat. The stills are joined and moved once; between clips, `split` hands each stretch its own
+ * frames by range. Empty when there are no image beats.
+ */
+export const movingStills = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<string> => {
+	const stills = beats.flatMap((beat, i) => (isClipBeat(beat) ? [] : [{ beat, i }]));
+	if (stills.length === 0) return [];
+	const stretches = stretchesOf(beats);
+	const joined =
+		`${stills.map(({ i }) => `[s${i}]`).join("")}concat=n=${stills.length}:v=1:a=0,` +
+		zoompanOf(stills.map(({ beat }) => beat));
+	const [only] = stretches;
+	const moved =
+		stretches.length === 1 && only !== undefined
+			? [`${joined}[v${only.beat}]`]
+			: [
+					`${joined},split=${stretches.length}${stretches.map(({ beat }) => `[m${beat}]`).join("")}`,
+					...stretches.map(
+						({ beat, from, frames }) =>
+							`[m${beat}]trim=start_frame=${from}:end_frame=${from + frames},setpts=PTS-STARTPTS[v${beat}]`,
+					),
+				];
+	return [...stills.map(({ i }) => upscaledStill(i)), ...moved];
+};
+
+/** The labels a draft's beats are joined from, in order: each stretch of images, each clip. */
+export const pieceLabels = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<string> => {
+	const stretchStarts = new Set(stretchesOf(beats).map(({ beat }) => beat));
+	return beats.flatMap((beat, i) => (isClipBeat(beat) || stretchStarts.has(i) ? [`[v${i}]`] : []));
+};

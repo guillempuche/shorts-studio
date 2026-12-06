@@ -1,6 +1,7 @@
-// The ffmpeg command for a draft: per beat, a still moving the way its story moment calls for or
-// a clip cropped at its focus, cut exactly on the beat boundaries, captions burned in, and the
-// post's audio underneath, with any clip's own sound mixed under it. 1080×1920 at 30 fps.
+// The ffmpeg command for a draft: per beat, a still moving the way its story moment calls for
+// (ffmpeg-stills.ts) or a clip cropped at its focus, cut exactly on the beat boundaries, captions
+// burned in, and the post's audio underneath, with any clip's own sound mixed under it.
+// 1080×1920 at 30 fps.
 
 import {
 	CLIP,
@@ -8,16 +9,13 @@ import {
 	FRAME,
 	frameOf,
 	framesOf,
-	type ImageBeat,
 	isClipBeat,
-	type Motion,
 	MUSIC,
-	motionCurve,
 	type RenderBeat,
-	type Travel,
 } from "@shorts-studio/domain/direction";
 import type { StillPicture } from "@shorts-studio/usecases/ports";
 import { filterPath } from "./ass-fonts.ts";
+import { fixed, imageInput, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
 
 /** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
 export const RENDERER_VERSION = 2;
@@ -27,41 +25,6 @@ export const RENDERER_VERSION = 2;
  * "ass-2" draws from the look's font files and colours, the hook scaled with the text.
  */
 export const ASS_VERSION = "ass-2";
-
-/** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
-const UPSCALE = { width: 2496, height: 4448 } as const;
-
-const fixed = (n: number): string => n.toFixed(6);
-/** A zoom written the way earlier versions did, so their drafts' commands stay the same. */
-const zoomLiteral = (zoom: number): string => (zoom === 1 ? "1" : fixed(zoom));
-
-/** One axis of the view: the room left by the zoom, times where the curve puts the view in it. */
-const position = (axis: "iw" | "ih", travel: Travel, t: string): string =>
-	travel.from === 0.5 && travel.to === 0.5
-		? `${axis}/2-(${axis}/zoom/2)`
-		: `(${axis}-${axis}/zoom)*(${travel.from}+${fixed(travel.to - travel.from)}*${t})`;
-
-/**
- * zoompan expressions for one beat, from the same numbers as `motionAt`. `on` counts output
- * frames from 0; x and y always stay within [0, size − size/zoom], so the view never leaves the
- * image.
- */
-export const motionExpressions = (
-	motion: Motion,
-	frames: number,
-): { readonly z: string; readonly x: string; readonly y: string } => {
-	const curve = motionCurve(motion, frames);
-	const t = `(on/${Math.max(1, frames - 1)})`;
-	const { from, to, ease } = curve.zoom;
-	const change = to - from;
-	const z =
-		ease === "none"
-			? zoomLiteral(from)
-			: `${zoomLiteral(from)}${change < 0 ? "-" : "+"}${fixed(Math.abs(change))}*${
-					ease === "punch" ? `min(on/${curve.punchFrames},1)` : t
-				}`;
-	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
-};
 
 /**
  * What is drawn over the beats: nothing, an ASS file (libass) with the folder of the font files it
@@ -105,35 +68,12 @@ const textFilter = (text: TextInput, layerIndex: number): string => {
 /** How long an input is read: its beat's frames and a little more, so trim has them all. */
 const readFor = (beat: RenderBeat): string => (framesOf(beat) / FRAME.fps + 0.1).toFixed(3);
 
-/** An image loops at 30 fps for its beat. */
-const imageInput = (beat: ImageBeat): ReadonlyArray<string> => [
-	"-loop",
-	"1",
-	"-framerate",
-	String(FRAME.fps),
-	"-t",
-	readFor(beat),
-	"-i",
-	beat.image,
-];
-
 /** A clip's working copy starts at the clip's start. A held one is read to its end. */
 const clipInput = (beat: ClipBeat): ReadonlyArray<string> => [
 	...(beat.clip.hold ? [] : ["-t", readFor(beat)]),
 	"-i",
 	beat.clip.file,
 ];
-
-/** The image upscaled, then moved for exactly its beat's frames, as `[v{i}]`. */
-const imagePicture = (beat: ImageBeat, i: number): string => {
-	const frames = framesOf(beat);
-	const { z, x, y } = motionExpressions(beat.motion, frames);
-	return (
-		`[${i}:v]scale=${UPSCALE.width}:${UPSCALE.height},` +
-		`zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${FRAME.width}x${FRAME.height}:fps=${FRAME.fps},` +
-		`trim=end_frame=${frames},setpts=PTS-STARTPTS,setsar=1[v${i}]`
-	);
-};
 
 /**
  * The working copy (30 fps, at least 1080×1920) cut to exactly its beat's frames and cropped at
@@ -168,6 +108,20 @@ const bedSound = (index: number, seconds: number): ReadonlyArray<string> => {
 	];
 };
 
+/** How long the video is: its beats' frames, at 30 fps. */
+const videoSeconds = (beats: ReadonlyArray<RenderBeat>): number =>
+	beats.reduce((sum, beat) => sum + framesOf(beat), 0) / FRAME.fps;
+
+/**
+ * The output cut to the video's length. `-shortest` ended it the same way, 15 ms sooner, but held
+ * about 1 GB of frames to line the streams up. Cut here, not where the audio is read: an input
+ * `-t` changed which sample rate a clip's mixed sound brought the audio to.
+ */
+const cutToVideo = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<string> => [
+	"-t",
+	fixed(videoSeconds(beats)),
+];
+
 /**
  * The audio filters when some clip beat plays its own sound or music goes under the voice: all of
  * it under the post's audio (or silence as long as the video), mixed at full level, with a limiter
@@ -182,7 +136,7 @@ const soundMix = (
 		isClipBeat(beat) && beat.clip.sound === "under" ? [{ beat, i }] : [],
 	);
 	if (sounding.length === 0 && musicIndex === undefined) return undefined;
-	const seconds = beats.reduce((sum, beat) => sum + framesOf(beat), 0) / FRAME.fps;
+	const seconds = videoSeconds(beats);
 	const source =
 		audio === undefined
 			? `anullsrc=r=48000:cl=stereo:d=${fixed(seconds)}`
@@ -214,10 +168,11 @@ export const renderArgs = (
 	music?: string,
 ): ReadonlyArray<string> => {
 	const inputs = beats.flatMap((beat) => (isClipBeat(beat) ? clipInput(beat) : imageInput(beat)));
-	const pictures = beats.map((beat, i) =>
-		isClipBeat(beat) ? clipPicture(beat, i) : imagePicture(beat, i),
-	);
-	const concat = `${beats.map((_, i) => `[v${i}]`).join("")}concat=n=${beats.length}:v=1:a=0[vcat]`;
+	const clipPictures = beats.flatMap((beat, i) => (isClipBeat(beat) ? [clipPicture(beat, i)] : []));
+	const pieces = pieceLabels(beats);
+	// concat puts each piece on a microsecond clock and rounds down, so after a cut a frame could
+	// come just before the text layer's frame of its number and get the one before: whole frames.
+	const concat = `${pieces.join("")}concat=n=${pieces.length}:v=1:a=0,settb=1/${FRAME.fps},setpts=N[vcat]`;
 	// Inputs are numbered in order: one per beat (an image or a clip), then the audio, then the
 	// text layer, then the music last, so adding it moves no other input.
 	const audioIndex = beats.length;
@@ -241,7 +196,13 @@ export const renderArgs = (
 		...(text.kind === "layer" ? layerInput(text.band.height) : []),
 		...(music === undefined ? [] : ["-i", music]),
 		"-filter_complex",
-		[...pictures, concat, textFilter(text, layerIndex), ...(mix ?? [])].join(";"),
+		[
+			...movingStills(beats),
+			...clipPictures,
+			concat,
+			textFilter(text, layerIndex),
+			...(mix ?? []),
+		].join(";"),
 		"-map",
 		"[vout]",
 		...audioOut,
@@ -255,7 +216,7 @@ export const renderArgs = (
 		"yuv420p",
 		"-r",
 		String(FRAME.fps),
-		...(encodesAudio ? ["-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
+		...(encodesAudio ? ["-c:a", "aac", "-b:a", "192k", ...cutToVideo(beats)] : []),
 		"-movflags",
 		"+faststart",
 		output,

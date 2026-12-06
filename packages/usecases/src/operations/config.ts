@@ -7,11 +7,13 @@ import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Job } from "@shorts-studio/domain/models";
 import { DateTime, Effect, Schema } from "effect";
 import {
+	CORES_PER_RENDER_SLOT,
 	type Context,
+	defaultRenderSlots,
 	type KeySpec,
 	MCP_RESTART,
+	MEMORY_KEPT_BACK,
 	MEMORY_PER_RENDER_SLOT,
-	renderSlots,
 	settingsIssueLine,
 } from "../context.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
@@ -164,17 +166,23 @@ const ledgerCheck = (ctx: Context): Effect.Effect<Check> =>
 		}),
 	);
 
-/** How many renders run at once here, and where that number comes from. */
+const gib = (bytes: number): string => `${Number((bytes / 1024 ** 3).toFixed(1))} GB`;
+
+/** How many renders run at once here, and which limit set that number. */
 const renderSlotsCheck = (ctx: Context): Check => {
-	const slots = renderSlots(ctx);
-	const memoryGb = (ctx.memoryBytes / 1024 ** 3).toFixed(1);
+	const configured = ctx.config.render?.slots;
+	if (configured !== undefined) {
+		return { name: "render slots", status: "ok", detail: `${configured} (set by render.slots)` };
+	}
+	const { slots, byMemory, byCores } = defaultRenderSlots(ctx.memoryBytes, ctx.cores);
+	// Below the memory kept back, byMemory goes negative; the row shows that as none.
+	const memory = `${Math.max(0, byMemory)} by memory (one per ${gib(MEMORY_PER_RENDER_SLOT)} of ${gib(ctx.memoryBytes)}, ${gib(MEMORY_KEPT_BACK)} kept back)`;
+	const cores = `${byCores} by cores (one per ${CORES_PER_RENDER_SLOT} of ${ctx.cores})`;
 	return {
 		name: "render slots",
 		status: "ok",
-		detail:
-			ctx.config.render?.slots === undefined
-				? `${slots} (one per ${MEMORY_PER_RENDER_SLOT / 1024 ** 3} GB of ${memoryGb} GB; render.slots in config.json changes it)`
-				: `${slots} (set by render.slots)`,
+		// The limit that set the number comes first; when neither allows one, the floor of one does.
+		detail: `${slots}${slots > Math.max(byMemory, byCores) ? " (at least one)" : ""}: ${byCores < byMemory ? `${cores}; ${memory}` : `${memory}; ${cores}`}. render.slots in config.json changes it`,
 	};
 };
 
