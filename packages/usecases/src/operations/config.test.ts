@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { handEdit, seedPost } from "../test/posts.ts";
 import { configCheck, configShow } from "./config.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -177,6 +178,41 @@ describe("config check (doctor)", () => {
 			{ name: "posts folder", status: "ok", detail: ctx.paths.posts },
 			{ name: "ledger", status: "ok", detail: "none yet" },
 		]);
+	});
+
+	it("should warn, without blocking, about posts with keys no field takes", async () => {
+		// GIVEN two posts, one with a misspelt key added by hand
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+		await seedPost(ctx, "2026-11-04-b");
+		handEdit(ctx, "2026-11-04-b", (json) => ({ ...json, brief: { titles: "B" } }));
+		// AND an archived one with a key, which no write can drop any more
+		await seedPost(ctx, "2026-11-04-c", { archivedAt: "2026-11-05T09:00:00.000Z" });
+		handEdit(ctx, "2026-11-04-c", (json) => ({ ...json, zzz: 1 }));
+
+		// WHEN the setup is checked
+		const { checks } = await run(configCheck.run({}, ctx, MODE));
+
+		// THEN doctor passes, with a row that warns, naming only the open post and its key
+		expect(checks.find((c) => c.name === "post keys")).toEqual({
+			name: "post keys",
+			status: "warn",
+			detail: "1 post has keys no field takes:\n2026-11-04-b: brief.titles",
+			fix: "Commands that change it refuse until the user renames or removes the keys; post show --post <slug> names the field each one most likely meant.",
+			code: "failed",
+		});
+	});
+
+	it("should pass the post keys row when no post has unknown keys", async () => {
+		// GIVEN a post written by commands
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+
+		// WHEN the checks are listed
+		const { checks } = await run(configShow.run({}, ctx, MODE));
+
+		// THEN the row is ok
+		expect(checks.find((c) => c.name === "post keys")?.status).toBe("ok");
 	});
 
 	it("should fail naming the ledger and its line when a line isn't valid JSON", async () => {

@@ -4,10 +4,17 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { takeLock } from "./files.ts";
-import { createPost, postDir, readPost, updatePost } from "./post-store.ts";
+import {
+	createPost,
+	postDir,
+	readPost,
+	refuseArchived,
+	unknownKeysOf,
+	updatePost,
+} from "./post-store.ts";
 import { testContext } from "./test/context.ts";
 import { failurePastLockWait } from "./test/lock.ts";
-import { seedPost } from "./test/posts.ts";
+import { handEdit, seedPost } from "./test/posts.ts";
 
 const SLUG = "2026-11-04-store";
 
@@ -310,5 +317,106 @@ describe("a copied post folder", () => {
 		expect(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8")).toBe(original);
 		// AND reading still works, so listing posts doesn't fail over one copied folder
 		expect((await Effect.runPromise(readPost(ctx, copy))).slug).toBe(SLUG);
+	});
+});
+
+describe("a post.json with keys no field takes", () => {
+	it("should read the post and name each key with the field most likely meant", async () => {
+		// GIVEN a post whose brief got a misspelt key by hand
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		handEdit(ctx, SLUG, (json) => ({ ...json, brief: { title: "Morning", titles: "Evening" } }));
+
+		// WHEN it is read
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN the post reads, without the key
+		expect(post.brief).toEqual({ title: "Morning" });
+		// AND the key is named with its path and closest field
+		expect(unknownKeysOf(post)).toEqual([{ path: "brief.titles", closest: "brief.title" }]);
+	});
+
+	it("should name nothing for a post written by commands", async () => {
+		// GIVEN a post only commands wrote
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+
+		// WHEN it is read
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN it has no unknown keys
+		expect(unknownKeysOf(post)).toEqual([]);
+	});
+
+	it("should fail as an invalid post when a field is wrong too", async () => {
+		// GIVEN a post with an unknown key and a wrong revision
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		handEdit(ctx, SLUG, (json) => ({ ...json, revision: "two", zzz: 1 }));
+
+		// WHEN it is read
+		const error = await Effect.runPromise(Effect.flip(readPost(ctx, SLUG)));
+
+		// THEN it fails as before, naming the wrong field
+		expect(error.message).toContain("is not a valid post file");
+		expect(error.message).toContain('["revision"]');
+	});
+
+	it("should refuse a command, naming each key, with a step for the user", async () => {
+		// GIVEN a post read with an unknown key
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN a command checks it before changing it
+		const error = await Effect.runPromise(Effect.flip(refuseArchived(post, "copy set")));
+
+		// THEN it fails, naming the key and the fields there are
+		expect(error.code).toBe("failed");
+		expect(error.message).toContain("so copy set didn't run");
+		expect(error.message).toContain("zzz isn't a field; the file has ");
+		// AND the step is the user's
+		expect(error.nextSteps).toEqual([
+			{
+				by: "user",
+				note: "the user's: rename or remove zzz in post.json, or, if a newer shorts-studio wrote it, update this one",
+			},
+		]);
+	});
+
+	it("should refuse an archived post as archived first", async () => {
+		// GIVEN an archived post with an unknown key
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { archivedAt: "2026-11-05T09:00:00.000Z" });
+		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN a command checks it
+		const error = await Effect.runPromise(Effect.flip(refuseArchived(post, "copy set")));
+
+		// THEN it says the post is archived
+		expect(error.code).toBe("conflict");
+	});
+
+	it("should still save what a command made after its check, dropping a key added meanwhile", async () => {
+		// GIVEN a command that passed its check, then a key added by hand while it ran
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		await Effect.runPromise(refuseArchived(await Effect.runPromise(readPost(ctx, SLUG)), "test"));
+		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
+
+		// WHEN it saves its result, checking what it saves as a later step would
+		const saved = await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) => Effect.succeed({ ...post, aiGenerated: true })),
+		);
+		const checked = await Effect.runPromise(Effect.exit(refuseArchived(saved, "test")));
+
+		// THEN the result is saved and passes the check, since it isn't the post as read
+		expect(checked._tag).toBe("Success");
+		// AND the key is gone
+		const json = JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"));
+		expect(json.aiGenerated).toBe(true);
+		expect(json.zzz).toBeUndefined();
 	});
 });
