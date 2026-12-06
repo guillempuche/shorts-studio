@@ -6,19 +6,18 @@
 // shadow, the accent for spoken words. Text only ever goes into text nodes, which Takumi never reads as markup.
 
 import type { CaptionStyle } from "@shorts-studio/domain/captions";
+import { CAPTION_LIMITS, FRAME, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import {
-	CAPTION_LAYOUT,
-	CAPTION_LIMITS,
-	FRAME,
-	TEXT_MOTION,
-} from "@shorts-studio/domain/direction";
-import {
+	BOX_PADDING,
 	type Box,
 	type BoxRole,
 	type BoxStyle,
 	DEFAULT_GAP,
 	type Layout,
 	LINE_HEIGHT,
+	OUTLINE,
+	outlineWidth,
+	SHADOW_OFFSET,
 	type Stack,
 	stackHeight,
 } from "@shorts-studio/domain/layouts";
@@ -39,9 +38,7 @@ export interface TextBand {
 	readonly height: number;
 }
 
-/** The ASS template's outline widths and shadow, so both renderers look alike (captions.ts). */
-const OUTLINE = { caption: 6, hook: 7 } as const;
-const SHADOW = { offset: 2, colour: "rgba(0, 0, 0, 0.6)" } as const;
+const SHADOW = { offset: SHADOW_OFFSET, colour: "rgba(0, 0, 0, 0.6)" } as const;
 /**
  * libass sizes a font by its full height, CSS by its em (`emPerAssSize` in font-file.ts). Arial's
  * height is 1.117 em; it stands in for Takumi's built-in font, which has no file to read.
@@ -51,8 +48,6 @@ export const ARIAL_EM_PER_ASS_SIZE = 2048 / 2288;
 const WIDE_LETTER_EM = 0.7;
 /** Room below the caption block's last line for outline, shadow and descenders. */
 const BELOW_CAPTION = 40;
-/** Around boxed text, in ems. */
-const BOX_PADDING = { block: 0.2, inline: 0.45 } as const;
 /** How far up (or down) a scrim's gradient reaches, as a share of the picture. */
 const SCRIM_REACH = 0.6;
 const BLACK = "#000000";
@@ -396,8 +391,7 @@ export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
 		},
 		words,
 		design.look,
-		// The caption outline's width, in proportion to the size.
-		Math.round((OUTLINE.caption * fontSize) / CAPTION_LAYOUT.fontSize),
+		outlineWidth(fontSize),
 		"by-text",
 	);
 };

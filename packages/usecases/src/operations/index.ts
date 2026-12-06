@@ -17,6 +17,7 @@ import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
 import { copySet } from "./copy.ts";
+import { coverRender } from "./cover.ts";
 import { draftRender } from "./draft.ts";
 import { draftCheck } from "./draft-check.ts";
 import { draftPreview } from "./draft-preview.ts";
@@ -77,6 +78,7 @@ const all: Array<Operation> = [
 	postReview,
 	capcutExport,
 	copySet,
+	coverRender,
 	carouselSet,
 	slideSet,
 	carouselCheck,

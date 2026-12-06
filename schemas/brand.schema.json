@@ -77,6 +77,10 @@
         "captionLayout": {
           "type": "string",
           "description": "The caption layout: one `layout list` shows. Default \"bold-outline\"."
+        },
+        "coverLayout": {
+          "type": "string",
+          "description": "The cover layout `cover render` draws in: one `layout list` shows. Default \"cover-hook\"."
         }
       },
       "additionalProperties": true,

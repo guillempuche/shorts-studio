@@ -1141,6 +1141,171 @@
       "required": ["platforms", "slides"],
       "additionalProperties": true
     },
+    "covers": {
+      "type": "object",
+      "properties": {
+        "instagram": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            },
+            "hook": {
+              "type": "string"
+            },
+            "hookFrom": {
+              "type": "string",
+              "enum": ["text", "copy", "script"]
+            },
+            "picture": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "frame": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["image", "clip"]
+                },
+                "sourceHash": {
+                  "type": "string"
+                }
+              },
+              "required": ["beat", "kind", "sourceHash"],
+              "additionalProperties": true
+            },
+            "layout": {
+              "type": "string"
+            },
+            "look": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            }
+          },
+          "required": ["file", "hash", "hook", "hookFrom", "picture", "layout", "look", "at"],
+          "additionalProperties": true
+        },
+        "tiktok": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            },
+            "hook": {
+              "type": "string"
+            },
+            "hookFrom": {
+              "type": "string",
+              "enum": ["text", "copy", "script"]
+            },
+            "picture": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "frame": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["image", "clip"]
+                },
+                "sourceHash": {
+                  "type": "string"
+                }
+              },
+              "required": ["beat", "kind", "sourceHash"],
+              "additionalProperties": true
+            },
+            "layout": {
+              "type": "string"
+            },
+            "look": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            }
+          },
+          "required": ["file", "hash", "hook", "hookFrom", "picture", "layout", "look", "at"],
+          "additionalProperties": true
+        },
+        "youtube": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            },
+            "hook": {
+              "type": "string"
+            },
+            "hookFrom": {
+              "type": "string",
+              "enum": ["text", "copy", "script"]
+            },
+            "picture": {
+              "type": "object",
+              "properties": {
+                "beat": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "frame": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["image", "clip"]
+                },
+                "sourceHash": {
+                  "type": "string"
+                }
+              },
+              "required": ["beat", "kind", "sourceHash"],
+              "additionalProperties": true
+            },
+            "layout": {
+              "type": "string"
+            },
+            "look": {
+              "type": "string"
+            },
+            "at": {
+              "type": "string"
+            }
+          },
+          "required": ["file", "hash", "hook", "hookFrom", "picture", "layout", "look", "at"],
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
     "archivedAt": {
       "type": "string"
     }

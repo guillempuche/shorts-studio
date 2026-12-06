@@ -675,6 +675,7 @@ const NOUNS: Record<string, string> = {
 		"Slides people swipe through, from the post's own pictures: write, check and render them per platform, and the user's review",
 	slide: "Change one slide of a post's carousel",
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
+	cover: "Each platform's cover: the hook over a picture without captions",
 	note: "A note per post for your notes app, in the folder notes.dir names",
 	budget: "Spend against the daily and per-post caps",
 	schema: "JSON Schemas of post.json, the settings, layouts and every command",

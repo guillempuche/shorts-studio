@@ -306,6 +306,7 @@ export const DEFAULT_LOOK = {
 	textSize: CAPTION_LAYOUT.fontSize,
 	cornerRadius: 24,
 	captionLayout: "bold-outline",
+	coverLayout: "cover-hook",
 } as const;
 
 /** Bounds that keep any layout's text inside the frame. */
@@ -344,6 +345,17 @@ export const CAROUSEL_LENGTH = { minimum: 5, maximum: 10 } as const;
 export const SAFE_AREAS = {
 	tiktok: { top: 240, bottom: 660, left: 120, right: 120 },
 	instagram: { top: 0, bottom: 0, left: 0, right: 0 },
+} as const;
+
+// --- Covers (docs/research/covers.md) ------------------------------------------------------
+
+/**
+ * A cover is drawn at the video's size. Instagram's profile grid shows its centred 3:4, so the
+ * hook must lie in the 1080×1440 band; TikTok's grid seems to cut the same band.
+ */
+export const COVER = {
+	size: { width: 1080, height: 1920 },
+	grid: { width: 1080, height: 1440 },
 } as const;
 
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
