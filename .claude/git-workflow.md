@@ -3,6 +3,7 @@ platform: github
 default-branch: main
 attribution: none
 types: [cicd, ai]
+commits: one
 scopes:
   apps/cli: cli
   apps/mcp: mcp
@@ -43,6 +44,8 @@ blast-radius:
 ---
 
 Settings for the `commit` and `pr` skills. Formatting runs in the lefthook pre-commit hook, so no formatter is listed. Changes under `openspec/` are `docs` with the scope `openspec`.
+
+A change lands as one commit: its code, tests, skills and docs together, and a fix during review amends it. The only separate commit is `docs(openspec): archive <change>`, made on main after the merge.
 
 `worktrees` points `plan-ship` at the same layout as [docs/worktrees.md](../docs/worktrees.md): a worktree under `.claude/worktrees/`, then the session-start hook installs its packages. Without it, `plan-ship` would take `scripts/worktree-hook.sh` for a command that makes worktrees.
 
