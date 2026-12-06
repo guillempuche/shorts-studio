@@ -175,7 +175,7 @@ describe("post finalize", () => {
 		await run(review(ctx, "approve"));
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://instagram.com/p/x" },
+				{ post: SLUG, platform: "instagram", url: "https://instagram.com/p/x", aiLabel: "on" },
 				ctx,
 				MODE,
 			),
@@ -379,7 +379,7 @@ describe("post publish", () => {
 
 			// WHEN it is published with that address
 			const error = await runFailure(
-				postPublish.run({ post: SLUG, platform: "instagram", url }, ctx, MODE),
+				postPublish.run({ post: SLUG, platform: "instagram", url, aiLabel: "on" }, ctx, MODE),
 			);
 
 			// THEN it is a usage error, and no platform is recorded
@@ -395,7 +395,11 @@ describe("post publish", () => {
 
 		// WHEN it is published
 		const error = await runFailure(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "https://x.com/1" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN no platform is recorded, and it fails with needs-approval
@@ -411,7 +415,11 @@ describe("post publish", () => {
 
 		// WHEN it is published
 		const error = await runFailure(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "https://x.com/1" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN no platform is recorded, and the fix asks the user to rework or archive it
@@ -429,7 +437,11 @@ describe("post publish", () => {
 
 		// WHEN it is published
 		await run(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "https://x.com/1" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN the platform is recorded, and the post is at posted
@@ -442,7 +454,11 @@ describe("post publish", () => {
 		await seedPost(ctx, SLUG, withDraft());
 		await run(review(ctx, "approve"));
 		await run(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "https://x.com/1" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 		await Effect.runPromise(
 			updatePost(ctx, SLUG, "test", (post) =>
@@ -452,7 +468,11 @@ describe("post publish", () => {
 
 		// WHEN it is published on tiktok
 		const result = await run(
-			postPublish.run({ post: SLUG, platform: "tiktok", url: "https://x.com/2" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "tiktok", url: "https://x.com/2", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN tiktok is recorded too
@@ -465,7 +485,7 @@ describe("post publish", () => {
 		await seedPost(ctx, SLUG, withDraft());
 		await run(review(ctx, "approve"));
 		const publish = (platform: "instagram" | "tiktok", url: string) =>
-			run(postPublish.run({ post: SLUG, platform, url }, ctx, MODE));
+			run(postPublish.run({ post: SLUG, platform, url, aiLabel: "on" }, ctx, MODE));
 		await publish("instagram", "https://instagram.com/p/old");
 
 		// WHEN the Instagram URL is recorded again, then a TikTok one
@@ -480,6 +500,85 @@ describe("post publish", () => {
 		);
 	});
 
+	it("should refuse a post with generated images and no AI label decision, recording nothing", async () => {
+		// GIVEN an approved draft whose beats show generated images
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+
+		// WHEN it is published without --ai-label
+		const error = await runFailure(
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: undefined },
+				ctx,
+				MODE,
+			),
+		);
+
+		// THEN it is a usage error naming the parts and the flag, the user is asked first, and
+		// nothing is recorded
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("generated images on beats 0–1");
+		expect(error.message).toContain("--ai-label");
+		expect(error.nextSteps?.map((step) => step.by)).toEqual(["user", "agent"]);
+		expect(error.nextSteps?.[1]?.cli).toContain("--ai-label <on|off>");
+		expect((await postOf(ctx)).published).toBeUndefined();
+	});
+
+	it.each(["on", "off"] as const)(
+		"should record the AI label %s with the platform",
+		async (label) => {
+			// GIVEN an approved draft whose beats show generated images
+			const ctx = testContext();
+			await seedPost(ctx, SLUG, withDraft());
+			await run(review(ctx, "approve"));
+
+			// WHEN it is published with the user's label decision
+			await run(
+				postPublish.run(
+					{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: label },
+					ctx,
+					MODE,
+				),
+			);
+
+			// THEN instagram is recorded with it
+			expect((await postOf(ctx)).published?.[0]?.aiLabel).toBe(label);
+		},
+	);
+
+	it("should publish a post nothing AI made without a label decision", async () => {
+		// GIVEN an approved draft of the user's own audio and imported images
+		const ctx = testContext();
+		const draft = withDraft();
+		await seedPost(ctx, SLUG, {
+			...draft,
+			beats: {
+				inputHash: "b",
+				items: (draft.beats?.items ?? []).map((beat) =>
+					beat.image === undefined
+						? beat
+						: { ...beat, image: { ...beat.image, source: "imported" } },
+				),
+			},
+		});
+		await run(review(ctx, "approve"));
+
+		// WHEN it is published without --ai-label
+		await run(
+			postPublish.run(
+				{ post: SLUG, platform: "tiktok", url: "https://x.com/1", aiLabel: undefined },
+				ctx,
+				MODE,
+			),
+		);
+
+		// THEN tiktok is recorded, with no label
+		const entry = (await postOf(ctx)).published?.[0];
+		expect(entry?.platform).toBe("tiktok");
+		expect(entry?.aiLabel).toBeUndefined();
+	});
+
 	it("should refuse an address that isn't a web URL", async () => {
 		// GIVEN a post
 		const ctx = testContext();
@@ -487,7 +586,11 @@ describe("post publish", () => {
 
 		// WHEN a publish is recorded without https://
 		const error = await runFailure(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "instagram.com/p/x" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "instagram.com/p/x", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is a usage error and nothing is recorded
@@ -519,7 +622,11 @@ describe("post archive", () => {
 		await seedPost(ctx, SLUG, withDraft());
 		await run(review(ctx, "approve"));
 		await run(
-			postPublish.run({ post: SLUG, platform: "youtube", url: "https://youtu.be/x" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "youtube", url: "https://youtu.be/x", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// WHEN it is archived
@@ -541,7 +648,11 @@ describe("refusals on a draft, with the next steps", () => {
 
 		// WHEN it is published
 		const error = await runFailure(
-			postPublish.run({ post: SLUG, platform: "instagram", url: "https://x.com/1" }, ctx, MODE),
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN the steps are the user's, ending with post review

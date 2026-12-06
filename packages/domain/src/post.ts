@@ -22,7 +22,27 @@ export const SCHEMA_URL =
 
 export { Decision, Origin };
 export const Platform = Schema.Literals(["instagram", "tiktok", "youtube", "other"]);
+export type Platform = typeof Platform.Type;
 export const Kind = Schema.Literals(["speech", "music"]);
+
+/**
+ * Whether the user turned on the platform's AI label when they uploaded. It's the user's act in
+ * the platform's app; shorts-studio only records their answer.
+ */
+export const AiLabel = Schema.Literals(["on", "off"]);
+export type AiLabel = typeof AiLabel.Type;
+
+/**
+ * Where the post went up. `aiLabel` is absent, meaning unknown rather than off, when it wasn't
+ * asked for: the post had no parts made by AI, or was published before the label was asked for.
+ */
+export const PublishedEntry = Schema.Struct({
+	platform: Platform,
+	url: Schema.String,
+	at: Schema.String,
+	aiLabel: Schema.optionalKey(AiLabel),
+});
+export type PublishedEntry = typeof PublishedEntry.Type;
 
 const Generated = {
 	file: Schema.String,
@@ -298,9 +318,7 @@ export const Post = Schema.Struct({
 			durationSec: Schema.optionalKey(Schema.Finite),
 		}),
 	),
-	published: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ platform: Platform, url: Schema.String, at: Schema.String })),
-	),
+	published: Schema.optionalKey(Schema.Array(PublishedEntry)),
 	/** Each platform's caption, hashtags and cover hook (`copy set`). */
 	copy: Schema.optionalKey(PostCopy),
 	/** Slides people swipe through, from the post's own pictures, reviewed per platform. */

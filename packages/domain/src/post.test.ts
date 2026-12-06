@@ -134,6 +134,33 @@ describe("Post", () => {
 		expect(decoded.beats?.items[0]?.image?.prompt).toBe("a red door");
 	});
 
+	it("should read a platform published before the AI label was asked for, with no label", () => {
+		// GIVEN a post published on instagram before the label was recorded
+		const published = post({
+			published: [{ platform: "instagram", url: "https://x.com/1", at: "2026-11-04T10:00:00Z" }],
+		});
+
+		// WHEN it is decoded
+		const decoded = Result.getOrThrow(decode(published));
+
+		// THEN its entry has no label: unknown, not off
+		expect(decoded.published?.[0]?.aiLabel).toBeUndefined();
+	});
+
+	it("should refuse an AI label other than on or off", () => {
+		// GIVEN a hand-edited label
+		const edited = post({
+			published: [{ platform: "tiktok", url: "https://x.com/1", at: "2026-11-04T10:00:00Z" }],
+		});
+		const entry = { ...edited.published?.[0], aiLabel: "maybe" };
+
+		// WHEN it is decoded
+		const decoded = decode({ ...edited, published: [entry] });
+
+		// THEN it fails
+		expect(Result.isFailure(decoded)).toBe(true);
+	});
+
 	it("should read a post made before outputs recorded what they were made from", () => {
 		// GIVEN a post without those fields
 		// WHEN it is decoded
