@@ -245,12 +245,8 @@ export const toSrt = (groups: ReadonlyArray<CaptionGroup>): string =>
 		.map((g, i) => `${i + 1}\n${srtTime(g.start)} --> ${srtTime(g.end)}\n${g.text}\n`)
 		.join("\n");
 
-/** One caption read back from an SRT file, its times in seconds. */
-export interface SrtCue {
-	readonly start: number;
-	readonly end: number;
-	readonly text: string;
-}
+/** One caption read back from an SRT file: a caption group without its words. */
+export type SrtCue = Pick<CaptionGroup, "start" | "end" | "text">;
 
 const SRT_TIMES = /^(\d+):(\d{2}):(\d{2}),(\d{3}) --> (\d+):(\d{2}):(\d{2}),(\d{3})$/;
 

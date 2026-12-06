@@ -44,6 +44,12 @@ export interface CapcutProject {
 	readonly projectsDir: string | undefined;
 	/** Why the installed CapCut may not open it, when its version differs from the target. */
 	readonly warning: string | undefined;
+	/** What its timeline holds besides the clips, for the README. */
+	readonly holds: {
+		readonly audio: boolean;
+		readonly captions: boolean;
+		readonly overlay: boolean;
+	};
 }
 
 const twoDigits = (n: number): string => String(n).padStart(2, "0");
@@ -96,7 +102,7 @@ export const writeCapcutProject = Effect.fnUntraced(function* (ctx: Context, med
 
 	const dir = join(projects, name);
 	const partial = join(projects, `.${name}.partial`);
-	const fix = `Check that ${projects} is writable, then run capcut export --project again.`;
+	const fix = `Check that ${projects} is writable, then run capcut export --post ${media.slug} --project again.`;
 	yield* fileStep(() => mkdirSync(partial, { recursive: true }), fix).pipe(
 		// macOS and older CapCut read draft_info.json; Windows reads draft_content.json.
 		Effect.andThen(writeJsonFile(join(partial, "draft_info.json"), CapcutDraft, draft)),
@@ -105,9 +111,15 @@ export const writeCapcutProject = Effect.fnUntraced(function* (ctx: Context, med
 		Effect.andThen(fileStep(() => renameSync(partial, dir), fix)),
 		Effect.onError(() => Effect.sync(() => rmSync(partial, { recursive: true, force: true }))),
 	);
+	const types = draft.tracks.map((track) => track.type);
 	return {
 		dir,
 		projectsDir: app.projectsDir,
 		warning: versionWarning(installed),
+		holds: {
+			audio: types.includes("audio"),
+			captions: types.includes("text"),
+			overlay: types.filter((type) => type === "video").length > 1,
+		},
 	} satisfies CapcutProject;
 });

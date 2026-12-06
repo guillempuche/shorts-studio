@@ -119,7 +119,12 @@ const CapcutTemplate = Schema.Struct({
 	refs: byTrack(Schema.Array(Schema.String)),
 });
 
-const TEMPLATE = Schema.decodeUnknownSync(CapcutTemplate)(CAPCUT_TEMPLATE);
+// Strict, as the repo reads its own files: a regenerated template that doesn't fit says every
+// problem at once, and a key the schema doesn't name fails instead of being dropped.
+const TEMPLATE = Schema.decodeUnknownSync(CapcutTemplate, {
+	errors: "all",
+	onExcessProperty: "error",
+})(CAPCUT_TEMPLATE);
 
 /** A caption's text and its style, the JSON a text material's `content` holds. */
 const CaptionContent = Schema.fromJsonString(
