@@ -5,7 +5,8 @@
 //
 // Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
 // are colour cards made by ffmpeg, a new hue per request, and its videos ffmpeg's test pattern for
-// the length asked (see standalone.ts).
+// the length asked (see standalone.ts). A prompt containing `[flagged]` comes back as FAL returns
+// an image its safety checker flagged: black, with `has_nsfw_concepts: [true]`.
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -36,6 +37,11 @@ export interface FakeFalOptions {
 	readonly image?: (prompt: string, index: number) => Uint8Array;
 	/** Bytes served as the video for a request, asked for `duration` as sent (5, "5" or "5s"). */
 	readonly video?: (duration: unknown, index: number) => Uint8Array;
+	/**
+	 * What an image result answers as `has_nsfw_concepts`, left out when undefined; `[false]`,
+	 * as FAL answers for an image its safety checker passed, unless set.
+	 */
+	readonly nsfw?: (prompt: string, index: number) => unknown;
 	/** Status to end with instead of COMPLETED, to test failed requests. */
 	readonly finalStatus?: string;
 	/** HTTP status to answer every submit with instead of queueing it, to test refusals. */
@@ -52,6 +58,7 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 	const videoIds = new Set<string>();
 	const prompts = new Map<string, { prompt: string; index: number; duration: unknown }>();
 	let base = "";
+	const nsfwOf = options.nsfw ?? (() => [false]);
 
 	const server: Server = createServer((req, res) => {
 		if (answerIdentity(options.standalone, req, res)) return;
@@ -105,9 +112,13 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 		const resultMatch = /^\/requests\/([^/]+)$/.exec(path);
 		if (resultMatch?.[1] !== undefined) {
 			const id = resultMatch[1];
-			return videoIds.has(id)
-				? json(200, { video: { url: `${base}/videos/${id}.mp4` } })
-				: json(200, { images: [{ url: `${base}/images/${id}.jpg` }] });
+			if (videoIds.has(id)) return json(200, { video: { url: `${base}/videos/${id}.mp4` } });
+			const request = prompts.get(id);
+			const nsfw = request === undefined ? [false] : nsfwOf(request.prompt, request.index);
+			return json(200, {
+				images: [{ url: `${base}/images/${id}.jpg` }],
+				...(nsfw === undefined ? {} : { has_nsfw_concepts: nsfw }),
+			});
 		}
 		const videoMatch = /^\/videos\/([^/]+)\.mp4$/.exec(path);
 		if (videoMatch?.[1] !== undefined) {
@@ -142,24 +153,33 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 	});
 };
 
-/** A card of soft colour waves at `IMAGE_SIZE`, from ffmpeg, a different hue per request. */
-export const colourCard = (_prompt: string, index: number): Uint8Array => {
-	const hue = (index * 47) % 360;
-	return execFileSync("ffmpeg", [
-		"-hide_banner",
-		"-loglevel",
-		"error",
-		"-f",
-		"lavfi",
-		"-i",
-		`color=c=black:s=${IMAGE_SIZE.width}x${IMAGE_SIZE.height},geq=r='128+100*sin(${hue}*PI/180+X/300)':g='128+100*sin(${hue}*PI/180+Y/300)':b='128+100*cos(${hue}*PI/180)'`,
-		"-frames:v",
-		"1",
-		"-f",
-		"mjpeg",
-		"pipe:1",
+/** What a prompt holds for the standalone fake to answer as a flagged image. */
+export const FLAGGED_MARK = "[flagged]";
+
+const isMarkedFlagged = (prompt: string): boolean => prompt.includes(FLAGGED_MARK);
+
+/** One JPEG frame at `IMAGE_SIZE` from an ffmpeg lavfi source. */
+const stillOf = (source: string): Uint8Array =>
+	execFileSync("ffmpeg", [
+		...["-hide_banner", "-loglevel", "error", "-f", "lavfi"],
+		...["-i", `color=c=black:s=${IMAGE_SIZE.width}x${IMAGE_SIZE.height}${source}`],
+		...["-frames:v", "1", "-f", "mjpeg", "pipe:1"],
 	]);
+
+/**
+ * A card of soft colour waves at `IMAGE_SIZE`, from ffmpeg, a different hue per request; black for
+ * a prompt marked flagged, as FAL returns an image its safety checker flagged.
+ */
+export const colourCard = (prompt: string, index: number): Uint8Array => {
+	if (isMarkedFlagged(prompt)) return stillOf("");
+	const hue = (index * 47) % 360;
+	return stillOf(
+		`,geq=r='128+100*sin(${hue}*PI/180+X/300)':g='128+100*sin(${hue}*PI/180+Y/300)':b='128+100*cos(${hue}*PI/180)'`,
+	);
 };
+
+/** `has_nsfw_concepts` as FAL answers it: flagged for a prompt marked so. */
+export const nsfwOfMark = (prompt: string): ReadonlyArray<boolean> => [isMarkedFlagged(prompt)];
 
 /** ffmpeg's test pattern at the frame size, 30 fps, for the length a clip model was asked for. */
 export const testPattern = (duration: unknown, _index: number): Uint8Array => {
@@ -178,6 +198,6 @@ export const testPattern = (duration: unknown, _index: number): Uint8Array => {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
 	await runStandalone((standalone) =>
-		startFakeFal({ image: colourCard, video: testPattern, standalone }),
+		startFakeFal({ image: colourCard, video: testPattern, nsfw: nsfwOfMark, standalone }),
 	);
 }

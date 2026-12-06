@@ -50,6 +50,8 @@ export const AttemptLine = Schema.Struct({
 	experiment: Schema.optionalKey(Schema.String),
 	/** Made by `image generate --try`, beside the current image rather than in its place. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** Flagged by the provider's safety checker, so it wasn't put on the beat. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
 	/** Made before history was kept, and recorded when it was first replaced. */
 	before: Schema.optionalKey(Schema.Literal(true)),
 });

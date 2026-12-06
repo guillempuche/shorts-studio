@@ -27,19 +27,21 @@ const withFakeFal = async (
 imageMakerContract("FAL", {
 	make: async ({ answer, withKey }) => {
 		if (answer === "unreachable") return falAt(await closedUrl(), withKey ? undefined : {});
-		const { fal } = await withFakeFal(
-			answer === "ended"
-				? { finalStatus: "FAILED" }
-				: answer === "refused"
-					? { submitStatus: 422 }
-					: answer === "unknown"
-						? { submitStatus: 502 }
-						: {},
-			withKey ? undefined : {},
-		);
+		const { fal } = await withFakeFal(fakeAnswering[answer], withKey ? undefined : {});
 		return fal;
 	},
 });
+
+/** How the fake FAL is set up for each of the contract's answers it can give. */
+const fakeAnswering: Readonly<
+	Record<"image" | "flagged" | "ended" | "refused" | "unknown", FakeFalOptions>
+> = {
+	image: {},
+	flagged: { nsfw: () => [true] },
+	ended: { finalStatus: "FAILED" },
+	refused: { submitStatus: 422 },
+	unknown: { submitStatus: 502 },
+};
 
 const schnell = FAL_MODELS["flux-schnell"];
 
@@ -246,10 +248,43 @@ describe("FAL collect", () => {
 		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
 
 		// WHEN its image is collected
-		const bytes = await Effect.runPromise(fal.collect(request));
+		const collected = await Effect.runPromise(fal.collect(request));
 
-		// THEN the image's bytes come back
-		expect(bytes).toEqual(image);
+		// THEN the image's bytes come back, not flagged
+		expect(collected).toEqual({ bytes: image, flagged: false });
+	});
+
+	it("should return an image FAL's safety checker flagged, with the flag", async () => {
+		// GIVEN a request whose image FAL flags, returning it black
+		const black = new Uint8Array([0, 0, 0]);
+		const { fal } = await withFakeFal({ nsfw: () => [true], image: () => black });
+		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+
+		// WHEN its image is collected
+		const collected = await Effect.runPromise(fal.collect(request));
+
+		// THEN the image still comes back, since it's paid for, flagged
+		expect(collected).toEqual({ bytes: black, flagged: true });
+	});
+
+	it.each([
+		["left out", undefined],
+		["empty", []],
+		["null", null],
+		["a lone true, not a list", true],
+		["a list of strings", ["true"]],
+	])("should count an image as not flagged when has_nsfw_concepts is %s", async (_case, nsfw) => {
+		// GIVEN a request whose result's has_nsfw_concepts isn't a list starting with true, as a
+		// model added in config.json may answer
+		const { fal } = await withFakeFal({ nsfw: () => nsfw });
+		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+
+		// WHEN its image is collected
+		const collected = await Effect.runPromise(fal.collect(request));
+
+		// THEN it comes back, not flagged, rather than failing after it was paid for
+		expect(collected.flagged).toBe(false);
+		expect(collected.bytes.length).toBeGreaterThan(0);
 	});
 
 	it("should end the request with reason RequestEnded when FAL reports it failed", async () => {

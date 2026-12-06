@@ -84,7 +84,7 @@ export const draftCheck = defineOperation({
 		if (problems.length > 0) {
 			return yield* failWithProblems(
 				`${post.slug} has ${problems.length} ${problems.length === 1 ? "problem" : "problems"}:\n${problemLines(problems)}${skipped.length === 0 ? "" : `\nNot checked: ${skipped.join("; ")}`}`,
-				`Fix each where it says: caption fix --post ${post.slug} --word <n> --text "<word>" or --drop, caption break --post ${post.slug} --after-word <n> [--join], image import or image generate for a beat with nothing, beat plan to move a cut. Then check again.`,
+				`Fix each where it says: caption fix --post ${post.slug} --word <n> --text "<word>" or --drop, caption break --post ${post.slug} --after-word <n> [--join], image import or image generate for a beat with nothing (with --reroll, or a new prompt from beat set, when post show says the safety checker flagged it), beat plan to move a cut. Then check again.`,
 				problems,
 			);
 		}

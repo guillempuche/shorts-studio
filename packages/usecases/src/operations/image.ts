@@ -42,7 +42,7 @@ import {
 	withImagesLock,
 } from "./image-requests.ts";
 import { checkTryable, planTries } from "./image-try.ts";
-import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
+import { keptOff, NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 const Planned = Schema.Struct({
 	beat: Schema.Int,
@@ -56,7 +56,37 @@ const Planned = Schema.Struct({
 	fetchesSaved: Schema.optionalKey(Schema.Literal(true)),
 	/** Made by `--try`, beside the beat's image. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** Skipped: this very request came back flagged by the provider's safety checker. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
 });
+
+/**
+ * The beats a safety checker flagged: those this run fetched, kept as attempts and not placed,
+ * and those it skipped because their unchanged request was flagged before.
+ */
+const flaggedLine = ({
+	planned,
+	flagged,
+}: {
+	readonly planned: ReadonlyArray<typeof Planned.Type>;
+	readonly flagged: ReadonlyArray<number>;
+}): string => {
+	const skipped = planned.filter((item) => item.flagged === true).map((item) => item.beat);
+	return [
+		...(flagged.length === 0
+			? []
+			: [`\nThe safety checker flagged ${beatsNamed(flagged)}: ${keptOff(flagged)}.`]),
+		...(skipped.length === 0
+			? []
+			: [
+					`\nSkipped ${beatsNamed(skipped)}: the same request was flagged by the safety checker before.`,
+				]),
+	].join("");
+};
+
+/** The beat's request came back flagged before, unchanged: sending it again pays for the same. */
+const flaggedBefore = (beat: Beat, inputHash: string): boolean =>
+	beat.flagged?.inputHash === inputHash;
 
 /**
  * Refuses to reroll a beat whose request is saved but not fetched: the reroll would drop an image
@@ -110,7 +140,13 @@ const planOf = (
 		const upToDate =
 			keepsImported || (fileThere && (keepsPicked || beat.image?.inputHash === inputHash));
 		const action =
-			beat.prompt === undefined ? "skip" : resumes ? "resume" : upToDate ? "skip" : "generate";
+			beat.prompt === undefined
+				? "skip"
+				: resumes
+					? "resume"
+					: upToDate || flaggedBefore(beat, inputHash)
+						? "skip"
+						: "generate";
 		return {
 			beat,
 			model,
@@ -124,11 +160,14 @@ const planOf = (
 
 /**
  * Whether a plain run's fetched request becomes the beat's image: the one it resumes, and an older
- * one of its own kind that the run then replaces anyway. A request sent by `--try` stays beside
- * the beat's image unless the run asked for exactly that image.
+ * one of its own kind that the run then replaces anyway, or that stands in for a request skipped
+ * because it was flagged before. A request sent by `--try` stays beside the beat's image unless
+ * the run asked for exactly that image.
  */
 const fetchedIsCurrent = (step: Step): boolean =>
-	step.action === "resume" || (step.action === "generate" && step.beat.pending?.tried !== true);
+	step.action === "resume" ||
+	((step.action === "generate" || flaggedBefore(step.beat, step.inputHash)) &&
+		step.beat.pending?.tried !== true);
 
 /**
  * Beats whose saved request is all they need: no step of theirs sends a new one. Fetching them
@@ -224,6 +263,8 @@ export const imageGenerate = defineOperation({
 		dryRun: Schema.Boolean,
 		/** On a dry run: whether the estimate fits the caps, and what's left under each. */
 		budget: Schema.optionalKey(Budget),
+		/** Beats whose image this run fetched and the provider's safety checker flagged. */
+		flagged: Schema.Array(Schema.Int),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -289,8 +330,8 @@ export const imageGenerate = defineOperation({
 				(post.beats?.items ?? []).map((b) => b.index),
 			);
 		}
-		const plan = mode.dryRun
-			? yield* planFor(post)
+		const { plan, flagged } = mode.dryRun
+			? { plan: yield* planFor(post), flagged: [] }
 			: yield* withImagesLock(
 					ctx,
 					input.post,
@@ -298,14 +339,14 @@ export const imageGenerate = defineOperation({
 					Effect.gen(function* () {
 						// Read again under the lock: a run that held it may have saved images or requests.
 						const steps = yield* planFor(yield* readPost(ctx, input.post));
-						yield* runPlan(ctx, maker, input.post, steps, {
+						const flaggedBeats = yield* runPlan(ctx, maker, input.post, steps, {
 							fetchedIsCurrent: input.try ? () => false : fetchedIsCurrent,
 							experiment: input.experiment,
 						});
-						return steps;
+						return { plan: steps, flagged: flaggedBeats };
 					}),
 				);
-		const planned = plan.map(({ beat, model, action, fetchesSaved, tried }) => ({
+		const planned = plan.map(({ beat, model, action, fetchesSaved, tried, inputHash }) => ({
 			beat: beat.index,
 			model: model.name,
 			action,
@@ -313,6 +354,9 @@ export const imageGenerate = defineOperation({
 			estimateUsd: action === "generate" ? roundUsd(imageCost(model).usd) : 0,
 			...(fetchesSaved ? { fetchesSaved: true as const } : {}),
 			...(tried ? { tried: true as const } : {}),
+			...(action === "skip" && !tried && flaggedBefore(beat, inputHash)
+				? { flagged: true as const }
+				: {}),
 		}));
 		const total = roundUsd(planned.reduce((sum, item) => sum + item.estimateUsd, 0));
 
@@ -333,6 +377,7 @@ export const imageGenerate = defineOperation({
 			estimateUsd: total,
 			dryRun: mode.dryRun,
 			...(budget === undefined ? {} : { budget }),
+			flagged,
 			// After a dry run that would make or fetch images, the next step is the real run, or the
 			// user's when it can't go ahead, not another dry run.
 			...(budget !== undefined && callsMaker
@@ -347,7 +392,8 @@ export const imageGenerate = defineOperation({
 	render: (o) => {
 		const counts = { generate: 0, resume: 0, skip: 0 };
 		for (const item of o.planned) {
-			counts[item.action]++;
+			// A flagged skip isn't up to date: its own line names it.
+			if (item.flagged !== true) counts[item.action]++;
 			// A saved request that no longer fits is fetched too, before the beat's new request.
 			if (item.fetchesSaved === true) counts.resume++;
 		}
@@ -358,6 +404,6 @@ export const imageGenerate = defineOperation({
 			? `Would ${made} ${counts.generate} image${counts.generate === 1 ? "" : "s"} with ${models} (~${usd(o.estimateUsd)}), resume ${counts.resume}, skip ${counts.skip} ${tries ? "tried already" : "up to date"}.`
 			: `${tries ? "Tried" : "Generated"} ${counts.generate}, resumed ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)} with ${models}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}${budget}\nNext: ${o.next}`;
+		return `${head}${flaggedLine(o)}${budget}\nNext: ${o.next}`;
 	},
 });

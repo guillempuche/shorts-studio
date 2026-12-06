@@ -229,6 +229,8 @@ export interface Freshness {
 		readonly beat: number;
 		readonly imported: boolean;
 		readonly why: ImageWhy;
+		/** Missing or out of date because its request for the prompt and seed was flagged. */
+		readonly flagged?: true;
 	}>;
 	/** Only the beats whose clip can't be shown as it is. */
 	readonly clips: ReadonlyArray<{ readonly beat: number; readonly why: ClipWhy }>;
@@ -309,6 +311,18 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 	return sameInputs ? undefined : "changed";
 };
 
+/**
+ * The beat's image needs work, and the request for its prompt and seed came back flagged, so
+ * running `image generate` unchanged skips it. A request in flight is resumed instead, and a lost
+ * imported image is imported again; an image that still fits needs nothing.
+ */
+const flaggedFor = (post: Post, beat: Beat, why: ImageWhy, imported: boolean): boolean =>
+	why !== "pending" &&
+	!(imported && why === "file-gone") &&
+	beat.flagged !== undefined &&
+	beat.flagged.prompt === beat.prompt &&
+	beat.flagged.seed === seedOf(post.slug, beat);
+
 const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
 	const clip = beat.clip;
 	if (clip === undefined) return undefined;
@@ -329,9 +343,10 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 		const beats = post.beats?.items ?? [];
 		const images = beats.flatMap((beat) => {
 			const why = beat.clip === undefined ? imageWhy(ctx, post, beat) : undefined;
-			return why === undefined
-				? []
-				: [{ beat: beat.index, imported: beat.image?.source === "imported", why }];
+			if (why === undefined) return [];
+			const imported = beat.image?.source === "imported";
+			const flagged = flaggedFor(post, beat, why, imported);
+			return [{ beat: beat.index, imported, why, ...(flagged ? { flagged: true as const } : {}) }];
 		});
 		const clips = beats.flatMap((beat) => {
 			const why = clipWhy(ctx, post, beat);

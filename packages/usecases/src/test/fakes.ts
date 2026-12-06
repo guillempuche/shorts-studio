@@ -47,13 +47,13 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 		readonly seed: number;
 	}>;
 	/**
-	 * How the fake answers, read on every call. `collect` answers with the image; never, so a run
-	 * can be interrupted while it waits; or by ending the request, as a provider that gave up
-	 * would. `submit` fails when refused (an HTTP 4xx), dropped (no answer, outcome unknown) or
+	 * How the fake answers, read on every call. `collect` answers with the image; with the image
+	 * flagged by a safety checker; never, so a run can be interrupted while it waits; or by ending
+	 * the request, as a provider that gave up would. `submit` fails when refused (an HTTP 4xx), dropped (no answer, outcome unknown) or
 	 * unreachable (never sent). When held, it waits for `letGo()`, so a run can be interrupted
 	 * mid-send.
 	 */
-	answer: "image" | "never" | "ended" | "refused" | "dropped" | "unreachable" | "held";
+	answer: "image" | "flagged" | "never" | "ended" | "refused" | "dropped" | "unreachable" | "held";
 	/** How many `collect` calls were left waiting because `answer` was "never". */
 	waits: number;
 	/** How many `submit` calls are waiting for `letGo()` because `answer` was "held". */
@@ -62,6 +62,8 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 	letGo: () => void;
 	/** Requests, numbered from 1 in the order sent, that the provider refuses (an HTTP 4xx or 5xx). */
 	refuse: Set<number>;
+	/** Requests, numbered from 1 in the order sent, whose image the safety checker flags. */
+	flag: Set<number>;
 	/** How long each image takes to come back, so other beats can fail while it's in flight. */
 	collectDelayMs: number;
 	/** Requests sent and not yet collected, and the most at any one time. */
@@ -136,6 +138,7 @@ export const fakeImageMaker = (
 			Latch.openUnsafe(gate);
 		},
 		refuse: new Set(),
+		flag: new Set(),
 		collectDelayMs: 0,
 		inFlight: 0,
 		maxInFlight: 0,
@@ -193,7 +196,10 @@ export const fakeImageMaker = (
 						),
 					);
 				default:
-					return Effect.succeed(fakeImageBytes(sent.prompt, sent.seed));
+					return Effect.succeed({
+						bytes: fakeImageBytes(sent.prompt, sent.seed),
+						flagged: maker.answer === "flagged" || maker.flag.has(requestNumber),
+					});
 			}
 		});
 	return maker;

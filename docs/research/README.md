@@ -13,6 +13,7 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 | [platform-copy.md](platform-copy.md)     | Each platform's caption, hashtag and title limits, which `copy set` warns about  |
 | [carousels.md](carousels.md)             | Slide sizes per platform, and what each app covers on a slide                    |
 | [platform-length.md](platform-length.md) | How long a post can run on each platform before it stops being a short           |
+| [image-safety.md](image-safety.md)       | What FAL returns for an image its safety checker flags                           |
 
 **Evidence strength** is one of:
 
@@ -21,4 +22,4 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 - _weak_: vendor claims, or untested extrapolation.
 - _lore_: common practice that nobody measured.
 
-**One caveat applies to the four story notes** (text-rendering.md is measurements of the two renderers, and platform-copy.md and platform-length.md the platforms' own limits). Most evidence comes from feature films, broadcast TV, lab studies or platform ad research. None of it measured 60-second vertical videos made of still images. So every number here is a starting point to test, not a law. Researched in November 2026.
+**One caveat applies to the four story notes** (text-rendering.md is measurements of the two renderers, platform-copy.md and platform-length.md the platforms' own limits, and image-safety.md a provider's API schema). Most evidence comes from feature films, broadcast TV, lab studies or platform ad research. None of it measured 60-second vertical videos made of still images. So every number here is a starting point to test, not a law. Researched in November 2026.

@@ -36,7 +36,20 @@ export const FAL_MODELS = {
 	},
 } satisfies Record<string, Model>;
 
-const Result = Schema.Struct({ images: Schema.Array(Schema.Struct({ url: Schema.String })) });
+const Result = Schema.Struct({
+	images: Schema.Array(Schema.Struct({ url: Schema.String })),
+	// Read loosely: the image is paid for by now, and a strict decode would fail every fetch of it.
+	has_nsfw_concepts: Schema.optionalKey(Schema.Unknown),
+});
+
+/**
+ * Whether FAL's safety checker flagged the one image asked for, which it then returns black
+ * (docs/research/image-safety.md). Anything but `true` in the first entry counts as not flagged.
+ */
+const isFlagged = (result: typeof Result.Type): boolean => {
+	const flags = result.has_nsfw_concepts;
+	return Array.isArray(flags) && flags[0] === true;
+};
 
 export const falLayer = Layer.effect(
 	ImageMaker,
@@ -63,7 +76,8 @@ export const falLayer = Layer.effect(
 			if (url === undefined) {
 				return yield* ended(`FAL request ${request.requestId} returned no image`);
 			}
-			return yield* queue.download(url);
+			const bytes = yield* queue.download(url);
+			return { bytes, flagged: isFlagged(result) };
 		});
 
 		return ImageMaker.of({

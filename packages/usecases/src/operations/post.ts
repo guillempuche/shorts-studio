@@ -105,6 +105,45 @@ const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
 	];
 };
 
+/** `beat 4`, or `beats 4, 6`. */
+const beatsCalled = (beats: ReadonlyArray<number>): string =>
+	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
+
+/**
+ * How to fix beats whose image request the provider's safety checker flagged, for an error's fix:
+ * the same request is skipped, so each needs a new prompt or a new seed.
+ */
+export const flaggedFix = (slug: string, beats: ReadonlyArray<number>): string =>
+	`The image provider's safety checker flagged ${beatsCalled(beats)}. Change the prompt with beat set (a new prompt needs the user's script approve), or reroll: image generate --post ${slug} --beat ${beats.join(",")} --reroll --dry-run`;
+
+/** What happened to flagged images, for one beat or several. */
+export const keptOff = (beats: ReadonlyArray<number>): string =>
+	beats.length === 1
+		? "kept as an attempt, not put on the beat"
+		: "kept as attempts, not put on their beats";
+
+/** The steps for beats whose image request the provider's safety checker flagged, if any. */
+const flaggedSteps = (slug: string, beats: ReadonlyArray<number>): ReadonlyArray<NextStep> =>
+	beats.length === 0
+		? []
+		: [
+				agentNote(
+					`the image provider's safety checker flagged ${beatsCalled(beats)}: ${keptOff(beats)}; the same request isn't sent again`,
+				),
+				agentStep(
+					"beat_set",
+					{ post: slug, beats: "<beats>" },
+					{
+						note: `a new prompt for ${beatsCalled(beats)}, which needs the user's script approve`,
+					},
+				),
+				agentStep(
+					"image_generate",
+					{ post: slug, beat: beats.join(","), reroll: true, dryRun: true },
+					{ or: true },
+				),
+			];
+
 /** What a finished video leads to: publishing it, then archiving it. */
 const finishedSteps = (post: Post, stage: Stage): ReadonlyArray<NextStep> => {
 	const thisPost = { post: post.slug };
@@ -241,14 +280,19 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			agentNote(`${what}: ${fix}`),
 		);
 	}
-	const toMake = fresh.images.filter((image) => !(image.imported && image.why === "file-gone"));
+	const flagged = fresh.images.filter((image) => image.flagged === true).map(({ beat }) => beat);
 	const toImport = fresh.images.filter((image) => image.imported && image.why === "file-gone");
-	if (toMake.length > 0 || toImport.length > 0) {
+	// A flagged beat's own request is skipped by a plain run, so it needs a new prompt or seed first.
+	const toMake = fresh.images.filter(
+		(image) => image.flagged !== true && !(image.imported && image.why === "file-gone"),
+	);
+	if (flagged.length > 0 || toMake.length > 0 || toImport.length > 0) {
 		// A dry run first, so the user sees the estimate; its own next step is the real run. It
 		// names the beats only while some beat has a usable image, so the rest aren't planned.
 		const all = toMake.length === (beats?.items.length ?? 0);
 		const beatList = toMake.map((image) => image.beat).join(",");
 		return [
+			...flaggedSteps(post.slug, flagged),
 			...(toMake.length === 0
 				? []
 				: [
