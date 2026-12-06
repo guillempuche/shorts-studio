@@ -1,7 +1,7 @@
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { VOICE } from "./direction.ts";
-import { type Spoken, segmentsOf, spokenScript, voicesOf } from "./spoken.ts";
+import { type Spoken, segmentsOf, spokenScript, spokenSeconds, voicesOf } from "./spoken.ts";
 
 /** The spoken form of `markdown`, failing the test when it can't be read. */
 const read = (markdown: string): Spoken => {
@@ -119,5 +119,32 @@ describe("segmentsOf", () => {
 			"The second one.",
 			"The third.",
 		]);
+	});
+});
+
+describe("spokenSeconds", () => {
+	const read = (markdown: string): Spoken => {
+		const spoken = spokenScript(markdown);
+		if (Result.isFailure(spoken)) throw new Error(spoken.failure);
+		return spoken.success;
+	};
+
+	it("should take the voices' pace for plain words", () => {
+		// GIVEN as many words as the voices say in a minute
+		const words = Array.from({ length: VOICE.wordsPerMinute }, () => "word").join(" ");
+		// WHEN the script's length is estimated
+		// THEN it takes a minute
+		expect(spokenSeconds(read(`voice: narrator\n\n${words}`))).toBeCloseTo(60);
+	});
+
+	it("should add pauses, leave out emotion tags and speed up a hook", () => {
+		// GIVEN 16 hook words with an emotion tag, then a 2 s pause
+		const hook = Array.from({ length: 16 }, () => "word").join(" ");
+		const script = `voice: narrator\n\n[moment: hook] [whispers] ${hook} [pause 2]`;
+		// WHEN its length is estimated
+		const seconds = spokenSeconds(read(script));
+		// THEN it's the words at the hook's speed, plus the pause
+		const hookSpeed = VOICE.speedByMoment.hook ?? 1;
+		expect(seconds).toBeCloseTo((16 * 60) / (VOICE.wordsPerMinute * hookSpeed) + 2);
 	});
 });

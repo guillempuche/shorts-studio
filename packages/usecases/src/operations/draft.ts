@@ -30,6 +30,7 @@ import {
 	ownInputsMatch,
 } from "../freshness.ts";
 import { captionLayoutOf } from "../layouts.ts";
+import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
 import { postCaptions } from "../post-captions.ts";
@@ -213,6 +214,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 				durationSec: existing.durationSec,
 				skipped: true,
 				...(lookChanged ? { lookChanged } : {}),
+				...postLengthWarnings(post),
 				...(yield* nextOf(ctx, post)),
 			};
 		}
@@ -266,6 +268,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		skipped: false,
 		...(missingLetters.length > 0 ? { missingLetters } : {}),
 		...(problems.length > 0 ? { problems } : {}),
+		...postLengthWarnings(updated),
 		...(yield* nextOf(ctx, updated)),
 	};
 });
@@ -273,7 +276,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
-		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date.",
+		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Warns (lengthWarnings) when the post runs past a platform's limit.",
 	params: {
 		post: p.string("Post slug"),
 		force: p.boolean("Render again even if the draft is up to date"),
@@ -291,6 +294,7 @@ export const draftRender = defineOperation({
 		missingLetters: Schema.optionalKey(Schema.Array(Schema.String)),
 		/** What draft check finds without measuring: the draft rendered anyway, with these in it. */
 		problems: Schema.optionalKey(Schema.Array(Problem)),
+		...LengthWarningsField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -317,6 +321,7 @@ export const draftRender = defineOperation({
 			o.problems === undefined
 				? ""
 				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check lists them all):\n${problemLines(o.problems)}`;
-		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}\nNext: ${o.next}`;
+		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
+		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}${warnings.join("")}\nNext: ${o.next}`;
 	},
 });

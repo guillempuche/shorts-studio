@@ -122,7 +122,7 @@ export const FAKE_MUSIC_MODELS = {
 		billedBy: "minute",
 		usdPerUnit: 0.2,
 		priceChecked: "2026-11-01",
-		music: { minSec: 3, maxSec: 120 },
+		music: { minSec: 3, maxSec: 300 },
 	},
 } satisfies Record<string, Model>;
 

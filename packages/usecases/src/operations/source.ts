@@ -13,6 +13,11 @@ import { Kind, Origin } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import { ensureDir, fileHash, fileStep } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import {
+	audioLengthWarnings,
+	LengthWarningsField,
+	lengthWarningLines,
+} from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
@@ -30,7 +35,7 @@ export const SILENT_DB = -60;
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music.",
+		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -40,7 +45,12 @@ export const sourceImport = defineOperation({
 			"speech (gets captions and beats from words) or music (beats on a grid)",
 		),
 	},
-	output: Schema.Struct({ file: Schema.String, durationSec: Schema.Finite, ...NextFields }),
+	output: Schema.Struct({
+		file: Schema.String,
+		durationSec: Schema.Finite,
+		...LengthWarningsField,
+		...NextFields,
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -101,7 +111,17 @@ export const sourceImport = defineOperation({
 				},
 			}),
 		);
-		return { file: target, durationSec, ...(yield* nextOf(ctx, post)) };
+		return {
+			file: target,
+			durationSec,
+			...audioLengthWarnings(post),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
-	render: (o) => `Imported ${o.durationSec.toFixed(1)} s of audio to ${o.file}\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Imported ${o.durationSec.toFixed(1)} s of audio to ${o.file}`,
+			...lengthWarningLines(o.lengthWarnings),
+			`Next: ${o.next}`,
+		].join("\n"),
 });

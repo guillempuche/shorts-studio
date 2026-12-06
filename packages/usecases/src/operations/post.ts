@@ -26,6 +26,7 @@ import { daysNow, isDay } from "../days.ts";
 import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
 import { readHistory } from "../history.ts";
 import type { Budget } from "../ledger.ts";
+import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, DATED, postDir, readPost, readPosts } from "../post-store.ts";
@@ -709,7 +710,8 @@ export const postList = defineOperation({
 
 export const postShow = defineOperation({
 	name: "post_show",
-	description: "Show a post's post.json, its stage and the next command to run.",
+	description:
+		"Show a post's post.json, its stage and the next command to run, and warn (lengthWarnings) when it runs past a platform's limit.",
 	params: { post: p.string("Post slug") },
 	output: Schema.Struct({
 		slug: Schema.String,
@@ -721,6 +723,7 @@ export const postShow = defineOperation({
 		clipsFromOthers: Schema.optionalKey(Schema.Array(Schema.Int)),
 		/** Where the copy goes over a platform's limits (`copy set` saved it all the same). */
 		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
+		...LengthWarningsField,
 		/** Caption edits made on an earlier transcript: they aren't applied to the new words. */
 		staleCaptionEdits: Schema.optionalKey(Schema.Int),
 		/** Each carousel platform's status, its files on this machine checked too. */
@@ -744,6 +747,7 @@ export const postShow = defineOperation({
 			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
+			...postLengthWarnings(post),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
 			...(post.carousel === undefined
 				? {}
@@ -788,6 +792,7 @@ export const postShow = defineOperation({
 			...reviewLines(post),
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
+			...lengthWarningLines(o.lengthWarnings, "  warning: "),
 			...carouselLines(post, o.carousel),
 			`Next: ${o.next}`,
 		];

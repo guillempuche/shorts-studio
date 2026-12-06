@@ -153,6 +153,11 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "On a sandbox post: copy set by flags for one platform, then --copy for two, then --from a file; six Instagram hashtags give a warning and are saved; '#a #b' is a usage error whose fix splits them with commas; a title on tiktok is refused. post show lists each platform's hook, caption length and warnings; the post's copy.md reads as pasted.",
 	},
 	{
+		id: "length",
+		paths: ["packages/domain/src/platform-length.ts", "packages/usecases/src/length-warnings.ts"],
+		walk: "On sandbox posts: source import of over-180.wav (200 s) warns for YouTube and Instagram, over-600.wav (620 s) for TikTok too, tone.wav for nothing, all exit 0; copy set for tiktok only quiets the 200 s post; post show, draft check (exit 0) and draft render keep the warning; script set of a 600-word voice-over warns as an estimate with script_set as the agent's fix; audio music --dry-run --seconds 200 warns before spending; the same lengthWarnings over mcp serve.",
+	},
+	{
 		id: "notes",
 		paths: [
 			"packages/domain/src/note.ts",

@@ -358,3 +358,69 @@ describe("voice-overs in the history", () => {
 		expect(history.audio.map((a) => existsSync(a.file))).toEqual([false, true]);
 	});
 });
+
+describe("audio voice, against the platforms' limits", () => {
+	/** 600 words in one voice: about 225 s at the voices' own pace. */
+	const LONG = [
+		"voice: deep-narrator",
+		"",
+		Array.from({ length: 600 }, () => "word").join(" "),
+	].join("\n");
+
+	it("should estimate on the dry run that a 600-word script runs past 180 s, before anything is spoken", async () => {
+		// GIVEN an approved 600-word script
+		const ctx = withLibrary();
+		const { maker, ports } = await approvedScript(ctx, LONG);
+
+		// WHEN the voice-over is estimated
+		const estimate = await run(voice(ctx, DRY), ports);
+
+		// THEN nothing is spoken, and it warns, as an estimate, for YouTube and Instagram
+		expect(maker.spoken).toEqual([]);
+		expect(estimate.lengthWarnings?.map((w) => [w.platform, w.estimated])).toEqual([
+			["instagram", true],
+			["youtube", true],
+		]);
+		// AND the fix is the user's, since a shorter script needs approving again
+		expect(estimate.lengthWarnings?.[0]?.fix).toMatchObject({
+			by: "user",
+			cli: `script approve --post ${SLUG}`,
+		});
+	});
+
+	it("should warn on the voice-over it made, measured", async () => {
+		// GIVEN an approved script, read aloud as 200 s
+		const ctx = withLibrary();
+		await approvedScript(ctx);
+		const long = fakePorts({
+			voiceMaker: fakeVoiceMaker(),
+			mediaTools: fakeMediaTools({ durationSec: 200 }),
+		});
+
+		// WHEN the voice-over is made
+		const result = await run(voice(ctx), long);
+
+		// THEN it warns, measured rather than estimated, 20 s over
+		expect(result.lengthWarnings?.[0]).toMatchObject({ platform: "instagram", overSec: 20 });
+		expect(result.lengthWarnings?.[0]?.estimated).toBeUndefined();
+		expect(audioVoice.render?.(result)).toContain("Warning: YouTube");
+	});
+
+	it("should warn when the user picks back a voice-over that's too long", async () => {
+		// GIVEN a 200 s voice-over in the post's history
+		const ctx = withLibrary();
+		await approvedScript(ctx);
+		const long = fakePorts({
+			voiceMaker: fakeVoiceMaker(),
+			mediaTools: fakeMediaTools({ durationSec: 200 }),
+		});
+		await run(voice(ctx), long);
+		const made = (await postOf(ctx)).audio?.attempt ?? "";
+
+		// WHEN the user picks it
+		const picked = await run(attemptPick.run({ post: SLUG, attempt: made }, ctx, REAL), long);
+
+		// THEN the pick warns too
+		expect(picked.lengthWarnings).toHaveLength(2);
+	});
+});

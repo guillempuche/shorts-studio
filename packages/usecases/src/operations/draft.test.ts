@@ -11,7 +11,7 @@ import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont } from "../test/fonts.ts";
-import { seedUpToDate, withDraft } from "../test/posts.ts";
+import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { draftRender } from "./draft.ts";
 import { postReview } from "./lifecycle.ts";
@@ -438,5 +438,41 @@ describe("draft render's missing letters, by renderer", () => {
 		// THEN only the ASS draft names the emoji
 		expect(ass.missingLetters).toEqual(["🔥"]);
 		expect(takumi.missingLetters).toBeUndefined();
+	});
+});
+
+describe("draft render, against the platforms' limits", () => {
+	it("should warn when it renders a 200-second post", async () => {
+		// GIVEN a post ready to render, over 200 s of audio
+		const ctx = testContext();
+		const { draft: _, ...noDraft } = withDraft();
+		await seedUpToDate(ctx, SLUG, lastingAudio(noDraft, 200));
+
+		// WHEN its draft is rendered
+		const result = await run(render(ctx), fakePorts({ renderer: fakeRenderer() }));
+
+		// THEN it renders, warning for YouTube and Instagram
+		expect(result.skipped).toBe(false);
+		expect(result.lengthWarnings?.map((warning) => warning.platform)).toEqual([
+			"instagram",
+			"youtube",
+		]);
+	});
+
+	it("should still warn when the draft is up to date and nothing is rendered", async () => {
+		// GIVEN an up-to-date draft over 200 s of audio
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, lastingAudio(withDraft(), 200));
+		touchDraft(ctx);
+		const renderer = fakeRenderer();
+
+		// WHEN its draft is rendered
+		const result = await run(render(ctx), fakePorts({ renderer }));
+
+		// THEN it skips the work but still warns, in its data and its text
+		expect(result.skipped).toBe(true);
+		expect(renderer.renders).toHaveLength(0);
+		expect(result.lengthWarnings).toHaveLength(2);
+		expect(draftRender.render?.(result)).toContain("Warning: YouTube");
 	});
 });

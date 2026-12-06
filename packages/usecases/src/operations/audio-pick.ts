@@ -14,7 +14,7 @@ import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts"
 import { withImagesLock } from "./image-requests.ts";
 
 /** Where an attempt goes back to: the post's audio, or the bed under its voice. */
-const slotOf = (attempt: AttemptLine): "audio" | "bed" =>
+export const slotOf = (attempt: AttemptLine): "audio" | "bed" =>
 	attempt.job === "music" && attempt.track === "bed" ? "bed" : "audio";
 
 /** `post` with `attempt`'s file back as its audio or bed. */

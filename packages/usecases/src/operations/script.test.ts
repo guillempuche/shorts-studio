@@ -9,6 +9,7 @@ import { postDir, readPost } from "../post-store.ts";
 import { tempDir, testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, seedPost } from "../test/posts.ts";
+import { expectValidStep } from "../test/steps.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 
 const SLUG = "2026-11-07-approve";
@@ -222,5 +223,70 @@ describe("script set, inline or from a file", () => {
 		expect(result.approved).toBe(true);
 		// AND the draft's inputs changed, so the next render makes it again
 		expect(draftInputHash(await postOf(ctx), 1)).not.toBe(before);
+	});
+});
+
+describe("script set, against the platforms' limits", () => {
+	/** `count` words in a script, with a voice-over if `voice` names one. */
+	const scriptOf = (count: number, voice?: string) =>
+		`${voice === undefined ? "" : `voice: ${voice}\n\n`}${Array.from({ length: count }, () => "word").join(" ")}`;
+	const set = (ctx: Context, text: string) =>
+		run(scriptSet.run({ post: SLUG, text, file: undefined, hook: undefined }, ctx, MODE));
+
+	it("should warn that a 600-word voice-over would run past 180 s, as an estimate the agent fixes", async () => {
+		// GIVEN a new post, and a voice-over script of 600 words: about 225 s at 160 a minute
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN the script is saved
+		const result = await set(ctx, scriptOf(600, "narrator"));
+
+		// THEN it warns for YouTube and Instagram, about 45 s over, marked as estimated
+		const [warning] = result.lengthWarnings ?? [];
+		expect(warning).toMatchObject({ platform: "instagram", overSec: 45, estimated: true });
+		// AND the fix is the agent's to take now: save a script about 120 words shorter
+		expect(warning?.fix).toMatchObject({ by: "agent", tool: "script_set", fill: ["file"] });
+		expect(warning?.fix.note).toContain("Cut about 120 words");
+		expectValidStep(warning?.fix ?? { by: "user" }, "script set's fix");
+		expect(scriptSet.render?.(result)).toContain("about 45 s over");
+	});
+
+	it("should leave shortening an approved script to the user", async () => {
+		// GIVEN a 600-word voice-over script the user approved
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		const text = scriptOf(600, "narrator");
+		await set(ctx, text);
+		await approveAsIs(ctx, SLUG);
+
+		// WHEN the same script is saved again
+		const result = await set(ctx, text);
+
+		// THEN it stays approved, and the fix is the user's: a shorter script needs approving again
+		expect(result.approved).toBe(true);
+		expect(result.lengthWarnings?.[0]?.fix).toMatchObject({
+			by: "user",
+			cli: `script approve --post ${SLUG}`,
+		});
+	});
+
+	it("should give no length warning to a short voice-over", async () => {
+		// GIVEN a voice-over script of 100 words, under 40 s
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN the script is saved
+		// THEN nothing warns
+		expect((await set(ctx, scriptOf(100, "narrator"))).lengthWarnings).toBeUndefined();
+	});
+
+	it("should guess no length for a script with no voice-over", async () => {
+		// GIVEN 600 words with no voice: line, a script nobody reads aloud as it is
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN the script is saved
+		// THEN nothing warns
+		expect((await set(ctx, scriptOf(600))).lengthWarnings).toBeUndefined();
 	});
 });

@@ -942,3 +942,120 @@ describe("next steps around an imported image", () => {
 		expect(step?.tool).toBe("script_set");
 	});
 });
+
+describe("post show, against the platforms' limits", () => {
+	const SLUG = "2026-12-06-long";
+	const audio = (durationSec: number) => ({
+		file: "audio/audio.m4a",
+		hash: "a",
+		origin: "mine" as const,
+		kind: "speech" as const,
+		durationSec,
+		source: "talk.m4a",
+	});
+	const show = (ctx: ReturnType<typeof testContext>) =>
+		run(postShow.run({ post: SLUG }, ctx, MODE));
+
+	it("should warn about 200 s of audio, keeping the same next step", async () => {
+		// GIVEN the same post twice: with 60 s of audio, and with 200 s
+		const short = testContext();
+		await seedPost(short, SLUG, { audio: audio(60) });
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { audio: audio(200) });
+
+		// WHEN each is shown
+		const within = await show(short);
+		const shown = await show(ctx);
+
+		// THEN it warns for YouTube and Instagram, in its data and its text
+		expect(shown.lengthWarnings?.map((warning) => warning.platform)).toEqual([
+			"instagram",
+			"youtube",
+		]);
+		expect(postShow.render?.(shown)).toContain(
+			"  warning: Instagram doesn't recommend Reels over 180 s to new audiences: 20 s over.",
+		);
+		// AND the warning doesn't change what comes next
+		expect(within.lengthWarnings).toBeUndefined();
+		expect(shown.next).toBe(within.next);
+	});
+
+	it("should give no length warning once the post is published, since it can't change", async () => {
+		// GIVEN a 200 s final video, published on YouTube
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, {
+			audio: audio(200),
+			final: { file: "final.mp4", hash: "f", at: "2026-12-06T00:00:00.000Z", durationSec: 200 },
+			published: [
+				{
+					platform: "youtube",
+					url: "https://youtube.com/shorts/x",
+					at: "2026-12-06T00:00:00.000Z",
+				},
+			],
+		});
+
+		// WHEN it is shown
+		// THEN nothing warns
+		expect((await show(ctx)).lengthWarnings).toBeUndefined();
+	});
+
+	it("should leave shorter AI music to the user, since it costs again", async () => {
+		// GIVEN a post whose whole audio is 200 s of AI music
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, {
+			audio: { ...audio(200), origin: "ai", kind: "music", source: "audio music" },
+		});
+
+		// WHEN it is shown
+		const [warning] = (await show(ctx)).lengthWarnings ?? [];
+
+		// THEN the fix is the user's: a dry run of shorter music
+		expect(warning?.fix).toMatchObject({
+			by: "user",
+			cli: `audio music --post ${SLUG} --seconds 180 --dry-run`,
+		});
+	});
+
+	it("should go by the final video once there is one, trimmed or not", async () => {
+		// GIVEN 200 s of audio, finalized as a 175 s cut
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, {
+			audio: audio(200),
+			final: { file: "final.mp4", hash: "f", at: "2026-12-06T00:00:00.000Z", durationSec: 175 },
+		});
+
+		// WHEN it is shown
+		const shown = await show(ctx);
+
+		// THEN the cut is within every limit, so nothing warns
+		expect(shown.lengthWarnings).toBeUndefined();
+	});
+
+	it("should name a too-long final video's fix as the user's, in CapCut", async () => {
+		// GIVEN a 190 s final video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, {
+			audio: audio(190),
+			final: { file: "final.mp4", hash: "f", at: "2026-12-06T00:00:00.000Z", durationSec: 190 },
+		});
+
+		// WHEN it is shown
+		const [warning] = (await show(ctx)).lengthWarnings ?? [];
+
+		// THEN its fix is to trim it in CapCut and finalize again
+		expect(warning?.fix.by).toBe("user");
+		expect(warning?.fix.note).toContain("CapCut");
+		expect(warning?.fix.cli).toBe(`post finalize --post ${SLUG} --file <final.mp4>`);
+	});
+
+	it("should give no length warning to a post with no audio", async () => {
+		// GIVEN a new post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN it is shown
+		// THEN nothing warns
+		expect((await show(ctx)).lengthWarnings).toBeUndefined();
+	});
+});

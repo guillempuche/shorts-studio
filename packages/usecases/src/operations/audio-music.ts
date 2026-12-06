@@ -18,6 +18,13 @@ import type { Context } from "../context.ts";
 import { ensureDir, fileHash, hashOf, writeFileAtomic } from "../files.ts";
 import { audioAttemptFile, recordPostAttempt } from "../history.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
+import {
+	LengthWarningsField,
+	lengthWarningLines,
+	lengthWarningsOf,
+	remakeMusic,
+	shorterMusic,
+} from "../length-warnings.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
@@ -132,6 +139,16 @@ const planFor = Effect.fnUntraced(function* (
 
 const estimateOf = (plan: Plan): number => (plan.cached ? 0 : roundUsd(plan.cost.usd));
 
+/**
+ * Music as the post's whole audio, past a platform's limit; a bed lasts as long as its voice-over.
+ * Before paying, the agent asks for less itself; once paid, more music is the user's call.
+ */
+const musicLengthWarnings = (post: Post, plan: Plan, seconds: number, mode: RunMode) => {
+	if (plan.track === "bed") return {};
+	const fix = mode.dryRun ? shorterMusic(post.slug) : remakeMusic(post.slug);
+	return lengthWarningsOf(post, seconds, fix);
+};
+
 /** Sets the track to its loudness, keeps it as a `music` attempt and puts it on the post. */
 const keepTrack = Effect.fnUntraced(function* (ctx: Context, maker: Maker, post: Post, plan: Plan) {
 	const dir = postDir(ctx, post.slug);
@@ -188,7 +205,7 @@ const keepTrack = Effect.fnUntraced(function* (ctx: Context, maker: Maker, post:
 export const audioMusic = defineOperation({
 	name: "audio_music",
 	description:
-		"Make music from the approved script's music: line: the post's whole audio (with seconds; beats are then cut on its rhythm), or with under, a bed under its voice-over, mixed beneath the voice in the draft and its own track in the CapCut export. Asking again for the same music costs nothing. Spends money: try dryRun first.",
+		"Make music from the approved script's music: line: the post's whole audio (with seconds; beats are then cut on its rhythm), or with under, a bed under its voice-over, mixed beneath the voice in the draft and its own track in the CapCut export. Asking again for the same music costs nothing. Warns (lengthWarnings) when the post's music, even on a dry run, runs past a platform's limit. Spends money: try dryRun first.",
 	params: {
 		post: p.string("Post slug"),
 		under: p.boolean("Make it a bed under the voice-over, as long as the voice-over"),
@@ -207,6 +224,7 @@ export const audioMusic = defineOperation({
 		dryRun: Schema.Boolean,
 		budget: Schema.optionalKey(Budget),
 		file: Schema.optionalKey(Schema.String),
+		...LengthWarningsField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -242,7 +260,13 @@ export const audioMusic = defineOperation({
 					? { note: "it spends nothing" }
 					: { yes: true, note: "once the user has seen the estimate" },
 			);
-			return { ...rowOf(plan), dryRun: true, budget, ...nextAfterDryRun(budget, realRun) };
+			return {
+				...rowOf(plan),
+				dryRun: true,
+				budget,
+				...musicLengthWarnings(first, plan, plan.seconds, mode),
+				...nextAfterDryRun(budget, realRun),
+			};
 		}
 
 		const { post, plan } = yield* withImagesLock(
@@ -275,7 +299,12 @@ export const audioMusic = defineOperation({
 		return {
 			...rowOf(plan),
 			dryRun: false,
-			...(made === undefined ? {} : { file: join(postDir(ctx, post.slug), made.file) }),
+			...(made === undefined
+				? {}
+				: {
+						file: join(postDir(ctx, post.slug), made.file),
+						...musicLengthWarnings(post, plan, made.durationSec, mode),
+					}),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -286,6 +315,7 @@ export const audioMusic = defineOperation({
 			? `Would make ${what}: ${o.seconds} s with ${o.model} (${cost}).`
 			: `Made ${what}: ${o.file} (${o.seconds} s with ${o.model}, ${cost}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}${budget}\nNext: ${o.next}`;
+		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
+		return `${head}${budget}${warnings.join("")}\nNext: ${o.next}`;
 	},
 });

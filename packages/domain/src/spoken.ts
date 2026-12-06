@@ -206,3 +206,18 @@ export const segmentsOf = (
 		}));
 	});
 };
+
+/**
+ * About how long `spoken` takes to say, in seconds: its words at the voices' own pace, sped up or
+ * slowed by each part's moment, and its pauses. Emotion tags aren't words, so they don't count.
+ */
+export const spokenSeconds = (spoken: Spoken): number =>
+	spoken.parts.reduce((total, part) => {
+		if (part.kind === "pause") return total + part.seconds;
+		const words = part.text
+			.replaceAll(/\[[^\]]*\]/gu, " ")
+			.split(/\s+/u)
+			.filter((word) => word !== "").length;
+		const speed = (part.moment === undefined ? undefined : VOICE.speedByMoment[part.moment]) ?? 1;
+		return total + (words * 60) / (VOICE.wordsPerMinute * speed);
+	}, 0);

@@ -104,6 +104,10 @@ export const withDraft = (draftHash = "d1"): PostFields =>
 		},
 	});
 
+/** These fields with their audio `durationSec` long, to seed before anything is made from it. */
+export const lastingAudio = (fields: PostFields, durationSec: number): PostFields =>
+	fields.audio === undefined ? fields : { ...fields, audio: { ...fields.audio, durationSec } };
+
 /** Writes an empty `file` in the post's folder, so it counts as there. */
 const placeFile = (ctx: Context, slug: string, file: string) => {
 	const path = join(postDir(ctx, slug), file);

@@ -286,7 +286,13 @@ export const Post = Schema.Struct({
 	marks: Schema.optionalKey(Schema.Array(Mark)),
 	/** The finished video, after polishing (usually in CapCut). */
 	final: Schema.optionalKey(
-		Schema.Struct({ file: Schema.String, hash: Schema.String, at: Schema.String }),
+		Schema.Struct({
+			file: Schema.String,
+			hash: Schema.String,
+			at: Schema.String,
+			/** Its length, measured when it was recorded; missing on posts finalized before it was kept. */
+			durationSec: Schema.optionalKey(Schema.Finite),
+		}),
 	),
 	published: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ platform: Platform, url: Schema.String, at: Schema.String })),
