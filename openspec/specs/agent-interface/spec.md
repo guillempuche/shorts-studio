@@ -1273,3 +1273,57 @@ Unless `render.slots` sets them, there SHALL be one render slot per share of the
 
 - **WHEN** `render.slots` is set
 - **THEN** it is the number of slots, whatever the memory and cores
+
+### Requirement: The step to post an approved carousel SHALL name the AI label
+
+When a post's video shows AI-made images or clips and a slide shows one of the post's own pictures (a beat, an attempt or a clip frame), the user's step to post an approved carousel SHALL say to turn on the platform's AI label when the pictures look real. Nothing SHALL be recorded for a carousel.
+
+#### Scenario: Slides over generated images
+
+- **WHEN** `post show` runs on a post whose approved TikTok slides show beat 0's generated image
+- **THEN** the step to post them mentions the platform's AI label
+
+#### Scenario: The user's own pictures
+
+- **WHEN** the post's images are all imported and its audio is the user's own
+- **THEN** no step mentions the AI label
+
+### Requirement: Reports and notes SHALL show each platform's AI label
+
+`post report` SHALL give each platform's AI label decision beside its URL, as `<platform>_ai_label` columns after the URL columns, and `note export` SHALL write it as a `<platform>-ai-label` property. A platform with no recorded decision SHALL show none.
+
+#### Scenario: A labelled platform
+
+- **WHEN** `post report --format csv` lists a post published on TikTok with `--ai-label on`
+- **THEN** its `tiktok_ai_label` cell is `on`
+
+#### Scenario: Published before the label was asked for
+
+- **WHEN** a note is exported for a post published before this change
+- **THEN** it has no `-ai-label` property
+
+### Requirement: Post views SHALL name a post's unknown keys
+
+`post show` SHALL list a post's unknown keys in `unknownKeys`, each with its path and closest field, print one warning line for each, and, unless the post is archived, make the user's fix its `next`. `post list` SHALL name them for each post that has them. Both SHALL do so on the CLI and over MCP.
+
+#### Scenario: post show with a typo
+
+- **WHEN** `post show --json` runs on a post whose `brief` has the key `titles`
+- **THEN** `unknownKeys` names `brief.titles` with closest `brief.title`
+- **AND** `next` is a step by `user`
+
+#### Scenario: post list with a typo
+
+- **WHEN** one post has an unknown key and `post list` runs
+- **THEN** every post is listed with its stage
+- **AND** that post's entry names the key
+
+### Requirement: The setup check SHALL warn about unknown keys in posts
+
+`config check` and `config show` SHALL have a `post keys` check that warns, naming each post that isn't archived and has unknown keys, with its keys. It SHALL NOT be blocking. With none, it SHALL be ok.
+
+#### Scenario: One post with a typo
+
+- **WHEN** one post has an unknown key
+- **THEN** `doctor` passes
+- **AND** its `posts` row warns, naming that post
