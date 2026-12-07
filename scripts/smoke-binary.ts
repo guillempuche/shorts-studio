@@ -110,6 +110,16 @@ check(
 const help = run(["--help"]);
 check("--help lists the commands", help.status === 0 && help.stdout.includes("image"), help);
 
+// post watch carries Node's HTTP server, which only this compiled binary proves bundles.
+const watchHelp = run(["post", "watch", "--help"]);
+check(
+	"post watch --help describes the review page",
+	watchHelp.status === 0 && watchHelp.stdout.includes("review page"),
+	watchHelp,
+);
+const watch = run(["post", "watch", "--day", "today"]);
+check("post watch refuses without a person at the terminal (exit 3)", watch.status === 3, watch);
+
 const schema = run(["schema", "show", "--name", "config", "--json"]);
 check(
 	"schema show prints config.json's schema",

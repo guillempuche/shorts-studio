@@ -64,7 +64,7 @@ const envelope = (
 		...(error === undefined ? {} : { error: reportOf(error) }),
 	});
 
-const textError = (error: ShortsError) => `✗ ${error.message}\n  → ${error.fix}`;
+export const textError = (error: ShortsError) => `✗ ${error.message}\n  → ${error.fix}`;
 
 const FALSE_WORDS = new Set(["false", "0", "n", "no", "off"]);
 
@@ -192,7 +192,7 @@ export const isBatchable = (op: Operation): boolean =>
 	op.params["post"].optional !== true &&
 	op.name !== "post_create";
 
-interface Selection {
+export interface Selection {
 	readonly post?: string | undefined;
 	readonly parallel?: number | undefined;
 	readonly inStage?: typeof Stage.Type | undefined;
@@ -203,7 +203,7 @@ interface Selection {
  * The posts a batch selection names; one slug means a normal single run. Posts go by `--post`,
  * or by `--day` and `--in-stage`, never both ways at once.
  */
-const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, input: Selection) {
+export const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, input: Selection) {
 	const byGroup = input.inStage !== undefined || input.day !== undefined;
 	if (input.post !== undefined && byGroup) {
 		return yield* fail(
@@ -229,6 +229,25 @@ const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, input: Sel
 			"Pass --post <slug> (or several, comma-separated), --day or --in-stage.",
 		);
 	}
+	const { slugs, leftOut } = yield* postsMatching(ctx, input);
+	yield* Effect.forEach(
+		leftOut,
+		({ slug, error }) => Console.error(`! ${slug} left out, since it can't be read: ${error.fix}`),
+		{ discard: true },
+	);
+	if (slugs.length > 0) return slugs;
+	return yield* fail("not-found", "No posts match.", "Check the selection with: post list");
+});
+
+/**
+ * The posts `--day` and `--in-stage` pick now, newest first; none is no failure. Archived posts
+ * are left out unless the stage asks for them, and so, by stage, are posts that can't be read
+ * (`leftOut`), since they have no stage.
+ */
+export const postsMatching = Effect.fn("postsMatching")(function* (
+	ctx: Context,
+	input: Pick<Selection, "day" | "inStage">,
+) {
 	const day = input.day === "today" ? daysNow(ctx).today : input.day;
 	if (day !== undefined && !isDay(day)) {
 		return yield* fail(
@@ -250,21 +269,14 @@ const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, input: Sel
 	// A post that can't be read has no stage. By day alone it still runs, so it fails as that
 	// post's own result; by stage it can't match, so it's named here and left out.
 	const broken = unreadable.filter(({ slug }) => onDay(slug));
-	if (input.inStage !== undefined) {
-		yield* Effect.forEach(
-			broken,
-			({ slug, error }) =>
-				Console.error(`! ${slug} left out, since it can't be read: ${error.fix}`),
-			{ discard: true },
-		);
-	}
 	// Newest first, as listSlugs gives them, with the unreadable posts back in their place.
-	const selected = [
-		...matching,
-		...(input.inStage === undefined ? broken.map(({ slug }) => slug) : []),
-	].sort((a, b) => b.localeCompare(a));
-	if (selected.length > 0) return selected;
-	return yield* fail("not-found", "No posts match.", "Check the selection with: post list");
+	return {
+		slugs: [
+			...matching,
+			...(input.inStage === undefined ? broken.map(({ slug }) => slug) : []),
+		].sort((a, b) => b.localeCompare(a)),
+		leftOut: input.inStage === undefined ? [] : broken,
+	};
 });
 
 /**
@@ -680,11 +692,19 @@ const NOUNS: Record<string, string> = {
 	cover: "Each platform's cover: the hook over a picture without captions",
 	note: "A note per post for your notes app, in the folder notes.dir names",
 	budget: "Spend against the daily and per-post caps",
-	schema: "JSON Schemas of post.json, the settings, layouts and every command",
+	schema:
+		"JSON Schemas of post.json, the settings, layouts and every command but post watch and mcp serve",
 };
 
-/** Groups operations by noun: `post create`, `post list`, … */
-export const nounCommands = (operations: ReadonlyArray<Operation>, ctx: Context) => {
+/**
+ * Groups operations by noun: `post create`, `post list`, … `extra` adds commands that aren't
+ * operations under their noun, such as `post watch`, which runs until stopped.
+ */
+export const nounCommands = <Extra extends Command.Command.SubcommandEntry = never>(
+	operations: ReadonlyArray<Operation>,
+	ctx: Context,
+	extra: Readonly<Record<string, ReadonlyArray<Extra>>> = {},
+) => {
 	const groups = new Map<string, Array<Operation>>();
 	for (const op of operations) {
 		const [noun] = commandPath(op.name);
@@ -693,7 +713,7 @@ export const nounCommands = (operations: ReadonlyArray<Operation>, ctx: Context)
 	return [...groups.entries()].map(([noun, ops]) =>
 		Command.make(noun).pipe(
 			Command.withDescription(NOUNS[noun] ?? noun),
-			Command.withSubcommands(ops.map((op) => leaf(op, ctx))),
+			Command.withSubcommands([...ops.map((op) => leaf(op, ctx)), ...(extra[noun] ?? [])]),
 		),
 	);
 };

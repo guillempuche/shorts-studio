@@ -106,6 +106,7 @@ describe("caption fix", () => {
 					note: undefined,
 					beatNotes: undefined,
 					animate: undefined,
+					noteAt: undefined,
 				},
 				ctx,
 				MODE,
@@ -126,7 +127,14 @@ describe("caption fix", () => {
 		await seeded(ctx);
 		await run(
 			postReview.run(
-				{ post: SLUG, decision: "fix", note: "Cristina", beatNotes: undefined, animate: undefined },
+				{
+					post: SLUG,
+					decision: "fix",
+					note: "Cristina",
+					beatNotes: undefined,
+					animate: undefined,
+					noteAt: undefined,
+				},
 				ctx,
 				MODE,
 			),

@@ -19,7 +19,14 @@ import {
 	type Post,
 	Stage,
 	stageOf,
+	withWaitingNotes,
 } from "@shorts-studio/domain/post";
+import {
+	type DraftNote,
+	noteLine,
+	parseTimedNotes,
+	takeIn,
+} from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileHash, fileStep } from "../files.ts";
@@ -35,6 +42,7 @@ import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../
 import { defineOperation, type InputOf, p } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, refuseUnknownKeys, updatePost } from "../post-store.ts";
+import { draftNoteAt } from "../review-page/notes.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
@@ -92,6 +100,39 @@ const withMarks = (post: Post, beats: ReadonlyArray<number>, at: string): Post =
 	return { ...post, marks: [...kept, ...added] };
 };
 
+/** `--note-at`'s notes, each with the frame it names in the post's draft. */
+const timedNotes = (value: string | undefined, post: Post) => {
+	if (value === undefined) return Effect.succeed([]);
+	if (post.draft === undefined) {
+		return Effect.fail(
+			fail(
+				"not-found",
+				`${post.slug} has no draft to take notes on.`,
+				"Wait for the agent to render it.",
+			),
+		);
+	}
+	const parsed = parseTimedNotes(value, post.draft.durationSec);
+	return "refused" in parsed
+		? Effect.fail(fail("usage", parsed.refused, 'Use --note-at "0:12 too dark;0:20.5 cut sooner".'))
+		: Effect.succeed(parsed.notes);
+};
+
+/** What `post review` prints before recording: every waiting draft note it takes in. */
+const waitingNoteLines = (
+	notes: ReadonlyArray<DraftNote>,
+	draftHash: string | undefined,
+): ReadonlyArray<string> => {
+	if (notes.length === 0) return [];
+	const lines = notes.map(
+		(note) => `  ${noteLine(note.draftHash === draftHash ? note : { ...note, earlier: true })}`,
+	);
+	return [
+		`Taking in ${notes.length} ${notes.length === 1 ? "note" : "notes"} from the review page:`,
+		...lines,
+	];
+};
+
 export const postReview = defineOperation({
 	name: "post_review",
 	description:
@@ -106,8 +147,18 @@ export const postReview = defineOperation({
 				"Beats to turn into AI video with clip animate, comma-separated (e.g. 0,7); kept while each beat keeps its frames",
 			),
 		),
+		noteAt: p.optional(
+			p.string(
+				'Notes at a moment of the draft, each tied to the beat on screen then: "0:12 too dark;0:20.5 cut sooner" (a note can\'t hold ;)',
+			),
+		),
 	},
-	output: Schema.Struct({ stage: Stage, ...NextFields }),
+	output: Schema.Struct({
+		stage: Stage,
+		/** Notes from the review page that came in after they were listed: still waiting. */
+		notesLeft: Schema.optionalKey(Schema.Int),
+		...NextFields,
+	}),
 	surface: "cli-only",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -119,9 +170,24 @@ export const postReview = defineOperation({
 		const before = yield* readPost(ctx, input.post);
 		yield* refuseArchived(before, "post review");
 		const noDraftFix = yield* nextStep(ctx, before);
+		const typedNotes = yield* timedNotes(input.noteAt, before);
+		// Every note the review takes in is listed before anything is recorded, whoever wrote it.
+		const shown = before.waitingNotes?.draft ?? [];
+		for (const line of waitingNoteLines(shown, before.draft?.hash)) ctx.log(line);
+		const shownIds = new Set(shown.map((note) => note.id));
 		const post = yield* updatePost(ctx, input.post, "post review", (current) => {
 			if (current.draft === undefined) {
 				return Effect.fail(fail("not-found", `${input.post} has no draft to review.`, noDraftFix));
+			}
+			// `--note-at`'s times name moments of the draft the user watched, not of a newer one.
+			if (typedNotes.length > 0 && current.draft.hash !== before.draft?.hash) {
+				return Effect.fail(
+					fail(
+						"stale",
+						`${input.post}'s draft was rendered again since post review started, so nothing was recorded.`,
+						"Watch the new draft, then run post review again.",
+					),
+				);
 			}
 			const known = new Set((current.beats?.items ?? []).map((b) => b.index));
 			const unknown = [...beatNotes.map((n) => n.beat), ...animate].filter(
@@ -137,20 +203,45 @@ export const postReview = defineOperation({
 				);
 			}
 			const at = ctx.now().toISOString();
+			const draft = current.draft;
+			const { taken, left } = takeIn(current.waitingNotes?.draft ?? [], shownIds, draft.hash);
+			const notes = [
+				...taken,
+				...typedNotes.map(({ frame, text }) => {
+					const { id: _, ...note } = draftNoteAt(ctx, { ...current, draft }, frame, text);
+					return note;
+				}),
+			];
 			return Effect.succeed({
-				...withMarks(current, animate, at),
+				...withWaitingNotes(withMarks(current, animate, at), "draft", left),
 				review: {
 					decision: input.decision,
 					at,
-					draftHash: current.draft.hash,
+					draftHash: draft.hash,
 					...(input.note !== undefined ? { note: input.note } : {}),
 					...(beatNotes.length > 0 ? { beatNotes } : {}),
+					...(notes.length > 0 ? { notes } : {}),
 				},
 			});
 		});
-		return { stage: stageOf(post), ...(yield* nextOf(ctx, post)) };
+		// Whatever still waits came in after the list was printed.
+		const notesLeft = post.waitingNotes?.draft?.length ?? 0;
+		return {
+			stage: stageOf(post),
+			...(notesLeft > 0 ? { notesLeft } : {}),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
-	render: (o) => `Review recorded: ${o.stage}.\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Review recorded: ${o.stage}.`,
+			...(o.notesLeft === undefined
+				? []
+				: [
+						`${o.notesLeft} more ${o.notesLeft === 1 ? "note" : "notes"} came in from the review page while this ran; ${o.notesLeft === 1 ? "it waits" : "they wait"} for your next review.`,
+					]),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 export const postFinalize = defineOperation({

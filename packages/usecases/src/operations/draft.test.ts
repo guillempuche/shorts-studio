@@ -34,7 +34,14 @@ const renderedDraft = async (ctx: Context, decision?: "approve" | "fix") => {
 	if (decision !== undefined) {
 		await run(
 			postReview.run(
-				{ post: SLUG, decision, note: "tighter", beatNotes: undefined, animate: undefined },
+				{
+					post: SLUG,
+					decision,
+					note: "tighter",
+					beatNotes: undefined,
+					animate: undefined,
+					noteAt: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -57,6 +64,15 @@ const changeBeat = (ctx: Context, index: number, change: (beat: Beat) => Beat) =
 		),
 	);
 
+/** The beats `post.json`'s draft recorded. */
+const readDraftBeats = (ctx: Context) =>
+	JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8")).draft?.beats;
+
+/** Resolves once `ready` holds, checking every few milliseconds. */
+const waitFor = async (ready: () => boolean) => {
+	while (!ready()) await new Promise((done) => setTimeout(done, 5));
+};
+
 const render = (ctx: Context, force = false) => draftRender.run({ post: SLUG, force }, ctx, MODE);
 
 /** The same settings with word highlighting on: a new caption look. */
@@ -77,6 +93,40 @@ describe("draft render", () => {
 		// THEN it renders
 		expect(result.skipped).toBe(false);
 		expect(renderer.renders).toHaveLength(1);
+	});
+
+	it("should record each beat's frames as rendered, covering every frame of the draft", async () => {
+		// GIVEN a post of two beats over 0–2 s and 2–4 s
+		const ctx = testContext();
+		const { ports } = await ready(ctx);
+
+		// WHEN its draft is rendered
+		await run(render(ctx), ports);
+
+		// THEN the draft lists both beats' frames, back to back from frame 0 to frame 119
+		expect(readDraftBeats(ctx)).toEqual([
+			{ beat: 0, firstFrame: 0, lastFrame: 59, text: "one" },
+			{ beat: 1, firstFrame: 60, lastFrame: 119, text: "two" },
+		]);
+	});
+
+	it("should record the beats it rendered, even when they're cut again during the render", async () => {
+		// GIVEN a render that waits, and the beats cut again while it runs
+		const ctx = testContext();
+		const { draft: _, ...noDraft } = withDraft();
+		await seedUpToDate(ctx, SLUG, noDraft);
+		let finish = () => {};
+		const renderer = fakeRenderer({ until: new Promise<void>((done) => (finish = done)) });
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => renderer.renders.length === 1);
+		await changeBeat(ctx, 0, (beat) => ({ ...beat, end: 1.5 }));
+
+		// WHEN the render finishes
+		finish();
+		await rendering;
+
+		// THEN the draft records the beat as it was rendered, ending at frame 59
+		expect(readDraftBeats(ctx)?.[0]).toMatchObject({ beat: 0, lastFrame: 59 });
 	});
 
 	it("should refuse a beat whose prompt changed after its image, naming it", async () => {

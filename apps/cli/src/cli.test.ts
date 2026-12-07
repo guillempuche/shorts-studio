@@ -28,6 +28,7 @@ import {
 	root,
 } from "./cli.ts";
 import { platform } from "./platform.ts";
+import { watchCommand } from "./watch.ts";
 
 /** The exit code the runtime gives `exit`, as main.ts's teardown sees it. */
 const exitCodeOf = (exit: Exit.Exit<unknown, unknown>): number => {
@@ -71,7 +72,7 @@ const cli = (ctx: Context, ops: ReadonlyArray<Operation>) =>
 	Command.runWith(
 		root.pipe(
 			Command.withSubcommands([
-				...nounCommands(ops, ctx),
+				...nounCommands(ops, ctx, { post: [watchCommand(ctx, fakePorts())] }),
 				aliasCommand(configCheck, ctx, "doctor"),
 			]),
 		),
@@ -1393,5 +1394,36 @@ describe("running a batch's posts in parallel", () => {
 		expect(run.exitCode).toBe(4);
 		// AND no more than 3 requests were in flight at any moment
 		expect(maker.maxInFlight).toBeLessThanOrEqual(3);
+	});
+});
+
+describe("post watch", () => {
+	it("should be listed under post, and serve nothing from an agent's shell or without a terminal", async () => {
+		// GIVEN a post, and the CLI run from an agent's shell, then with no terminal
+		const ctx = testContext();
+		await seedPost(ctx, "2026-12-06-watch", {});
+
+		// WHEN post watch is asked for it, and post's help is shown
+		const agent = await runCli({ ...ctx, agentShell: "CLAUDECODE" }, [
+			"post",
+			"watch",
+			"--post",
+			"2026-12-06-watch",
+		]);
+		const noTerminal = await runCli({ ...ctx, interactive: false }, [
+			"post",
+			"watch",
+			"--day",
+			"today",
+		]);
+		const help = await runCli(ctx, ["post", "--help"]);
+
+		// THEN both exit 3, naming the command for the user's own terminal, and nothing listens
+		expect([agent.exitCode, noTerminal.exitCode]).toEqual([3, 3]);
+		expect(agent.err).toContain("post watch --post 2026-12-06-watch");
+		expect(noTerminal.err).toContain("no one is at a terminal");
+		expect(agent.out).not.toContain("Review page:");
+		// AND post's help lists it
+		expect(help.out).toContain("watch");
 	});
 });

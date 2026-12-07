@@ -1,0 +1,358 @@
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
+import type { Context } from "@shorts-studio/usecases/context";
+import { postDir, readPost, updatePost } from "@shorts-studio/usecases/post-store";
+import type { PostView } from "@shorts-studio/usecases/review-page/view";
+import { testContext } from "@shorts-studio/usecases/test/context";
+import { fakePorts } from "@shorts-studio/usecases/test/fakes";
+import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
+import { Effect } from "effect";
+import { HttpRouter } from "effect/http";
+import { afterEach, describe, expect, it } from "vitest";
+import { reviewPageLayer } from "./routes.ts";
+
+const SLUG = "2026-12-06-page";
+const TOKEN = "tok3n-for-tests-only";
+const PORT = 4321;
+const HOST = `127.0.0.1:${PORT}`;
+const DRAFT_BYTES = "0123456789abcdef";
+
+const disposers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+	for (const dispose of disposers.splice(0)) await dispose();
+});
+
+/** A post with a 4 s draft whose beats are recorded, and its file on disk. */
+const seedDraft = async (ctx: Context) => {
+	const fields = withDraft();
+	const beats = draftBeatsOf(fields.beats?.items ?? []);
+	await seedPost(ctx, SLUG, {
+		...fields,
+		draft: { ...(fields.draft as NonNullable<typeof fields.draft>), beats },
+	});
+	writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), DRAFT_BYTES);
+};
+
+/** The page's handler over `ctx`, showing only SLUG. */
+const pageFor = (ctx: Context) => {
+	const app = reviewPageLayer(
+		{
+			ctx,
+			token: TOKEN,
+			port: PORT,
+			selected: Effect.succeed([SLUG]),
+			every: "10 millis",
+		},
+		fakePorts(),
+	);
+	const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
+	disposers.push(dispose);
+	return (path: string, init: RequestInit & { readonly host?: string } = {}) => {
+		const headers = new Headers(init.headers);
+		headers.set("host", init.host ?? HOST);
+		return handler(new Request(`http://${HOST}${path}`, { ...init, headers }));
+	};
+};
+
+const page = (path: string) => `/${TOKEN}${path}`;
+
+/** A note posted as the page does: JSON, from the page's own origin. */
+const postJson = (body: unknown, extra: Record<string, string> = {}) => ({
+	method: "POST",
+	headers: { "content-type": "application/json", origin: `http://${HOST}`, ...extra },
+	body: JSON.stringify(body),
+});
+
+describe("the review page's guard", () => {
+	it("should serve the page at its address, with headers that keep the token to itself", async () => {
+		// GIVEN the page
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the browser opens its address
+		const response = await ask(page("/"));
+
+		// THEN it gets the page, which no other site can frame or learn the address of
+		expect(response.status).toBe(200);
+		expect(await response.text()).toContain("<title>Review</title>");
+		expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+		expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+	});
+
+	it("should refuse another Host, a wrong or missing token, and any preflight, with no body", async () => {
+		// GIVEN the page
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN a rebinding site, a guessed token, no token and a preflight ask
+		const rebound = await ask(page("/api/posts"), { host: `evil.example:${PORT}` });
+		const guessed = await ask("/not-the-token/api/posts");
+		const bare = await ask("/api/posts");
+		const preflight = await ask(page("/api/posts/x/notes"), { method: "OPTIONS" });
+
+		// THEN each is refused, and none learns anything about the posts
+		expect([rebound.status, guessed.status, bare.status, preflight.status]).toEqual([
+			421, 404, 404, 404,
+		]);
+		for (const response of [rebound, guessed, bare, preflight]) {
+			expect(await response.text()).toBe("");
+			expect(response.headers.get("access-control-allow-origin")).toBeNull();
+		}
+	});
+
+	it("should accept localhost and a Host in capitals as the same machine", async () => {
+		// GIVEN the page
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN asked through localhost, written in capitals
+		const response = await ask(page("/api/posts"), { host: `LOCALHOST:${PORT}` });
+
+		// THEN it answers
+		expect(response.status).toBe(200);
+	});
+});
+
+describe("the review page's posts and files", () => {
+	it("should show the post with the beats its draft showed and what to run to decide", async () => {
+		// GIVEN a post with a draft
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for its posts
+		const { posts } = (await (await ask(page("/api/posts"))).json()) as {
+			readonly posts: ReadonlyArray<PostView>;
+		};
+		const [post] = posts;
+
+		// THEN it gets the draft's hash and beats, and the review command for the user's terminal
+		expect(post?.draft).toMatchObject({ hash: "d1", durationSec: 4 });
+		expect(post?.draft?.beats?.map((b) => b.beat)).toEqual([0, 1]);
+		expect(post?.decide).toEqual([
+			`shorts-studio post review --post ${SLUG} --decision approve|fix|reject`,
+		]);
+	});
+
+	it("should serve the draft in byte ranges for its current hash only", async () => {
+		// GIVEN a post whose draft is d1
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the browser seeks in d1, then asks for an older hash
+		const range = await ask(page(`/files/${SLUG}/draft?h=d1`), { headers: { range: "bytes=4-7" } });
+		const old = await ask(page(`/files/${SLUG}/draft?h=d0`));
+
+		// THEN it gets those bytes of d1, and nothing for the old hash
+		expect(range.status).toBe(206);
+		expect(range.headers.get("content-range")).toBe(`bytes 4-7/${DRAFT_BYTES.length}`);
+		expect(await range.text()).toBe("4567");
+		expect(old.status).toBe(409);
+	});
+
+	it("should refuse the draft once its file is replaced before post.json names the new one", async () => {
+		// GIVEN the page played draft d1
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+		await ask(page(`/files/${SLUG}/draft?h=d1`));
+
+		// WHEN a render renames a new file in, and hasn't recorded its hash yet
+		const draft = join(postDir(ctx, SLUG), "draft.mp4");
+		writeFileSync(`${draft}.new`, "another video, longer");
+		renameSync(`${draft}.new`, draft);
+		const response = await ask(page(`/files/${SLUG}/draft?h=d1`));
+
+		// THEN the old hash gets nothing, so the player never mixes two files
+		expect(response.status).toBe(409);
+	});
+
+	it("should serve the draft again once a render with the same bytes is recorded", async () => {
+		// GIVEN the page played draft d1
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+		await ask(page(`/files/${SLUG}/draft?h=d1`));
+
+		// WHEN a forced render renames an identical file in, and records it (same hash, new revision)
+		const draft = join(postDir(ctx, SLUG), "draft.mp4");
+		writeFileSync(`${draft}.new`, DRAFT_BYTES);
+		renameSync(`${draft}.new`, draft);
+		await Effect.runPromise(updatePost(ctx, SLUG, "test", (post) => Effect.succeed(post)));
+		const response = await ask(page(`/files/${SLUG}/draft?h=d1`));
+
+		// THEN the draft is served, since post.json now names that file
+		expect(response.status).toBe(200);
+	});
+
+	it("should serve nothing but the page's own files of the posts it shows", async () => {
+		// GIVEN a post whose sheet 1 is a link out of its folder
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const sheets = join(postDir(ctx, SLUG), "previews", "sheets");
+		mkdirSync(sheets, { recursive: true });
+		mkdirSync(ctx.paths.data, { recursive: true });
+		writeFileSync(join(ctx.paths.data, "secret.txt"), "secret");
+		symlinkSync(join(ctx.paths.data, "secret.txt"), join(sheets, "sheet-1.jpg"));
+		const ask = pageFor(ctx);
+
+		// WHEN the page is asked for post.json, a file through the link, and another post's draft
+		const manifest = await ask(page(`/files/${SLUG}/post.json`));
+		const linked = await ask(page(`/files/${SLUG}/sheets/1`));
+		const other = await ask(page("/files/2026-12-06-other/draft?h=d1"));
+
+		// THEN none is served
+		expect([manifest.status, linked.status, other.status]).toEqual([404, 404, 404]);
+	});
+});
+
+describe("the review page's notes", () => {
+	it("should save a note at the paused time on the draft it showed", async () => {
+		// GIVEN a post with draft d1
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page saves a note paused at 2.5 s
+		const response = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson({ seconds: 2.5, text: "cut sooner", draftHash: "d1" }),
+		);
+
+		// THEN it's saved on frame 75, beat 1, waiting in post.json
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ frame: 75, beat: 1, text: "cut sooner" });
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+		expect(post.waitingNotes?.draft).toHaveLength(1);
+	});
+
+	it("should refuse a note from another origin, or not sent as JSON, saving nothing", async () => {
+		// GIVEN a post with a draft
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+		const note = { seconds: 1, text: "too dark", draftHash: "d1" };
+
+		// WHEN another site posts it, and a form posts it as text
+		const crossSite = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson(note, { origin: "https://evil.example" }),
+		);
+		const asText = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson(note, { "content-type": "text/plain" }),
+		);
+
+		// THEN both are refused, and no note waits
+		expect([crossSite.status, asText.status]).toEqual([403, 415]);
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).waitingNotes).toBeUndefined();
+	});
+
+	it("should refuse an empty note, and one on a draft rendered again since", async () => {
+		// GIVEN the page shows d1, and the agent rendered d2
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+		const empty = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson({ seconds: 1, text: "  ", draftHash: "d1" }),
+		);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					draft: { ...(post.draft as NonNullable<typeof post.draft>), hash: "d2" },
+				}),
+			),
+		);
+
+		// WHEN a note is saved on d1
+		const stale = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson({ seconds: 1, text: "too dark", draftHash: "d1" }),
+		);
+
+		// THEN the empty one is a usage error, the other is stale with the reason
+		expect(empty.status).toBe(400);
+		expect(((await empty.json()) as { message: string }).message).toContain(
+			"A note needs some words.",
+		);
+		expect(stale.status).toBe(409);
+		expect(((await stale.json()) as { code: string }).code).toBe("stale");
+	});
+
+	it("should refuse a note with a key it doesn't know, naming it, and save nothing", async () => {
+		// GIVEN a post with draft d1
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN a note arrives with an extra key and a negative time
+		const response = await ask(
+			page(`/api/posts/${SLUG}/notes`),
+			postJson({ seconds: -1, text: "too dark", draftHash: "d1", beat: 3 }),
+		);
+
+		// THEN it's a usage error naming both problems, and no note waits
+		expect(response.status).toBe(400);
+		const { message } = (await response.json()) as { message: string };
+		expect(message).toContain("beat");
+		expect(message).toContain("A moment can't come before the start");
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).waitingNotes).toBeUndefined();
+	});
+});
+
+describe("the review page's file addresses", () => {
+	it("should take a picture's cache-buster, and refuse any other query key or a sheet counted from 0", async () => {
+		// GIVEN a post with one sheet in its strip of beats
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const sheets = join(postDir(ctx, SLUG), "previews", "sheets");
+		mkdirSync(sheets, { recursive: true });
+		writeFileSync(join(sheets, "sheet-1.jpg"), "sheet");
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for it with ?v=, then with another key, then as sheet 0
+		const busted = await ask(page(`/files/${SLUG}/sheets/1?v=123`));
+		const otherKey = await ask(page(`/files/${SLUG}/sheets/1?path=../post.json`));
+		const zero = await ask(page(`/files/${SLUG}/sheets/0`));
+
+		// THEN only the first is served
+		expect([busted.status, otherKey.status, zero.status]).toEqual([200, 404, 404]);
+	});
+});
+
+describe("the review page's events", () => {
+	it("should tell the page when the draft is rendered again", async () => {
+		// GIVEN the page listening for changes
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+		const response = await ask(page("/api/events"));
+		const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		await new Promise((done) => setTimeout(done, 40));
+
+		// WHEN the draft is rendered again
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					draft: { ...(post.draft as NonNullable<typeof post.draft>), hash: "d2" },
+				}),
+			),
+		);
+
+		// THEN an event names the post and its draft
+		let text = "";
+		while (!text.includes("data:")) text += decoder.decode((await reader.read()).value);
+		await reader.cancel();
+		expect(response.headers.get("content-type")).toBe("text/event-stream");
+		expect(text).toContain(`data: [{"slug":"${SLUG}","parts":["post","draft"]}]`);
+	});
+});

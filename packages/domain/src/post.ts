@@ -21,6 +21,7 @@ import { Covers } from "./cover.ts";
 import { Decision } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
+import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
 import { BeatFlag } from "./safety-flag.ts";
 import { Reading } from "./stats.ts";
 
@@ -312,8 +313,15 @@ export const Post = Schema.Struct({
 					hash: Schema.String,
 				}),
 			),
+			/**
+			 * Each beat's frames as this draft showed them, so notes and the review page name the beat
+			 * that was on screen even after the beats are cut again. Older drafts don't have them.
+			 */
+			beats: Schema.optionalKey(Schema.Array(DraftBeat)),
 		}),
 	),
+	/** Notes taken on the draft or the slides that wait for the user's review to take them in. */
+	waitingNotes: Schema.optionalKey(WaitingNotes),
 	aiGenerated: Schema.optionalKey(Schema.Boolean),
 	/** The user's evening check of the draft whose hash it names. */
 	review: Schema.optionalKey(
@@ -325,6 +333,8 @@ export const Post = Schema.Struct({
 			beatNotes: Schema.optionalKey(
 				Schema.Array(Schema.Struct({ beat: Schema.Int, note: Schema.String })),
 			),
+			/** Notes tied to a frame (the review page, `--note-at`), each with its draft's hash. */
+			notes: Schema.optionalKey(Schema.Array(ReviewedNote)),
 			/** Beats chosen for AI video before marks were kept by frame: count only for this review. */
 			animate: Schema.optionalKey(Schema.Array(Schema.Int)),
 		}),
@@ -357,6 +367,17 @@ export const mapBeats = (post: Post, change: (beat: Beat) => Beat): Post =>
 	post.beats === undefined
 		? post
 		: { ...post, beats: { ...post.beats, items: post.beats.items.map(change) } };
+
+/** `post` with the notes waiting on its draft or slides (`part`) replaced by `notes`. */
+export const withWaitingNotes = <K extends keyof WaitingNotes>(
+	post: Post,
+	part: K,
+	notes: NonNullable<WaitingNotes[K]>,
+): Post => {
+	const { waitingNotes: before, ...rest } = post;
+	const waitingNotes = replaceWaiting(before, part, notes);
+	return waitingNotes === undefined ? rest : { ...rest, waitingNotes };
+};
 
 /** A beat without its pending image request. */
 export const withoutPending = (beat: Beat): Beat => Struct.omit(beat, ["pending"]);

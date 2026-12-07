@@ -5,7 +5,8 @@ import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { postDir, updatePost } from "../post-store.ts";
+import { postDir, readPost, updatePost } from "../post-store.ts";
+import { addSlideNote } from "../review-page/notes.ts";
 import { carouselNow, seedWithImages, setSlides, slideInputs } from "../test/carousel.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
@@ -180,6 +181,66 @@ describe("carousel review", () => {
 	});
 });
 
+describe("carousel review, with notes from the review page", () => {
+	it("should list and take in its platform's slide notes, leaving the other platform's waiting", async () => {
+		// GIVEN TikTok's slides rendered, a note on slide 2 from the page, and one on Instagram's
+		const lines: Array<string> = [];
+		const ctx = testContext({ log: (line) => lines.push(line) });
+		const render = await renderedTiktok(ctx);
+		await Effect.runPromise(
+			addSlideNote(ctx, SLUG, { platform: "tiktok", slide: 2, render, text: "shorter title" }),
+		);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					waitingNotes: {
+						slides: [
+							...(post.waitingNotes?.slides ?? []),
+							{
+								id: "ig",
+								at: "x",
+								platform: "instagram" as const,
+								slide: 1,
+								render: "r",
+								title: "Any title",
+								text: "crop",
+							},
+						],
+					},
+				}),
+			),
+		);
+
+		// WHEN the user asks for a fix of TikTok's slides
+		await run(review(ctx, render, "fix"));
+
+		// THEN the TikTok note was listed first, and the review keeps it with the slide's title
+		expect(lines[0]).toBe("Taking in 1 note on the tiktok slides from the review page:");
+		const tiktok = (await carouselNow(ctx, SLUG))?.tiktok?.review;
+		expect(tiktok?.slideNotes).toEqual([
+			{ slide: 2, title: slideInputs()[1]?.title, note: "shorter title" },
+		]);
+		// AND only Instagram's note still waits
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+		expect(post.waitingNotes?.slides?.map((note) => note.id)).toEqual(["ig"]);
+	});
+
+	it("should refuse a slide note on a render the agent replaced", async () => {
+		// GIVEN TikTok's slides rendered
+		const ctx = testContext();
+		await renderedTiktok(ctx);
+
+		// WHEN the page saves a note on an older render
+		const error = (await runFailure(
+			addSlideNote(ctx, SLUG, { platform: "tiktok", slide: 1, render: "old", text: "crop" }),
+		)) as ShortsError;
+
+		// THEN it's refused as stale
+		expect(error.code).toBe("stale");
+	});
+});
+
 describe("the AI label on an approved carousel", () => {
 	it("should remind the user about the label when the slides show the post's generated images", async () => {
 		// GIVEN TikTok's slides over beat 0's generated image, approved
@@ -301,5 +362,47 @@ describe("post archive with a carousel", () => {
 		// THEN beat 1's copy stays and beat 0's is gone
 		expect(existsSync(join(postDir(ctx, SLUG), "images", "slide-i1.jpg"))).toBe(true);
 		expect(existsSync(join(postDir(ctx, SLUG), "images", "slide-i0.jpg"))).toBe(false);
+	});
+});
+
+describe("carousel review, with a page note from an earlier render", () => {
+	it("should keep the note's render and the title its slide had, and tell the agent so", async () => {
+		// GIVEN a note on slide 3 of an earlier TikTok render, whose slide then had another title
+		const ctx = testContext();
+		const render = await renderedTiktok(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					waitingNotes: {
+						slides: [
+							{
+								id: "old",
+								at: "x",
+								platform: "tiktok" as const,
+								slide: 3,
+								render: "r-old",
+								title: "The old third slide",
+								text: "darker",
+							},
+						],
+					},
+				}),
+			),
+		);
+
+		// WHEN the user asks for a fix of the current render
+		await run(review(ctx, render, "fix"));
+
+		// THEN the review keeps the old title and render, not today's third slide
+		const tiktok = (await carouselNow(ctx, SLUG))?.tiktok?.review;
+		expect(tiktok?.slideNotes).toEqual([
+			{ slide: 3, title: "The old third slide", note: "darker", render: "r-old" },
+		]);
+		// AND post show tells the agent to find that slide by its title
+		const { nextSteps } = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		expect(nextSteps.map((step) => step.note).join("\n")).toContain(
+			'tiktok slide "The old third slide", slide 3 of an earlier render (r-old)',
+		);
 	});
 });

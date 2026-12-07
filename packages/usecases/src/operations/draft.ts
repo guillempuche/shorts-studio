@@ -13,6 +13,7 @@ import { fail } from "@shorts-studio/domain/errors";
 import { resolveLook } from "@shorts-studio/domain/look";
 import type { Post } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
@@ -267,6 +268,8 @@ const runDraftRender = Effect.fnUntraced(function* (
 				rendererVersion: renderer.videoVersion,
 				durationSec,
 				look: drawnLook,
+				// The beats this run rendered, not `current`'s: they may have been cut again meanwhile.
+				beats: draftBeatsOf(beats),
 			},
 		}),
 	);

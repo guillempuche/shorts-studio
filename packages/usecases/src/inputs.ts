@@ -78,13 +78,18 @@ export const RELATIVE_PATH = "a relative path is read from the folder shorts-stu
  * decision. An agent's shell has no terminal, however it writes the command, and one that opens
  * a pseudo-terminal still carries its agent's marker.
  */
-export const requireUser = (ctx: Context, command: string): Effect.Effect<void, ShortsError> => {
+export const requireUser = (
+	ctx: Context,
+	command: string,
+	/** What the command does that only the user may start, as the refusal says it. */
+	what = "records the user's decision",
+): Effect.Effect<void, ShortsError> => {
 	const theirs = [userStep(command, "the user's decision, in their own terminal")];
 	if (ctx.agentShell !== undefined) {
 		return Effect.fail(
 			fail(
 				"needs-approval",
-				`${command} records the user's decision, and this runs in an agent's shell (${ctx.agentShell} is set).`,
+				`${command} ${what}, and this runs in an agent's shell (${ctx.agentShell} is set).`,
 				`Ask the user to run it in their own terminal, outside the agent: ${command}`,
 				theirs,
 			),
@@ -95,7 +100,7 @@ export const requireUser = (ctx: Context, command: string): Effect.Effect<void, 
 		: Effect.fail(
 				fail(
 					"needs-approval",
-					`${command} records the user's decision, and no one is at a terminal.`,
+					`${command} ${what}, and no one is at a terminal.`,
 					`Ask the user to run it in their own terminal: ${command}`,
 					theirs,
 				),

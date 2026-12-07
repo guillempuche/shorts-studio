@@ -58,6 +58,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **The `cover` flow** has its own walk: [references/cover.md](references/cover.md). Read it when `pnpm verify:flows` prints `cover`.
 - **The `look` flow** has its own walk: [references/look.md](references/look.md). Read it when `pnpm verify:flows` prints `look`.
 - **The `notes` flow** has its own walk: [references/notes.md](references/notes.md). Read it when `pnpm verify:flows` prints `notes`.
+- **The `page` flow** has its own walk: [references/page.md](references/page.md). Read it when `pnpm verify:flows` prints `page`.
 - **The `preview` flow** has its own walk: [references/preview.md](references/preview.md). Read it when `pnpm verify:flows` prints `preview`.
 - **The `slides` flow** has its own walk: [references/slides.md](references/slides.md). Read it when `pnpm verify:flows` prints `slides`.
 

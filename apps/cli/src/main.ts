@@ -16,6 +16,7 @@ import { Cause, Effect, Exit, Layer, Logger, Runtime } from "effect";
 import { CliError, Command } from "effect/cli";
 import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cli.ts";
 import { platform } from "./platform.ts";
+import { watchCommand } from "./watch.ts";
 
 export const VERSION = "0.1.0";
 
@@ -45,7 +46,7 @@ const teardown: Runtime.Teardown = (exit, onExit) => {
 
 root.pipe(
 	Command.withSubcommands([
-		...nounCommands(operations, ctx),
+		...nounCommands(operations, ctx, { post: [watchCommand(ctx, ports)] }),
 		aliasCommand(configCheck, ctx, "doctor"),
 		mcp,
 	]),

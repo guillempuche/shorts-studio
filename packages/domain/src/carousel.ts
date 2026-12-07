@@ -79,6 +79,8 @@ export const SlideNote = Schema.Struct({
 	/** The slide's title when the note was taken, so the note still reads right after a reorder. */
 	title: Schema.String,
 	note: Schema.String,
+	/** Set when the note was taken on an earlier render than the one reviewed: the render it saw. */
+	render: Schema.optionalKey(Schema.String),
 });
 export type SlideNote = typeof SlideNote.Type;
 
