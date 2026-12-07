@@ -194,13 +194,14 @@ export const hashOf = (...parts: ReadonlyArray<unknown>): string =>
 	createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 /**
- * `hiddenTemp` starts the temporary file's name with a dot, for folders that notes apps and sync
+ * Where `file` is written before it's renamed into place, in a folder that notes apps and sync
  * tools watch: they skip dot files, so they never pick up the half-written one.
  */
+export const hiddenTempOf = (file: string): string =>
+	join(dirname(file), `.${basename(file)}.${process.pid}.tmp`);
+
 const writeAtomicSync = (file: string, data: string | Uint8Array, hiddenTemp: boolean): void => {
-	const tmp = hiddenTemp
-		? join(dirname(file), `.${basename(file)}.${process.pid}.tmp`)
-		: `${file}.${process.pid}.tmp`;
+	const tmp = hiddenTemp ? hiddenTempOf(file) : `${file}.${process.pid}.tmp`;
 	try {
 		writeFileSync(tmp, data);
 		renameSync(tmp, file);

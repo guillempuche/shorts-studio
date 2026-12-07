@@ -40,6 +40,7 @@ import {
 } from "../inputs.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { defineOperation, type InputOf, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, refuseUnknownKeys, updatePost } from "../post-store.ts";
 import { draftNoteAt } from "../review-page/notes.ts";
@@ -157,6 +158,7 @@ export const postReview = defineOperation({
 		stage: Stage,
 		/** Notes from the review page that came in after they were listed: still waiting. */
 		notesLeft: Schema.optionalKey(Schema.Int),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-only",
@@ -230,6 +232,7 @@ export const postReview = defineOperation({
 		return {
 			stage: stageOf(post),
 			...(notesLeft > 0 ? { notesLeft } : {}),
+			...(yield* syncOutbox(ctx, input.post, "post review")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -241,6 +244,7 @@ export const postReview = defineOperation({
 				: [
 						`${o.notesLeft} more ${o.notesLeft === 1 ? "note" : "notes"} came in from the review page while this ran; ${o.notesLeft === 1 ? "it waits" : "they wait"} for your next review.`,
 					]),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });
@@ -257,6 +261,7 @@ export const postFinalize = defineOperation({
 		file: Schema.String,
 		durationSec: Schema.Finite,
 		...LengthWarningsField,
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -308,6 +313,7 @@ export const postFinalize = defineOperation({
 			file: target,
 			durationSec,
 			...postLengthWarnings(post),
+			...(yield* syncOutbox(ctx, input.post, "post finalize")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -315,6 +321,7 @@ export const postFinalize = defineOperation({
 		[
 			`Final video saved: ${o.file} (${o.durationSec.toFixed(1)} s)`,
 			...lengthWarningLines(o.lengthWarnings),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });
@@ -485,6 +492,7 @@ export const postArchive = defineOperation({
 		archivedAt: Schema.String,
 		/** Attempts' image files it removed, relative to the post's folder. */
 		removed: Schema.Array(Schema.String),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -509,7 +517,13 @@ export const postArchive = defineOperation({
 				return { post, removed: yield* removeUnkept(ctx, post) };
 			}),
 		);
-		return { archivedAt: post.archivedAt ?? "", removed, ...(yield* nextOf(ctx, post)) };
+		// After the images lock: removing the post's copies can take a while on a synced folder.
+		return {
+			archivedAt: post.archivedAt ?? "",
+			removed,
+			...(yield* syncOutbox(ctx, input.post, "post archive")),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
 	render: (o) =>
 		[
@@ -519,6 +533,7 @@ export const postArchive = defineOperation({
 				: [
 						`Removed ${o.removed.length} file${o.removed.length === 1 ? "" : "s"} nothing kept or shows: ${o.removed.join(", ")}.`,
 					]),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

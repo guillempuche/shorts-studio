@@ -737,6 +737,7 @@ const NOUNS: Record<string, string> = {
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
 	cover: "Each platform's cover: the hook over a picture without captions",
 	note: "A note per post for your notes app, in the folder notes.dir names",
+	outbox: "Copies of drafts and posts ready to publish, in the folder outbox.dir names",
 	budget: "Spend against the daily and per-post caps",
 	schema:
 		"JSON Schemas of post.json, the settings, layouts and every command but post watch and mcp serve",

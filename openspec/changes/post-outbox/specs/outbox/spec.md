@@ -36,7 +36,7 @@ After `draft render` writes a draft that waits for the user's review, `review/<s
 
 ### Requirement: An approved post SHALL be copied ready to publish
 
-When the current review approves the draft, `ready/<slug>/` SHALL hold the video to publish and the post's `copy.md` when it has one. The video SHALL be `final.mp4` once one is recorded, otherwise the approved draft. `post archive` SHALL remove the post's `ready/` folder.
+When the current review approves the draft, or a final video is recorded, `ready/<slug>/` SHALL hold the video and the post's copy as `copy.md` when it has copy. The video SHALL be the final video, as `video.<ext>` with its extension in lowercase, once one is recorded, otherwise the approved draft as `video.mp4`. `post archive` SHALL remove the post's `ready/` folder.
 
 #### Scenario: Approved
 
@@ -47,6 +47,33 @@ When the current review approves the draft, `ready/<slug>/` SHALL hold the video
 
 - **WHEN** `post finalize` records a final video for an approved post
 - **THEN** `ready/<slug>/` holds that final video in place of the draft
+
+### Requirement: Approved carousels and covers SHALL go with what's ready
+
+When a carousel platform's current slides are approved, `ready/<slug>/carousel-<platform>/` SHALL hold them, also for a post with no video. While `ready/<slug>/` holds anything to post, it SHALL also hold each recorded cover as `cover-<platform>.png`.
+
+#### Scenario: A carousel without a video
+
+- **WHEN** the user approves a carousel-only post's TikTok slides
+- **THEN** `ready/<slug>/carousel-tiktok/` holds those slides, and there's no video
+
+### Requirement: The outbox SHALL follow the post
+
+Each command that changes what the outbox shows SHALL bring the post's outbox folders in step with the post once its own locks are released, also when it had nothing else to do. `outbox sync --post <slug>` SHALL do the same on demand, archived posts included, and SHALL fail when no outbox folder is set.
+
+#### Scenario: Set after the post was made
+
+- **WHEN** the user sets `outbox.dir` and runs `outbox sync` on an approved post
+- **THEN** `ready/<slug>/` holds its video
+
+### Requirement: The outbox SHALL only touch its own files
+
+Each folder SHALL keep a hidden manifest of the files the outbox wrote there and their hashes. A file whose hash is unchanged SHALL NOT be written again or read back. Only files in the manifest SHALL be replaced or removed.
+
+#### Scenario: A file the user added
+
+- **WHEN** `ready/<slug>/` holds a file the user put there and the post is archived
+- **THEN** that file stays
 
 ### Requirement: Outbox files SHALL appear only whole
 

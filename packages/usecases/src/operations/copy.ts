@@ -23,6 +23,7 @@ import type { Context } from "../context.ts";
 import { fileStep, readText, writeFileAtomic } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { postDir, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -246,6 +247,7 @@ export const copySet = defineOperation({
 		/** What goes over a platform's limits: saved all the same. */
 		warnings: Schema.Array(Schema.String),
 		copyFile: Schema.optionalKey(Schema.String),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -264,6 +266,7 @@ export const copySet = defineOperation({
 			platforms: platformsOf(post.copy ?? {}).map(([platform]) => platform),
 			warnings: warningsOf(post.copy),
 			...(copyFile === undefined ? {} : { copyFile }),
+			...(yield* syncOutbox(ctx, post.slug, "copy set")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -272,6 +275,7 @@ export const copySet = defineOperation({
 			o.platforms.length === 0 ? "No copy left." : `Copy for: ${o.platforms.join(", ")}.`,
 			...o.warnings.map((warning) => `Warning: ${warning}`),
 			...(o.copyFile === undefined ? [] : [`Ready to paste: ${o.copyFile}`]),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

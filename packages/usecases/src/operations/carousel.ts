@@ -29,6 +29,7 @@ import {
 import { readText } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type ResolvedPhoto, SlideImage } from "../slide-photos.ts";
 import { NextFields, nextOf } from "./post.ts";
@@ -123,6 +124,7 @@ export const carouselSet = defineOperation({
 	output: Schema.Struct({
 		slides: Schema.Int,
 		platforms: Schema.Array(CarouselPlatform),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -150,10 +152,17 @@ export const carouselSet = defineOperation({
 		return {
 			slides: slides.length,
 			platforms: post.carousel?.platforms ?? [],
+			// New slides undo an approval, so approved slides may leave ready/.
+			...(yield* syncOutbox(ctx, post.slug, "carousel set")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
-	render: (o) => `Set ${o.slides} slides for ${o.platforms.join(" and ")}.\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Set ${o.slides} slides for ${o.platforms.join(" and ")}.`,
+			...outboxWarningLines(o.outboxWarning),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 /** `slide set`'s changes to one slide, from its flags. */
@@ -239,7 +248,7 @@ export const slideSet = defineOperation({
 			),
 		),
 	},
-	output: Schema.Struct({ slide: Schema.Int, ...NextFields }),
+	output: Schema.Struct({ slide: Schema.Int, ...OutboxField, ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -274,9 +283,16 @@ export const slideSet = defineOperation({
 				return { ...current, carousel: { ...carousel, slides } };
 			}),
 		);
-		return { slide: input.slide, ...(yield* nextOf(ctx, post)) };
+		return {
+			slide: input.slide,
+			...(yield* syncOutbox(ctx, post.slug, "slide set")),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
-	render: (o) => `Changed slide ${o.slide}.\nNext: ${o.next}`,
+	render: (o) =>
+		[`Changed slide ${o.slide}.`, ...outboxWarningLines(o.outboxWarning), `Next: ${o.next}`].join(
+			"\n",
+		),
 });
 
 export const carouselCheck = defineOperation({
@@ -333,7 +349,7 @@ export const carouselRemove = defineOperation({
 		post: p.string("Post slug"),
 		platform: p.optional(p.literals(CarouselPlatform.literals, "Only this platform's")),
 	},
-	output: Schema.Struct({ removed: Schema.String, ...NextFields }),
+	output: Schema.Struct({ removed: Schema.String, ...OutboxField, ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: true, idempotent: true, openWorld: false },
@@ -357,8 +373,12 @@ export const carouselRemove = defineOperation({
 		);
 		return {
 			removed: input.platform === undefined ? "carousel" : `${input.platform} carousel`,
+			...(yield* syncOutbox(ctx, post.slug, "carousel remove")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
-	render: (o) => `Removed the ${o.removed}.\nNext: ${o.next}`,
+	render: (o) =>
+		[`Removed the ${o.removed}.`, ...outboxWarningLines(o.outboxWarning), `Next: ${o.next}`].join(
+			"\n",
+		),
 });

@@ -115,6 +115,21 @@ Two settings decide how much runs at once on this machine, across every terminal
 
 The render and request slots live in the machine's cache folder, not the data folder, since the data folder may be synced between machines. `SHORTS_CACHE_DIR` moves it.
 
+## Watching and posting from your phone
+
+Posts stay on the machine that makes them. Don't put the posts or data folder in Dropbox, OneDrive or iCloud Drive to reach them from your phone: post locks and the spend ledger aren't safe to share that way (see [Keeping your data in git](#keeping-your-data-in-git)). Give shorts-studio an outbox instead: a folder of its own that only receives copies of what you need on the phone. Create the folder inside your synced one, and name it in `config.json`, or in `SHORTS_OUTBOX_DIR`:
+
+```json
+{ "outbox": { "dir": "/Users/<you>/Dropbox/shorts-outbox" } }
+```
+
+- `review/<slug>/draft.mp4` is each draft waiting for your review. It goes once you've reviewed it.
+- `ready/<slug>/` is what's approved to post: `video.mp4` (the final video once `post finalize` records one), `copy.md` to paste, `cover-<platform>.png` and each approved carousel's slides in `carousel-<platform>/`. It goes when the post is archived.
+
+The commands that change those keep them in step, and `outbox sync --post <slug>` does it on demand, for posts made before you set the folder. A copy that fails never stops the command: its result warns and names `outbox sync`. Files appear whole, under their own name only once complete, and shorts-studio only replaces or removes files it wrote, so anything you add there stays. Deleting the outbox loses nothing. `doctor` checks the folder exists and can be written, and warns when it's inside the posts or data folder.
+
+Your review is still a command in your own terminal: from the phone, open an SSH session to the machine from an SSH app and run `shorts-studio post review --post <slug> --decision approve`. An SSH session is a terminal of your own, so the decision stays yours.
+
 ## Downloading saved reels
 
 `source download` uses your own yt-dlp. Install it and keep it up to date with `pip install -U yt-dlp`, because Instagram and TikTok break old versions. Instagram needs your login. yt-dlp can read it from your browser, but only if you turn that on in `<data>/config.json`:

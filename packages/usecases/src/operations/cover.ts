@@ -32,6 +32,7 @@ import { ensureDir, fileHash, fileStep, hashBytes, writeFileAtomic } from "../fi
 import { loadTextFonts } from "../fonts.ts";
 import { layoutNamed } from "../layouts.ts";
 import { defineOperation, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { LayoutDrawer, Renderer, type StillPicture, type TextFonts } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { pictureAt, previewable, scopedTempDir } from "../still-picture.ts";
@@ -318,6 +319,7 @@ export const coverRender = defineOperation({
 			Schema.Struct({ x: Schema.Int, y: Schema.Int, width: Schema.Int, height: Schema.Int }),
 		),
 		warnings: Schema.Array(Problem),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -396,6 +398,7 @@ export const coverRender = defineOperation({
 						]
 					: []),
 			],
+			...(yield* syncOutbox(ctx, post.slug, "cover render")),
 			...(yield* nextOf(ctx, saved)),
 		};
 	}),
@@ -406,6 +409,7 @@ export const coverRender = defineOperation({
 				? []
 				: [`The profile grid shows ${o.grid.width}×${o.grid.height} of it, from y ${o.grid.y}.`]),
 			...(o.warnings.length === 0 ? [] : ["Warnings:", problemLines(o.warnings)]),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

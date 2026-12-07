@@ -31,6 +31,7 @@ import { layoutCheck, layoutList } from "./layout.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
 import { modelsList } from "./models.ts";
 import { noteExport } from "./note.ts";
+import { outboxSync } from "./outbox.ts";
 import { postCreate, postList, postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
 import { postReport } from "./post-report.ts";
@@ -96,6 +97,7 @@ const all: Array<Operation> = [
 	postPublish,
 	postStats,
 	noteExport,
+	outboxSync,
 	postReport,
 	postArchive,
 	budgetShow,
