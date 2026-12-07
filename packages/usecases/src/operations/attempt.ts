@@ -169,6 +169,7 @@ export const attemptPick = defineOperation({
 		attempt: p.string("The attempt's id, as post history shows it"),
 	},
 	output: Schema.Struct({
+		/** The attempt's beat, or -1 for the post's voice-over or music. */
 		beat: Schema.Int,
 		attempt: Schema.String,
 		file: Schema.String,
@@ -363,13 +364,13 @@ export const attemptReport = defineOperation({
 	spends: false,
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("attempt_report")(function* (input, ctx) {
-		const only =
+		const onlySlugs =
 			input.post === undefined
 				? undefined
 				: new Set(input.post.split(",").map((slug) => slug.trim()));
 		const { posts, unreadable } = yield* readPosts(ctx);
 		// Archived posts count too: that's where most finished comparisons are.
-		const chosen = posts.filter(({ slug }) => only === undefined || only.has(slug));
+		const chosen = posts.filter(({ slug }) => onlySlugs === undefined || onlySlugs.has(slug));
 		const [histories, broken] = yield* Effect.partition(chosen, ({ slug, post }) =>
 			readHistory(ctx, slug).pipe(
 				Effect.map((lines) => ({ post, lines })),
@@ -377,7 +378,7 @@ export const attemptReport = defineOperation({
 			),
 		);
 		const known = new Set([...posts, ...unreadable].map(({ slug }) => slug));
-		const missing = [...(only ?? [])].find((slug) => !known.has(slug));
+		const missing = [...(onlySlugs ?? [])].find((slug) => !known.has(slug));
 		// A post asked for by name that isn't there fails as any command on it does, naming the one meant.
 		if (missing !== undefined) yield* readPost(ctx, missing);
 		const rows = recordsByModel(histories, input.experiment).map((record) => ({
@@ -390,7 +391,7 @@ export const attemptReport = defineOperation({
 			...(input.experiment === undefined ? {} : { experiment: input.experiment }),
 			rows,
 			unreadable: [...unreadable, ...broken]
-				.filter(({ slug }) => only === undefined || only.has(slug))
+				.filter(({ slug }) => onlySlugs === undefined || onlySlugs.has(slug))
 				.map(({ slug, error }) => ({ slug, message: error.message, fix: error.fix })),
 		};
 	}),

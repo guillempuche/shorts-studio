@@ -208,6 +208,7 @@ export const postReview = defineOperation({
 			const notes = [
 				...taken,
 				...typedNotes.map(({ frame, text }) => {
+					// Only a waiting note needs an id; a reviewed one is stored without it.
 					const { id: _, ...note } = draftNoteAt(ctx, { ...current, draft }, frame, text);
 					return note;
 				}),

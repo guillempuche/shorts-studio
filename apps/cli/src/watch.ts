@@ -38,12 +38,12 @@ const selectionOf = (ctx: Context, input: Selection) =>
 		}
 		// Checked once now, so a day that doesn't exist fails here rather than on the page.
 		yield* postsMatching(ctx, input);
-		const what = [
+		const criteria = [
 			input.day === undefined ? "" : `of ${input.day}`,
 			input.inStage === undefined ? "" : `at stage ${input.inStage}`,
 		].filter(Boolean);
 		return {
-			describe: `posts ${what.join(" ")}, as they come`,
+			describe: `posts ${criteria.join(" ")}, as they come`,
 			selected: Effect.map(postsMatching(ctx, input), ({ slugs }) => slugs),
 		};
 	});

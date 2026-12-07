@@ -36,7 +36,7 @@ import { NextFields, nextOf } from "./post.ts";
 
 export const CLIPS_DIR = "clips";
 
-const seconds = (s: number): string => `${Number(s.toFixed(2))} s`;
+const secondsText = (s: number): string => `${Number(s.toFixed(2))} s`;
 
 /** `--focus x,y`: fractions of the clip's width and height, 0.5,0.5 at the centre. */
 export const focusOf = (text: string | undefined): Effect.Effect<Focus, ShortsError> => {
@@ -117,7 +117,7 @@ const checkFits = (
 		return Effect.fail(
 			fail(
 				"usage",
-				`--from ${from} is past the end of ${name}, which lasts ${seconds(probe.durationSec)}.`,
+				`--from ${from} is past the end of ${name}, which lasts ${secondsText(probe.durationSec)}.`,
 				"Give a start within the clip.",
 			),
 		);
@@ -127,7 +127,7 @@ const checkFits = (
 		return Effect.fail(
 			fail(
 				"usage",
-				`Beat ${beat.index} lasts ${seconds(framesOf(beat) / FRAME.fps)}, and ${name} has only ${seconds(frames / FRAME.fps)} from ${seconds(from)}, so nothing was imported.`,
+				`Beat ${beat.index} lasts ${secondsText(framesOf(beat) / FRAME.fps)}, and ${name} has only ${secondsText(frames / FRAME.fps)} from ${secondsText(from)}, so nothing was imported.`,
 				`To use it: ${coverFixes(probe, beat)}.`,
 			),
 		);
@@ -277,7 +277,7 @@ export const clipImport = defineOperation({
 				if (!coversBeat({ frames: copy.frames, hold: input.hold }, beat)) {
 					return yield* fail(
 						"usage",
-						`Beat ${beat.index} needs ${framesOf(beat)} frames, and ${basename(source)} gave only ${copy.frames} from ${seconds(from)}. Its working copy is kept in ${CLIPS_DIR}/.`,
+						`Beat ${beat.index} needs ${framesOf(beat)} frames, and ${basename(source)} gave only ${copy.frames} from ${secondsText(from)}. Its working copy is kept in ${CLIPS_DIR}/.`,
 						`To use it: ${coverFixes(probe, beat)}.`,
 					);
 				}

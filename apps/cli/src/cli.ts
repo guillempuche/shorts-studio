@@ -350,10 +350,12 @@ export const batchError = (
 	again: (posts: ReadonlyArray<string>) => string,
 ): ShortsError => {
 	const code = batchCode(failures.map((failure) => failure.code));
-	const waits = (failure: { readonly code: ErrorCode }) =>
+	const waitsOnUser = (failure: { readonly code: ErrorCode }) =>
 		failure.code === "over-budget" || failure.code === "needs-approval";
-	const waiting = failures.filter(waits).map((failure) => failure.post);
-	const rest = failures.filter((failure) => !waits(failure)).map((failure) => failure.post);
+	const waiting = failures.filter(waitsOnUser).map((failure) => failure.post);
+	const toRetry = failures
+		.filter((failure) => !waitsOnUser(failure))
+		.map((failure) => failure.post);
 	return fail(
 		code,
 		`${failures.length} of ${total} posts failed.`,
@@ -363,10 +365,10 @@ export const batchError = (
 				: [
 						`${waiting.join(", ")} wait on the user: each post's own fix, listed with it, says what to ask them.`,
 					]),
-			...(rest.length === 0
+			...(toRetry.length === 0
 				? []
 				: [
-						`Follow each post's fix, listed with it, then run the command on just ${rest.length === 1 ? "that post" : "those posts"}: ${again(rest)}`,
+						`Follow each post's fix, listed with it, then run the command on just ${toRetry.length === 1 ? "that post" : "those posts"}: ${again(toRetry)}`,
 					]),
 		].join(" "),
 	);
@@ -422,15 +424,20 @@ const printOutcome = (
 
 /**
  * Prints every finished post whose earlier posts have all printed, in the selection's order. Once
- * interrupted (`all`), it prints every post left, the ones still running as interrupted.
+ * interrupted (`includeUnfinished`), it prints every post left, the ones still running as
+ * interrupted.
  */
-const printInOrder = (batch: BatchProgress, render: (result: unknown) => string, all = false) =>
+const printInOrder = (
+	batch: BatchProgress,
+	render: (result: unknown) => string,
+	includeUnfinished = false,
+) =>
 	Effect.suspend(() => {
 		const posts = batch.posts ?? [];
 		const ready: Array<number> = [];
 		// Advanced before printing, so two posts finishing together can't print one twice.
 		while (batch.printed < posts.length) {
-			if (batch.outcomes[batch.printed] === undefined && !all) break;
+			if (batch.outcomes[batch.printed] === undefined && !includeUnfinished) break;
 			ready.push(batch.printed);
 			batch.printed++;
 		}
@@ -465,6 +472,10 @@ interface SharedFlags {
 	readonly yes: boolean;
 }
 
+/**
+ * One operation as a command, under `name` when it's a top-level alias. An operation on one post
+ * also takes the batch flags, and `--parallel` when it never asks the user.
+ */
 const leaf = (op: Operation, ctx: Context, name?: string) => {
 	// What the user typed, so `doctor` reports itself as `doctor` here and in a usage error.
 	const label = name ?? commandPath(op.name).join(" ");
@@ -542,7 +553,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		// Each post prints as soon as every post before it has, so the output keeps the selection's
 		// order, and a failure doesn't stop the rest. A dry run counts what it planned for earlier
 		// posts, so their budgets add up as one run: it goes one post after another.
-		const atOnce = mode.dryRun ? 1 : (input.parallel ?? 1);
+		const concurrency = mode.dryRun ? 1 : (input.parallel ?? 1);
 		if (mode.dryRun && (input.parallel ?? 1) > 1) {
 			yield* Console.error(
 				shared.dryRun
@@ -581,7 +592,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 					Effect.map((outcome) => ({ post, outcome })),
 				);
 			},
-			{ concurrency: atOnce },
+			{ concurrency },
 		);
 		const failures = results.flatMap(({ post, outcome }) =>
 			Result.isFailure(outcome) ? [{ post, code: outcome.failure.code }] : [],
