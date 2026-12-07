@@ -35,6 +35,7 @@ const SchemaLink = setting(
 	"Where the JSON Schema for this file is, so an editor can complete and check it.",
 );
 
+/** Spending caps in US dollars, for each one config.json leaves unset. */
 export const DEFAULT_CAPS = { dailyUsd: 5, monthlyUsd: 100, postUsd: 2 } as const;
 
 /** Requests in flight to one provider, across every post and process, unless config.json says. */

@@ -155,6 +155,7 @@ const fetchGroups = (
 	const groups = new Map<string, Array<Beat>>();
 	for (const beat of beats) {
 		if (beat.pending === undefined) continue;
+		// NUL-separated, so no model name can run into the flags after it.
 		const key = `${beat.pending.model}\u0000${beat.pending.tried === true}\u0000${triedRerolled(slug, beat)}`;
 		groups.set(key, [...(groups.get(key) ?? []), beat]);
 	}
@@ -464,8 +465,8 @@ export const everyBeat = <T, R>(
 ): Effect.Effect<void, ShortsError, R> =>
 	Effect.suspend(() => {
 		// The first failure in time, not in beat order: the one that stopped the rest.
-		let first: ShortsError | undefined;
-		const stopped = () => stopAfterFailure && first !== undefined;
+		let firstFailure: ShortsError | undefined;
+		const stopped = () => stopAfterFailure && firstFailure !== undefined;
 		return Effect.forEach(
 			items,
 			(item) =>
@@ -475,7 +476,7 @@ export const everyBeat = <T, R>(
 						: one(item, stopped).pipe(
 								Effect.catch((error) =>
 									Effect.sync(() => {
-										first ??= error;
+										firstFailure ??= error;
 									}),
 								),
 							),
@@ -483,7 +484,9 @@ export const everyBeat = <T, R>(
 			{ concurrency: CONCURRENCY, discard: true },
 		).pipe(
 			Effect.andThen(
-				Effect.suspend(() => (first === undefined ? Effect.void : Effect.fail(first))),
+				Effect.suspend(() =>
+					firstFailure === undefined ? Effect.void : Effect.fail(firstFailure),
+				),
 			),
 		);
 	});

@@ -90,10 +90,7 @@ const isEmpty = (state: TextFrame): boolean =>
 const familiesOption = (families: ReadonlyArray<string>) =>
 	families.length === 0 ? {} : { fontFamilies: [...families] };
 
-/**
- * The face libass draws captions with, read for its size ratio so
- * both renderers match.
- */
+/** The face libass draws captions with, read for its size ratio so both renderers match. */
 const captionEmPerAssSize = (fonts: TextFonts): number => {
 	const family = fonts.chains.captions[0]?.toLowerCase();
 	// Ranked as assFaceOf in usecases/src/fonts.ts ranks them: upright first, then nearest bold.
@@ -115,6 +112,7 @@ const runsOf = (
 	node: MeasuredNode,
 	above = 0,
 ): ReadonlyArray<{ readonly y: number; readonly height: number }> => {
+	// The transform is a 2D matrix [a, b, c, d, e, f]: `f` is the vertical translation.
 	const top = above + (node.transform[5] ?? 0);
 	return [
 		...node.runs.map((run) => ({ y: top + run.y, height: run.height })),

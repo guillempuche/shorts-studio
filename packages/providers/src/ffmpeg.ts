@@ -322,7 +322,7 @@ export const makeRenderer = (
 	shipped: ShippedFonts["Service"],
 ): Renderer["Service"] => {
 	const fix = "Check ffmpeg with doctor (it needs libass), then run it again.";
-	const run = (job: DraftJob, input: TextInput) =>
+	const renderDraft = (job: DraftJob, input: TextInput) =>
 		runFfmpeg(ctx, job.cwd, renderArgs(job.beats, job.audio, input, job.output, job.music), fix);
 
 	const startFfmpeg = (cwd: string, args: ReadonlyArray<string>) =>
@@ -351,7 +351,7 @@ export const makeRenderer = (
 			join(job.cwd, CAPTIONS_ASS),
 			toAss(groups, style, hook, fonts.assFamily),
 		);
-		yield* run(job, { kind: "ass", file: CAPTIONS_ASS, fontsDir });
+		yield* renderDraft(job, { kind: "ass", file: CAPTIONS_ASS, fontsDir });
 	});
 
 	const drawWithTakumi = (job: DraftJob, draftText: DraftText) =>
@@ -424,7 +424,7 @@ export const makeRenderer = (
 		text,
 		textVersion: Effect.succeed(text === "ass" ? ASS_VERSION : layers.version),
 		render: Effect.fn("ffmpeg.render")(function* (job: DraftJob) {
-			if (!hasText(job.text)) return yield* run(job, { kind: "none" });
+			if (!hasText(job.text)) return yield* renderDraft(job, { kind: "none" });
 			return yield* text === "ass" ? drawWithAss(job, job.text) : drawWithTakumi(job, job.text);
 		}),
 		still: Effect.fn("ffmpeg.still")(function* (job: StillJob) {

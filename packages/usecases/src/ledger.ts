@@ -143,6 +143,7 @@ const withLedgerLock = <A>(ctx: Context, command: string, use: Effect.Effect<A, 
 		}),
 	);
 
+/** The caps in force: config.json's, with the defaults for any it leaves unset. */
 export const caps = (ctx: Context) => ({ ...DEFAULT_CAPS, ...ctx.config.caps });
 
 /** One paid call, priced: what `costOf` gives, plus the post it's for. */
@@ -161,10 +162,10 @@ export interface PaidCall {
 }
 
 /**
- * Whether adding `usd` to `spentUsd` passes `capUsd`. Compared in millionths of a dollar, so
+ * Whether adding `usd` to `spentUsd` goes over `capUsd`. Compared in millionths of a dollar, so
  * float noise ($0.10 + $0.20 is 0.30000000000000004) can't refuse a total that lands on the cap.
  */
-const passes = (spentUsd: number, usd: number, capUsd: number): boolean =>
+const exceedsCap = (spentUsd: number, usd: number, capUsd: number): boolean =>
 	Math.round((spentUsd + usd) * 1e6) > Math.round(capUsd * 1e6);
 
 /** Where a cap was set (`capsFrom`), as the over-budget fix names it: a default says where to set it. */
@@ -217,7 +218,7 @@ export const budgetLine = (budget: Budget): string => {
 		: `The real run can't go ahead: ${why}`;
 };
 
-/** What's left of a cap in dollars, never below 0, rounded to millionths like `passes`. */
+/** What's left of a cap in dollars, never below 0, rounded to millionths like `exceedsCap`. */
 const left = (capUsd: number, spentUsd: number): number => Math.max(0, roundUsd(capUsd - spentUsd));
 
 /** Which settings problem leads a refusal: the one that puts the most at risk. */
@@ -307,7 +308,7 @@ const checkCaps = (
 	if (refusal !== undefined) return stop("settings", refusal);
 	if (missingKey !== undefined) return stop("missing-key", missingKey);
 	if (call.usd <= 0) return { budget: { fits: true, ...room } };
-	if (passes(spentOnPost, call.usd, postUsd)) {
+	if (exceedsCap(spentOnPost, call.usd, postUsd)) {
 		return stop(
 			"caps.postUsd",
 			fail(
@@ -317,7 +318,7 @@ const checkCaps = (
 			),
 		);
 	}
-	if (passes(spentThisMonth, call.usd, monthlyUsd)) {
+	if (exceedsCap(spentThisMonth, call.usd, monthlyUsd)) {
 		return stop(
 			"caps.monthlyUsd",
 			fail(
@@ -327,7 +328,7 @@ const checkCaps = (
 			),
 		);
 	}
-	if (passes(spentToday, call.usd, dailyUsd)) {
+	if (exceedsCap(spentToday, call.usd, dailyUsd)) {
 		return stop(
 			"caps.dailyUsd",
 			fail(

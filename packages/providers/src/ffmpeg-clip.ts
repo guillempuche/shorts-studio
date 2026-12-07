@@ -73,11 +73,11 @@ const videoOf = (probe: FfprobeOutput): Stream | undefined =>
 	STILL_FORMATS.test(probe.format.format_name ?? "")
 		? undefined
 		: probe.streams.find(
-				(s) =>
-					s.codec_type === "video" &&
-					s.disposition?.attached_pic !== 1 &&
-					s.width !== undefined &&
-					s.height !== undefined,
+				(stream) =>
+					stream.codec_type === "video" &&
+					stream.disposition?.attached_pic !== 1 &&
+					stream.width !== undefined &&
+					stream.height !== undefined,
 			);
 
 /** A side data record of `stream`, by its type. */
@@ -149,7 +149,8 @@ export const probedClip = (probe: FfprobeOutput): ProbedClip | undefined => {
 	};
 };
 
-const fixed = (n: number): string => n.toFixed(6);
+/** Seconds as ffmpeg's time argument, to the microsecond: no exponent, no float noise. */
+const secondsArg = (seconds: number): string => seconds.toFixed(6);
 
 /**
  * Every working copy says it's SDR BT.709 in limited range, on each frame: encoder options alone
@@ -177,6 +178,7 @@ export const pictureFilters = (clip: ProbedClip): string => {
 	return [
 		`fps=${FRAME.fps}`,
 		`zscale=w=${width}:h=${height}:f=lanczos:tin=${transfer}:pin=${clip.primaries ?? "bt2020"}:min=${clip.matrix ?? "bt2020nc"}:t=linear:npl=100`,
+		// Float RGB, so linear-light values above SDR white survive until `tonemap` compresses them.
 		"format=gbrpf32le",
 		"zscale=p=bt709",
 		"tonemap=tonemap=mobius:desat=0",
@@ -196,7 +198,7 @@ export const convertArgs = (clip: ProbedClip, job: ClipConversion): ReadonlyArra
 	"error",
 	"-y",
 	"-ss",
-	fixed(job.from),
+	secondsArg(job.from),
 	"-i",
 	job.input,
 	"-t",
@@ -288,6 +290,7 @@ export const photoArgs = (
  */
 export const frameArgs = (input: string, frame: number, output: string): ReadonlyArray<string> => [
 	...["-hide_banner", "-loglevel", "error", "-y", "-i", input],
+	// The comma inside `eq` is escaped, or the filter graph would read it as the next filter.
 	...["-vf", `select=eq(n\\,${frame}),${SLIDE_PHOTO_SCALE}`, "-frames:v", "1"],
 	...pictureQuality(output),
 	output,
@@ -331,15 +334,15 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 			"csv=p=0",
 			file,
 		]);
-		const frames = Number.parseInt(result.stdout.trim(), 10);
-		if (result.code !== 0 || !Number.isInteger(frames)) {
+		const count = Number.parseInt(result.stdout.trim(), 10);
+		if (result.code !== 0 || !Number.isInteger(count)) {
 			return yield* fail(
 				"failed",
 				`ffprobe couldn't count the frames of ${file}: ${result.stderr.trim() || "no count"}`,
 				"Import the clip again.",
 			);
 		}
-		return frames;
+		return count;
 	});
 
 	const convert = Effect.fn("ffmpeg.convertClip")(function* (job: ClipConversion) {

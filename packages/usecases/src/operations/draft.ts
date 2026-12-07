@@ -53,10 +53,10 @@ const beatsNamed = (beats: ReadonlyArray<number>): string =>
 const checkClips = (post: Post, clips: Freshness["clips"]) => {
 	if (clips.length === 0) return Effect.void;
 	const problems = clipProblems(post.slug, post.beats?.items ?? [], clips);
-	const code = clips.some(({ why }) => why === "file-gone") ? "not-found" : "conflict";
+	const reason = clips.some(({ why }) => why === "file-gone") ? "not-found" : "conflict";
 	return Effect.fail(
 		fail(
-			code,
+			reason,
 			`${post.slug} can't be rendered: ${problems.map(({ what }) => what).join("; ")}.`,
 			`To fix it: ${problems.map(({ fix }) => fix).join("; ")}.`,
 		),

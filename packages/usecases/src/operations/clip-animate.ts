@@ -71,7 +71,7 @@ type Plan = {
 	| { readonly action: Exclude<Action, "generate"> }
 );
 
-const seconds = (s: number): string => `${Number(s.toFixed(2))} s`;
+const secondsText = (s: number): string => `${Number(s.toFixed(2))} s`;
 
 /** Only a new request is paid for: fetching a saved one or converting a video is free. */
 const pays = (plan: Plan): boolean => plan.action === "generate";
@@ -146,7 +146,7 @@ const lengthOf = (model: NamedModel, beat: Beat): Effect.Effect<number, ShortsEr
 	return Effect.fail(
 		fail(
 			"usage",
-			`Beat ${beat.index} lasts ${seconds(framesOf(beat) / FRAME.fps)}, and ${model.name}'s longest clip is ${Math.max(0, ...lengths)} s, so nothing was spent.`,
+			`Beat ${beat.index} lasts ${secondsText(framesOf(beat) / FRAME.fps)}, and ${model.name}'s longest clip is ${Math.max(0, ...lengths)} s, so nothing was spent.`,
 			"Choose a model that makes longer clips (models list), or cut the beats so this one is shorter (beat plan).",
 		),
 	);
@@ -292,23 +292,23 @@ const fetchClip = Effect.fnUntraced(function* (
 	ctx: Context,
 	maker: Maker,
 	slug: string,
-	beat: number,
+	index: number,
 	request: ClipRequest,
 ) {
-	const again = fetchClipCommand(slug, beat);
+	const again = fetchClipCommand(slug, index);
 	const forgetRequest = release(ctx, request.ledgerId).pipe(
 		Effect.andThen(
 			updatePost(ctx, slug, "clip animate", (post) =>
-				Effect.succeed(mapBeats(post, (b) => (b.index === beat ? withoutClipRequest(b) : b))),
+				Effect.succeed(mapBeats(post, (b) => (b.index === index ? withoutClipRequest(b) : b))),
 			),
 		),
 		Effect.ignore,
 	);
 	const id = attemptIdOf(request.ledgerId);
-	const file = clipAttemptFile(beat, id);
+	const file = clipAttemptFile(index, id);
 	const target = join(postDir(ctx, slug), file);
 	const downloading = `${target}.downloading`;
-	ctx.log(`beat ${beat}: fetching clip request ${request.requestId}`);
+	ctx.log(`beat ${index}: fetching clip request ${request.requestId}`);
 	yield* maker.collect(request, downloading).pipe(
 		Effect.tap(() =>
 			fileStep(() => renameSync(downloading, target), `Check that ${dirname(target)} is writable.`),
@@ -323,7 +323,7 @@ const fetchClip = Effect.fnUntraced(function* (
 						failBecause(
 							new RequestEnded({
 								message: reason.message,
-								fix: `Run ${cliOf("clip_animate", { post: slug, beat, model: request.model, prompt: request.prompt })} to send a new request.`,
+								fix: `Run ${cliOf("clip_animate", { post: slug, beat: index, model: request.model, prompt: request.prompt })} to send a new request.`,
 							}),
 						),
 					),
@@ -348,7 +348,7 @@ const fetchClip = Effect.fnUntraced(function* (
 			id,
 			at: ctx.now().toISOString(),
 			job: "clip",
-			beat,
+			beat: index,
 			source: "generated",
 			provider: request.provider,
 			model: request.model,
@@ -370,7 +370,7 @@ const fetchClip = Effect.fnUntraced(function* (
 	// The video is saved, so a ledger that can't be closed mustn't fail the run: an open
 	// reservation counts the same amount as a settled one.
 	yield* Effect.ignore(settle(ctx, request.ledgerId, request.requestId));
-	ctx.log(`beat ${beat}: saved ${file}`);
+	ctx.log(`beat ${index}: saved ${file}`);
 });
 
 /**
@@ -399,7 +399,7 @@ export const convertAiVideo = Effect.fnUntraced(function* (
 
 /** How long a clip came back against its beat, in words. */
 export const clipLengthAgainst = (frames: number, beat: Beat): string =>
-	`${seconds(frames / FRAME.fps)} long, for a beat of ${seconds(framesOf(beat) / FRAME.fps)}`;
+	`${secondsText(frames / FRAME.fps)} long, for a beat of ${secondsText(framesOf(beat) / FRAME.fps)}`;
 
 /** The clip as it goes on the beat, from its converted copy and what it was made from. */
 export const aiBeatClip = (

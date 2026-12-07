@@ -264,6 +264,8 @@ const captionBlock = (
 	const { fromScale, frames } = TEXT_MOTION.popIn;
 	const scale = fromScale + (1 - fromScale) * entered(caption.age, frames);
 	const { colours } = design.style;
+	// The stack's bottom edge in frame rows; CSS `bottom` counts up from the band's last row.
+	const edgeRow = FRAME.height - stack.edge;
 	return styled(
 		box.style,
 		{
@@ -271,7 +273,7 @@ const captionBlock = (
 			left: stack.left,
 			right: stack.right,
 			top: 0,
-			bottom: band.top + band.height - (FRAME.height - stack.edge),
+			bottom: band.top + band.height - edgeRow,
 			alignContent: "flex-end",
 			fontSize: design.style.fontSize * box.size * emPerAssSize,
 			transform: `scale(${scale.toFixed(4)})`,
@@ -303,6 +305,7 @@ const hookBlock = (
 			position: "absolute",
 			left: stack.left,
 			right: stack.right,
+			// Band-relative; it starts `distance` above its place and slides down as it enters.
 			top: stack.edge - band.top - distance * (1 - progress),
 			bottom: 0,
 			alignContent: "flex-start",

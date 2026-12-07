@@ -253,12 +253,12 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			const withPrompts = beats.items.filter((b) => b.prompt !== undefined).length;
 			const withClips = beats.items.filter((b) => b.clip !== undefined).length;
 			const from = audio.kind === "music" ? "earlier audio" : "an earlier transcript";
-			const moments = beats.items.some((b) => b.moment !== undefined)
+			const momentsNote = beats.items.some((b) => b.moment !== undefined)
 				? "; mark the story moments again after it"
 				: "";
 			// Clips that still start on a beat stay; beat plan refuses to drop the others without
 			// --force, naming them, so only prompts ask for it here.
-			const clips =
+			const clipsNote =
 				withClips > 0
 					? "; clips stay only on beats that start where they did, and beat plan names any it would drop"
 					: "";
@@ -266,8 +266,8 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 				agentStep("beat_plan", withPrompts > 0 ? { ...thisPost, force: true } : thisPost, {
 					note:
 						withPrompts > 0
-							? `the beats were cut from ${from}; planning again drops their ${prompts(withPrompts)}${clips}${moments}`
-							: `the beats were cut from ${from}${clips}${moments}`,
+							? `the beats were cut from ${from}; planning again drops their ${prompts(withPrompts)}${clipsNote}${momentsNote}`
+							: `the beats were cut from ${from}${clipsNote}${momentsNote}`,
 				}),
 			];
 		}
@@ -341,7 +341,7 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 	if (flagged.length > 0 || toMake.length > 0 || toImport.length > 0) {
 		// A dry run first, so the user sees the estimate; its own next step is the real run. It
 		// names the beats only while some beat has a usable image, so the rest aren't planned.
-		const all = toMake.length === (beats?.items.length ?? 0);
+		const makesEveryBeat = toMake.length === (beats?.items.length ?? 0);
 		const beatList = toMake.map((image) => image.beat).join(",");
 		const cast = (beats?.items ?? []).filter(
 			(beat) =>
@@ -354,7 +354,9 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 				: [
 						agentStep(
 							"image_generate",
-							all ? { ...thisPost, dryRun: true } : { ...thisPost, beat: beatList, dryRun: true },
+							makesEveryBeat
+								? { ...thisPost, dryRun: true }
+								: { ...thisPost, beat: beatList, dryRun: true },
 							cast.length === 0 ? {} : { note: castNote(cast) },
 						),
 					]),
@@ -647,6 +649,7 @@ const copyLines = (post: Post): ReadonlyArray<string> =>
 		];
 		return `  ${platform} copy: ${parts.join(", ")}`;
 	});
+
 /** The carousel, for `post show`'s text: its slides, and each platform's status and render. */
 const carouselLines = (
 	post: Post,

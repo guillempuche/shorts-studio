@@ -106,6 +106,10 @@ const unreadable = (ctx: Context, message: string, mend: string) => {
 	]);
 };
 
+/**
+ * A post's post.json. Keys no field takes don't fail the read: they're left out of the post and
+ * kept for `unknownKeysOf`, so a command that would write can refuse (`refuseUnknownKeys`).
+ */
 export const readPost = Effect.fn("readPost")(function* (ctx: Context, slug: string) {
 	const file = manifestPath(ctx, yield* existingPost(ctx, slug));
 	const text = yield* readText(file, "List posts with: post list");
@@ -252,8 +256,9 @@ export const unknownKeysFix = (keys: ReadonlyArray<UnknownKey>): string =>
 /**
  * Fails when `post` is archived, then when it has keys no field takes (`refuseUnknownKeys`): an
  * archived post no longer changes or spends, but for its numbers (`post stats`, which calls
- * `refuseUnknownKeys` alone). Commands call it right after their first read,
- * before they reserve or write anything. `updatePost` itself doesn't, so a command already running when the post was archived still saves what it paid for.
+ * `refuseUnknownKeys` alone). Commands call it right after their first read, before they reserve
+ * or write anything. `updatePost` itself doesn't, so a command already running when the post was
+ * archived still saves what it paid for.
  */
 export const refuseArchived = (post: Post, command: string): Effect.Effect<void, ShortsError> =>
 	post.archivedAt === undefined
@@ -272,13 +277,13 @@ export const refuseArchived = (post: Post, command: string): Effect.Effect<void,
  * apart, with their error: one damaged post.json mustn't hide the others.
  */
 export const readPosts = Effect.fn("readPosts")(function* (ctx: Context) {
-	const [posts, unreadable] = yield* Effect.partition(yield* listSlugs(ctx), (slug) =>
+	const [posts, unreadablePosts] = yield* Effect.partition(yield* listSlugs(ctx), (slug) =>
 		readPost(ctx, slug).pipe(
 			Effect.map((post) => ({ slug, post })),
 			Effect.mapError((error) => ({ slug, error })),
 		),
 	);
-	return { posts, unreadable };
+	return { posts, unreadable: unreadablePosts };
 });
 
 /** Every post folder that holds a post.json, newest first (folder names start with a date). */
