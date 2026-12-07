@@ -15,8 +15,9 @@ import {
 	recordsByModel,
 	type VerdictLine,
 } from "@shorts-studio/domain/attempts";
+import { sameReferences } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { mapBeats, type Post } from "@shorts-studio/domain/post";
+import { approvedReferences, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash } from "../freshness.ts";
@@ -103,7 +104,7 @@ const checkPickable = (
 	if (beat.clipRequest !== undefined)
 		return Effect.fail(clipRequestHeld(slug, beat, "attempt pick"));
 	if (beat.pending !== undefined) {
-		const fetch = fetchSavedFix(ctx, slug, [beat]);
+		const fetch = fetchSavedFix(ctx, post, [beat]);
 		return Effect.fail(
 			fail(
 				"conflict",
@@ -121,11 +122,23 @@ const checkPickable = (
 			),
 		);
 	}
+	if (
+		attempt.source === "generated" &&
+		!sameReferences(attempt.references, approvedReferences(post, beat))
+	) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Attempt ${attempt.id} was made from other reference pictures than beat ${beat.index} sends now, so nothing was picked.`,
+				`Pick an attempt made with beat ${beat.index}'s characters as they are (post history --post ${slug} --beat ${beat.index}), or make one with image generate.`,
+			),
+		);
+	}
 	// An older attempt doesn't record its prompt: its hash with today's style stands in for it.
 	if (
 		attempt.prompt === undefined &&
 		attempt.source === "generated" &&
-		attempt.inputHash !== imageInputHash(ctx, attempt.model, beat, attempt.seed ?? 0)
+		attempt.inputHash !== imageInputHash(ctx, attempt.model, beat, attempt.seed ?? 0, [])
 	) {
 		return Effect.fail(
 			fail(

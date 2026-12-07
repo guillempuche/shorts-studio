@@ -73,11 +73,26 @@ export interface CollectedImage {
 	readonly flagged: boolean;
 }
 
+/** What an image model is asked for: the full prompt, the seed, and any reference pictures. */
+export interface ImageAsk {
+	readonly prompt: string;
+	readonly seed: number;
+	/**
+	 * Reference pictures as JPEG bytes, already read and checked against what the user approved, so
+	 * nothing is read from disk once the request is paid for.
+	 */
+	readonly pictures: ReadonlyArray<Uint8Array>;
+}
+
 export class ImageMaker extends Context.Service<
 	ImageMaker,
 	ProviderInfo &
 		OwnModels & {
-			submit(model: Model, prompt: string, seed: number): Effect.Effect<ImageRequest, ShortsError>;
+			/**
+			 * Sends one image request. With pictures, it goes to the model's reference endpoint;
+			 * pictures for a model that takes none fail with reason `NotSent`, sending nothing.
+			 */
+			submit(model: Model, ask: ImageAsk): Effect.Effect<ImageRequest, ShortsError>;
 			/** Waits for the image. Fails with reason `RequestEnded` when the provider gave up on it. */
 			collect(request: ImageRequest): Effect.Effect<CollectedImage, ShortsError>;
 		}
@@ -250,11 +265,16 @@ export class ClipTools extends Context.Service<
 		/** A 1080×1920 JPEG of an image, small enough to send inline to a clip model. */
 		still(input: string, output: string): Effect.Effect<void, ShortsError>;
 		/**
-		 * The picture a carousel slide shows: turned upright by its orientation, at most
-		 * `SLIDE_PHOTO_MAX` on its long side, PNG or JPEG by `output`'s extension. Fails with `usage`
-		 * when `input` isn't a whole picture. Takes absolute paths.
+		 * A picture as shorts-studio keeps it: a carousel slide's or a character's reference. Turned
+		 * upright by its orientation, at most `longSide` on its long side (`SLIDE_PHOTO_MAX` unless
+		 * given), PNG or JPEG by `output`'s extension, without metadata. Fails with `usage` when
+		 * `input` isn't a whole picture. Takes absolute paths.
 		 */
-		photo(input: string, output: string): Effect.Effect<PictureSize, ShortsError>;
+		photo(
+			input: string,
+			output: string,
+			longSide?: number,
+		): Effect.Effect<PictureSize, ShortsError>;
 		/** One frame of a working copy, counted from its start, made as `photo` makes pictures. */
 		frame(input: string, frame: number, output: string): Effect.Effect<PictureSize, ShortsError>;
 	}

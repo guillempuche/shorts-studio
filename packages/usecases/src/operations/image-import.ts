@@ -62,7 +62,7 @@ export const imageImport = defineOperation({
 				yield* refuseClipRequest(input.post, beat, "image import");
 				// The saved request's image is paid for: replacing it now would lose it.
 				if (beat.pending !== undefined) {
-					const fetch = fetchSavedFix(ctx, input.post, [beat]);
+					const fetch = fetchSavedFix(ctx, before, [beat]);
 					return yield* fail(
 						"conflict",
 						`Beat ${input.beat} has a request already paid for and not fetched yet, so nothing was imported.`,

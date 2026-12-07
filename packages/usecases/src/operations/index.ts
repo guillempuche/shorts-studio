@@ -13,6 +13,7 @@ import { captionBreak, captionFix } from "./caption.ts";
 import { carouselCheck, carouselRemove, carouselSet, slideSet } from "./carousel.ts";
 import { carouselRender } from "./carousel-render.ts";
 import { carouselReview } from "./carousel-review.ts";
+import { characterAdd, characterList } from "./character.ts";
 import { clipImport, clipRemove } from "./clip.ts";
 import { clipAnimate } from "./clip-animate.ts";
 import { configCheck, configShow } from "./config.ts";
@@ -61,6 +62,8 @@ const all: Array<Operation> = [
 	audioVoice,
 	audioMusic,
 	audioTranscribe,
+	characterList,
+	characterAdd,
 	beatPlan,
 	beatSet,
 	imageGenerate,

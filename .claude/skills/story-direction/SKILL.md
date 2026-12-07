@@ -49,6 +49,7 @@ Each moment brings a motion; set `motion` on a beat only when the image asks for
 - Fast stretches: keep the same subject or palette across consecutive prompts.
 - The twist: change scale, palette or composition sharply from the beat before.
 - Captions sit in the lower middle of the frame and the hook title near the top: avoid key details there.
+- A person, mascot or product that recurs: name it on each beat that shows it (`"characters": ["maria"]` in `beat set`; `character list` shows who has pictures). Its pictures then go with the request, so it stays recognisable. Name only who's in the picture, and describe them in the prompt by role and place ("the woman from the reference, at the door"), not their face: the pictures carry the likeness. A beat with characters needs a model that takes pictures (`models list`), so tell the user which one and its price before `image generate`. Changing a beat's characters needs the user's approval again.
 
 ## When a draft feels wrong
 

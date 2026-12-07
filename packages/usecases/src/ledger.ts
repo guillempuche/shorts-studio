@@ -55,6 +55,9 @@ export const LedgerEntry = Schema.Struct({
 	unit: Schema.optionalKey(Unit),
 	units: Schema.optionalKey(Amount),
 	usdPerUnit: Schema.optionalKey(Amount),
+	// For an image sent with reference pictures: how many, and what each added.
+	pictures: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+	usdPerPicture: Schema.optionalKey(Amount),
 	requestId: Schema.optionalKey(Schema.String),
 	note: Schema.optionalKey(Schema.String),
 });
@@ -151,6 +154,9 @@ export interface PaidCall {
 	readonly units: number;
 	readonly usdPerUnit: number;
 	readonly usd: number;
+	/** Reference pictures sent with an image, billed on top of its units. */
+	readonly pictures?: number;
+	readonly usdPerPicture?: number;
 	readonly note?: string;
 }
 

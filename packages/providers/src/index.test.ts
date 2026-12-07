@@ -36,9 +36,11 @@ describe("providersLayer", () => {
 
 		// WHEN an image is submitted and a file transcribed
 		const image = await Effect.runPromise(
-			Effect.flip(ImageMaker.use((maker) => maker.submit(anyModel, "a red door", 1))).pipe(
-				Effect.provide(ports),
-			),
+			Effect.flip(
+				ImageMaker.use((maker) =>
+					maker.submit(anyModel, { prompt: "a red door", seed: 1, pictures: [] }),
+				),
+			).pipe(Effect.provide(ports)),
 		);
 		const transcript = await Effect.runPromise(
 			Effect.flip(

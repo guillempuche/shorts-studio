@@ -7,9 +7,15 @@
 import { join } from "node:path";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvalOf, isScriptApproved, type Post } from "@shorts-studio/domain/post";
+import {
+	approvalOf,
+	isScriptApproved,
+	namedCharacters,
+	type Post,
+} from "@shorts-studio/domain/post";
 import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema, Struct } from "effect";
+import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { hashOf, readText, writeFileAtomic } from "../files.ts";
 import { inputFile, RELATIVE_PATH, requireUser } from "../inputs.ts";
@@ -127,6 +133,26 @@ export const voiceKeyOf = (
 	voice: { readonly provider: string; readonly voiceId: string } | undefined,
 ): string => (voice === undefined ? "missing" : `${voice.provider}:${voice.voiceId}`);
 
+/**
+ * Each character the beats name, with the hashes of its pictures as they are now: the pictures
+ * this approval lets go out. A character with none fails: its beats would send nothing.
+ */
+const picturesToApprove = Effect.fn("picturesToApprove")(function* (ctx: Context, post: Post) {
+	const approved: Record<string, ReadonlyArray<string>> = {};
+	for (const name of namedCharacters(post)) {
+		const pictures = yield* picturesOf(ctx, name);
+		if (pictures.length === 0) {
+			return yield* fail(
+				"usage",
+				`${post.slug}'s beats name ${name}, who has no reference pictures, so nothing was approved.`,
+				`Add some first (character add --name ${name} --file <picture>), or take ${name} off those beats with beat set.`,
+			);
+		}
+		approved[name] = pictures.map((picture) => picture.hash);
+	}
+	return approved;
+});
+
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -192,7 +218,12 @@ export const scriptApprove = defineOperation({
 	description:
 		"Approve the post's current script, audio and image prompts: the user's morning check, run in their own terminal. Image generation needs it.",
 	params: { post: p.string("Post slug") },
-	output: Schema.Struct({ approvedAt: Schema.String, ...NextFields }),
+	output: Schema.Struct({
+		approvedAt: Schema.String,
+		/** Each character the beats name, with how many of its pictures were approved. */
+		characters: Schema.Array(Schema.Struct({ name: Schema.String, pictures: Schema.Int })),
+		...NextFields,
+	}),
 	surface: "cli-only",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -211,18 +242,32 @@ export const scriptApprove = defineOperation({
 					);
 				}
 				const voices = approvedVoicesOf(ctx, post.script.spoken?.voices ?? []);
+				const pictures = yield* picturesToApprove(ctx, post);
 				return {
 					...post,
 					script: {
-						...post.script,
+						// An earlier approval's characters go: this one records the beats as they are.
+						...Struct.omit(post.script, ["approvedCharacters", "approvedPictures"]),
 						...approvalOf(post),
 						approvedAt,
 						...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
+						...(Object.keys(pictures).length === 0 ? {} : { approvedPictures: pictures }),
 					},
 				};
 			}),
 		);
-		return { approvedAt, ...(yield* nextOf(ctx, post)) };
+		const characters = Object.entries(post.script?.approvedPictures ?? {}).map(
+			([name, hashes]) => ({ name, pictures: hashes.length }),
+		);
+		return { approvedAt, characters, ...(yield* nextOf(ctx, post)) };
 	}),
-	render: (o) => `Script approved.\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			"Script approved.",
+			...o.characters.map(
+				({ name, pictures }) =>
+					`  ${name}: ${pictures} reference picture${pictures === 1 ? "" : "s"}, sent with the beats that name ${name}`,
+			),
+			`Next: ${o.next}`,
+		].join("\n"),
 });

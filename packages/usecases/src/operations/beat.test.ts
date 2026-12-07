@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { planInputHash, recutInputHash } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
+import { seedCharacter } from "../test/characters.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { tempDir, testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
@@ -335,6 +336,7 @@ describe("beat set", () => {
 				prompt: input.prompt,
 				moment: undefined,
 				motion: undefined,
+				characters: undefined,
 			},
 			ctx,
 			MODE,
@@ -379,6 +381,7 @@ describe("beat set", () => {
 					prompt: undefined,
 					moment: undefined,
 					motion: "push-slow",
+					characters: undefined,
 				},
 				ctx,
 				MODE,
@@ -397,6 +400,7 @@ describe("beat set", () => {
 					prompt: undefined,
 					moment: undefined,
 					motion: undefined,
+					characters: undefined,
 				},
 				ctx,
 				MODE,
@@ -543,6 +547,57 @@ describe("beat set", () => {
 	});
 });
 
+describe("beat set, with characters", () => {
+	const setCharacters = (ctx: ReturnType<typeof testContext>, beat: number, characters: string) =>
+		beatSet.run(
+			{
+				post: SLUG,
+				beats: undefined,
+				from: undefined,
+				beat,
+				prompt: undefined,
+				moment: undefined,
+				motion: undefined,
+				characters,
+			},
+			ctx,
+			MODE,
+		);
+	const postOf = (ctx: ReturnType<typeof testContext>) => Effect.runPromise(readPost(ctx, SLUG));
+
+	it("should refuse a character with no pictures, suggesting the closest one, and save nothing", async () => {
+		// GIVEN maria with pictures, and a post with beats
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		await seedPost(ctx, SLUG, withOldPlan());
+
+		// WHEN beat 1 is given "mara"
+		const error = await runFailure(setCharacters(ctx, 1, "mara"));
+
+		// THEN it fails with usage, suggesting maria, and beat 1 names no one
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain('"maria"');
+		expect((await postOf(ctx)).beats?.items[1]?.characters).toBeUndefined();
+	});
+
+	it("should name each character once, and clear them with an empty list", async () => {
+		// GIVEN maria and leo with pictures, and a post with beats
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		seedCharacter(ctx, "leo", "front");
+		await seedPost(ctx, SLUG, withOldPlan());
+
+		// WHEN beat 1 is given maria twice and leo, then beat 1's characters are cleared
+		await run(setCharacters(ctx, 1, "maria, leo,maria"));
+		const cast = (await postOf(ctx)).beats?.items[1]?.characters;
+		await run(setCharacters(ctx, 1, ""));
+
+		// THEN it named each once, in order, and then none, without an empty list left behind
+		expect(cast).toEqual(["maria", "leo"]);
+		expect((await postOf(ctx)).beats?.items[1]).not.toHaveProperty("characters");
+	});
+});
+
 describe("beat set, with nothing in it", () => {
 	it.each([
 		["an empty list", []],
@@ -564,6 +619,7 @@ describe("beat set, with nothing in it", () => {
 					prompt: undefined,
 					moment: undefined,
 					motion: undefined,
+					characters: undefined,
 				},
 				ctx,
 				MODE,

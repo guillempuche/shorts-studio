@@ -374,7 +374,7 @@ const refuseSavedRequests = (ctx: Context, post: Post): Effect.Effect<void, Shor
 	}
 	const waiting = beats.filter((beat) => beat.pending !== undefined);
 	if (waiting.length === 0) return Effect.void;
-	const fetch = fetchSavedFix(ctx, post.slug, waiting);
+	const fetch = fetchSavedFix(ctx, post, waiting);
 	return Effect.fail(
 		fail(
 			"conflict",

@@ -76,6 +76,30 @@ export const ClipRequestShape = Schema.Struct({
 });
 export type ClipRequestShape = typeof ClipRequestShape.Type;
 
+/**
+ * How an image model takes reference pictures, so a person or product stays recognisable from
+ * beat to beat. Most take them at an endpoint of their own next to their text-to-image one.
+ */
+export const ReferenceShape = Schema.Struct({
+	endpoint: Schema.optionalKey(
+		Schema.NonEmptyString.annotate({
+			description:
+				"Where a request with pictures goes, when not the model's own endpoint, e.g. FAL's \"…/edit\".",
+		}),
+	),
+	imageField: Schema.NonEmptyString.annotate({
+		description: 'The request field that takes the list of pictures, e.g. "image_urls".',
+	}),
+	maxPictures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+		description: "The most pictures one request may hold.",
+	}),
+	// Required, 0 allowed: left out, it would price pictures at nothing.
+	usdPerPicture: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+		description: "What each picture adds to a request, in US dollars; 0 when they're free.",
+	}),
+});
+export type ReferenceShape = typeof ReferenceShape.Type;
+
 // The fields without the unit check, so `ModelSettings` can make each one optional.
 const ModelFields = Schema.Struct({
 	provider: Schema.String.annotate({ description: 'The provider that runs it, e.g. "fal".' }),
@@ -119,6 +143,11 @@ const ModelFields = Schema.Struct({
 	music: Schema.optionalKey(
 		MusicLimits.annotate({ description: "For a music model: how long a track it makes." }),
 	),
+	reference: Schema.optionalKey(
+		ReferenceShape.annotate({
+			description: "For an image model that takes reference pictures: how it takes them.",
+		}),
+	),
 });
 
 /** Each job's own settings: a model of that job needs them, and no other model takes them. */
@@ -152,6 +181,12 @@ export const Model = ModelFields.check(
 		}
 		return undefined;
 	}),
+	// Optional for image models, unlike the job settings above, and meaningless for the others.
+	Schema.makeFilter((model) =>
+		model.reference === undefined || model.job === "image"
+			? undefined
+			: { path: ["reference"], issue: "only an image model takes reference pictures" },
+	),
 );
 export type Model = typeof Model.Type;
 
@@ -172,6 +207,10 @@ export const price = (model: Model, amount: number) => {
 	const units = model.roundUp === true ? whole : amount;
 	return { units, usd: units * model.usdPerUnit };
 };
+
+/** What `pictures` reference pictures add to one request, in US dollars. */
+export const picturesUsd = (model: Model, pictures: number): number =>
+	pictures === 0 ? 0 : pictures * (model.reference?.usdPerPicture ?? 0);
 
 /** What `seconds` of audio come to in a transcription model's unit. */
 export const audioAmount = (model: Model, seconds: number): number =>

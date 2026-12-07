@@ -8,6 +8,13 @@
 import { Schema, Struct } from "effect";
 import { CaptionEdits } from "./caption-edits.ts";
 import { Carousel } from "./carousel.ts";
+import {
+	ApprovedPictures,
+	CharacterName,
+	Reference,
+	type Reference as ReferenceType,
+	referencesOf,
+} from "./characters.ts";
 import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
 import { Covers } from "./cover.ts";
@@ -89,6 +96,8 @@ export const Pending = Schema.Struct({
 	tried: Schema.optionalKey(Schema.Literal(true)),
 	/** The experiment its attempt is tagged with (`--experiment`). */
 	experiment: Schema.optionalKey(Schema.String),
+	/** The reference pictures it was sent with; none when absent. */
+	references: Schema.optionalKey(Schema.Array(Reference)),
 });
 
 export type Pending = typeof Pending.Type;
@@ -150,6 +159,8 @@ export const BeatImage = Schema.Struct({
 	attempt: Schema.optionalKey(Schema.String),
 	/** The user chose it with `attempt pick`, so `image generate` keeps it like an imported one. */
 	picked: Schema.optionalKey(Schema.Literal(true)),
+	/** The reference pictures it was made from; none when absent. */
+	references: Schema.optionalKey(Schema.Array(Reference)),
 });
 
 export const Beat = Schema.Struct({
@@ -162,6 +173,8 @@ export const Beat = Schema.Struct({
 	/** Replaces the moment's motion type. */
 	motion: Schema.optionalKey(MotionType),
 	prompt: Schema.optionalKey(Schema.String),
+	/** The characters it shows, whose approved reference pictures go with its image request. */
+	characters: Schema.optionalKey(Schema.Array(CharacterName)),
 	/** Changed by `image generate --reroll`, so the same prompt gives a new image. */
 	seed: Schema.optionalKey(Schema.Int),
 	image: Schema.optionalKey(BeatImage),
@@ -200,6 +213,13 @@ export const Post = Schema.Struct({
 			approvedAudio: Schema.optionalKey(Schema.String),
 			/** Each beat's image prompt as approved, in order ("" for none). */
 			approvedPrompts: Schema.optionalKey(Schema.Array(Schema.String)),
+			/**
+			 * Each beat's characters as approved, in order. Absent when no beat named one, as for
+			 * scripts approved before characters existed.
+			 */
+			approvedCharacters: Schema.optionalKey(Schema.Array(Schema.Array(CharacterName))),
+			/** The pictures of each character the beats name, as approved: exactly what's sent. */
+			approvedPictures: Schema.optionalKey(ApprovedPictures),
 			approvedAt: Schema.optionalKey(Schema.String),
 			/**
 			 * Each voice the script names, as `provider:voiceId`, when it was approved: a voice that
@@ -360,16 +380,37 @@ export type Stage = typeof Stage.Type;
 const promptsOf = (post: Post): ReadonlyArray<string> =>
 	(post.beats?.items ?? []).map((b) => b.prompt ?? "");
 
+/** Each beat's characters, in order; none at all when no beat names one. */
+const charactersOf = (post: Post): ReadonlyArray<ReadonlyArray<string>> | undefined => {
+	const beats = post.beats?.items ?? [];
+	return beats.some((b) => (b.characters ?? []).length > 0)
+		? beats.map((b) => b.characters ?? [])
+		: undefined;
+};
+
+/** Every character the beats name, once each, sorted. */
+export const namedCharacters = (post: Post): ReadonlyArray<string> =>
+	[...new Set((post.beats?.items ?? []).flatMap((b) => b.characters ?? []))].sort();
+
 /**
- * What `script approve` records: the script, the audio and every beat's image prompt, so images
- * are made only from what the user read. Kept as values, not one hash, so the domain needs no
- * hashing and `post.json` shows what was approved.
+ * What `script approve` records: the script, the audio, every beat's image prompt and characters,
+ * so images are made only from what the user read. Kept as values, not one hash, so the domain
+ * needs no hashing and `post.json` shows what was approved. The pictures' hashes need reading
+ * files, so the caller adds them (`approvedPictures`).
  */
-export const approvalOf = (post: Post) => ({
-	approvedHash: post.script?.hash ?? "",
-	...(post.audio === undefined ? {} : { approvedAudio: post.audio.hash }),
-	approvedPrompts: promptsOf(post),
-});
+export const approvalOf = (post: Post) => {
+	const characters = charactersOf(post);
+	return {
+		approvedHash: post.script?.hash ?? "",
+		...(post.audio === undefined ? {} : { approvedAudio: post.audio.hash }),
+		approvedPrompts: promptsOf(post),
+		...(characters === undefined ? {} : { approvedCharacters: characters }),
+	};
+};
+
+/** The reference pictures `beat` sends: its characters' pictures, as the user approved them. */
+export const approvedReferences = (post: Post, beat: Beat): ReadonlyArray<ReferenceType> =>
+	referencesOf(beat.characters, post.script?.approvedPictures);
 
 /** What changed since the script was approved, in words for `next`; empty while it holds. */
 export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
@@ -397,9 +438,28 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 					: `the prompts of beats ${reprompted.join(", ")}`,
 			);
 		}
+		const recast = recastBeats(post, script.approvedCharacters);
+		if (recast.length > 0) {
+			changes.push(
+				recast.length === 1
+					? `the characters of beat ${recast[0]}`
+					: `the characters of beats ${recast.join(", ")}`,
+			);
+		}
 	}
 	return changes;
 };
+
+/** The beats whose characters differ from the approved ones; none approved counts as none named. */
+const recastBeats = (
+	post: Post,
+	approved: ReadonlyArray<ReadonlyArray<string>> | undefined,
+): ReadonlyArray<number> =>
+	(post.beats?.items ?? []).flatMap((b, i) => {
+		const now = [...(b.characters ?? [])].sort();
+		const then = [...(approved?.[i] ?? [])].sort();
+		return now.length === then.length && now.every((name, j) => name === then[j]) ? [] : [b.index];
+	});
 
 /** The user approved the script, and nothing images are made from changed since. */
 export const isScriptApproved = (post: Post): boolean =>

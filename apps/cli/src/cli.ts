@@ -663,6 +663,8 @@ const NOUNS: Record<string, string> = {
 	voice: "The voice library in brand.json: search, listen and add the voices scripts name",
 	source: "Bring audio into a post, and download or transcribe saved collections",
 	audio: "Read the script aloud, make music, and transcribe audio with word timings",
+	character:
+		"The people, mascots and products that look the same in every beat: their reference pictures",
 	beat: "Split the audio into beats and give each an image prompt",
 	image: "Generate or attach one image per beat",
 	attempt:

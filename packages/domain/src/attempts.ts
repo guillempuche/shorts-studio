@@ -9,6 +9,7 @@
 // new keys and literals, so lines already written still read.
 
 import { Schema } from "effect";
+import { Reference } from "./characters.ts";
 import { currentReview, type Post } from "./post.ts";
 
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
@@ -40,6 +41,8 @@ export const AttemptLine = Schema.Struct({
 	track: Schema.optionalKey(Schema.Literals(["audio", "bed"])),
 	/** The brand's style as it was added to the prompt, if any. */
 	style: Schema.optionalKey(Schema.String),
+	/** For an image: the reference pictures it was made from, if any. */
+	references: Schema.optionalKey(Schema.Array(Reference)),
 	/** What it cost; unknown for an image made before history was kept. */
 	usd: Schema.optionalKey(Schema.Finite),
 	ledgerId: Schema.optionalKey(Schema.String),

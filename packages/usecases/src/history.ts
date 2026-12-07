@@ -54,6 +54,7 @@ const lineBeforeHistory = (beat: Beat, at: string): ReadonlyArray<AttemptLine> =
 			model: image.model,
 			seed: image.seed,
 			...(image.prompt === undefined ? {} : { prompt: image.prompt }),
+			...(image.references === undefined ? {} : { references: image.references }),
 			file: image.file,
 			hash: image.hash,
 			inputHash: image.inputHash,
@@ -72,6 +73,7 @@ export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
 	seed: line.seed ?? 0,
 	source: line.source,
 	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
+	...(line.references === undefined ? {} : { references: line.references }),
 	attempt: line.id,
 });
 

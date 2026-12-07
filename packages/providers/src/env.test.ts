@@ -2,7 +2,7 @@ import { ImageMaker, Transcriber } from "@shorts-studio/usecases/ports";
 import { Cause, Effect, Layer } from "effect";
 import { HttpClientError, HttpClientRequest } from "effect/http";
 import { describe, expect, it } from "vitest";
-import { type PaidService, providerFailure, readFailure, withEnv } from "./env.ts";
+import { type PaidService, providerFailure, readFailure, withEnv, withoutDataUris } from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { providerContext } from "./test/context.ts";
 import { togetherLayer } from "./together.ts";
@@ -170,6 +170,20 @@ describe("providerFailure", () => {
 		// THEN it's still a provider failure with a message, not a crash
 		expect(failure.code).toBe("provider");
 		expect(failure.message).toContain("socket hang up");
+	});
+});
+
+describe("withoutDataUris", () => {
+	it("should cut a picture sent inline out of a reply that echoes it back", () => {
+		// GIVEN a validation error that quotes a reference picture sent inline
+		const body =
+			'{"detail":[{"loc":["image_urls",0],"input":"data:image/jpeg;base64,/9j/4AAQSkZJRg==","msg":"too small"}]}';
+
+		// WHEN the reply is made fit for a message
+		// THEN the picture's bytes are gone, and the rest of the reply stays
+		expect(withoutDataUris(body)).toBe(
+			'{"detail":[{"loc":["image_urls",0],"input":"data:…","msg":"too small"}]}',
+		);
 	});
 });
 

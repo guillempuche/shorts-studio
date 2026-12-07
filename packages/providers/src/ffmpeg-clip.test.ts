@@ -284,6 +284,18 @@ describe("photoArgs", () => {
 		expect(args.slice(-3)).toEqual(["-q:v", "2", "/out/slide-ab.jpg"]);
 	});
 
+	it("should shrink a reference picture to the side asked for, and copy none of its metadata", () => {
+		// GIVEN a phone photo kept as a character's reference picture, at most 1536 px
+		// WHEN ffmpeg's arguments are built
+		const args = photoArgs("/in/phone.jpg", "/out/ab12.jpg", 1536);
+
+		// THEN it's shrunk to 1536 px at most, and no metadata (a phone's GPS position) is copied
+		expect(args[args.indexOf("-vf") + 1]).toBe(
+			"scale='min(1536,iw)':'min(1536,ih)':force_original_aspect_ratio=decrease",
+		);
+		expect(args[args.indexOf("-map_metadata") + 1]).toBe("-1");
+	});
+
 	it("should leave a PNG's quality alone, so it keeps its transparency", () => {
 		// GIVEN a PNG output
 		// WHEN the arguments are built

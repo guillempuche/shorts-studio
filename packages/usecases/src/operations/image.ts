@@ -13,15 +13,16 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { sameReferences } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import type { Beat, Post } from "@shorts-studio/domain/post";
+import { approvedReferences, type Beat, type Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
 import { readHistory } from "../history.ts";
 import { beatsOfPost } from "../inputs.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
-import { chooseModel, type NamedModel } from "../models.ts";
+import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
@@ -35,8 +36,9 @@ import {
 	checkFetchable,
 	checkReady,
 	fetchSavedFix,
+	fitPictures,
 	freeFetchSteps,
-	imageCost,
+	requestCost,
 	runPlan,
 	type Step,
 	withImagesLock,
@@ -56,6 +58,8 @@ const Planned = Schema.Struct({
 	fetchesSaved: Schema.optionalKey(Schema.Literal(true)),
 	/** Made by `--try`, beside the beat's image. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** How many reference pictures go with its request. */
+	pictures: Schema.optionalKey(Schema.Int),
 	/** Skipped: this very request came back flagged by the provider's safety checker. */
 	flagged: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -95,12 +99,12 @@ const flaggedBefore = (beat: Beat, inputHash: string): boolean =>
 const checkRerollable = (
 	ctx: Context,
 	chosen: ReadonlyArray<Beat>,
-	slug: string,
+	post: Post,
 ): Effect.Effect<void, ShortsError> => {
 	const waiting = chosen.filter((b) => b.pending !== undefined);
 	const saved = waiting.map((b) => b.index);
 	if (saved.length === 0) return Effect.void;
-	const fetch = fetchSavedFix(ctx, slug, waiting);
+	const fetch = fetchSavedFix(ctx, post, waiting);
 	const one = saved.length === 1;
 	const named = beatsNamed(saved);
 	return Effect.fail(
@@ -127,12 +131,17 @@ const planOf = (
 ): ReadonlyArray<Step> =>
 	chosen.map((beat) => {
 		const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
-		const inputHash = imageInputHash(ctx, model.name, beat, seed);
+		const references = approvedReferences(post, beat);
+		const inputHash = imageInputHash(ctx, model.name, beat, seed, references);
 		// An image the user brought (Midjourney, a photo) or chose (`attempt pick`) stays unless
-		// the beat is rerolled or its prompt changes. A beat without a prompt (allowed only with
-		// an imported image) is never sent, rerolled or not.
+		// the beat is rerolled or its prompt or pictures change. A beat without a prompt (allowed
+		// only with an imported image) is never sent, rerolled or not.
 		const keepsImported = beat.image?.source === "imported" && !reroll;
-		const keepsPicked = beat.image?.picked === true && beat.image.prompt === beat.prompt && !reroll;
+		const keepsPicked =
+			beat.image?.picked === true &&
+			beat.image.prompt === beat.prompt &&
+			sameReferences(beat.image.references, references) &&
+			!reroll;
 		const resumes = beat.pending?.inputHash === inputHash;
 		// A generated image whose file is gone is made again, with the same seed.
 		const fileThere =
@@ -152,6 +161,7 @@ const planOf = (
 			model,
 			seed,
 			inputHash,
+			references,
 			action,
 			fetchesSaved: beat.pending !== undefined && !resumes,
 			tried: false,
@@ -232,6 +242,14 @@ const realRunOf = (slug: string, input: Asked, pays: boolean) =>
 			: { note: "it spends nothing" },
 	);
 
+/** The image models in use that take reference pictures, by name, for a refusal's fix. */
+const referenceModelsOf = (ctx: Context, maker: ImageMaker["Service"]) =>
+	Effect.map(modelsFor(ctx, maker, "image"), (models) =>
+		Object.entries(models).flatMap(([name, model]) =>
+			model.reference === undefined ? [] : [name],
+		),
+	);
+
 export const imageGenerate = defineOperation({
 	name: "image_generate",
 	description:
@@ -295,11 +313,11 @@ export const imageGenerate = defineOperation({
 				only === undefined ? b.clip === undefined : only.includes(b.index),
 			);
 			if (input.try) {
-				yield* checkTryable(ctx, chosen, input.post);
+				yield* checkTryable(ctx, chosen, current);
 			} else if (input.reroll) {
-				yield* checkRerollable(ctx, chosen, input.post);
+				yield* checkRerollable(ctx, chosen, current);
 			}
-			yield* checkFetchable(ctx, chosen, maker, input.post);
+			yield* checkFetchable(ctx, chosen, maker, current);
 			// Without --try, `modelsAsked` gave exactly one model.
 			const steps = input.try
 				? planTries(ctx, models, current, chosen, {
@@ -314,9 +332,10 @@ export const imageGenerate = defineOperation({
 			if (animating !== undefined) {
 				return yield* clipRequestHeld(input.post, animating.beat, "image generate");
 			}
+			const fitted = yield* fitPictures(ctx, current, steps, yield* referenceModelsOf(ctx, maker));
 			// A dry run reports these in its budget instead.
-			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, steps, mode);
-			return steps;
+			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, fitted, mode);
+			return fitted;
 		});
 
 		// Read first outside the lock: a post that isn't there has no folder to lock.
@@ -346,18 +365,24 @@ export const imageGenerate = defineOperation({
 						return { plan: steps, flagged: flaggedBeats };
 					}),
 				);
-		const planned = plan.map(({ beat, model, action, fetchesSaved, tried, inputHash }) => ({
-			beat: beat.index,
-			model: model.name,
-			action,
-			// Only a new request costs: a saved one is paid for.
-			estimateUsd: action === "generate" ? roundUsd(imageCost(model).usd) : 0,
-			...(fetchesSaved ? { fetchesSaved: true as const } : {}),
-			...(tried ? { tried: true as const } : {}),
-			...(action === "skip" && !tried && flaggedBefore(beat, inputHash)
-				? { flagged: true as const }
-				: {}),
-		}));
+		const planned = plan.map(
+			({ beat, model, action, fetchesSaved, tried, inputHash, references }) => ({
+				beat: beat.index,
+				// A resumed request is fetched as it was sent: a beat only fetched for its pictures
+				// may have been sent with another model than the run's.
+				model: action === "resume" && beat.pending !== undefined ? beat.pending.model : model.name,
+				action,
+				// Only a new request costs: a saved one is paid for.
+				estimateUsd:
+					action === "generate" ? roundUsd(requestCost(model, references.length).usd) : 0,
+				...(references.length === 0 ? {} : { pictures: references.length }),
+				...(fetchesSaved ? { fetchesSaved: true as const } : {}),
+				...(tried ? { tried: true as const } : {}),
+				...(action === "skip" && !tried && flaggedBefore(beat, inputHash)
+					? { flagged: true as const }
+					: {}),
+			}),
+		);
 		const total = roundUsd(planned.reduce((sum, item) => sum + item.estimateUsd, 0));
 
 		if (!mode.dryRun) post = yield* readPost(ctx, input.post);

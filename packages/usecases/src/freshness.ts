@@ -11,11 +11,17 @@ import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
+import { type Reference, sameReferences } from "@shorts-studio/domain/characters";
 import { coversBeat } from "@shorts-studio/domain/clip";
 import { CAPTION_LIMITS, IMAGE_SIZE, MUSIC, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
-import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
+import {
+	approvedReferences,
+	type Beat,
+	currentReview,
+	type Post,
+} from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts";
 import type { Context } from "./context.ts";
@@ -48,11 +54,22 @@ export const fullPrompt = (ctx: Context, prompt: string): string => {
 
 /**
  * Hashes the model's name, as earlier versions did: hashing anything else would make saved
- * images look out of date, and they would be paid for again. Beats without a prompt are always
- * skipped, so the empty fallback is never sent.
+ * images look out of date, and they would be paid for again. For the same reason, reference
+ * pictures join the hash only when there are some. Beats without a prompt are always skipped, so
+ * the empty fallback is never sent.
  */
-export const imageInputHash = (ctx: Context, modelName: string, beat: Beat, seed: number) =>
-	hashOf(fullPrompt(ctx, beat.prompt ?? ""), modelName, seed, IMAGE_SIZE);
+export const imageInputHash = (
+	ctx: Context,
+	modelName: string,
+	beat: Beat,
+	seed: number,
+	references: ReadonlyArray<Reference>,
+) => {
+	const prompt = fullPrompt(ctx, beat.prompt ?? "");
+	return references.length === 0
+		? hashOf(prompt, modelName, seed, IMAGE_SIZE)
+		: hashOf(prompt, modelName, seed, IMAGE_SIZE, references);
+};
 
 /** What the plan is made from: the transcript for speech, the audio itself for music. */
 export const planInputHash = (post: Post): string | undefined => {
@@ -303,11 +320,16 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 	if (!existsSync(join(postDir(ctx, post.slug), image.file))) return "file-gone";
 	if (image.source === "imported") return undefined;
 	const seed = seedOf(post.slug, beat);
-	// Older images don't record their prompt: their hash with today's brand style stands in for it.
+	// Older images don't record their prompt, and were made before reference pictures: their hash
+	// with today's brand style stands in for it.
+	const references = approvedReferences(post, beat);
 	const sameInputs =
 		image.prompt === undefined
-			? image.inputHash === imageInputHash(ctx, image.model, beat, seed)
-			: image.prompt === beat.prompt && image.seed === seed;
+			? references.length === 0 &&
+				image.inputHash === imageInputHash(ctx, image.model, beat, seed, [])
+			: image.prompt === beat.prompt &&
+				image.seed === seed &&
+				sameReferences(image.references, references);
 	return sameInputs ? undefined : "changed";
 };
 
@@ -321,7 +343,8 @@ const flaggedFor = (post: Post, beat: Beat, why: ImageWhy, imported: boolean): b
 	!(imported && why === "file-gone") &&
 	beat.flagged !== undefined &&
 	beat.flagged.prompt === beat.prompt &&
-	beat.flagged.seed === seedOf(post.slug, beat);
+	beat.flagged.seed === seedOf(post.slug, beat) &&
+	sameReferences(beat.flagged.references, approvedReferences(post, beat));
 
 const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
 	const clip = beat.clip;

@@ -54,6 +54,28 @@
             "type": "string"
           }
         },
+        "approvedCharacters": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            }
+          }
+        },
+        "approvedPictures": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9-]{0,63}$": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        },
         "approvedAt": {
           "type": "string"
         },
@@ -316,6 +338,13 @@
               "prompt": {
                 "type": "string"
               },
+              "characters": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                }
+              },
               "seed": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -357,6 +386,23 @@
                   "picked": {
                     "type": "boolean",
                     "enum": [true]
+                  },
+                  "references": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "character": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                        },
+                        "hash": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["character", "hash"],
+                      "additionalProperties": true
+                    }
                   }
                 },
                 "required": ["file", "hash", "inputHash", "provider", "model", "seed", "source"],
@@ -406,6 +452,23 @@
                   },
                   "experiment": {
                     "type": "string"
+                  },
+                  "references": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "character": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                        },
+                        "hash": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["character", "hash"],
+                      "additionalProperties": true
+                    }
                   }
                 },
                 "required": [
@@ -433,6 +496,23 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
+                  },
+                  "references": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "character": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                        },
+                        "hash": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["character", "hash"],
+                      "additionalProperties": true
+                    }
                   },
                   "inputHash": {
                     "type": "string"

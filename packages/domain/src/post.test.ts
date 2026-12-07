@@ -81,6 +81,50 @@ describe("stageOf", () => {
 	});
 });
 
+describe("changesSinceApproval, with characters", () => {
+	const script = { file: "script.md", hash: "s" };
+	const beats = (characters: ReadonlyArray<ReadonlyArray<string> | undefined>) => ({
+		inputHash: "b",
+		items: characters.map((names, index) => ({
+			index,
+			start: index,
+			end: index + 1,
+			text: "",
+			prompt: "p",
+			...(names === undefined ? {} : { characters: [...names] }),
+		})),
+	});
+	const approvedAs = (current: Post): Post => ({
+		...current,
+		script: { ...script, ...approvalOf(current) },
+	});
+
+	it("should keep a post approved before characters existed approved", () => {
+		// GIVEN a post approved by an earlier version: no approvedCharacters, beats naming none
+		const older: Post = post({
+			script: { ...script, approvedHash: "s", approvedPrompts: ["p", "p"] },
+			beats: beats([undefined, []]),
+		});
+
+		// WHEN what changed since its approval is asked
+		// THEN nothing did
+		expect(changesSinceApproval(older)).toEqual([]);
+	});
+
+	it("should name the beats whose characters changed since approval, in any order", () => {
+		// GIVEN a post approved with maria on beat 1
+		const approved = approvedAs(post({ script, beats: beats([[], ["maria", "leo"]]) }));
+
+		// WHEN beat 1 lists them the other way round, then beat 0 gets leo
+		const reordered: Post = { ...approved, beats: beats([[], ["leo", "maria"]]) };
+		const recast: Post = { ...approved, beats: beats([["leo"], ["maria", "leo"]]) };
+
+		// THEN the order doesn't count, and beat 0's new character does
+		expect(changesSinceApproval(reordered)).toEqual([]);
+		expect(changesSinceApproval(recast)).toEqual(["the characters of beat 0"]);
+	});
+});
+
 describe("Post", () => {
 	const decode = Schema.decodeUnknownResult(Post);
 	const transcript = {

@@ -76,10 +76,10 @@ const recordingCalls = (maker: FakeImageMaker) => {
 	const calls: Array<string> = [];
 	const recording: FakeImageMaker = {
 		...maker,
-		submit: (model, prompt, seed) =>
+		submit: (model, ask) =>
 			Effect.suspend(() => {
-				calls.push(`submit ${prompt}`);
-				return maker.submit(model, prompt, seed);
+				calls.push(`submit ${ask.prompt}`);
+				return maker.submit(model, ask);
 			}),
 		collect: (request) =>
 			Effect.suspend(() => {

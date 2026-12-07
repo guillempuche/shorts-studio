@@ -51,6 +51,7 @@ describe("models list", () => {
 		expect(result.models.map((m) => m.name)).toEqual([
 			"fake-fast",
 			"fake-fine",
+			"fake-cast",
 			"fake-whisper",
 			"fake-motion",
 			"fake-short",
@@ -77,6 +78,7 @@ describe("models list", () => {
 		).toEqual([
 			["image", "fake-fast", 0.01, 3, true],
 			["image", "fake-fine", 0.05, 3, false],
+			["image", "fake-cast", 0.02, 3, false],
 			["transcribe", "fake-whisper", 0.006, 3, true],
 			["clip", "fake-motion", 0.1, 3, true],
 			["clip", "fake-short", 0.05, 3, false],
@@ -85,6 +87,11 @@ describe("models list", () => {
 			["music", "fake-music", 0.2, 3, true],
 		]);
 		expect(result.staleAfterDays).toBe(90);
+		// AND the model that takes reference pictures says how many, and what each adds
+		expect(result.models.find((m) => m.name === "fake-cast")?.references).toEqual({
+			maxPictures: 3,
+			usdPerPicture: 0.005,
+		});
 	});
 
 	it("should show a model config.json adds, a price it changes, and the model it chooses", async () => {
@@ -114,6 +121,7 @@ describe("models list", () => {
 		expect(images.map((m) => [m.name, m.usdPerUnit, m.daysSinceChecked, m.inUse])).toEqual([
 			["fake-fast", 0.01, 3, false],
 			["fake-fine", 0.07, 0, true],
+			["fake-cast", 0.02, 3, false],
 			["fake-pro", 0.1, 2, false],
 		]);
 	});

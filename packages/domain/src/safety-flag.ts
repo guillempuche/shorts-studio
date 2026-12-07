@@ -4,6 +4,7 @@
 // clears it.
 
 import { Schema, Struct } from "effect";
+import { Reference } from "./characters.ts";
 import type { Beat } from "./post.ts";
 
 export const BeatFlag = Schema.Struct({
@@ -12,6 +13,8 @@ export const BeatFlag = Schema.Struct({
 	/** The beat's prompt it was made from, without the brand's style. */
 	prompt: Schema.String,
 	seed: Schema.Int,
+	/** The reference pictures it was sent with; none when absent. */
+	references: Schema.optionalKey(Schema.Array(Reference)),
 	/** The input hash of the request, as `image generate` plans it: the same one is skipped. */
 	inputHash: Schema.String,
 });

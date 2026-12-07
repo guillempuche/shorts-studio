@@ -44,6 +44,10 @@ const fileStepAsync = <A>(write: () => Promise<A>, output: string) =>
 			),
 	});
 
+/** A JPEG inline, as FAL takes a picture in any `*_url` field: it documents no upload call. */
+export const jpegDataUri = (bytes: Uint8Array): string =>
+	`data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
+
 /** Fails as `RequestEnded`: FAL finished the request without a result, so it never will. */
 export const ended = (message: string) =>
 	Effect.fail(failBecause(new RequestEnded({ message, fix: endedFix(FAL) })));

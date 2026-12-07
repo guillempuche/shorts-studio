@@ -30,7 +30,7 @@ describe("modelsFor", () => {
 		const models = await Effect.runPromise(modelsFor(ctx, fakeImageMaker(), "image"));
 
 		// THEN it has its own two and the added one
-		expect(Object.keys(models).sort()).toEqual(["fake-fast", "fake-fine", "fake-pro"]);
+		expect(Object.keys(models).sort()).toEqual(["fake-cast", "fake-fast", "fake-fine", "fake-pro"]);
 		// AND fake-fast has the new price, and keeps the rest of its fields
 		expect(models["fake-fast"]).toMatchObject({ usdPerUnit: 0.02, endpoint: "fake/fast" });
 	});
@@ -56,7 +56,7 @@ describe("modelsFor", () => {
 		const models = await Effect.runPromise(modelsFor(ctx, fakeImageMaker(), "image"));
 
 		// THEN neither is among them
-		expect(Object.keys(models).sort()).toEqual(["fake-fast", "fake-fine"]);
+		expect(Object.keys(models).sort()).toEqual(["fake-cast", "fake-fast", "fake-fine"]);
 	});
 });
 
@@ -103,7 +103,7 @@ describe("chooseModel", () => {
 		expect(error.code).toBe("usage");
 		expect(error.message).toContain('no model "nope"');
 		expect(error.fix).toBe(
-			"Use one of: fake-fast, fake-fine. Or add it under models in config.json.",
+			"Use one of: fake-fast, fake-fine, fake-cast. Or add it under models in config.json.",
 		);
 		// AND a name asked for by the caller points it at the models it can use
 		expect(error.nextSteps[0]?.tool).toBe("models_list");

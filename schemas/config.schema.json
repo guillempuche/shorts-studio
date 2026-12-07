@@ -225,6 +225,35 @@
             "required": ["minSec", "maxSec"],
             "additionalProperties": true,
             "description": "For a music model: how long a track it makes."
+          },
+          "reference": {
+            "type": "object",
+            "properties": {
+              "endpoint": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Where a request with pictures goes, when not the model's own endpoint, e.g. FAL's \"…/edit\"."
+              },
+              "imageField": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The request field that takes the list of pictures, e.g. \"image_urls\"."
+              },
+              "maxPictures": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "The most pictures one request may hold."
+              },
+              "usdPerPicture": {
+                "type": "number",
+                "minimum": 0,
+                "description": "What each picture adds to a request, in US dollars; 0 when they're free."
+              }
+            },
+            "required": ["imageField", "maxPictures", "usdPerPicture"],
+            "additionalProperties": true,
+            "description": "For an image model that takes reference pictures: how it takes them."
           }
         },
         "additionalProperties": true
