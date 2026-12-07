@@ -105,7 +105,7 @@ export const sourceDownload = defineOperation({
 					"Put the post URLs in urls.txt, one per line; a line starting with # is skipped.",
 				);
 			}
-			const before = yield* countDownloaded(dir);
+			const downloadedBefore = yield* countDownloaded(dir);
 			ctx.log(`Downloading ${name} (pausing 5–15 s between posts)…`);
 			const result = yield* downloader.downloadList({
 				cwd: dir,
@@ -114,7 +114,7 @@ export const sourceDownload = defineOperation({
 				output: "audio/%(id)s.%(ext)s",
 			});
 			if (!result.ok) ctx.log(result.errors);
-			const downloaded = (yield* countDownloaded(dir)) - before;
+			const downloaded = (yield* countDownloaded(dir)) - downloadedBefore;
 			// Nothing came down: that's a failure, like a single URL's, not a result to read.
 			if (!result.ok && downloaded === 0) {
 				return yield* fail(

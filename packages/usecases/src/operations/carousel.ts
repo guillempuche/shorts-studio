@@ -54,15 +54,18 @@ const readSlides = Effect.fn("readSlides")(function* (path: string) {
 });
 
 /** The slides from exactly one of `--slides` and `--from`. */
-const slidesOf = (input: {
+const slidesOf = ({
+	slides,
+	from,
+}: {
 	readonly slides: ReadonlyArray<SlideInput> | undefined;
 	readonly from: string | undefined;
 }): Effect.Effect<ReadonlyArray<SlideInput>, ShortsError> => {
-	if (input.slides !== undefined && input.from !== undefined) {
+	if (slides !== undefined && from !== undefined) {
 		return Effect.fail(fail("usage", "--slides and --from each give the slides; pass one.", FORMS));
 	}
-	if (input.slides !== undefined) return Effect.succeed(input.slides);
-	if (input.from !== undefined) return readSlides(input.from);
+	if (slides !== undefined) return Effect.succeed(slides);
+	if (from !== undefined) return readSlides(from);
 	return Effect.fail(fail("usage", "No slides given.", FORMS));
 };
 
@@ -99,13 +102,13 @@ const withSlides = (
 	platforms: ReadonlyArray<CarouselPlatform> | undefined,
 ): Carousel => {
 	const kept = platforms ?? carousel?.platforms ?? ALL_PLATFORMS;
-	const records = Object.fromEntries(
+	const keptRecords = Object.fromEntries(
 		kept.flatMap((platform) => {
 			const record = carousel?.[platform];
 			return record === undefined ? [] : [[platform, record]];
 		}),
 	);
-	return { platforms: kept, slides, ...records };
+	return { platforms: kept, slides, ...keptRecords };
 };
 
 export const carouselSet = defineOperation({
@@ -189,16 +192,21 @@ const changesSomething = (change: SlideChange): boolean =>
 const changedSlide = (
 	slide: Slide,
 	change: SlideChange,
-	resolved: ResolvedPhoto | undefined,
+	newPicture: ResolvedPhoto | undefined,
 	showsPhoto: boolean,
 ): Slide => {
 	const { photo: _photo, focus: _focus, body: _body, ...rest } = slide;
 	const body = change.body === undefined ? slide.body : change.body.trim();
-	const keepsPicture = showsPhoto || resolved !== undefined;
+	const keepsPicture = showsPhoto || newPicture !== undefined;
 	const focus = keepsPicture
-		? (change.focus ?? (resolved === undefined ? slide.focus : resolved.focus))
+		? (change.focus ?? (newPicture === undefined ? slide.focus : newPicture.focus))
 		: undefined;
-	const picture = !keepsPicture ? undefined : resolved === undefined ? slide.photo : resolved.photo;
+	const picture = !keepsPicture
+		? undefined
+		: newPicture === undefined
+			? slide.photo
+			: newPicture.photo;
+
 	return {
 		...rest,
 		...(change.role === undefined ? {} : { role: change.role }),
@@ -362,7 +370,9 @@ export const carouselRemove = defineOperation({
 				yield* refuseArchived(current, "carousel remove");
 				const { carousel: _dropped, ...rest } = current;
 				const carousel = current.carousel;
-				const platforms = (carousel?.platforms ?? []).filter((p) => p !== input.platform);
+				const platforms = (carousel?.platforms ?? []).filter(
+					(platform) => platform !== input.platform,
+				);
 				// The last platform taken off takes the carousel with it.
 				if (carousel === undefined || input.platform === undefined || platforms.length === 0) {
 					return rest;
