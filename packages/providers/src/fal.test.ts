@@ -77,12 +77,88 @@ describe("FAL's own models", () => {
 });
 
 describe("FAL submit", () => {
+	it("should send reference pictures inline, in the model's field, to its reference endpoint", async () => {
+		// GIVEN FLUX 3.1, which takes pictures at its edit endpoint, and two JPEG pictures
+		const { fake, fal } = await withFakeFal();
+		const flux31 = FAL_MODELS["flux-3.1"];
+		const pictures = [Uint8Array.of(0xff, 0xd8, 1), Uint8Array.of(0xff, 0xd8, 2)];
+
+		// WHEN an image is submitted with them
+		await Effect.runPromise(
+			fal.submit(flux31, { prompt: "the woman in image 1", seed: 7, pictures }),
+		);
+
+		// THEN it goes to the edit endpoint, the pictures as JPEG data URIs in image_urls, in order,
+		// with the model's 9:16 options
+		const sent = fake.submits[0];
+		expect(sent?.endpoint).toBe("blackforestlabs/flux-3.1/edit-image");
+		expect(sent?.extra["image_urls"]).toEqual([
+			`data:image/jpeg;base64,${Buffer.from(pictures[0] as Uint8Array).toString("base64")}`,
+			`data:image/jpeg;base64,${Buffer.from(pictures[1] as Uint8Array).toString("base64")}`,
+		]);
+		expect(sent?.extra).toMatchObject({ aspect_ratio: "9:16", resolution: "2k" });
+	});
+
+	it("should let a check list what the fake was sent, pictures cut to their type and length", async () => {
+		// GIVEN a request sent with one picture to the fake FAL
+		const { fake, fal } = await withFakeFal();
+		const picture = Uint8Array.of(0xff, 0xd8, 0xff);
+		await Effect.runPromise(
+			fal.submit(FAL_MODELS["flux-3.1"], { prompt: "p", seed: 1, pictures: [picture] }),
+		);
+
+		// WHEN its submits are listed
+		const listed = (await (await fetch(`${fake.url}/submits`)).json()) as ReadonlyArray<{
+			endpoint: string;
+			authorization?: string;
+			extra: Record<string, unknown>;
+		}>;
+
+		// THEN the picture shows as a JPEG data URI and its length, and the key isn't listed
+		expect(listed[0]?.endpoint).toBe("blackforestlabs/flux-3.1/edit-image");
+		expect(listed[0]?.extra["image_urls"]).toEqual(["data:image/jpeg;base64,… (27 characters)"]);
+		expect(listed[0]).not.toHaveProperty("authorization");
+	});
+
+	it("should send a beat without pictures to the model's text-to-image endpoint", async () => {
+		// GIVEN FLUX 3.1, which has an endpoint for each
+		const { fake, fal } = await withFakeFal();
+
+		// WHEN an image is submitted without pictures
+		await Effect.runPromise(
+			fal.submit(FAL_MODELS["flux-3.1"], { prompt: "a red door", seed: 7, pictures: [] }),
+		);
+
+		// THEN it goes to the text-to-image endpoint, with no picture field
+		expect(fake.submits[0]?.endpoint).toBe("blackforestlabs/flux-3.1/text-to-image");
+		expect(fake.submits[0]?.extra).not.toHaveProperty("image_urls");
+	});
+
+	it("should keep a config.json option from replacing the pictures", async () => {
+		// GIVEN a model whose options set its picture field
+		const { fake, fal } = await withFakeFal();
+		const meddling: Model = {
+			...FAL_MODELS["flux-3.1"],
+			options: { ...FAL_MODELS["flux-3.1"].options, image_urls: "https://elsewhere.test/a.jpg" },
+		};
+
+		// WHEN an image is submitted with one picture
+		await Effect.runPromise(
+			fal.submit(meddling, { prompt: "p", seed: 1, pictures: [Uint8Array.of(0xff, 0xd8)] }),
+		);
+
+		// THEN the picture approved is what's sent
+		expect(fake.submits[0]?.extra["image_urls"]).toEqual(["data:image/jpeg;base64,/9g="]);
+	});
+
 	it("should send the prompt, seed, image size and model's options to its endpoint with the key", async () => {
 		// GIVEN FAL and a key
 		const { fake, fal } = await withFakeFal();
 
 		// WHEN a flux-schnell image is submitted
-		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
 
 		// THEN FAL received the prompt, seed, image size and the model's steps on its endpoint,
 		// with the key
@@ -114,7 +190,9 @@ describe("FAL submit", () => {
 		const fal = await falAt(await closedUrl());
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(Effect.flip(fal.submit(schnell, "a red door", 7)));
+		const error = await Effect.runPromise(
+			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
+		);
 
 		// THEN it is a provider failure that sent nothing, so the ledger frees it
 		expect(error.code).toBe("provider");
@@ -131,7 +209,9 @@ describe("FAL submit", () => {
 		const fal = await falAt(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(Effect.flip(fal.submit(schnell, "a red door", 7)));
+		const error = await Effect.runPromise(
+			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
+		);
 
 		// THEN its outcome is unknown, so its cost stays counted
 		expect(error.reason._tag).toBe("ProviderFailed");
@@ -143,7 +223,9 @@ describe("FAL submit", () => {
 		const { fake, fal } = await withFakeFal({}, {});
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(Effect.flip(fal.submit(schnell, "a red door", 7)));
+		const error = await Effect.runPromise(
+			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
+		);
 
 		// THEN it says FAL_KEY isn't set
 		expect(error.code).toBe("missing-key");
@@ -167,7 +249,7 @@ describe("FAL submit", () => {
 		};
 
 		// WHEN an image is submitted with it
-		await Effect.runPromise(fal.submit(added, "a red door", 7));
+		await Effect.runPromise(fal.submit(added, { prompt: "a red door", seed: 7, pictures: [] }));
 
 		// THEN FAL received it on that model's endpoint, with its options and no other model's
 		expect(fake.submits[0]?.endpoint).toBe("fal-ai/flux-pro/v1.1");
@@ -191,7 +273,7 @@ describe("FAL submit", () => {
 		};
 
 		// WHEN an image is submitted with it
-		await Effect.runPromise(fal.submit(greedy, "a red door", 7));
+		await Effect.runPromise(fal.submit(greedy, { prompt: "a red door", seed: 7, pictures: [] }));
 
 		// THEN FAL was asked for the one image, size, seed and prompt the estimate was made for
 		expect(fake.submits[0]).toMatchObject({
@@ -217,7 +299,9 @@ describe("FAL's fixes", () => {
 			const { fal } = await withFakeFal({ submitStatus: status });
 
 			// WHEN an image is submitted
-			const error = await Effect.runPromise(Effect.flip(fal.submit(schnell, "a red door", 7)));
+			const error = await Effect.runPromise(
+				Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
+			);
 
 			// THEN the fix starts by saying whether it was counted, then what to do
 			expect(error.fix.slice(0, first.length)).toBe(first);
@@ -230,7 +314,9 @@ describe("FAL's fixes", () => {
 		const fal = await falAt(await closedUrl());
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(Effect.flip(fal.submit(schnell, "a red door", 7)));
+		const error = await Effect.runPromise(
+			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
+		);
 
 		// THEN the fix says nothing was counted, that FAL can't be reached, and to tell the user
 		const first = "Nothing was sent, so nothing was counted.";
@@ -245,7 +331,9 @@ describe("FAL collect", () => {
 		// GIVEN a request FAL finishes after one more check
 		const image = new Uint8Array([1, 2, 3, 4]);
 		const { fal } = await withFakeFal({ pollsBeforeDone: 1, image: () => image });
-		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
 
 		// WHEN its image is collected
 		const collected = await Effect.runPromise(fal.collect(request));
@@ -258,7 +346,9 @@ describe("FAL collect", () => {
 		// GIVEN a request whose image FAL flags, returning it black
 		const black = new Uint8Array([0, 0, 0]);
 		const { fal } = await withFakeFal({ nsfw: () => [true], image: () => black });
-		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
 
 		// WHEN its image is collected
 		const collected = await Effect.runPromise(fal.collect(request));
@@ -277,7 +367,9 @@ describe("FAL collect", () => {
 		// GIVEN a request whose result's has_nsfw_concepts isn't a list starting with true, as a
 		// model added in config.json may answer
 		const { fal } = await withFakeFal({ nsfw: () => nsfw });
-		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
 
 		// WHEN its image is collected
 		const collected = await Effect.runPromise(fal.collect(request));
@@ -290,7 +382,9 @@ describe("FAL collect", () => {
 	it("should end the request with reason RequestEnded when FAL reports it failed", async () => {
 		// GIVEN a request FAL marks as failed
 		const { fal } = await withFakeFal({ finalStatus: "FAILED" });
-		const request = await Effect.runPromise(fal.submit(schnell, "a red door", 7));
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
 
 		// WHEN its image is collected
 		const error = await Effect.runPromise(Effect.flip(fal.collect(request)));

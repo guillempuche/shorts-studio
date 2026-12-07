@@ -8,11 +8,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
 import { carryClips, type DroppedClip } from "@shorts-studio/domain/clip";
+import { closest } from "@shorts-studio/domain/closest";
 import { Moment, MotionType } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
+import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
 import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
@@ -87,7 +89,7 @@ const replaceBeats = Effect.fnUntraced(function* (
 			const waiting = before.filter((b) => b.pending !== undefined);
 			if (waiting.length > 0) {
 				const one = waiting.length === 1;
-				const fetch = fetchSavedFix(ctx, slug, waiting);
+				const fetch = fetchSavedFix(ctx, current, waiting);
 				return Effect.fail(
 					fail(
 						"conflict",
@@ -124,6 +126,7 @@ const BeatRow = Schema.Struct({
 	moment: Schema.optionalKey(Moment),
 	motion: Schema.optionalKey(MotionType),
 	prompt: Schema.optionalKey(Schema.String),
+	characters: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 export const beatPlan = defineOperation({
@@ -291,6 +294,7 @@ const row = (beat: Beat): typeof BeatRow.Type => ({
 	...(beat.moment !== undefined ? { moment: beat.moment } : {}),
 	...(beat.motion !== undefined ? { motion: beat.motion } : {}),
 	...(beat.prompt !== undefined ? { prompt: beat.prompt } : {}),
+	...(beat.characters !== undefined ? { characters: beat.characters } : {}),
 });
 
 const beatFields = {
@@ -298,6 +302,8 @@ const beatFields = {
 	prompt: Schema.optionalKey(Schema.String),
 	moment: Schema.optionalKey(Moment),
 	motion: Schema.optionalKey(MotionType),
+	/** The characters the beat shows; `[]` names none. */
+	characters: Schema.optionalKey(Schema.Array(Schema.String)),
 };
 type BeatPatch = Schema.Struct.Type<typeof beatFields>;
 /**
@@ -343,12 +349,24 @@ type BeatSetInput = {
 	readonly prompt: string | undefined;
 	readonly moment: BeatPatch["moment"];
 	readonly motion: BeatPatch["motion"];
+	/** `--characters a,b` for `--beat`; empty names none. */
+	readonly characters: string | undefined;
 };
+
+/** `--characters maria,leo` as a list; an empty value names none, which clears them. */
+const charactersAsked = (characters: string): ReadonlyArray<string> =>
+	characters
+		.split(",")
+		.map((name) => name.trim())
+		.filter((name) => name !== "");
 
 /** The settings to save, from exactly one of the three forms. */
 const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>, ShortsError> => {
 	const anySetting =
-		input.prompt !== undefined || input.moment !== undefined || input.motion !== undefined;
+		input.prompt !== undefined ||
+		input.moment !== undefined ||
+		input.motion !== undefined ||
+		input.characters !== undefined;
 	const singleBeat = input.beat !== undefined || anySetting;
 	const formsGiven = [input.beats !== undefined, input.from !== undefined, singleBeat].filter(
 		Boolean,
@@ -376,6 +394,7 @@ const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>,
 			...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
 			...(input.moment !== undefined ? { moment: input.moment } : {}),
 			...(input.motion !== undefined ? { motion: input.motion } : {}),
+			...(input.characters !== undefined ? { characters: charactersAsked(input.characters) } : {}),
 		},
 	]);
 };
@@ -392,14 +411,17 @@ const checkPatches = (
 	}
 	const bare = patches.filter(
 		(patch) =>
-			patch.prompt === undefined && patch.moment === undefined && patch.motion === undefined,
+			patch.prompt === undefined &&
+			patch.moment === undefined &&
+			patch.motion === undefined &&
+			patch.characters === undefined,
 	);
 	if (bare.length > 0) {
 		return Effect.fail(
 			fail(
 				"usage",
 				`Nothing to set on beat ${bare.map((patch) => patch.beat).join(", ")}.`,
-				"Give each beat a prompt, a moment or a motion.",
+				"Give each beat a prompt, a moment, a motion or its characters.",
 			),
 		);
 	}
@@ -428,19 +450,54 @@ const checkPatches = (
 	return Effect.succeed(patches);
 };
 
+/**
+ * Refuses, before anything is saved, a character with no pictures, naming the closest one that
+ * has some: a typo would otherwise send no pictures at all.
+ */
+const checkCharacters = Effect.fn("checkCharacters")(function* (
+	ctx: Context,
+	patches: ReadonlyArray<BeatPatch>,
+) {
+	const named = [...new Set(patches.flatMap((patch) => patch.characters ?? []))];
+	if (named.length === 0) return;
+	const known = (yield* readCharacters(ctx)).map((character) => character.name);
+	const unknown = named.filter((name) => !known.includes(name));
+	const firstUnknown = unknown[0];
+	if (firstUnknown === undefined) return;
+	const suggestion = closest(firstUnknown, known);
+	return yield* fail(
+		"usage",
+		`No character ${unknown.map((name) => `"${name}"`).join(", ")} has pictures, so nothing was saved.`,
+		suggestion !== undefined
+			? `Did you mean "${suggestion}"? character list shows them all.`
+			: known.length > 0
+				? `Use one of: ${known.join(", ")}. Or add pictures first: character add --name ${firstUnknown} --file <picture>`
+				: `Add pictures first: character add --name ${firstUnknown} --file <picture>`,
+	);
+});
+
+/** `beat` showing `characters`, each once in the order given; none leaves the key out. */
+const withCharacters = (beat: Beat, characters: ReadonlyArray<string>): Beat =>
+	characters.length === 0
+		? Struct.omit(beat, ["characters"])
+		: { ...beat, characters: [...new Set(characters)] };
+
 export const beatSet = defineOperation({
 	name: "beat_set",
-	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta) and motion overrides. Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment or motion. Use only one of the three. A new prompt makes that beat's image out of date. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
+	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides and characters (people, mascots or products with reference pictures: character list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion or characters. Use only one of the three. A new prompt or new characters make that beat's image out of date and need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
 	params: {
 		post: p.string("Post slug"),
 		beats: p.optional(
 			p.json(BeatList, `The beats' settings: ${BEAT_ITEM}; each beat once, prompts not blank`),
 		),
-		beat: p.optional(p.int("Beat index (with --prompt, --moment or --motion)")),
+		beat: p.optional(p.int("Beat index (with --prompt, --moment, --motion or --characters)")),
 		prompt: p.optional(p.string("Image prompt for --beat")),
 		moment: p.optional(p.literals(Moment.literals, "Story moment for --beat")),
 		motion: p.optional(
 			p.literals(MotionType.literals, "Motion for --beat, used instead of its moment's motion"),
+		),
+		characters: p.optional(
+			p.string('Characters --beat shows, comma-separated (e.g. maria,leo); "" names none'),
 		),
 		from: p.optional(
 			p.string(`JSON file holding the beats' settings, like --beats; ${RELATIVE_PATH}`),
@@ -456,6 +513,7 @@ export const beatSet = defineOperation({
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("beat_set")(function* (input, ctx) {
 		const patches = yield* checkPatches(yield* patchesOf(input));
+		yield* checkCharacters(ctx, patches);
 		const post = yield* updatePost(ctx, input.post, "beat set", (current) => {
 			// `refuseArchived` also refuses a post with unknown keys.
 			if (current.archivedAt !== undefined || unknownKeysOf(current).length > 0)
@@ -499,12 +557,13 @@ export const beatSet = defineOperation({
 			const apply = (b: Beat): Beat => {
 				const patch = byBeat.get(b.index);
 				if (patch === undefined) return b;
-				return {
+				const patched: Beat = {
 					...b,
 					...(patch.prompt !== undefined ? { prompt: patch.prompt.trim() } : {}),
 					...(patch.moment !== undefined ? { moment: patch.moment } : {}),
 					...(patch.motion !== undefined ? { motion: patch.motion } : {}),
 				};
+				return patch.characters === undefined ? patched : withCharacters(patched, patch.characters);
 			};
 			return Effect.succeed(mapBeats(current, apply));
 		});

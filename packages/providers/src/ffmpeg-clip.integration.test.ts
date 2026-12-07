@@ -293,6 +293,20 @@ describe("slide pictures on real files", () => {
 		expect(refused.code).toBe("usage");
 	}, 60_000);
 
+	it("should keep a reference picture upright, at most 1536 px, and without its EXIF", async () => {
+		// GIVEN a 3000×2000 phone photo saved with EXIF orientation 6
+		const input = turnedJpeg(jpeg("phone.jpg", "3000x2000"));
+		const output = join(dir, "reference.jpg");
+
+		// WHEN it's kept as a character's reference picture
+		const tools = await clipTools();
+		const size = await Effect.runPromise(tools.photo(input, output, 1536));
+
+		// THEN it's upright at 1024×1536, and the copy carries no EXIF block
+		expect(size).toEqual({ width: 1024, height: 1536 });
+		expect(readFileSync(output).includes(Buffer.from("Exif\0\0", "binary"))).toBe(false);
+	}, 60_000);
+
 	it("should take exactly frame 45 of a working copy", async () => {
 		// GIVEN a 3 s 1080×1920 clip at 30 fps whose frames show their own number
 		const clip = join(dir, "numbered.mp4");

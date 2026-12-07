@@ -6,6 +6,7 @@ Which outside services shorts-studio calls, what for, and what they cost. `confi
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Transcription  | [Together](https://docs.together.ai/reference/audio-transcriptions), `openai/whisper-large-v3`                                                                                        | Default | `verbose_json` with word timestamps. Uploads up to 80 MB. Billed per minute of audio                                                                                                           |
 | Images         | [FAL](https://fal.ai/models/fal-ai/flux/schnell), `flux-schnell` (default) or `flux-dev`                                                                                              | Default | Billed per megapixel, rounded up: each 1344×2400 image counts as 4 MP. `models list` shows the prices. A flagged image is paid for but not placed ([safety checker](research/image-safety.md)) |
+| Characters     | FAL, `gpt-image-2.6`, `flux-3.1` or `nano-banana-2.1`                                                                                                                                 | Ready   | Images of beats that name characters, with their reference pictures. Billed per image, plus per picture for some. [Reference models](#reference-models)                                        |
 | Caption text   | libass, inside ffmpeg (`render.text: "ass"`)                                                                                                                                          | Default | Free and local. Draws the look's font files; system fonts for letters they lack; no colour emoji                                                                                               |
 | Caption text   | [Takumi](https://takumi.kane.tw) (`render.text: "takumi"`), `@takumi-rs/core` pinned to one version                                                                                   | Ready   | Free and local, no browser. Pop-in and slide-in, every layout, colour emoji. [How the two compare](research/text-rendering.md)                                                                 |
 | Fonts          | [Google Fonts](https://fonts.google.com) (`font add --google`, CLI-only)                                                                                                              | Ready   | Free, no key. Static `.ttf` per weight; `SHORTS_GOOGLE_FONTS_URL` points it elsewhere                                                                                                          |
@@ -46,6 +47,47 @@ A new model needs every field. Check its price on the provider's page; the one b
 ```
 
 Use it once with `image generate --model flux-pro`, or for every post with `image.model`. `options` are fields sent with every request. They can't change the image size, count, seed or prompt that the estimate was made for. Models are set in `config.json` only: their names don't fit in environment variable names. `doctor` warns about a model there that no provider in use claims, which is often a misspelt name.
+
+## Reference models
+
+A beat that names characters (`beat set … "characters": ["maria"]`) sends their reference pictures with its image request, so the same person, mascot or product shows in every beat. Only a model with `reference` takes them; `image generate` refuses any other before anything is reserved, and names the ones that do. The pictures go inline as JPEGs of at most 1536 px, at most 8 MB in one request.
+
+| Model             | Text-to-image / with pictures                             | Billed by FAL            | Seed |
+| ----------------- | --------------------------------------------------------- | ------------------------ | ---- |
+| `gpt-image-2.6`   | `openai/gpt-image-2.6/sunburst/text-to-image` / `…/edit`  | tokens, pictures count   | no   |
+| `flux-3.1`        | `blackforestlabs/flux-3.1/text-to-image` / `…/edit-image` | per image, pictures free | no   |
+| `nano-banana-2.1` | `google/nano-banana-2.1` / `…/edit`                       | tokens, pictures count   | yes  |
+
+`models list` shows each one's price per image and per picture, and how many pictures it takes.
+
+They were chosen on 2026-12-06 from the image and image-editing leaderboards of [Artificial Analysis](https://artificialanalysis.ai/text-to-image/arena/leaderboard) and [LMArena](https://lmarena.ai/leaderboard): GPT Image 2.6 ranks first for text-to-image there, FLUX 3.1 is the best at a flat price, and Nano Banana 2.1 is the only one near the top with a seed. Midjourney has no public API.
+
+Prices billed by tokens are estimates, set a little above FAL's own figures so the reservation covers the bill; check them after a few runs. FLUX 3.1 and Nano Banana ignore `image_size`: their 9:16 shape and their price come from `aspect_ratio` and `resolution` in `options`, and GPT Image's from `quality`. Changing those in `config.json` changes the bill, so change `usdPerUnit` too. A model without a seed gives another image every time, so a reroll is the only way to see the same picture again: keep the image you like.
+
+A model added in `config.json` takes pictures with a whole `reference` (`config.json` replaces it whole, as `clip`):
+
+```json
+{
+  "models": {
+    "my-edit-model": {
+      "provider": "fal",
+      "job": "image",
+      "endpoint": "fal-ai/example/text-to-image",
+      "billedBy": "image",
+      "usdPerUnit": 0.05,
+      "priceChecked": "2026-12-06",
+      "reference": {
+        "endpoint": "fal-ai/example/edit",
+        "imageField": "image_urls",
+        "maxPictures": 4,
+        "usdPerPicture": 0
+      }
+    }
+  }
+}
+```
+
+`endpoint` under `reference` is where a request with pictures goes; leave it out when it's the model's own. `usdPerPicture` is required: write 0 when pictures are free.
 
 ## Clip models
 

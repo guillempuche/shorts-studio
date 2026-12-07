@@ -20,12 +20,23 @@ const ModelRow = Schema.Struct({
 	priceChecked: Schema.String,
 	daysSinceChecked: Schema.Int,
 	inUse: Schema.Boolean,
+	/** For an image model that takes reference pictures: how many at most, and what each adds. */
+	references: Schema.optionalKey(
+		Schema.Struct({ maxPictures: Schema.Int, usdPerPicture: Schema.Finite }),
+	),
 });
+
+/** How a model takes reference pictures, for its line: how many, and what each adds. */
+const picturesNote = (references: (typeof ModelRow.Type)["references"]): string => {
+	if (references === undefined) return "";
+	const price = references.usdPerPicture === 0 ? "" : ` at $${references.usdPerPicture} each`;
+	return `, up to ${references.maxPictures} reference pictures${price}`;
+};
 
 export const modelsList = defineOperation({
 	name: "models_list",
 	description:
-		"List each job's models: the provider in use's own and those config.json adds or changes, with the price per unit, the day each price was checked, which model is in use, and every setting that can't be used.",
+		"List each job's models: the provider in use's own and those config.json adds or changes, with the price per unit, the day each price was checked, which model is in use, and every setting that can't be used. Image models that take reference pictures (for beats with characters) show how many and what each adds.",
 	params: {},
 	output: Schema.Struct({
 		models: Schema.Array(ModelRow),
@@ -56,6 +67,14 @@ export const modelsList = defineOperation({
 					priceChecked: model.priceChecked,
 					daysSinceChecked: daysBetween(model.priceChecked, today),
 					inUse: name === modelNameFor(ctx, offer, job),
+					...(model.reference === undefined
+						? {}
+						: {
+								references: {
+									maxPictures: model.reference.maxPictures,
+									usdPerPicture: model.reference.usdPerPicture,
+								},
+							}),
 				})),
 			};
 		});
@@ -81,7 +100,7 @@ export const modelsList = defineOperation({
 				return [
 					`${job}, by ${rows[0]?.provider}:`,
 					...rows.map((m) => {
-						const unit = `$${m.usdPerUnit} per ${m.billedBy}${m.roundUp ? ", rounded up" : ""}`;
+						const unit = `$${m.usdPerUnit} per ${m.billedBy}${m.roundUp ? ", rounded up" : ""}${picturesNote(m.references)}`;
 						const age =
 							m.daysSinceChecked < 0
 								? "in the future, check the date"

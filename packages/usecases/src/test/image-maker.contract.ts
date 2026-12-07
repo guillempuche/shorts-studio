@@ -21,6 +21,13 @@ export interface ImageMakerHarness {
 	}) => Promise<ImageMaker["Service"]>;
 }
 
+/** Two small JPEG-shaped pictures: the contract checks only that they go, not what they show. */
+const PICTURES = [Uint8Array.of(0xff, 0xd8, 0xff, 1), Uint8Array.of(0xff, 0xd8, 0xff, 2)];
+
+/** One of the provider's models that takes reference pictures, or one that takes none. */
+const modelWhere = (maker: ImageMaker["Service"], takesPictures: boolean): Model | undefined =>
+	Object.values(maker.models).find((model) => (model.reference !== undefined) === takesPictures);
+
 export const imageMakerContract = (name: string, harness: ImageMakerHarness): void => {
 	describe(`${name}, as an image provider`, () => {
 		it("should offer whole image models of its own, with its default among them", async () => {
@@ -45,7 +52,7 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			// WHEN an image is submitted, then collected
 			const image = await Effect.runPromise(
 				maker
-					.submit(defaultModelOf(maker), "a red door", 7)
+					.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
 					.pipe(Effect.flatMap((request) => maker.collect(request))),
 			);
 
@@ -61,13 +68,47 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			// WHEN an image is submitted, then collected
 			const image = await Effect.runPromise(
 				maker
-					.submit(defaultModelOf(maker), "a red door", 7)
+					.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
 					.pipe(Effect.flatMap((request) => maker.collect(request))),
 			);
 
 			// THEN the image still comes back, since it's paid for, flagged
 			expect(image.bytes.length).toBeGreaterThan(0);
 			expect(image.flagged).toBe(true);
+		});
+
+		it("should make an image from reference pictures with a model that takes them", async (test) => {
+			// GIVEN a provider whose service makes the image, and one of its models that takes pictures
+			const maker = await harness.make({ answer: "image", withKey: true });
+			const model = modelWhere(maker, true);
+			if (model === undefined) test.skip();
+
+			// WHEN an image is submitted with two pictures, then collected
+			const image = await Effect.runPromise(
+				maker
+					.submit(model as Model, { prompt: "the woman in image 1", seed: 7, pictures: PICTURES })
+					.pipe(Effect.flatMap((request) => maker.collect(request))),
+			);
+
+			// THEN it comes back as bytes
+			expect(image.bytes.length).toBeGreaterThan(0);
+		});
+
+		it("should refuse pictures for a model that takes none as NotSent, which billed nothing", async (test) => {
+			// GIVEN a provider and one of its models that takes no reference pictures
+			const maker = await harness.make({ answer: "image", withKey: true });
+			const model = modelWhere(maker, false);
+			if (model === undefined) test.skip();
+
+			// WHEN an image is submitted with pictures
+			const error = await Effect.runPromise(
+				Effect.flip(
+					maker.submit(model as Model, { prompt: "a red door", seed: 7, pictures: PICTURES }),
+				),
+			);
+
+			// THEN it fails with reason NotSent, so its reservation is freed
+			expect(error.reason._tag).toBe("NotSent");
 		});
 
 		it("should end a request the service gave up on, so it isn't waited on again", async () => {
@@ -78,7 +119,7 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			const error = await Effect.runPromise(
 				Effect.flip(
 					maker
-						.submit(defaultModelOf(maker), "a red door", 7)
+						.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
 						.pipe(Effect.flatMap((request) => maker.collect(request))),
 				),
 			);
@@ -94,7 +135,9 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 
 			// WHEN an image is submitted
 			const error = await Effect.runPromise(
-				Effect.flip(maker.submit(defaultModelOf(maker), "a red door", 7)),
+				Effect.flip(
+					maker.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] }),
+				),
 			);
 
 			// THEN it fails with reason Refused, a provider failure, so its reservation is freed
@@ -108,7 +151,9 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 
 			// WHEN an image is submitted
 			const error = await Effect.runPromise(
-				Effect.flip(maker.submit(defaultModelOf(maker), "a red door", 7)),
+				Effect.flip(
+					maker.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] }),
+				),
 			);
 
 			// THEN it fails with reason ProviderFailed, so its reservation stays counted
@@ -122,7 +167,9 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 
 			// WHEN an image is submitted
 			const error = await Effect.runPromise(
-				Effect.flip(maker.submit(defaultModelOf(maker), "a red door", 7)),
+				Effect.flip(
+					maker.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] }),
+				),
 			);
 
 			// THEN it fails with reason NotSent, a provider failure, so its reservation is freed
@@ -138,7 +185,9 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 
 			// WHEN an image is submitted
 			const error = await Effect.runPromise(
-				Effect.flip(maker.submit(defaultModelOf(maker), "a red door", 7)),
+				Effect.flip(
+					maker.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] }),
+				),
 			);
 
 			// THEN it fails with missing-key, naming the key

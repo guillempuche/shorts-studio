@@ -98,7 +98,7 @@ const generated = (ctx: Context, b: Beat, fields: { older?: boolean; model?: str
 		image: {
 			file,
 			hash: `i${b.index}`,
-			inputHash: imageInputHash(ctx, model, b, seed),
+			inputHash: imageInputHash(ctx, model, b, seed, []),
 			provider: "fake-images",
 			model,
 			seed,
@@ -110,6 +110,22 @@ const generated = (ctx: Context, b: Beat, fields: { older?: boolean; model?: str
 };
 
 const freshness = (ctx: Context, p: Post) => run(freshnessOf(ctx, p));
+
+describe("imageInputHash", () => {
+	it("should hash an image without reference pictures as earlier versions did, so none goes out of date", () => {
+		// GIVEN a beat with a prompt, and no reference pictures
+		const ctx = testContext();
+		const beat: Beat = { index: 0, start: 0, end: 2, text: "", prompt: "a red door" };
+
+		// WHEN its image's input hash is taken, with and without pictures
+		const plain = imageInputHash(ctx, "fake-fast", beat, 7, []);
+		const cast = imageInputHash(ctx, "fake-fast", beat, 7, [{ character: "maria", hash: "m1" }]);
+
+		// THEN without pictures it's the hash images were made with before, and pictures change it
+		expect(plain).toBe(hashOf("a red door", "fake-fast", 7, { width: 1344, height: 2400 }));
+		expect(cast).not.toBe(plain);
+	});
+});
 
 describe("freshnessOf", () => {
 	describe("transcript", () => {

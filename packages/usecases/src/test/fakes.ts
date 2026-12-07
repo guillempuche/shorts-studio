@@ -47,6 +47,8 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 		readonly endpoint: string;
 		readonly prompt: string;
 		readonly seed: number;
+		/** The reference pictures sent, as bytes. */
+		readonly pictures: ReadonlyArray<Uint8Array>;
 	}>;
 	/**
 	 * How the fake answers, read on every call. `collect` answers with the image; with the image
@@ -118,6 +120,20 @@ export const FAKE_IMAGE_MODELS = {
 		usdPerUnit: 0.05,
 		priceChecked: "2026-11-01",
 	},
+	"fake-cast": {
+		provider: "fake-images",
+		job: "image",
+		endpoint: "fake/cast",
+		billedBy: "image",
+		usdPerUnit: 0.02,
+		priceChecked: "2026-11-01",
+		reference: {
+			endpoint: "fake/cast/edit",
+			imageField: "image_urls",
+			maxPictures: 3,
+			usdPerPicture: 0.005,
+		},
+	},
 } satisfies Record<string, Model>;
 
 /** An image provider in memory. It only collects requests it was sent. */
@@ -144,9 +160,21 @@ export const fakeImageMaker = (
 		collectDelayMs: 0,
 		inFlight: 0,
 		maxInFlight: 0,
-		submit: (model, prompt, seed) =>
+		submit: (model, { prompt, seed, pictures }) =>
 			Effect.suspend(() => {
-				maker.submits.push({ endpoint: model.endpoint, prompt, seed });
+				if (pictures.length > 0 && model.reference === undefined) {
+					return Effect.fail(
+						failBecause(
+							new NotSent({
+								message: `${model.endpoint} takes no reference pictures.`,
+								fix: "Choose a model that takes them.",
+							}),
+						),
+					);
+				}
+				const endpoint =
+					pictures.length > 0 ? (model.reference?.endpoint ?? model.endpoint) : model.endpoint;
+				maker.submits.push({ endpoint, prompt, seed, pictures });
 				if (maker.refuse.has(maker.submits.length)) return Effect.fail(paidCallFailure("refused"));
 				if (
 					maker.answer === "refused" ||

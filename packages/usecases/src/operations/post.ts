@@ -28,6 +28,7 @@ import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Result, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
+import { characterStates } from "../characters.ts";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { CoverStates, coverStates } from "../covers.ts";
@@ -332,6 +333,10 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 		// names the beats only while some beat has a usable image, so the rest aren't planned.
 		const all = toMake.length === (beats?.items.length ?? 0);
 		const beatList = toMake.map((image) => image.beat).join(",");
+		const cast = (beats?.items ?? []).filter(
+			(beat) =>
+				(beat.characters ?? []).length > 0 && toMake.some((image) => image.beat === beat.index),
+		);
 		return [
 			...flaggedSteps(post.slug, flagged),
 			...(toMake.length === 0
@@ -340,6 +345,7 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 						agentStep(
 							"image_generate",
 							all ? { ...thisPost, dryRun: true } : { ...thisPost, beat: beatList, dryRun: true },
+							cast.length === 0 ? {} : { note: castNote(cast) },
 						),
 					]),
 			...toImport.map(({ beat }) =>
@@ -831,6 +837,40 @@ export const postList = defineOperation({
 	},
 });
 
+const CharacterStateRow = Schema.Struct({
+	name: Schema.String,
+	beats: Schema.Array(Schema.Int),
+	pictures: Schema.Array(Schema.String),
+	added: Schema.Int,
+	gone: Schema.Int,
+});
+
+/** A character's lines: its beats and the pictures it sends, then what approving again changes. */
+const characterLines = (
+	characters: ReadonlyArray<typeof CharacterStateRow.Type>,
+): ReadonlyArray<string> =>
+	characters.flatMap(({ name, beats, pictures, added, gone }) => [
+		`  character ${name}, beat${beats.length === 1 ? "" : "s"} ${beats.join(", ")}: sends ${pictures.length} picture${pictures.length === 1 ? "" : "s"}`,
+		...pictures.map((file) => `    ${file}`),
+		...(added === 0
+			? []
+			: [
+					`    ${added} new picture${added === 1 ? "" : "s"} since the approval: approving again sends ${added === 1 ? "it" : "them"} too`,
+				]),
+		...(gone === 0
+			? []
+			: [
+					`    warning: ${gone} approved picture${gone === 1 ? " is" : "s are"} gone or changed: the user approves again before its images are made`,
+				]),
+	]);
+
+/**
+ * What a run for beats that name characters needs: a model that takes their pictures, which the
+ * default model may not. Which one, and its price, is the user's choice.
+ */
+const castNote = (cast: ReadonlyArray<{ readonly index: number }>): string =>
+	`${beatsCalled(cast.map((beat) => beat.index))} show characters: add model with one that takes reference pictures (models list), after telling the user its price`;
+
 export const postShow = defineOperation({
 	name: "post_show",
 	description:
@@ -857,6 +897,8 @@ export const postShow = defineOperation({
 		unknownKeys: Schema.optionalKey(Schema.Array(UnknownKey)),
 		/** Each platform's recorded cover, and why it's out of date (`cover render` again). */
 		covers: Schema.optionalKey(CoverStates),
+		/** Each character the beats name: the pictures it sends, and what changed since approval. */
+		characters: Schema.optionalKey(Schema.Array(CharacterStateRow)),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -871,6 +913,7 @@ export const postShow = defineOperation({
 		const stale = staleEdits(post.captionEdits, post.transcript?.hash ?? "");
 		const unknownKeys = unknownKeysOf(post);
 		const fresh = yield* freshnessOf(ctx, post);
+		const characters = yield* characterStates(ctx, post);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
@@ -891,6 +934,7 @@ export const postShow = defineOperation({
 						),
 					}),
 			...(post.covers === undefined ? {} : { covers: yield* coverStates(ctx, post) }),
+			...(characters.length === 0 ? {} : { characters }),
 			...nextOfFresh(ctx, post, fresh),
 			manifest: post,
 		};
@@ -923,6 +967,7 @@ export const postShow = defineOperation({
 			post.script
 				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`
 				: "  script: none",
+			...characterLines(o.characters ?? []),
 			post.draft ? `  draft: ${post.draft.file}` : "  draft: none",
 			...reviewLines(post),
 			...publishedLines(post),

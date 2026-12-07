@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import type { Beat, Post } from "@shorts-studio/domain/post";
+import { approvedReferences, type Beat, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
@@ -22,11 +22,11 @@ import { beatsNamed, fetchSavedFix, type Step } from "./image-requests.ts";
 export const checkTryable = (
 	ctx: Context,
 	chosen: ReadonlyArray<Beat>,
-	slug: string,
+	post: Post,
 ): Effect.Effect<void, ShortsError> => {
 	const waiting = chosen.filter((b) => b.pending !== undefined && b.pending.tried !== true);
 	if (waiting.length === 0) return Effect.void;
-	const fetch = fetchSavedFix(ctx, slug, waiting);
+	const fetch = fetchSavedFix(ctx, post, waiting);
 	const named = beatsNamed(waiting.map((b) => b.index));
 	return Effect.fail(
 		fail(
@@ -55,7 +55,8 @@ export const planTries = (
 		.filter((beat) => beat.prompt !== undefined)
 		.flatMap((beat) => {
 			const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
-			const hashOf = (model: NamedModel) => imageInputHash(ctx, model.name, beat, seed);
+			const references = approvedReferences(post, beat);
+			const hashOf = (model: NamedModel) => imageInputHash(ctx, model.name, beat, seed, references);
 			// A saved try for none of these models is still fetched first, once, by the first.
 			const savedElse =
 				beat.pending !== undefined && models.every((m) => beat.pending?.inputHash !== hashOf(m));
@@ -75,6 +76,7 @@ export const planTries = (
 					model,
 					seed,
 					inputHash,
+					references,
 					action: resumes ? "resume" : madeAlready ? "skip" : "generate",
 					fetchesSaved: savedElse && i === 0,
 					tried: true,

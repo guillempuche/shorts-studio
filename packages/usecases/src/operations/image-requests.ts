@@ -7,9 +7,11 @@
 // and no command drops a saved request before it's fetched.
 
 import { join } from "node:path";
+import { MAX_REFERENCE_BYTES, type Reference } from "@shorts-studio/domain/characters";
 import { fail, failBecause, RequestEnded, type ShortsError } from "@shorts-studio/domain/errors";
-import { imageAmount } from "@shorts-studio/domain/models";
+import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
 import {
+	approvedReferences,
 	type Beat,
 	changesSinceApproval,
 	isScriptApproved,
@@ -19,6 +21,7 @@ import {
 	withoutPending,
 } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
+import { approvedPictureBytes } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { fullPrompt, imageInputHash, seedOf } from "../freshness.ts";
@@ -40,8 +43,17 @@ export type Maker = ImageMaker["Service"];
 /** How many beats are generated at once. */
 export const CONCURRENCY = 3;
 
-/** What one image at `IMAGE_SIZE` costs with `model`. */
-export const imageCost = (model: NamedModel) => costOf(model, imageAmount(model));
+/** What one image at `IMAGE_SIZE` costs with `model`, with `pictures` reference pictures sent along. */
+export const requestCost = (model: NamedModel, pictures: number) => {
+	const image = costOf(model, imageAmount(model));
+	if (pictures === 0) return image;
+	return {
+		...image,
+		usd: image.usd + picturesUsd(model, pictures),
+		pictures,
+		usdPerPicture: model.reference?.usdPerPicture ?? 0,
+	};
+};
 
 /** `beat 4`, or `beats 1, 4`. */
 export const beatsNamed = (beats: ReadonlyArray<number>): string =>
@@ -114,16 +126,25 @@ const freeFetch = (slug: string, beats: ReadonlyArray<Beat>, model?: string) => 
 
 /**
  * Whether fetching `beat`'s saved request with the model that sent it also makes a new image: its
- * prompt, seed or style changed since the request was sent, and its image doesn't fit either.
+ * prompt, seed, style or approved pictures changed since the request was sent, and its image
+ * doesn't fit either.
  */
-const fetchAlsoGenerates = (ctx: Context, slug: string, beat: Beat): boolean => {
-	const saved = beat.pending;
-	if (saved === undefined || beat.prompt === undefined) return false;
-	const seed = triedRerolled(slug, beat) ? saved.seed : seedOf(slug, beat);
-	const hash = imageInputHash(ctx, saved.model, beat, seed);
+const fetchAlsoGenerates = (ctx: Context, post: Post, beat: Beat): boolean => {
+	const hash = savedRequestHash(ctx, post, beat);
 	return (
-		saved.inputHash !== hash && beat.image?.inputHash !== hash && beat.image?.source !== "imported"
+		hash !== undefined &&
+		beat.pending?.inputHash !== hash &&
+		beat.image?.inputHash !== hash &&
+		beat.image?.source !== "imported"
 	);
+};
+
+/** What `beat`'s saved request would hash to if sent now with the model that sent it. */
+const savedRequestHash = (ctx: Context, post: Post, beat: Beat): string | undefined => {
+	const saved = beat.pending;
+	if (saved === undefined || beat.prompt === undefined) return undefined;
+	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
+	return imageInputHash(ctx, saved.model, beat, seed, approvedReferences(post, beat));
 };
 
 /** The saved requests of `beats`, grouped by what fetches them: the model, and whether `--try` sent them. */
@@ -145,12 +166,12 @@ const fetchGroups = (
  * none plans a new image with another model. It says when a beat changed since its request, since
  * the same run then also pays for a new image.
  */
-export const fetchSavedFix = (ctx: Context, slug: string, beats: ReadonlyArray<Beat>) => {
+export const fetchSavedFix = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>) => {
 	const saved = beats.filter((beat) => beat.pending !== undefined);
-	const cli = fetchGroups(slug, saved)
-		.map((group) => freeFetch(slug, group, group[0]?.pending?.model).cli)
+	const cli = fetchGroups(post.slug, saved)
+		.map((group) => freeFetch(post.slug, group, group[0]?.pending?.model).cli)
 		.join(", then ");
-	const changed = saved.filter((beat) => fetchAlsoGenerates(ctx, slug, beat)).map((b) => b.index);
+	const changed = saved.filter((beat) => fetchAlsoGenerates(ctx, post, beat)).map((b) => b.index);
 	const fetches = `fetches ${saved.length === 1 ? "the image" : `the ${saved.length} images`} already paid for`;
 	return {
 		cli,
@@ -177,6 +198,8 @@ export interface RequestFor {
 	readonly beat: Beat;
 	readonly seed: number;
 	readonly inputHash: string;
+	/** The reference pictures it's sent with, as the user approved them. */
+	readonly references: ReadonlyArray<Reference>;
 	/** Sent by `--try`: the beat's seed stays as it is, and its image is made beside the current one. */
 	readonly tried: boolean;
 	readonly experiment?: string | undefined;
@@ -191,9 +214,11 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	maker: Maker,
 	model: NamedModel,
 	slug: string,
-	{ beat, seed, inputHash, tried, experiment }: RequestFor,
+	{ beat, seed, inputHash, references, tried, experiment }: RequestFor,
 ) {
-	const cost = imageCost(model);
+	// Read and checked before anything is reserved: once it's paid for, nothing is read from disk.
+	const pictures = yield* approvedPictureBytes(ctx, slug, references);
+	const cost = requestCost(model, pictures.length);
 	const style = styleOf(ctx);
 	const again = againOf(slug, beat, { tried, model: model.name, seed });
 	return yield* sendUninterrupted(
@@ -206,7 +231,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 				note: `beat ${beat.index}`,
 			});
 			const submitted = yield* withSubmitDeadline(
-				maker.submit(model, fullPrompt(ctx, beat.prompt ?? ""), seed),
+				maker.submit(model, { prompt: fullPrompt(ctx, beat.prompt ?? ""), seed, pictures }),
 				{ what: `beat ${beat.index}'s request`, again },
 			).pipe(Effect.tapError((error) => releaseIfNothingBilled(ctx, ledgerId, error)));
 			const sent = { ...submitted, ledgerId };
@@ -228,6 +253,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 							...(style === undefined ? {} : { style }),
 							...(tried ? { tried: true as const } : {}),
 							...(experiment === undefined ? {} : { experiment }),
+							...(references.length === 0 ? {} : { references }),
 						},
 					})),
 				),
@@ -251,6 +277,8 @@ export interface MadeWith {
 	readonly style?: string | undefined;
 	readonly experiment?: string | undefined;
 	readonly tried: boolean;
+	/** The reference pictures it was sent with; none for an old request. */
+	readonly references?: ReadonlyArray<Reference> | undefined;
 }
 
 /** What a saved request was made from, as the request itself records it. */
@@ -265,6 +293,7 @@ export const madeWithSaved = (saved: Pending, fallbackPrompt?: string): MadeWith
 		style: saved.style,
 		experiment: saved.experiment,
 		tried: saved.tried === true,
+		references: saved.references,
 	};
 };
 
@@ -291,7 +320,15 @@ const beatAfterFetch =
 		if (!current) return fetched;
 		if (!flagged) return { ...fetched, seed: made.seed };
 		if (!planned || made.prompt === undefined) return fetched;
-		const flag = { attempt, prompt: made.prompt, seed: made.seed, inputHash: made.inputHash };
+		const flag = {
+			attempt,
+			prompt: made.prompt,
+			seed: made.seed,
+			...(made.references === undefined || made.references.length === 0
+				? {}
+				: { references: made.references }),
+			inputHash: made.inputHash,
+		};
 		return { ...fetched, flagged: flag };
 	};
 
@@ -380,6 +417,9 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 			seed: made.seed,
 			...(made.prompt === undefined ? {} : { prompt: made.prompt }),
 			...(made.style === undefined ? {} : { style: made.style }),
+			...(made.references === undefined || made.references.length === 0
+				? {}
+				: { references: made.references }),
 			...(made.usd === undefined ? {} : { usd: made.usd }),
 			ledgerId: request.ledgerId,
 			file,
@@ -456,14 +496,14 @@ export const checkFetchable = (
 	ctx: Context,
 	chosen: ReadonlyArray<Beat>,
 	maker: Maker,
-	slug: string,
+	post: Post,
 ): Effect.Effect<void, ShortsError> => {
 	const elsewhere = chosen.find(
 		(b) => b.pending !== undefined && b.pending.provider !== maker.provider,
 	);
 	if (elsewhere?.pending === undefined) return Effect.void;
 	const { provider } = elsewhere.pending;
-	const fetch = fetchSavedFix(ctx, slug, [elsewhere]);
+	const fetch = fetchSavedFix(ctx, post, [elsewhere]);
 	return Effect.fail(
 		fail(
 			"conflict",
@@ -482,6 +522,8 @@ export interface Step {
 	readonly model: NamedModel;
 	readonly seed: number;
 	readonly inputHash: string;
+	/** The reference pictures its request goes with, as the user approved them. */
+	readonly references: ReadonlyArray<Reference>;
 	readonly action: Action;
 	/** Its saved request no longer fits the plan, but is fetched first all the same. */
 	readonly fetchesSaved: boolean;
@@ -527,6 +569,89 @@ export const checkReady = (ctx: Context, post: Post, slug: string) => {
 	}
 	return Effect.void;
 };
+
+/** Why a new request can't carry its beat's pictures with its model, or undefined when it can. */
+const picturesProblem = Effect.fnUntraced(function* (
+	ctx: Context,
+	slug: string,
+	step: Step,
+): Effect.fn.Return<string | undefined, ShortsError> {
+	const reference = step.model.reference;
+	const index = step.beat.index;
+	if (reference === undefined) {
+		return `Beat ${index} shows characters, and ${step.model.name} takes no reference pictures`;
+	}
+	if (step.references.length > reference.maxPictures) {
+		return `Beat ${index} sends ${step.references.length} reference pictures, and ${step.model.name} takes at most ${reference.maxPictures}`;
+	}
+	// Read here too, so a picture that's gone or changed stops the run before anything is reserved.
+	const pictures = yield* approvedPictureBytes(ctx, slug, step.references);
+	const bytes = pictures.reduce((sum, picture) => sum + picture.length, 0);
+	return bytes > MAX_REFERENCE_BYTES
+		? `Beat ${index}'s reference pictures come to ${(bytes / 1024 / 1024).toFixed(1)} MB, more than the ${MAX_REFERENCE_BYTES / 1024 / 1024} MB one request carries`
+		: undefined;
+});
+
+/**
+ * `step` reduced to fetching its beat's saved request: resumed as the beat's own when it still
+ * fits the beat as approved (with the model that sent it), else fetched beside the beat's image.
+ */
+const fetchOnly = (ctx: Context, post: Post, step: Step): Step => {
+	const saved = step.beat.pending;
+	const fits = saved?.tried !== true && saved?.inputHash === savedRequestHash(ctx, post, step.beat);
+	return fits
+		? { ...step, action: "resume", fetchesSaved: false }
+		: { ...step, action: "skip", fetchesSaved: true };
+};
+
+/**
+ * Checks, before anything is reserved, that each new request can carry its beat's reference
+ * pictures. A beat that can't, but has a request already paid for, is only fetched: refusing it
+ * would leave that image stranded, since every fetch plans the same new request. Any other beat
+ * that can't fails the run, with the free fetch of the saved requests in its fix.
+ */
+export const fitPictures = Effect.fn("fitPictures")(function* (
+	ctx: Context,
+	post: Post,
+	steps: ReadonlyArray<Step>,
+	referenceModels: ReadonlyArray<string>,
+) {
+	const fitted: Array<Step> = [];
+	const refused: Array<string> = [];
+	for (const step of steps) {
+		const problem =
+			step.action === "generate" && step.references.length > 0
+				? yield* picturesProblem(ctx, post.slug, step)
+				: undefined;
+		if (problem === undefined) {
+			fitted.push(step);
+		} else if (step.beat.pending !== undefined) {
+			ctx.log(`beat ${step.beat.index}: only its saved request is fetched. ${problem}.`);
+			fitted.push(fetchOnly(ctx, post, step));
+		} else {
+			refused.push(problem);
+		}
+	}
+	if (refused.length === 0) return fitted;
+
+	const withSavedRequest = [...new Set(steps.map((step) => step.beat))].filter(
+		(beat) => beat.pending !== undefined,
+	);
+	// Refusing the new requests mustn't hide the free fetch of the saved ones.
+	const thenFetch =
+		withSavedRequest.length === 0
+			? ""
+			: ` Saved requests are fetched free: ${fetchSavedFix(ctx, post, withSavedRequest).cli}.`;
+	const choose =
+		referenceModels.length === 0
+			? "No image model in use takes reference pictures: add one under models in config.json (models list shows the fields)"
+			: `Use a model that takes them, or takes more: ${referenceModels.join(", ")} (image generate --model <name>, or image.model in config.json), or name fewer characters with beat set`;
+	return yield* fail(
+		"usage",
+		`${refused.join(". ")}, so nothing was spent.`,
+		`${choose}.${thenFetch}`,
+	);
+});
 
 /**
  * Fails before anything changes when the real run can't go ahead: a setting that can't be used,
@@ -581,13 +706,11 @@ export const stoppedByCap = Effect.fnUntraced(function* (
 	stopped: { readonly message: string; readonly fix: string },
 	saved: ReadonlyArray<Step>,
 ): Effect.fn.Return<never, ShortsError> {
-	const waiting = yield* readPost(ctx, slug).pipe(
-		Effect.map((post) => (post.beats?.items ?? []).filter((b) => b.pending !== undefined)),
-		// Unreadable now, it can't say more than the cap's own error.
-		Effect.orElseSucceed((): ReadonlyArray<Beat> => []),
-	);
+	// Unreadable now, it can't say more than the cap's own error.
+	const post = yield* readPost(ctx, slug).pipe(Effect.orElseSucceed(() => undefined));
+	const waiting = (post?.beats?.items ?? []).filter((b) => b.pending !== undefined);
 	const pending = waiting.map((b) => b.index);
-	const fetch = fetchSavedFix(ctx, slug, waiting);
+	const fetch = post === undefined ? undefined : fetchSavedFix(ctx, post, waiting);
 	return yield* fail(
 		"over-budget",
 		[
@@ -597,7 +720,9 @@ export const stoppedByCap = Effect.fnUntraced(function* (
 				: `Saved before it stopped: ${savedNamed(saved)}.`,
 			...(pending.length === 0 ? [] : [`Paid for but not fetched yet: ${beatsNamed(pending)}.`]),
 		].join(" "),
-		pending.length === 0 ? stopped.fix : `${stopped.fix} Run ${fetch.cli}: it ${fetch.what}.`,
+		fetch === undefined || pending.length === 0
+			? stopped.fix
+			: `${stopped.fix} Run ${fetch.cli}: it ${fetch.what}.`,
 	);
 });
 
@@ -656,10 +781,11 @@ const generateOne = Effect.fn("generateOne")(function* (
 			model: step.model.name,
 			seed: step.seed,
 			prompt: step.beat.prompt ?? "",
-			usd: imageCost(step.model).usd,
+			usd: requestCost(step.model, step.references.length).usd,
 			style: styleOf(ctx),
 			experiment,
 			tried: step.tried,
+			references: step.references,
 		},
 		// A try is made beside the beat's image; anything else replaces it.
 		{ current: !step.tried, planned: true },

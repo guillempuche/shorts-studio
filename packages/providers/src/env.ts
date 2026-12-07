@@ -149,6 +149,13 @@ const refusedStatus = (error: unknown): number | undefined => {
 };
 
 /**
+ * A reply body without the data URIs a validation error can echo back: they're the user's own
+ * pictures, inline, and would fill the message with base64.
+ */
+export const withoutDataUris = (body: string): string =>
+	body.replace(/data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+/g, "data:…");
+
+/**
  * A failed call in words. For an error status: the status, the method and URL (with secrets in
  * it redacted) and the start of the body sent back. For a connection that failed: why, so the
  * fix has something to go on.
@@ -157,7 +164,10 @@ export const explain = (error: unknown): Effect.Effect<string> => {
 	if (HttpClientError.isHttpClientError(error) && error.reason._tag === "StatusCodeError") {
 		const { response, methodAndUrl } = error.reason;
 		return response.text.pipe(
-			Effect.map((body) => `HTTP ${response.status} from ${methodAndUrl}: ${body.slice(0, 300)}`),
+			Effect.map(
+				(body) =>
+					`HTTP ${response.status} from ${methodAndUrl}: ${withoutDataUris(body).slice(0, 300)}`,
+			),
 			Effect.orElseSucceed(() => error.message),
 		);
 	}

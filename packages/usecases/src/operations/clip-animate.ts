@@ -116,7 +116,7 @@ const checkImage = (
 		);
 	}
 	if (beat.pending !== undefined) {
-		const fetch = fetchSavedFix(ctx, post.slug, [beat]);
+		const fetch = fetchSavedFix(ctx, post, [beat]);
 		return Effect.fail(
 			fail(
 				"stale",

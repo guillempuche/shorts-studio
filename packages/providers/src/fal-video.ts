@@ -10,7 +10,7 @@ import type { ClipRequestShape, Model } from "@shorts-studio/domain/models";
 import { type ClipAsk, ClipMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";
-import { ended, FAL, FAL_KEY, falQueue } from "./fal-queue.ts";
+import { ended, FAL, FAL_KEY, falQueue, jpegDataUri } from "./fal-queue.ts";
 
 /** Every whole second from `from` to `to`, for models that make any length in a range. */
 const everySecond = (from: number, to: number): [number, ...Array<number>] => [
@@ -103,7 +103,7 @@ const dataUri = (file: string) =>
 				`Couldn't read the still ${file}: ${error instanceof Error ? error.message : String(error)}`,
 				"Run it again; nothing was sent.",
 			),
-	}).pipe(Effect.map((bytes) => `data:image/jpeg;base64,${bytes.toString("base64")}`));
+	}).pipe(Effect.map(jpegDataUri));
 
 const Result = Schema.Struct({ video: Schema.Struct({ url: Schema.String }) });
 

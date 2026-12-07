@@ -1,6 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { audioAmount, imageAmount, Model, ModelSettings, price } from "./models.ts";
+import { audioAmount, imageAmount, Model, ModelSettings, picturesUsd, price } from "./models.ts";
 
 const flux: Model = {
 	provider: "fal",
@@ -73,6 +73,26 @@ describe("price", () => {
 	});
 });
 
+const editing = {
+	endpoint: "fal-ai/example/edit",
+	imageField: "image_urls",
+	maxPictures: 10,
+	usdPerPicture: 0.01,
+};
+
+describe("picturesUsd", () => {
+	it("should price each reference picture, and nothing without pictures or a picture price", () => {
+		// GIVEN a model that bills $0.01 a picture, and one with no reference settings
+		const reference = { ...flux, reference: editing };
+
+		// WHEN 3 pictures, then none, are priced
+		// THEN 3 pictures cost $0.03, none cost nothing, and a model without references adds nothing
+		expect(picturesUsd(reference, 3)).toBeCloseTo(0.03);
+		expect(picturesUsd(reference, 0)).toBe(0);
+		expect(picturesUsd(flux, 3)).toBe(0);
+	});
+});
+
 describe("audioAmount", () => {
 	it("should turn seconds into minutes for a model billed by the minute, and keep them per second", () => {
 		// GIVEN models billed by the minute and by the second
@@ -136,6 +156,41 @@ describe("Model", () => {
 		}
 		// AND the whole model reads
 		expect(Result.isSuccess(decode({ ...kling, clip: shape }))).toBe(true);
+	});
+
+	it("should read an image model's reference settings, and refuse them on any other job", () => {
+		// GIVEN an image model that takes reference pictures, and a voice model given the same
+		const voice = {
+			provider: "fish",
+			job: "voice",
+			endpoint: "s1",
+			billedBy: "byte",
+			usdPerUnit: 0.000015,
+			priceChecked: "2026-12-05",
+			voice: { maxChars: 1000 },
+		};
+
+		// WHEN each is read
+		const image = decode({ ...flux, reference: editing });
+		const notImage = decode({ ...voice, reference: editing });
+
+		// THEN the image model reads, and the voice model is refused, saying only image models take them
+		expect(Result.isSuccess(image)).toBe(true);
+		expect(Result.isFailure(notImage)).toBe(true);
+		if (Result.isFailure(notImage)) {
+			expect(notImage.failure.message).toContain("only an image model takes reference pictures");
+		}
+	});
+
+	it("should refuse reference settings without a picture price, so pictures are never free by omission", () => {
+		// GIVEN reference settings with no usdPerPicture, and with no picture limit
+		const { usdPerPicture: _price, ...unpriced } = editing;
+		const { maxPictures: _max, ...unlimited } = editing;
+
+		// WHEN each is read
+		// THEN both are refused
+		expect(Result.isFailure(decode({ ...flux, reference: unpriced }))).toBe(true);
+		expect(Result.isFailure(decode({ ...flux, reference: unlimited }))).toBe(true);
 	});
 
 	it("should refuse a negative price and a date that isn't YYYY-MM-DD", () => {

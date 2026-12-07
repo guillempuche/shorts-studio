@@ -255,21 +255,29 @@ const zscaleCheck = async (ctx: ProviderContext): Promise<ReadonlyArray<Check>> 
 			];
 };
 
-/** At most `SLIDE_PHOTO_MAX` on the long side, never enlarged. */
-const SLIDE_PHOTO_SCALE = `scale='min(${SLIDE_PHOTO_MAX},iw)':'min(${SLIDE_PHOTO_MAX},ih)':force_original_aspect_ratio=decrease`;
+/** At most `longSide` on the long side, never enlarged. */
+const scaleWithin = (longSide: number): string =>
+	`scale='min(${longSide},iw)':'min(${longSide},ih)':force_original_aspect_ratio=decrease`;
+
+const SLIDE_PHOTO_SCALE = scaleWithin(SLIDE_PHOTO_MAX);
 
 /** JPEG at a quality a slide can't tell apart; a PNG output keeps its transparency. */
 const pictureQuality = (output: string): ReadonlyArray<string> =>
 	extname(output).toLowerCase() === ".png" ? [] : ["-q:v", "2"];
 
 /**
- * ffmpeg's arguments for a slide's picture. ffmpeg turns an image by its EXIF orientation on its
- * own, and the copy keeps no orientation, so Takumi, which ignores it, draws it upright too. A
- * damaged file fails (`explode`) instead of becoming a blank slide.
+ * ffmpeg's arguments for a picture: a slide's, or a character's reference. ffmpeg turns an image
+ * by its EXIF orientation on its own, and the copy keeps no orientation, so Takumi, which ignores
+ * it, draws it upright too. No metadata is copied, so a phone's GPS position never leaves with a
+ * reference picture. A damaged file fails (`explode`) instead of becoming a blank picture.
  */
-export const photoArgs = (input: string, output: string): ReadonlyArray<string> => [
+export const photoArgs = (
+	input: string,
+	output: string,
+	longSide: number = SLIDE_PHOTO_MAX,
+): ReadonlyArray<string> => [
 	...["-hide_banner", "-loglevel", "error", "-err_detect", "explode", "-xerror", "-y"],
-	...["-i", input, "-vf", SLIDE_PHOTO_SCALE, "-frames:v", "1"],
+	...["-i", input, "-vf", scaleWithin(longSide), "-frames:v", "1", "-map_metadata", "-1"],
 	...pictureQuality(output),
 	output,
 ];
@@ -412,8 +420,8 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 		return size;
 	});
 
-	const photo = (input: string, output: string) =>
-		runFfmpeg(ctx, undefined, photoArgs(input, output), "").pipe(
+	const photo = (input: string, output: string, longSide?: number) =>
+		runFfmpeg(ctx, undefined, photoArgs(input, output, longSide), "").pipe(
 			// ffmpeg refusing the file means it isn't a whole picture: the agent picks another. A
 			// missing ffmpeg stays `missing-tool`, so doctor's fix is the one given.
 			Effect.mapError((error) =>

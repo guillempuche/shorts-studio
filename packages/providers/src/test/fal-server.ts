@@ -6,7 +6,9 @@
 // Run on its own (`node packages/providers/src/test/fal-server.ts --url-file <file>`), its images
 // are colour cards made by ffmpeg, a new hue per request, and its videos ffmpeg's test pattern for
 // the length asked (see standalone.ts). A prompt containing `[flagged]` comes back as FAL returns
-// an image its safety checker flagged: black, with `has_nsfw_concepts: [true]`.
+// an image its safety checker flagged: black, with `has_nsfw_concepts: [true]`. `GET /submits`
+// lists what was sent, each data URI cut to its type and length, so a check can see which
+// pictures went where without printing them.
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -101,6 +103,9 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 			});
 			return;
 		}
+		if (req.method === "GET" && path === "/submits") {
+			return json(200, submits.map(summaryOf));
+		}
 		const statusMatch = /^\/requests\/([^/]+)\/status$/.exec(path);
 		if (statusMatch?.[1] !== undefined) {
 			const id = statusMatch[1];
@@ -152,6 +157,21 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 		});
 	});
 };
+
+/** A data URI as its type and length: enough to tell pictures apart, without their bytes. */
+const shortened = (value: unknown): unknown => {
+	if (Array.isArray(value)) return value.map(shortened);
+	if (typeof value !== "string" || !value.startsWith("data:")) return value;
+	return `${value.slice(0, value.indexOf(",") + 1)}… (${value.length} characters)`;
+};
+
+/** A submit as `GET /submits` lists it, without its key or any picture's bytes. */
+const summaryOf = ({ authorization: _key, extra, ...submit }: FakeFal["submits"][number]) => ({
+	...submit,
+	extra: Object.fromEntries(
+		Object.entries(extra).map(([field, value]) => [field, shortened(value)]),
+	),
+});
 
 /** What a prompt holds for the standalone fake to answer as a flagged image. */
 export const FLAGGED_MARK = "[flagged]";
