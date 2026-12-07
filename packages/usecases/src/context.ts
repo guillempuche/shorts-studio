@@ -2,6 +2,7 @@
 // keys, the clock and the log. Plain values only; outside services and tools are ports
 // (ports.ts), so a fork swaps a provider without touching a use case.
 
+import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { Look } from "@shorts-studio/domain/look";
 import { ModelSettings } from "@shorts-studio/domain/models";
 import { type DateTime, type Redacted, Schema } from "effect";
@@ -263,6 +264,19 @@ export const capSetBy = (source: string): string => {
 	return /^SHORTS_[A-Z0-9_]+$/.test(source) ? `set by ${source}` : `set in ${source}`;
 };
 
+/**
+ * Which brand profile a run uses. `gone` when the post records it but its file was removed since:
+ * only `post show` runs then, to say so.
+ */
+export interface BrandProfileRef {
+	readonly name: BrandName;
+	readonly file: string;
+	readonly gone?: true;
+}
+
+/** The file a run's brand comes from, as messages name it: brand.json, or the post's profile. */
+export const brandFileOf = (ctx: Context): string => ctx.brandProfile?.file ?? "brand.json";
+
 /** Where an API key is looked up: an environment variable, then a macOS Keychain entry. */
 export interface KeySpec {
 	readonly env: string;
@@ -274,7 +288,10 @@ export interface Context {
 	/** The variable that chose each folder (`SHORTS_DATA_DIR`), or undefined for its default. */
 	readonly pathsFrom: { readonly [Folder in keyof Paths]: string | undefined };
 	readonly config: Config;
+	/** brand.json's settings, or the post's brand profile's on a run for a post that has one. */
 	readonly brand: Brand;
+	/** The post's brand profile that `brand` came from; absent when it's brand.json. */
+	readonly brandProfile?: BrandProfileRef;
 	readonly capsFrom: CapsFrom;
 	/**
 	 * Settings that can't be used, or that name no setting. Each one's default applies, nothing
@@ -283,6 +300,8 @@ export interface Context {
 	readonly settingsIssues: ReadonlyArray<SettingsIssue>;
 	/** Settings that fell back to a default without stopping anything, such as TZ. Doctor warns. */
 	readonly settingsWarnings: ReadonlyArray<string>;
+	/** The `SHORTS_BRAND_*` variables set: they change brand.json, never a brand profile. */
+	readonly brandVariables: ReadonlyArray<string>;
 	/**
 	 * An API key, or undefined when it isn't set. Redacted, so printing it shows `<redacted>`.
 	 * Never rejects: a lookup that fails (no keychain, a locked one) reads as unset.

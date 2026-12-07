@@ -73,6 +73,17 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/look.md: doctor's fonts, layout and ass fonts rows; font list; a draft in the shipped Inter under ass and takumi, then in a brand font added with font add --file, frames looked at each time; a look naming a family with no file fails missing-tool; layout list, layout check on every shipped layout and on a broken fork layout; font add --google against the dead port writes nothing.",
 	},
 	{
+		id: "brands",
+		paths: [
+			"packages/domain/src/brand-name.ts",
+			"packages/usecases/src/brand-files.ts",
+			"packages/usecases/src/post-brand.ts",
+			"packages/usecases/src/operations/brand.ts",
+			"packages/providers/src/brands.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/brands.md: two profiles in one sandbox data folder, each in its own font and colours; post create --brand for each (and a misspelt one refused with the closest); brand list; draft render --day today, a frame of each post's draft and a cover of each looked at side by side; SHORTS_BRAND_* set in the shell changes neither; doctor names a broken profile; budget show --by brand; a removed profile stops its post but post show; post_create and brand_list over mcp serve.",
+	},
+	{
 		id: "clips",
 		paths: [
 			"packages/domain/src/clip.ts",

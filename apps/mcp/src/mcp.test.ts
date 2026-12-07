@@ -4,6 +4,7 @@ import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import type { Ports } from "@shorts-studio/usecases/ports";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
+import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
@@ -151,6 +152,33 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		expect(report).toMatchObject({ code: "not-found", fix: "List posts with: post list" });
 		// AND its first step is the agent's post_list
 		expect(report).toMatchObject({ nextSteps: [{ by: "agent", tool: "post_list", args: {} }] });
+	});
+
+	it("should record a post's brand profile with post_create, and refuse one that isn't there", async () => {
+		// GIVEN a profile north
+		const ctx = testContext();
+		const ports = fakePorts({ brands: fakeBrands({ north: { brand: {} } }) });
+
+		// WHEN a client creates a post for north, then one for nort
+		const [made, typo] = await withClient(ctx, ports, (client) =>
+			Effect.all([
+				client.callTool({ name: "post_create", arguments: { post: "a", brand: "north" } }),
+				client.callTool({ name: "post_create", arguments: { post: "b", brand: "nort" } }),
+			]),
+		);
+
+		// THEN the first post records north
+		expect(made.isError).not.toBe(true);
+		expect((await Effect.runPromise(readPost(ctx, "2026-11-04-a"))).brand).toBe("north");
+		// AND the second is a usage error whose first step is the same call for north
+		expect(typo.isError).toBe(true);
+		const [content] = typo.content;
+		const report = JSON.parse(content?.type === "text" ? content.text : "{}");
+		expect(report.code).toBe("usage");
+		expect(report.nextSteps[0]).toMatchObject({
+			tool: "post_create",
+			args: { post: "b", brand: "north" },
+		});
 	});
 
 	it("should list in budget_show's result a config.json that can't be used, since MCP shows no stderr", async () => {

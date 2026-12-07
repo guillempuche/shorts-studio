@@ -40,6 +40,8 @@ import type { Budget } from "../ledger.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
+import { Brands } from "../ports.ts";
+import { profileNamed, withProfile } from "../post-brand.ts";
 import {
 	createPost,
 	DATED,
@@ -49,7 +51,7 @@ import {
 	unknownKeysFix,
 	unknownKeysOf,
 } from "../post-store.ts";
-import { agentNote, agentStep, BEAT_ITEM, userStep } from "../steps.ts";
+import { agentNote, agentStep, BEAT_ITEM, definedArgs, userStep } from "../steps.ts";
 
 /** `next` and `nextSteps`, for every output that moves a post on. */
 export const NextFields = { next: Schema.String, nextSteps: Schema.Array(NextStep) };
@@ -508,6 +510,13 @@ const nextOfFresh = (
 	if (unknown.length > 0 && post.archivedAt === undefined) {
 		return nextFields([userStep(undefined, `the user's: ${unknownKeysFix(unknown)}`)]);
 	}
+	// Every other command on the post refuses it until its profile is back.
+	if (ctx.brandProfile?.gone) {
+		const { name, file } = ctx.brandProfile;
+		return nextFields([
+			userStep(undefined, `the user restores ${file}: the post's brand profile ${name} is gone`),
+		]);
+	}
 	const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
 	return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
 };
@@ -709,6 +718,8 @@ const PostSummary = Schema.Struct({
 	slug: Schema.String,
 	stage: Stage,
 	title: Schema.optionalKey(Schema.String),
+	/** Its brand profile; absent for brand.json. */
+	brand: Schema.optionalKey(Schema.String),
 	/** Each carousel platform's status, apart from the video's stage. */
 	carousel: Schema.optionalKey(CarouselStatuses),
 	/** Keys in its post.json that no field takes; commands that change it refuse it until fixed. */
@@ -727,6 +738,7 @@ const summary = (post: Post): typeof PostSummary.Type => {
 		stage: stageOf(post),
 		...(unknownKeys.length === 0 ? {} : { unknownKeys }),
 		...(post.brief?.title !== undefined ? { title: post.brief.title } : {}),
+		...(post.brand === undefined ? {} : { brand: post.brand }),
 		...(carousel === undefined
 			? {}
 			: {
@@ -778,17 +790,32 @@ const newSlug = (name: string, today: string): Effect.Effect<string, ShortsError
 export const postCreate = defineOperation({
 	name: "post_create",
 	description:
-		"Create a post folder. Today's date goes in front of the slug unless it already starts with a date. The result gives the final slug.",
+		"Create a post folder. Today's date goes in front of the slug unless it already starts with a date. With brand, every later command on the post uses that brand profile (brands/<name>/brand.json; brand list shows them) whatever the shell sets; without it, brand.json. A post never changes brand. The result gives the final slug.",
 	params: {
 		post: p.string("Slug for the post, e.g. morning-routine"),
 		title: p.optional(p.string("Working title")),
 		notes: p.optional(p.string("Brief: idea, angle, audience, references")),
+		brand: p.optional(p.string("Brand profile the post is made for, e.g. north (brand list)")),
 	},
-	output: Schema.Struct({ slug: Schema.String, dir: Schema.String, ...NextFields }),
+	output: Schema.Struct({
+		slug: Schema.String,
+		dir: Schema.String,
+		/** The brand profile it records; absent for brand.json. */
+		brand: Schema.optionalKey(Schema.String),
+		/** Without a brand while profiles exist: which brand it uses, since it can't change later. */
+		brandNote: Schema.optionalKey(Schema.String),
+		...NextFields,
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: false, openWorld: false },
 	run: Effect.fn("post_create")(function* (input, ctx) {
+		const profile =
+			input.brand === undefined
+				? undefined
+				: yield* profileNamed(ctx, input.brand, (closest) =>
+						agentStep("post_create", { ...definedArgs(input), brand: closest }),
+					);
 		// One clock read, so the slug's date and createdAt agree even at midnight.
 		const { at, today } = daysNow(ctx);
 		const slug = yield* newSlug(input.post, today);
@@ -796,16 +823,43 @@ export const postCreate = defineOperation({
 			...(input.title !== undefined ? { title: input.title } : {}),
 			...(input.notes !== undefined ? { notes: input.notes } : {}),
 		};
+		const brandNote = profile === undefined ? yield* defaultBrandNote(ctx) : undefined;
 		const post = yield* createPost(ctx, {
 			slug,
 			createdAt: at,
+			...(profile === undefined ? {} : { brand: profile.name }),
 			...(Object.keys(brief).length > 0 ? { brief } : {}),
 			aiGenerated: true,
 		});
-		return { slug, dir: postDir(ctx, slug), ...(yield* nextOf(ctx, post)) };
+		const postCtx = profile === undefined ? ctx : withProfile(ctx, profile);
+		return {
+			slug,
+			dir: postDir(ctx, slug),
+			...(profile === undefined ? {} : { brand: profile.name }),
+			...(brandNote === undefined ? {} : { brandNote }),
+			...(yield* nextOf(postCtx, post)),
+		};
 	}),
-	render: (o) => `Created ${o.slug}\n  ${o.dir}\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}`,
+			`  ${o.dir}`,
+			...(o.brandNote === undefined ? [] : [`! ${o.brandNote}`]),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
+
+/**
+ * A post made without `--brand` while profiles exist: it uses brand.json for good, which is worth
+ * saying while it's still empty enough to make again. Only a note: a brands/ folder that can't be
+ * read leaves it out, never failing the post.
+ */
+const defaultBrandNote = (ctx: Context) =>
+	Effect.gen(function* () {
+		const { names } = yield* (yield* Brands).list(ctx.paths.data);
+		if (names.length === 0) return undefined;
+		return `It uses brand.json, the default brand. Profiles: ${names.join(", ")}. A post never changes brand, so for one of them, create the post with --brand.`;
+	}).pipe(Effect.orElseSucceed(() => undefined));
 
 export const postList = defineOperation({
 	name: "post_list",
@@ -914,6 +968,9 @@ export const postShow = defineOperation({
 		carousel: Schema.optionalKey(CarouselStatuses),
 		/** Keys in post.json that no field takes; commands that change the post refuse it until fixed. */
 		unknownKeys: Schema.optionalKey(Schema.Array(UnknownKey)),
+		/** Its brand profile; absent for brand.json. `brandGone` when its file was removed since. */
+		brand: Schema.optionalKey(Schema.String),
+		brandGone: Schema.optionalKey(Schema.Literal(true)),
 		/** Each platform's recorded cover, and why it's out of date (`cover render` again). */
 		covers: Schema.optionalKey(CoverStates),
 		/** Each character the beats name: the pictures it sends, and what changed since approval. */
@@ -944,6 +1001,8 @@ export const postShow = defineOperation({
 			...postLengthWarnings(post),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
 			...(unknownKeys.length === 0 ? {} : { unknownKeys }),
+			...(post.brand === undefined ? {} : { brand: post.brand }),
+			...(ctx.brandProfile?.gone ? { brandGone: true as const } : {}),
 			...(post.carousel === undefined
 				? {}
 				: {

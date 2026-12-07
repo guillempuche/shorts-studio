@@ -10,7 +10,11 @@
 
 import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage, stageOf } from "@shorts-studio/domain/post";
-import { type Context, settingsIssueLine } from "@shorts-studio/usecases/context";
+import {
+	type Context,
+	type SettingsIssue,
+	settingsIssueLine,
+} from "@shorts-studio/usecases/context";
 import { daysNow, isDay } from "@shorts-studio/usecases/days";
 import { Budget } from "@shorts-studio/usecases/ledger";
 import {
@@ -20,10 +24,12 @@ import {
 	p,
 	type RunMode,
 } from "@shorts-studio/usecases/operation";
+import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
+import { contextForInput } from "@shorts-studio/usecases/post-brand";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { cliOf } from "@shorts-studio/usecases/steps";
-import { Console, Effect, Layer, Predicate, Result, Schema } from "effect";
+import { Console, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { CliConfig, type CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli";
 
 export const OUTPUT_VERSION = 1;
@@ -493,6 +499,9 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		const needsConfirmation = op.spends && op.needsYes !== false && !shared.yes && !shared.dryRun;
 		const mode: RunMode = { dryRun: shared.dryRun || needsConfirmation, confirmed: shared.yes };
 		const posts = batchable ? yield* selectPosts(ctx, input) : undefined;
+		if (!SHOWS_SETTINGS.has(op.name)) {
+			yield* warnBrands(op.name, ctx, posts?.map((post) => ({ ...input, post })) ?? [input]);
+		}
 
 		/**
 		 * What the dry run standing in for a missing --yes leads to. One that can't go ahead fails as
@@ -611,7 +620,8 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		flags,
 		Effect.fn(label)(function* (raw) {
 			const shared = yield* root;
-			if (!SHOWS_SETTINGS.has(op.name)) yield* warnSettings(ctx);
+			if (!SHOWS_SETTINGS.has(op.name))
+				yield* warnIssues(ctx.settingsIssues.filter((issue) => !isBrandIssue(issue)));
 			const batch: BatchProgress = { posts: undefined, outcomes: [], printed: 0 };
 			const { fields, error } = yield* attempt(
 				raw as Record<string, unknown> & Selection,
@@ -637,7 +647,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 };
 
 /** Commands that list the settings' problems themselves, so a warning would say it twice. */
-const SHOWS_SETTINGS = new Set([configCheck.name, configShow.name]);
+const SHOWS_SETTINGS = new Set([configCheck.name, configShow.name, brandList.name]);
 
 /** A spending result's estimate, or 0 for one that has none. */
 const estimateOf = (result: unknown): number =>
@@ -651,23 +661,48 @@ const estimateOf = (result: unknown): number =>
 const fitsOf = (result: unknown): boolean => budgetOf(result)?.fits !== false;
 
 /**
- * Names, on stderr, each setting that couldn't be used. Its default applies, so a command that
- * runs anyway, such as `budget show`, may show the default caps rather than the user's.
+ * Names, on stderr, each setting that couldn't be used, once even when a batch's runs share it.
+ * Its default applies, so a command that runs anyway, such as `budget show`, may show the default
+ * caps rather than the user's.
  */
-const warnSettings = (ctx: Context) =>
+const warnIssues = (issues: ReadonlyArray<SettingsIssue>) =>
 	Effect.forEach(
-		ctx.settingsIssues,
-		(issue) =>
-			Console.error(
-				`! A setting can't be used, so its default applies: ${settingsIssueLine(issue)}`,
-			),
+		new Set(issues.map(settingsIssueLine)),
+		(line) => Console.error(`! A setting can't be used, so its default applies: ${line}`),
 		{ discard: true },
 	);
+
+/** An issue in brand.json, a profile or a `SHORTS_BRAND_*` variable: it depends on the run's post. */
+const isBrandIssue = (issue: SettingsIssue): boolean => issue.risk === "brand";
+
+/**
+ * The brand's issues for these runs, once each: brand.json's on runs that use it, a profile's on
+ * its posts' runs. Known only once the posts are, so they follow the other settings' warnings.
+ * `SHORTS_BRAND_*` variables are named too when a post uses a profile, since they don't change it.
+ */
+const warnBrands = Effect.fnUntraced(function* (
+	operation: string,
+	ctx: Context,
+	inputs: ReadonlyArray<unknown>,
+) {
+	// A run whose brand can't be worked out, such as one whose profile is gone, fails on its own.
+	const runCtxs = (yield* Effect.forEach(inputs, (input) =>
+		Effect.option(contextForInput(operation, input, ctx)),
+	)).flatMap((runCtx) => (Option.isSome(runCtx) ? [runCtx.value] : []));
+	yield* warnIssues(runCtxs.flatMap((runCtx) => runCtx.settingsIssues.filter(isBrandIssue)));
+	const profileNames = new Set(runCtxs.flatMap((runCtx) => runCtx.brandProfile?.name ?? []));
+	if (profileNames.size > 0 && ctx.brandVariables.length > 0) {
+		yield* Console.error(
+			`! ${ctx.brandVariables.join(", ")} change brand.json only, not the brand profile ${[...profileNames].join(", ")} these posts use.`,
+		);
+	}
+});
 
 const NOUNS: Record<string, string> = {
 	config: "Settings, folders, keys and tool checks",
 	models:
 		"The models of each job (images, clips, transcription, voices, music), their prices, and the one each job uses",
+	brand: "The brands: brand.json and the profiles in brands/ that posts are made for",
 	font: "The brand's font files: list them, or add one (CLI only)",
 	layout: "The layouts captions, slides and covers are drawn in, and checking one holds its text",
 	post: "Create, list, review and publish posts",

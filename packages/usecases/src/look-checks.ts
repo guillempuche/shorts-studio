@@ -4,7 +4,7 @@
 
 import { resolveLook } from "@shorts-studio/domain/look";
 import { Effect } from "effect";
-import type { Context } from "./context.ts";
+import { brandFileOf, type Context } from "./context.ts";
 import { addFontFix, type FontLibrary, familiesOf, fontLibrary, missingFamilies } from "./fonts.ts";
 import { captionLayoutOf, loadLayouts } from "./layouts.ts";
 import { type Check, ShippedFonts, type TextRenderer } from "./ports.ts";
@@ -31,7 +31,7 @@ const fontRows = (library: FontLibrary, ctx: Context): ReadonlyArray<Check> => {
 			(family): Check => ({
 				name: "fonts",
 				status: "fail",
-				detail: `brand.json's look names "${family}", and no font file has it (fonts/ has ${familiesOf(library).join(", ")}).`,
+				detail: `${brandFileOf(ctx)}'s look names "${family}", and no font file has it (fonts/ has ${familiesOf(library).join(", ")}).`,
 				fix: addFontFix(family),
 				code: "missing-tool",
 			}),

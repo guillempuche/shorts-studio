@@ -11,7 +11,7 @@ import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
 import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
 import { Effect, Result } from "effect";
-import type { Context } from "./context.ts";
+import { brandFileOf, type Context } from "./context.ts";
 import { hashBytes, hashOf } from "./files.ts";
 import { type FontFile, ShippedFonts, type TextFonts } from "./ports.ts";
 
@@ -125,10 +125,10 @@ export const missingFamilies = (
 export const addFontFix = (family: string): string =>
 	`Add it: font add --google "${family}", or font add --file <its .ttf or .otf file>. font list shows the families there are.`;
 
-export const missingFont = (family: string): ShortsError =>
+export const missingFont = (ctx: Context, family: string): ShortsError =>
 	fail(
 		"missing-tool",
-		`No font file has the family "${family}", which brand.json's look names, so text can't be drawn in it.`,
+		`No font file has the family "${family}", which ${brandFileOf(ctx)}'s look names, so text can't be drawn in it.`,
 		addFontFix(family),
 	);
 
@@ -168,7 +168,7 @@ export const lookFontsHash = Effect.fn("fonts.lookHash")(function* (
 ) {
 	const library = yield* fontLibrary(ctx);
 	const missing = missingFamilies(library, look)[0];
-	if (missing !== undefined) return yield* missingFont(missing);
+	if (missing !== undefined) return yield* missingFont(ctx, missing);
 	return hashOf(usedFiles(library, chainsOf(library, look)).map((font) => font.hash));
 });
 
@@ -190,7 +190,7 @@ const assFaceOf = (files: ReadonlyArray<FontFile>, family: string): FontFace | u
 export const loadTextFonts = Effect.fn("fonts.load")(function* (ctx: Context, look: ResolvedLook) {
 	const library = yield* fontLibrary(ctx);
 	const missing = missingFamilies(library, look)[0];
-	if (missing !== undefined) return yield* missingFont(missing);
+	if (missing !== undefined) return yield* missingFont(ctx, missing);
 	const chains = chainsOf(library, look);
 	const files = yield* Effect.forEach(usedFiles(library, chains), (font) =>
 		Effect.try({

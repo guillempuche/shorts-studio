@@ -22,6 +22,7 @@ import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation } from "../operation.ts";
 import {
+	Brands,
 	type Check,
 	ClipTools,
 	Downloader,
@@ -31,8 +32,10 @@ import {
 	type ProviderInfo,
 	Renderer,
 	RhythmFinder,
+	type TextRenderer,
 	Transcriber,
 } from "../ports.ts";
+import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
 
@@ -232,6 +235,51 @@ const providerSettingsChecks = (ctx: Context, inUse: ReadonlyArray<string>): Rea
 			fix: `Use one of: ${[...new Set(inUse)].join(", ")}.`,
 		}));
 
+/**
+ * Each brand profile's rows: what's wrong in its file, then its look's fonts and layout, named by
+ * the profile. Problems the default brand's look check already shows, such as a font file that
+ * can't be read, aren't repeated. Folders in brands/ that aren't a profile are warnings.
+ */
+const profileChecks = (ctx: Context, text: TextRenderer, defaultLookRows: ReadonlyArray<Check>) =>
+	Effect.gen(function* () {
+		const brands = yield* Brands;
+		const { names, strays } = yield* brands.list(ctx.paths.data);
+		const strayRows = strays.map(
+			(stray): Check => ({
+				name: "brands",
+				status: "warn",
+				detail: `${stray.folder} isn't a brand profile: it ${stray.why}.`,
+				fix: "Rename it to a profile's name with a brand.json inside, or move it out of brands/.",
+			}),
+		);
+		const shownDetails = new Set(defaultLookRows.map((row) => row.detail));
+		const profileRows = yield* Effect.forEach(names, (name) =>
+			Effect.gen(function* () {
+				const profile = yield* brands.load(ctx.paths.data, name);
+				const issueRows = profile.issues.map(
+					(issue): Check => ({
+						name: `brand ${name}`,
+						status: "fail",
+						detail: settingsIssueLine(issue),
+						fix: `Fix that setting in ${profile.file}, or remove it. Nothing is spent on posts made with --brand ${name} until then.`,
+						code: "failed",
+					}),
+				);
+				const lookRows = (yield* lookChecks(withProfile(ctx, profile), text))
+					.filter((row) => row.status === "ok" || !shownDetails.has(row.detail))
+					.map((row): Check => ({ ...row, name: `${row.name} (${name})` }));
+				return [...issueRows, ...lookRows];
+			}),
+		);
+		return [...strayRows, ...profileRows.flat()];
+	}).pipe(
+		Effect.catch((error) =>
+			Effect.succeed<ReadonlyArray<Check>>([
+				{ name: "brands", status: "fail", detail: error.message, fix: error.fix, code: "failed" },
+			]),
+		),
+	);
+
 /** A row that isn't ok carries the code a command fails with because of it. */
 const withCode =
 	(code: ErrorCode) =>
@@ -279,6 +327,8 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 			Effect.promise(() => keyCheck(ctx, provider.provider, key, requiredKeys.has(key.env))),
 		{ concurrency: "unbounded" },
 	);
+	const text = (yield* Renderer).text;
+	const lookRows = yield* lookChecks(ctx, text);
 	return [
 		...settingsChecks(ctx),
 		folderCheck("data folder", ctx.paths.data, ctx.pathsFrom.data, "SHORTS_DATA_DIR"),
@@ -291,7 +341,8 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 			offers.map(({ offer }) => offer.provider),
 		),
 		yield* ledgerCheck(ctx),
-		...(yield* lookChecks(ctx, (yield* Renderer).text)),
+		...lookRows,
+		...(yield* profileChecks(ctx, text, lookRows)),
 		...modelRows.map(withCode("failed")),
 		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,

@@ -57,6 +57,7 @@ export const testContext = (
 		},
 		settingsIssues: [],
 		settingsWarnings: [],
+		brandVariables: [],
 		secret: async (key) => {
 			const value = secrets[key.env];
 			return value === undefined ? undefined : Redacted.make(value);

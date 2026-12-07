@@ -28,7 +28,7 @@ describe("post create, checking the name", () => {
 		Effect.gen(function* () {
 			const ctx = testContext();
 			const error = yield* Effect.flip(
-				postCreate.run({ post, title: undefined, notes: undefined }, ctx, MODE),
+				postCreate.run({ post, title: undefined, notes: undefined, brand: undefined }, ctx, MODE),
 			);
 			return {
 				error,
@@ -82,7 +82,11 @@ describe("post create", () => {
 
 		// WHEN a post is created as "morning-routine"
 		const created = await run(
-			postCreate.run({ post: "morning-routine", title: undefined, notes: undefined }, ctx, MODE),
+			postCreate.run(
+				{ post: "morning-routine", title: undefined, notes: undefined, brand: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN its slug starts with today's date
@@ -98,7 +102,11 @@ describe("post create", () => {
 
 		// WHEN a post is created as "morning-routine"
 		const created = await run(
-			postCreate.run({ post: "morning-routine", title: undefined, notes: undefined }, ctx, MODE),
+			postCreate.run(
+				{ post: "morning-routine", title: undefined, notes: undefined, brand: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN its slug starts with the local day
@@ -113,7 +121,11 @@ describe("post create", () => {
 
 		// WHEN a post is created as "late"
 		const created = await run(
-			postCreate.run({ post: "late", title: undefined, notes: undefined }, ctx, MODE),
+			postCreate.run(
+				{ post: "late", title: undefined, notes: undefined, brand: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN its slug's date is the day of its createdAt
@@ -128,7 +140,11 @@ describe("post create", () => {
 
 		// WHEN a post is created with a dated slug
 		const created = await run(
-			postCreate.run({ post: "2026-12-01-advent", title: undefined, notes: undefined }, ctx, MODE),
+			postCreate.run(
+				{ post: "2026-12-01-advent", title: undefined, notes: undefined, brand: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN the slug is used as given

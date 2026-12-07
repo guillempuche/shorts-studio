@@ -38,7 +38,7 @@ describe("budget show", () => {
 		const ctx = testContext();
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN nothing is spent
 		expect(result).toMatchObject({ todayUsd: 0, monthUsd: 0, posts: [] });
@@ -51,7 +51,7 @@ describe("budget show", () => {
 		const clock = { ...ctx, now: ticking("2026-11-04T23:59:59.999Z", "2026-11-05T00:00:00.000Z") };
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, clock, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, clock, MODE));
 
 		// THEN the day and its total agree: 4 November, with its $1
 		expect(result).toMatchObject({ day: "2026-11-04", todayUsd: 1 });
@@ -65,7 +65,7 @@ describe("budget show", () => {
 		await spendAt(ctx, "2026-11-04T08:00:00Z", "b", 0.3);
 
 		// WHEN the budget is shown on 2026-11-04
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN today counts $0.30 and this month $0.50, each against its cap
 		expect(result).toMatchObject({ day: "2026-11-04", dailyCapUsd: 5, month: "2026-11" });
@@ -89,7 +89,7 @@ describe("budget show", () => {
 		await spendAt(ctx, "2026-11-30T22:30:00Z", "a", 0.4);
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN it is already 1 December and a new month there, with nothing spent yet
 		expect(result).toMatchObject({ day: "2026-12-01", month: "2026-12", todayUsd: 0, monthUsd: 0 });
@@ -101,7 +101,7 @@ describe("budget show", () => {
 		await spendAt(ctx, "2026-11-04T08:00:00Z", "a", 0.003);
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN today reads as two different amounts, neither as $0.00
 		expect(budgetShow.render?.(result)).toContain("Today (2026-11-04): $0.003 of $0.004");
@@ -112,7 +112,7 @@ describe("budget show", () => {
 		const ctx = testContext({ settingsIssues: [BROKEN_CONFIG] });
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN the result lists the config.json problem
 		expect(result.settingsIssues).toEqual([BROKEN_CONFIG]);
@@ -137,7 +137,7 @@ describe("budget show", () => {
 		});
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 		const text = budgetShow.render?.(result);
 
 		// THEN the daily cap of $1 comes from the variable, and the per-post cap from the file
@@ -156,7 +156,7 @@ describe("budget show", () => {
 		}
 
 		// WHEN the budget is shown
-		const result = await run(budgetShow.run({ post: undefined }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
 
 		// THEN today's total is exact, without the float sum's noise
 		expect(result.todayUsd).toBe(0.07215);
@@ -169,7 +169,7 @@ describe("budget show for one post", () => {
 		const ctx = testContext();
 
 		// WHEN the budget of a misspelt post is shown
-		const error = await runFailure(budgetShow.run({ post: "nope" }, ctx, MODE));
+		const error = await runFailure(budgetShow.run({ post: "nope", by: undefined }, ctx, MODE));
 
 		// THEN it is not found, with the step that lists the posts
 		expect(error.code).toBe("not-found");
@@ -182,7 +182,9 @@ describe("budget show for one post", () => {
 		await seedPost(ctx, "2026-11-04-quiet");
 
 		// WHEN its budget is shown
-		const result = await run(budgetShow.run({ post: "2026-11-04-quiet" }, ctx, MODE));
+		const result = await run(
+			budgetShow.run({ post: "2026-11-04-quiet", by: undefined }, ctx, MODE),
+		);
 
 		// THEN it is listed at $0
 		expect(result.posts).toEqual([{ post: "2026-11-04-quiet", usd: 0 }]);
@@ -194,7 +196,7 @@ describe("budget show for one post", () => {
 		mkdirSync(join(ctx.paths.posts, "saved", "faves"), { recursive: true });
 
 		// WHEN its budget is shown
-		const result = await run(budgetShow.run({ post: "saved/faves" }, ctx, MODE));
+		const result = await run(budgetShow.run({ post: "saved/faves", by: undefined }, ctx, MODE));
 
 		// THEN it is listed at $0
 		expect(result.posts).toEqual([{ post: "saved/faves", usd: 0 }]);
@@ -207,9 +209,51 @@ describe("budget show for a collection that isn't there", () => {
 		const ctx = testContext();
 
 		// WHEN a misspelt collection's budget is shown
-		const error = await runFailure(budgetShow.run({ post: "saved/nope" }, ctx, MODE));
+		const error = await runFailure(
+			budgetShow.run({ post: "saved/nope", by: undefined }, ctx, MODE),
+		);
 
 		// THEN it is not found
 		expect(error.code).toBe("not-found");
+	});
+
+	it("should split today's and this month's spending by brand, adding up to the totals", async () => {
+		// GIVEN spending today on a north post, a south post, a post on brand.json and a collection
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-n", { brand: "north" });
+		await seedPost(ctx, "2026-11-04-s", { brand: "south" });
+		await seedPost(ctx, "2026-11-04-d");
+		await spendAt(ctx, "2026-11-04T08:00:00Z", "2026-11-04-n", 0.3);
+		await spendAt(ctx, "2026-11-02T08:00:00Z", "2026-11-04-n", 0.2);
+		await spendAt(ctx, "2026-11-04T08:10:00Z", "2026-11-04-s", 0.12);
+		await spendAt(ctx, "2026-11-04T08:20:00Z", "2026-11-04-d", 0.05);
+		await spendAt(ctx, "2026-11-04T08:30:00Z", "saved/faves", 0.01);
+
+		// WHEN the budget is shown by brand
+		const result = await run(budgetShow.run({ post: undefined, by: "brand" }, ctx, MODE));
+
+		// THEN each brand has its share, brand.json's and the collection's under default
+		expect(result.brands).toEqual([
+			{ brand: "north", todayUsd: 0.3, monthUsd: 0.5 },
+			{ brand: "south", todayUsd: 0.12, monthUsd: 0.12 },
+			{ brand: "default", todayUsd: 0.06, monthUsd: 0.06 },
+		]);
+		// AND they add up to the day's and the month's totals
+		const sum = (key: "todayUsd" | "monthUsd") =>
+			(result.brands ?? []).reduce((total, row) => total + row[key], 0);
+		expect(sum("todayUsd")).toBeCloseTo(result.todayUsd);
+		expect(sum("monthUsd")).toBeCloseTo(result.monthUsd);
+	});
+
+	it("should leave the split out unless asked", async () => {
+		// GIVEN some spending
+		const ctx = testContext();
+		await spendAt(ctx, "2026-11-04T08:00:00Z", "saved/faves", 0.01);
+
+		// WHEN the budget is shown
+		const result = await run(budgetShow.run({ post: undefined, by: undefined }, ctx, MODE));
+
+		// THEN there's no split
+		expect(result.brands).toBeUndefined();
 	});
 });
