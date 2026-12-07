@@ -732,9 +732,113 @@
           },
           "required": ["text", "textVersion", "hash"],
           "additionalProperties": true
+        },
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "beat": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "firstFrame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "lastFrame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["beat", "firstFrame", "lastFrame", "text"],
+            "additionalProperties": true
+          }
         }
       },
       "required": ["file", "hash", "inputHash", "rendererVersion", "durationSec"],
+      "additionalProperties": true
+    },
+    "waitingNotes": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "beat": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "draftHash": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 2000
+              }
+            },
+            "required": ["id", "at", "frame", "draftHash", "text"],
+            "additionalProperties": true
+          }
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string",
+                "enum": ["instagram", "tiktok"]
+              },
+              "slide": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "render": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 2000
+              }
+            },
+            "required": ["id", "at", "platform", "slide", "render", "title", "text"],
+            "additionalProperties": true
+          }
+        }
+      },
       "additionalProperties": true
     },
     "aiGenerated": {
@@ -771,6 +875,41 @@
               }
             },
             "required": ["beat", "note"],
+            "additionalProperties": true
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "beat": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "draftHash": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "\\S",
+                "maxLength": 2000
+              },
+              "earlier": {
+                "type": "boolean",
+                "enum": [true]
+              }
+            },
+            "required": ["at", "frame", "draftHash", "text"],
             "additionalProperties": true
           }
         },
@@ -1170,6 +1309,9 @@
                       },
                       "note": {
                         "type": "string"
+                      },
+                      "render": {
+                        "type": "string"
                       }
                     },
                     "required": ["slide", "title", "note"],
@@ -1265,6 +1407,9 @@
                         "type": "string"
                       },
                       "note": {
+                        "type": "string"
+                      },
+                      "render": {
                         "type": "string"
                       }
                     },

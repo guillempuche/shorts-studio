@@ -59,7 +59,7 @@ const reviewed = async (
 	if (decision !== undefined) {
 		await run(
 			postReview.run(
-				{ post: SLUG, decision, note: undefined, beatNotes, animate: undefined },
+				{ post: SLUG, decision, note: undefined, beatNotes, animate: undefined, noteAt: undefined },
 				ctx,
 				MODE,
 			),

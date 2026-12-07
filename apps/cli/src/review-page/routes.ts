@@ -1,0 +1,369 @@
+// The review page's routes, all under its token: the page itself, the posts as it shows them, a
+// stream of changes, the files it plays and shows, and the notes it saves. Nothing here decides:
+// approving, fixing or rejecting is the user's, in their own terminal.
+
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { CarouselPlatform } from "@shorts-studio/domain/carousel";
+import { CoverPlatform } from "@shorts-studio/domain/cover";
+import {
+	type ErrorCode,
+	fail,
+	issueLine,
+	reportOf,
+	type ShortsError,
+} from "@shorts-studio/domain/errors";
+import { Slug } from "@shorts-studio/domain/post";
+import { NoteText } from "@shorts-studio/domain/review-notes";
+import type { Context } from "@shorts-studio/usecases/context";
+import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
+import type { Ports } from "@shorts-studio/usecases/ports";
+import { postDir, readPost } from "@shorts-studio/usecases/post-store";
+import { watchChanges } from "@shorts-studio/usecases/review-page/changes";
+import { type ServedFile, servedFileOf } from "@shorts-studio/usecases/review-page/files";
+import { addDraftNote, addSlideNote } from "@shorts-studio/usecases/review-page/notes";
+import { readPostView } from "@shorts-studio/usecases/review-page/view";
+import { Cache, type Duration, Effect, Layer, Ref, Schema, Stream } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import { guardLayer, type PageAddress } from "./guard.ts";
+import { PAGE_CSS, PAGE_HTML, PAGE_JS } from "./page.ts";
+
+export interface ReviewPage extends PageAddress {
+	readonly ctx: Context;
+	/** The posts on the page now. A selection by day or stage is worked out again each time. */
+	readonly selected: Effect.Effect<ReadonlyArray<string>, ShortsError>;
+	/** How often the posts are looked at for changes. */
+	readonly every?: Duration.Input;
+}
+
+const STATUS_OF: Partial<Record<ErrorCode, number>> = {
+	usage: 400,
+	"not-found": 404,
+	conflict: 409,
+	stale: 409,
+};
+
+/** A failure as the page reads it: the error's report, with a status that matches its code. */
+const errorResponse = (error: ShortsError) =>
+	HttpServerResponse.jsonUnsafe(reportOf(error), {
+		status: STATUS_OF[error.code] ?? 500,
+		headers: { "Cache-Control": "no-store" },
+	});
+
+const jsonResponse = (body: unknown) =>
+	HttpServerResponse.jsonUnsafe(body, { headers: { "Cache-Control": "no-store" } });
+
+/** Answers with `effect`'s result as JSON, or its failure as an error the page shows. */
+const answer = <A, R>(effect: Effect.Effect<A, ShortsError, R>) =>
+	effect.pipe(
+		Effect.map(jsonResponse),
+		Effect.catch((error) => Effect.succeed(errorResponse(error))),
+	);
+
+const notOnPage = (slug: string) =>
+	fail("not-found", `${slug} isn't on this review page.`, "Start post watch with that post.");
+
+/** Fails unless `slug` is one of the page's posts: no other post's files are served. */
+const onPage = (page: ReviewPage, slug: string) =>
+	Effect.flatMap(page.selected, (slugs) =>
+		slugs.includes(slug) ? Effect.succeed(slug) : Effect.fail(notOnPage(slug)),
+	);
+
+/** Input from the page is decoded whole and strictly: every problem named, no key unknown. */
+const STRICT = { errors: "all", onExcessProperty: "error" } as const;
+
+/**
+ * The route's path and query parameters decoded with `schema`; anything else names nothing on
+ * the page, so it's not found.
+ */
+const routeParams = <
+	A,
+	I extends Readonly<Record<string, string | ReadonlyArray<string> | undefined>>,
+>(
+	schema: Schema.Codec<A, I>,
+) =>
+	HttpRouter.schemaParams(schema, STRICT).pipe(
+		Effect.mapError(() => fail("not-found", "Nothing is there.", "Use the page's own links.")),
+	);
+
+/** A note the page sent, decoded with `schema`; what's wrong with it is the refusal's message. */
+const noteBody = <A, I>(schema: Schema.Codec<A, I>) =>
+	HttpServerRequest.schemaBodyJson(schema, STRICT).pipe(
+		Effect.mapError((error) =>
+			Schema.isSchemaError(error)
+				? fail(
+						"usage",
+						`The note wasn't saved: ${issueLine(error)}.`,
+						"Fix the note, then save it again.",
+					)
+				: fail("usage", "The note wasn't sent as JSON.", "Save it from the review page."),
+		),
+	);
+
+/** Numbers the page counts from 1: sheets, slides. */
+const Ordinal = Schema.NumberFromString.check(
+	Schema.isInt({ message: "Expected a whole number" }),
+	Schema.isGreaterThanOrEqualTo(1, { message: "Counted from 1" }),
+);
+/** The page adds `?v=` to pictures drawn again under the same name, so the browser loads them. */
+const CacheBuster = { v: Schema.optionalKey(Schema.String) };
+
+const SlugParam = Schema.Struct({ slug: Slug });
+
+/** The page's posts, each as it shows them; one that can't be read comes with its error. */
+const postsOnPage = (page: ReviewPage) =>
+	Effect.flatMap(page.selected, (slugs) =>
+		Effect.forEach(slugs, (slug) =>
+			readPostView(page.ctx, slug).pipe(
+				Effect.catch((error) => Effect.succeed({ slug, error: reportOf(error) })),
+			),
+		),
+	);
+
+/**
+ * `draft check`'s findings on a post's draft, run once per draft: the agent's new render is when
+ * they change. A note changes nothing they look at.
+ */
+const makeChecks = (ctx: Context) =>
+	Cache.make({
+		capacity: 64,
+		// Keyed `<slug> <draft hash>`, so a new render is a new entry.
+		lookup: (slugAndHash: string) =>
+			draftCheck
+				.run({ post: slugAndHash.split(" ")[0] ?? "" }, ctx, { dryRun: false, confirmed: true })
+				.pipe(
+					Effect.match({
+						onSuccess: ({ problems, skipped }) => ({ problems, skipped }),
+						onFailure: (error) => {
+							const report = reportOf(error);
+							return report.problems === undefined
+								? { problems: [], skipped: [report.message] }
+								: { problems: report.problems, skipped: [] };
+						},
+					}),
+				),
+	});
+
+/** A file's identity on disk, since a render renames a new file over the old one; none once gone. */
+const stampOf = (path: string): string | undefined => {
+	try {
+		const stat = statSync(path);
+		return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+	} catch {
+		return undefined;
+	}
+};
+
+/**
+ * Serves `file` from the post's folder `dir` with Effect's static server, so the browser gets
+ * byte ranges to seek in, and a 304 when it already has it.
+ */
+const serveFromPost = (dir: string, file: string, request: HttpServerRequest.HttpServerRequest) =>
+	Effect.gen(function* () {
+		const app = yield* HttpStaticServer.make({
+			root: dir,
+			index: undefined,
+			cacheControl: "no-cache",
+		});
+		return yield* app.pipe(
+			Effect.provideService(
+				HttpServerRequest.HttpServerRequest,
+				request.modify({ url: `/${file}` }),
+			),
+		);
+	}).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 404 }))));
+
+/** The routes of `page`, under its token. */
+const routesOf = (page: ReviewPage) =>
+	Effect.gen(function* () {
+		const checks = yield* makeChecks(page.ctx);
+		// Per post, the draft file's identity when the page first asked for it at a revision.
+		const draftsSeen = yield* Ref.make(
+			new Map<string, { hash: string; revision: number; stamp: string }>(),
+		);
+
+		/**
+		 * Whether the draft file on disk is still the one `post.json` records as `hash`. `draft render`
+		 * renames the new file in before it records its hash, so for a moment the name holds another
+		 * video while the revision stays put. Once the revision moves on with the same hash (a render
+		 * that made the same bytes, or a note), the file then on disk is that draft.
+		 */
+		const isDraftOf = (slug: string, hash: string, revision: number, path: string) =>
+			Ref.modify(draftsSeen, (seen) => {
+				const stamp = stampOf(path);
+				if (stamp === undefined) return [false, seen] as const;
+				const known = seen.get(slug);
+				if (known?.hash === hash && known.revision === revision) {
+					return [known.stamp === stamp, seen] as const;
+				}
+				return [true, new Map(seen).set(slug, { hash, revision, stamp })] as const;
+			});
+
+		/**
+		 * A route serving one of a post's files: `schema` decodes its path and query, `wantedOf` says
+		 * which file they name, and `askedHash` the draft hash the page asked for, if any.
+		 */
+		const fileRoute = <A extends { readonly slug: string }, I extends RouteInput>(
+			path: `/${string}`,
+			schema: Schema.Codec<A, I>,
+			wantedOf: (params: A) => ServedFile,
+			askedHash: (params: A) => string | undefined = () => undefined,
+		) =>
+			HttpRouter.route("GET", `/files/:slug${path}`, (request) =>
+				Effect.gen(function* () {
+					const params = yield* routeParams(schema);
+					const slug = yield* onPage(page, params.slug);
+					const wanted = wantedOf(params);
+					const post = yield* readPost(page.ctx, slug);
+					const dir = postDir(page.ctx, slug);
+					const file = servedFileOf(post, dir, wanted);
+					if (file === undefined) return HttpServerResponse.empty({ status: 404 });
+					if (wanted.kind === "draft") {
+						const hash = askedHash(params);
+						const shown =
+							hash !== undefined &&
+							hash === post.draft?.hash &&
+							(yield* isDraftOf(slug, hash, post.revision, join(dir, file)));
+						// The page asked for another draft than the one on disk: it reads the post again.
+						if (!shown) return HttpServerResponse.empty({ status: 409 });
+					}
+					return yield* serveFromPost(dir, file, request);
+				}).pipe(Effect.catch((error) => Effect.succeed(errorResponse(error)))),
+			);
+
+		return [
+			HttpRouter.route("GET", "/", HttpServerResponse.html(PAGE_HTML)),
+			HttpRouter.route(
+				"GET",
+				"/page.js",
+				HttpServerResponse.text(PAGE_JS, { contentType: "text/javascript" }),
+			),
+			HttpRouter.route(
+				"GET",
+				"/page.css",
+				HttpServerResponse.text(PAGE_CSS, { contentType: "text/css" }),
+			),
+
+			HttpRouter.route(
+				"GET",
+				"/api/posts",
+				answer(Effect.map(postsOnPage(page), (posts) => ({ posts }))),
+			),
+
+			HttpRouter.route(
+				"GET",
+				"/api/posts/:slug/checks",
+				answer(
+					Effect.gen(function* () {
+						const { slug } = yield* routeParams(SlugParam);
+						yield* onPage(page, slug);
+						const post = yield* readPost(page.ctx, slug);
+						if (post.draft === undefined) return { problems: [], skipped: [] };
+						return yield* Cache.get(checks, `${slug} ${post.draft.hash}`);
+					}),
+				),
+			),
+
+			HttpRouter.route(
+				"GET",
+				"/api/events",
+				Effect.succeed(
+					HttpServerResponse.stream(
+						watchChanges(page.ctx, page.selected, page.every).pipe(
+							Stream.map((changes) => `data: ${JSON.stringify(changes)}\n\n`),
+							// A comment now and then keeps the connection open through idle minutes.
+							Stream.merge(Stream.tick("15 seconds").pipe(Stream.map(() => ": still here\n\n"))),
+							Stream.encodeText,
+						),
+						{ contentType: "text/event-stream", headers: { "Cache-Control": "no-store" } },
+					),
+				),
+			),
+
+			HttpRouter.route(
+				"POST",
+				"/api/posts/:slug/notes",
+				answer(
+					Effect.gen(function* () {
+						const { slug } = yield* routeParams(SlugParam);
+						yield* onPage(page, slug);
+						return yield* addDraftNote(page.ctx, slug, yield* noteBody(DraftNoteBody));
+					}),
+				),
+			),
+
+			HttpRouter.route(
+				"POST",
+				"/api/posts/:slug/slide-notes",
+				answer(
+					Effect.gen(function* () {
+						const { slug } = yield* routeParams(SlugParam);
+						yield* onPage(page, slug);
+						return yield* addSlideNote(page.ctx, slug, yield* noteBody(SlideNoteBody));
+					}),
+				),
+			),
+
+			fileRoute(
+				"/draft",
+				Schema.Struct({ slug: Slug, h: Schema.NonEmptyString }),
+				() => ({ kind: "draft" }),
+				({ h }) => h,
+			),
+			fileRoute(
+				"/sheets/:n",
+				Schema.Struct({ slug: Slug, n: Ordinal, ...CacheBuster }),
+				({ n }) => ({
+					kind: "sheet",
+					n,
+				}),
+			),
+			fileRoute(
+				"/slides/:platform/:n",
+				Schema.Struct({ slug: Slug, platform: CarouselPlatform, n: Ordinal, ...CacheBuster }),
+				({ platform, n }) => ({ kind: "slide", platform, n }),
+			),
+			fileRoute(
+				"/covers/:platform",
+				Schema.Struct({ slug: Slug, platform: CoverPlatform, ...CacheBuster }),
+				({ platform }) => ({ kind: "cover", platform }),
+			),
+		] as const;
+	});
+
+/** A note on the draft, as the page sends it: the paused time, the text, the draft it was on. */
+const DraftNoteBody = Schema.Struct({
+	seconds: Schema.Finite.check(
+		Schema.isGreaterThanOrEqualTo(0, { message: "A moment can't come before the start" }),
+	),
+	text: NoteText,
+	draftHash: Schema.NonEmptyString,
+});
+
+/** A note on one platform's slide, from the render the page showed. */
+const SlideNoteBody = Schema.Struct({
+	platform: CarouselPlatform,
+	slide: Schema.Int.check(
+		Schema.isGreaterThanOrEqualTo(1, { message: "Slides are counted from 1" }),
+	),
+	render: Schema.NonEmptyString,
+	text: NoteText,
+});
+
+/** What a route's path and query parameters arrive as. */
+type RouteInput = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
+
+/**
+ * The whole page as a router layer: the guard, then the routes under the token. `ports` (the
+ * renderer that `draft check` and next steps need) go to the checks' cache when it's built and,
+ * with Node's files, to each request.
+ */
+export const reviewPageLayer = (page: ReviewPage, ports: Layer.Layer<Ports>) =>
+	Layer.mergeAll(
+		HttpRouter.addAll(routesOf(page), { prefix: `/${page.token}` }).pipe(
+			HttpRouter.provideRequest(Layer.mergeAll(NodeHttpServer.layerHttpServices, ports)),
+			Layer.provide(ports),
+		),
+		guardLayer(page),
+	);

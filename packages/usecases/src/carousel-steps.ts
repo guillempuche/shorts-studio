@@ -59,9 +59,11 @@ const fixNotes = (post: Post, carousel: Carousel, platform: CarouselPlatform) =>
 		...(review?.note === undefined
 			? []
 			: [agentNote(`the user's note on the ${platform} carousel: "${review.note}"`)]),
-		...(review?.slideNotes ?? []).map(({ slide, title, note }) =>
+		...(review?.slideNotes ?? []).map(({ slide, title, note, render }) =>
 			agentNote(
-				`${platform} slide ${slide} ("${title}"): "${note}": change it with slide set --post ${post.slug} --slide ${slide}`,
+				render === undefined
+					? `${platform} slide ${slide} ("${title}"): "${note}": change it with slide set --post ${post.slug} --slide ${slide}`
+					: `${platform} slide "${title}", slide ${slide} of an earlier render (${render}): "${note}": find that slide by its title now, then change it with slide set --post ${post.slug} --slide <its number>`,
 			),
 		),
 	];

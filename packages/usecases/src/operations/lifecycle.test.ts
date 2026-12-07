@@ -2,15 +2,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stageOf } from "@shorts-studio/domain/post";
+import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
+import { addDraftNote } from "../review-page/notes.ts";
 import { NOW, testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { failurePastLockWait } from "../test/lock.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
+import { postShow } from "./post.ts";
 
 const SLUG = "2026-11-05-life";
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -18,10 +21,21 @@ const MODE = { dryRun: false, confirmed: true } as const;
 const review = (
 	ctx: Context,
 	decision: "approve" | "fix" | "reject",
-	extra: { readonly beatNotes?: string; readonly animate?: string } = {},
+	extra: {
+		readonly beatNotes?: string;
+		readonly animate?: string;
+		readonly noteAt?: string;
+	} = {},
 ) =>
 	postReview.run(
-		{ post: SLUG, decision, note: undefined, beatNotes: extra.beatNotes, animate: extra.animate },
+		{
+			post: SLUG,
+			decision,
+			note: undefined,
+			beatNotes: extra.beatNotes,
+			animate: extra.animate,
+			noteAt: extra.noteAt,
+		},
 		ctx,
 		MODE,
 	);
@@ -149,6 +163,113 @@ describe("post review", () => {
 
 		// THEN there is nothing to review
 		expect(error.code).toBe("not-found");
+	});
+});
+
+describe("post review, with notes from the review page", () => {
+	/** A post whose 4 s draft `hash` recorded beat 0 on frames 0–59 and beat 1 on 60–119. */
+	const seedDraft = async (ctx: Context) => {
+		const fields = withDraft();
+		const beats = draftBeatsOf(fields.beats?.items ?? []);
+		await seedPost(ctx, SLUG, {
+			...fields,
+			draft: { ...(fields.draft as NonNullable<typeof fields.draft>), beats },
+		});
+	};
+	const note = (ctx: Context, seconds: number, text: string, draftHash = "d1") =>
+		Effect.runPromise(addDraftNote(ctx, SLUG, { seconds, text, draftHash }));
+	const renderAgain = (ctx: Context, hash: string) =>
+		Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					draft: { ...(post.draft as NonNullable<typeof post.draft>), hash },
+				}),
+			),
+		);
+	/** A context whose log lines are kept, as the user reads them on stderr. */
+	const logged = () => {
+		const lines: Array<string> = [];
+		return { ctx: testContext({ log: (line) => lines.push(line) }), lines };
+	};
+
+	it("should take in two notes on the current draft with their beats, leaving none waiting", async () => {
+		// GIVEN two notes taken on the current draft
+		const { ctx, lines } = logged();
+		await seedDraft(ctx);
+		await note(ctx, 0.5, "warmer light");
+		await note(ctx, 3, "cut sooner");
+
+		// WHEN the user asks for a fix
+		await run(review(ctx, "fix"));
+
+		// THEN the notes were listed before the review was recorded
+		expect(lines).toEqual([
+			"Taking in 2 notes from the review page:",
+			"  0:00.5 beat 0: warmer light",
+			"  0:03.0 beat 1: cut sooner",
+		]);
+		// AND the review records both with their beats, and no note on the draft is left waiting
+		const post = await postOf(ctx);
+		expect(post.review?.notes?.map((n) => [n.beat, n.text])).toEqual([
+			[0, "warmer light"],
+			[1, "cut sooner"],
+		]);
+		expect(post.waitingNotes).toBeUndefined();
+		expect(stageOf(post)).toBe("needs-fix");
+		// AND post show gives the agent each note, with the preview that shows its moment
+		const { nextSteps } = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		expect(nextSteps.map((step) => step.note)).toContain(
+			`the user's note at 0:03.0 beat 1: cut sooner: see the moment with draft preview --post ${SLUG} --at 90f`,
+		);
+	});
+
+	it("should list a note from an earlier draft as such, and keep it marked with that draft's hash", async () => {
+		// GIVEN a note taken on draft d1, then the draft rendered again as d2
+		const { ctx, lines } = logged();
+		await seedDraft(ctx);
+		await note(ctx, 1, "too dark");
+		await renderAgain(ctx, "d2");
+
+		// WHEN the user asks for a fix
+		await run(review(ctx, "fix"));
+
+		// THEN the output lists that note as being about an earlier draft
+		expect(lines).toContain("  0:01.0 beat 0 (an earlier draft): too dark");
+		// AND the review keeps it marked with d1
+		const reviewed = (await postOf(ctx)).review;
+		expect(reviewed?.draftHash).toBe("d2");
+		expect(reviewed?.notes).toEqual([
+			expect.objectContaining({ draftHash: "d1", earlier: true, text: "too dark" }),
+		]);
+	});
+
+	it("should record --note-at notes the same way, on the beat on screen then", async () => {
+		// GIVEN a draft whose beat 1 starts at 0:02
+		const ctx = testContext();
+		await seedDraft(ctx);
+
+		// WHEN the user reviews with notes at 0:01 and 0:02.5
+		await run(review(ctx, "fix", { noteAt: "0:01 too dark;0:02.5 cut sooner" }));
+
+		// THEN each note names its frame and beat, on the reviewed draft
+		expect((await postOf(ctx)).review?.notes).toEqual([
+			{ at: NOW.toISOString(), frame: 30, beat: 0, draftHash: "d1", text: "too dark" },
+			{ at: NOW.toISOString(), frame: 75, beat: 1, draftHash: "d1", text: "cut sooner" },
+		]);
+	});
+
+	it("should refuse a --note-at time past the end of the draft, recording nothing", async () => {
+		// GIVEN a 4 s draft
+		const ctx = testContext();
+		await seedDraft(ctx);
+
+		// WHEN a note names 0:09
+		const error = await runFailure(review(ctx, "approve", { noteAt: "0:09 too late" }));
+
+		// THEN it's a usage error and nothing is recorded
+		expect(error.code).toBe("usage");
+		expect((await postOf(ctx)).review).toBeUndefined();
 	});
 });
 

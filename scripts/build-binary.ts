@@ -57,9 +57,11 @@ const fontFiles = readdirSync(fontsFolder).sort();
 const SHIPPED_FONTS_GLOBAL = "__shortsStudioShippedFonts";
 
 const scratch = mkdtempSync(join(tmpdir(), "shorts-binary-"));
-const entry = join(scratch, "entry.ts");
+// The embedded files and where they are, in a module of their own that the entry imports first:
+// imports run in order, so the CLI starts with them set.
+const setup = join(scratch, "setup.ts");
 writeFileSync(
-	entry,
+	setup,
 	[
 		`import takumiNative from ${JSON.stringify(nativeFile)} with { type: "file" };`,
 		...fontFiles.map(
@@ -71,7 +73,18 @@ writeFileSync(
 		`(globalThis as Record<string, unknown>)[${JSON.stringify(SHIPPED_FONTS_GLOBAL)}] = {`,
 		...fontFiles.map((file, i) => `\t${JSON.stringify(file)}: font${i},`),
 		"};",
-		`await import(${JSON.stringify(join(root, "apps/cli/src/main.ts"))});`,
+		"",
+	].join("\n"),
+);
+// Static imports, not `await import(main)`: a dynamic import makes Bun wrap every module to run
+// lazily, and in that mode it drops `ws`'s binding behind `export * from "ws"` (NodeWS), so the
+// binary would fail on start with "ws is not defined".
+const entry = join(scratch, "entry.ts");
+writeFileSync(
+	entry,
+	[
+		`import ${JSON.stringify(setup)};`,
+		`import ${JSON.stringify(join(root, "apps/cli/src/main.ts"))};`,
 		"",
 	].join("\n"),
 );

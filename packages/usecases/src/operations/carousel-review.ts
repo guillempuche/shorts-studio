@@ -12,7 +12,8 @@ import {
 } from "@shorts-studio/domain/carousel";
 import { Decision } from "@shorts-studio/domain/decision";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import type { Post } from "@shorts-studio/domain/post";
+import { type Post, withWaitingNotes } from "@shorts-studio/domain/post";
+import type { SlideWaitingNote } from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
 import { carouselInputHash, carouselOf } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
@@ -106,6 +107,40 @@ const slideNotesOf = (
 	);
 };
 
+/** The page's notes waiting on `platform`'s slides. */
+const waitingOn = (post: Post, platform: CarouselPlatform): ReadonlyArray<SlideWaitingNote> =>
+	(post.waitingNotes?.slides ?? []).filter((note) => note.platform === platform);
+
+/** What `carousel review` prints before recording: every page note on the platform it takes in. */
+const slideNoteLines = (
+	notes: ReadonlyArray<SlideWaitingNote>,
+	platform: CarouselPlatform,
+): ReadonlyArray<string> =>
+	notes.length === 0
+		? []
+		: [
+				`Taking in ${notes.length} ${notes.length === 1 ? "note" : "notes"} on the ${platform} slides from the review page:`,
+				...notes.map(
+					(note) => `  slide ${note.slide} ("${note.title}", render ${note.render}): ${note.text}`,
+				),
+			];
+
+/**
+ * The page's notes as the review keeps them, each with the title its slide had then. One taken
+ * on another render than the reviewed one keeps that render, so it isn't read as being about
+ * these slides.
+ */
+const pageNotesOf = (
+	notes: ReadonlyArray<SlideWaitingNote>,
+	reviewed: string,
+): ReadonlyArray<SlideNote> =>
+	notes.map((note) => ({
+		slide: note.slide,
+		title: note.title,
+		note: note.text,
+		...(note.render === reviewed ? {} : { render: note.render }),
+	}));
+
 export const carouselReview = defineOperation({
 	name: "carousel_review",
 	description:
@@ -133,6 +168,10 @@ export const carouselReview = defineOperation({
 		);
 		const before = yield* readPost(ctx, input.post);
 		yield* refuseArchived(before, "carousel review");
+		// Every page note the review takes in is listed before anything is recorded.
+		const shown = waitingOn(before, input.platform);
+		for (const line of slideNoteLines(shown, input.platform)) ctx.log(line);
+		const shownIds = new Set(shown.map((note) => note.id));
 		yield* refuseChangedFiles(
 			ctx,
 			before,
@@ -143,7 +182,11 @@ export const carouselReview = defineOperation({
 				yield* refuseArchived(current, "carousel review");
 				// Checked again under the lock: a render may have finished since the first read.
 				yield* renderToReview(current, input.platform, input.render);
-				const slideNotes = yield* slideNotesOf(current, notes);
+				const taken = waitingOn(current, input.platform).filter((note) => shownIds.has(note.id));
+				const slideNotes = [
+					...(yield* slideNotesOf(current, notes)),
+					...pageNotesOf(taken, input.render),
+				];
 				const carousel = yield* carouselOf(current);
 				const review = {
 					decision: input.decision,
@@ -152,8 +195,9 @@ export const carouselReview = defineOperation({
 					...(input.note === undefined ? {} : { note: input.note }),
 					...(slideNotes.length === 0 ? {} : { slideNotes }),
 				};
+				const left = (current.waitingNotes?.slides ?? []).filter((note) => !shownIds.has(note.id));
 				return {
-					...current,
+					...withWaitingNotes(current, "slides", left),
 					carousel: { ...carousel, [input.platform]: { ...carousel[input.platform], review } },
 				};
 			}),

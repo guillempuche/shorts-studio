@@ -115,6 +115,30 @@ Put a collection's post URLs in `<posts>/saved/<name>/urls.txt`, one per line. T
 
 You are responsible for following each platform's terms when you download and reuse other people's content.
 
+## Reviewing a draft
+
+Run `shorts-studio post watch --day today` in your own terminal. You can also pick posts with `--post <slug>` (several separated by commas) or `--in-stage draft`. Use a terminal the agent doesn't read: the page refuses an agent's shell. `post watch` prints an address on `127.0.0.1` with a token in it. Open that address in one of these:
+
+- **The Claude app:** open its browser pane next to the chat and paste the address.
+- **Any browser on this machine.** The page works only on this machine.
+
+For each post the page shows:
+
+- the draft, with the beat on screen and its words above it;
+- the strip of beats, once the agent has drawn it with `draft preview --sheet`;
+- each platform's slides and the covers;
+- what `draft check` finds.
+
+When the agent renders again, the page loads the new draft at the moment you'd paused on. With `--day` or `--in-stage`, posts that reach the selection later show up too.
+
+To note a moment, pause and press <kbd>N</kbd>. The note records the frame, the beat on screen and the draft it was taken on. Notes on slides go under each slide. Every note waits in `post.json` for your review:
+
+- `post review` lists the draft's notes before it records anything, then takes them in. A note taken on an earlier draft is kept and marked as such.
+- `carousel review` does the same with that platform's slide notes.
+- `post review --note-at "0:12 too dark;0:20.5 cut sooner"` takes notes from the terminal instead.
+
+The page never decides. It shows the review commands to run in your terminal. Ctrl-C stops it. Anyone who has the address can add notes on this machine, so keep it to yourself.
+
 ## Agents
 
 To build several changes at once, give each its own worktree and agent session: [Working in worktrees](worktrees.md).

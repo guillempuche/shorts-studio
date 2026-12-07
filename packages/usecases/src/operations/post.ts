@@ -24,6 +24,7 @@ import {
 	Stage,
 	stageOf,
 } from "@shorts-studio/domain/post";
+import { noteLine } from "@shorts-studio/domain/review-notes";
 import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Result, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
@@ -118,6 +119,13 @@ const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
 		...(review.beatNotes ?? []).map(({ beat, note }) =>
 			agentNote(
 				`beat ${beat}: "${note}": change it with beat set (prompt, moment or motion; a new prompt needs the user's script approve), image generate --post ${post.slug} --beat ${beat} --reroll --dry-run, or image import --post ${post.slug} --beat ${beat} --file <image>`,
+			),
+		),
+		...(review.notes ?? []).map((note) =>
+			agentNote(
+				note.earlier
+					? `the user's note at ${noteLine(note)}: taken on a draft before this one, so check it still applies (draft preview --post ${post.slug} --at ${note.frame}f)`
+					: `the user's note at ${noteLine(note)}: see the moment with draft preview --post ${post.slug} --at ${note.frame}f`,
 			),
 		),
 	];
@@ -683,7 +691,18 @@ const reviewLines = (post: Post): ReadonlyArray<string> => {
 		`  review: ${review.decision}, ${review.at}`,
 		...(review.note === undefined ? [] : [`    note: ${review.note}`]),
 		...(review.beatNotes ?? []).map(({ beat, note }) => `    beat ${beat}: ${note}`),
+		...(review.notes ?? []).map((note) => `    ${noteLine(note)}`),
 	];
+};
+
+/** Notes from the review page still waiting for the user's review, for `post show`'s text. */
+const waitingLines = (post: Post): ReadonlyArray<string> => {
+	const waiting = [...(post.waitingNotes?.draft ?? []), ...(post.waitingNotes?.slides ?? [])];
+	return waiting.length === 0
+		? []
+		: [
+				`  ${waiting.length} ${waiting.length === 1 ? "note waits" : "notes wait"} for the user's review`,
+			];
 };
 
 const PostSummary = Schema.Struct({
@@ -970,6 +989,7 @@ export const postShow = defineOperation({
 			...characterLines(o.characters ?? []),
 			post.draft ? `  draft: ${post.draft.file}` : "  draft: none",
 			...reviewLines(post),
+			...waitingLines(post),
 			...publishedLines(post),
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),

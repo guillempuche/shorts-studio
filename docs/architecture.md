@@ -154,6 +154,41 @@ An agent looks at the draft before rendering it. `draft preview --at <time>` (`p
 
 The user runs `post review` (CLI-only) to approve, ask for a fix (with notes per beat) or reject. The review stores the draft's hash, so a new render needs a new review.
 
+A draft records each beat's first and last frame as it was rendered (`draft.beats`, `packages/domain/src/review-notes.ts`), so a note names the beat that was on screen even after the beats are cut again. Notes wait in `post.json`'s `waitingNotes` until the user's review:
+
+- A draft note keeps its frame (floor(t·30), held to the last frame), its beat and the draft's hash.
+- A slide note keeps its platform, slide and render.
+
+`post review` prints every waiting draft note, then, under the post's lock, moves exactly the notes it printed into `review.notes`, by id. One taken on an earlier draft keeps its hash and is marked `earlier`. A note that arrived after the print stays waiting, and the result counts it. `--note-at "<m:ss> <text>"` adds notes the same way. `carousel review` takes in its platform's slide notes, keeping the render of any taken on an earlier one. Waiting notes never change a stage or a carousel's status.
+
+### The review page
+
+`post watch` (`apps/cli/src/watch.ts`) serves a page on this machine for the posts it selects. Posts named with `--post` stay fixed; `--day` and `--in-stage` are worked out again on each look, so posts that reach them later appear. It's not an operation: it runs until Ctrl-C, has no result and no MCP tool. It refuses an agent's shell and a run with no terminal (`requireUser`), since it hands out an address that can add notes.
+
+The server is Effect's `HttpRouter` on `@effect/platform-node`'s `NodeHttpServer`:
+
+- It listens on 127.0.0.1, on a free port unless `--port` names one, with a 32-byte token as the first path segment.
+- A global middleware (`apps/cli/src/review-page/guard.ts`) refuses, with no body:
+  - a `Host` other than the page's own (421);
+  - a missing or wrong token, compared in constant time (404);
+  - any `OPTIONS` request, so no CORS is ever offered (404);
+  - a POST from another `Origin` (403) or not sent as JSON (415).
+- Every answer sends `Referrer-Policy: no-referrer` and a CSP that allows only the page's own scripts, styles and media.
+- The router's request logger is off, since paths carry the token.
+
+The routes (`apps/cli/src/review-page/routes.ts`) name what they serve, never a path: the draft, a sheet of the strip of beats, a platform's slide, a cover. Each is looked up in `post.json` (`packages/usecases/src/review-page/files.ts`), its real path must stay inside the post's folder, and Effect's `HttpStaticServer` serves it, with byte ranges for seeking.
+
+The draft is served only for the hash `post.json` records, and only while the file is the one first seen with that hash. `draft render` renames the new file in before it records the hash, so without that check a player could mix two videos.
+
+The page (`apps/cli/src/review-page/page.ts`) is plain HTML, CSS and JavaScript, with no build step and no library:
+
+- It reads each post as `postViewOf` builds it (`packages/usecases/src/review-page/view.ts`).
+- It shows `draft check`'s findings, run in the watch process once per draft hash (a `Cache`).
+- It listens to a Server-Sent Events stream of changes (`watchChanges`, `packages/usecases/src/review-page/changes.ts`). That stream compares each post's revision, draft hash, renders, covers and sheets folder every second.
+- A new draft loads at the moment the old one was paused on.
+- A note sends the paused frame's `mediaTime` from `requestVideoFrameCallback`, which is the frame on screen, where a paused `currentTime` may not be.
+- It saves notes through `addDraftNote` and `addSlideNote` (`packages/usecases/src/review-page/notes.ts`). Each refuses (`stale`, 409) when the draft or render it was taken on is no longer the post's.
+
 `capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion, or its cropped video and own sound, and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), the music bed as its own `music.m4a`, `captions.srt` and a clean draft with both. `--mute` also leaves out every clip's own sound. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot. `post show` and the export's README name each beat whose clip is someone else's video.
 
 `capcut export --project`, an experiment, also writes a CapCut desktop project into `capcut/project/<slug>-<yyyymmdd-hhmmss>/` (`packages/usecases/src/capcut-project.ts`) once the plain media is whole: a project it can't write, even by a bug, is reported as `projectLeftOut` and the export still succeeds. CapCut's project format is unofficial and grows with each version, so `packages/domain/src/capcut-draft.ts` copies every field from a project CapCut saved (`capcut-template.generated.ts`, written by `scripts/capcut-template.ts`) and sets only the tracks, their segments and their media, through `Schema.StructWithRest` schemas that keep CapCut's other fields. Segments start and end on frames converted to microseconds, so they tile as the clips do. The project records its media by absolute path, so it opens only while the post's export is there. When `CapcutApp` finds another release of CapCut installed, the result carries `projectWarning`.
@@ -288,6 +323,10 @@ Spending commands take `--dry-run` and need `--yes` on the CLI when they'd spend
 **Why motion by story moment, not the same zoom on every beat:** the same movement all the time gets tiring. Moving in, pulling back and holding still each do a different job in a story ([docs/research/motion.md](research/motion.md)).
 
 **Why approve the script, not only the draft:** rejecting a script costs nothing. Rejecting a finished draft wastes every image in it.
+
+**Why the review page takes notes but never decides:** approving is the user's act in their own terminal, where no agent's shell can reach it. A page any local process can post to, once it has the token, may add notes but nothing more. `post review` prints every note it takes in, so the user sees each one before deciding, whoever wrote it.
+
+**Why the review page polls, not watches files:** renders replace files by renaming new ones over them, which macOS's file watching loses track of, and a few small reads a second per post cost nothing. The same look also takes in posts that reach a `--day` or `--in-stage` selection later.
 
 **Why Takumi for styled text, not a browser or more ASS:** ASS can colour and fade text, but not pop it in, put a shape behind it or lay out a slide, and it can't draw colour emoji. A headless browser drew the same frames but tripled the render time and needed Chrome and gigabytes of memory. Takumi lays out HTML-like trees in Rust in-process: a 66 s draft took 26.9 s against 23.2 s with ffmpeg alone, with identical frames on every run. It's young, so it's pinned to one version, which is part of every draft's look, and ASS stays the default until it has passed more languages ([measurements](research/text-rendering.md)).
 

@@ -201,6 +201,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/cover.md: cover render for Instagram (copy hook, --at on a zoomed image), TikTok (script hook, --at on a clip) and YouTube (--text, --beat), each picture and Instagram's and TikTok's 1080×1440 grid crop looked at; the refusals (no hook, --at with --beat, a 12-word hook, a layout above Instagram's grid, a hand-made covers/instagram.png until --force); post show saying a cover is out of date after copy set; a second run with no --at or --beat keeping the picture; the same over MCP.",
 	},
 	{
+		id: "page",
+		paths: [
+			"apps/cli/src/watch.ts",
+			"apps/cli/src/review-page/",
+			"packages/domain/src/review-notes.ts",
+			"packages/usecases/src/review-page/",
+		],
+		walk: "Walk .agents/skills/verify/references/page.md: the user starts post watch in their own terminal in the worktree; the agent opens its address in the built-in browser and looks at the page, plays and pauses the draft, presses N and saves a note that names the beat on screen, then draft render --force and sees the page load the new draft at the same moment; curl with another Host, no token, another post, a cross-site POST and an OPTIONS gets nothing; post show lists the waiting note; Ctrl-C in the user's terminal stops it within a second.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",
