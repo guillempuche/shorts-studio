@@ -191,6 +191,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/notes.md: note export into the sandbox's notes/ folder, again (unchanged), over a hand-made note (conflict), with notes.dir unset (failed); post report as md, csv to a file and json, with each filter.",
 	},
 	{
+		id: "outbox",
+		paths: [
+			"packages/domain/src/outbox.ts",
+			"packages/usecases/src/outbox",
+			"packages/usecases/src/operations/outbox.ts",
+			"packages/providers/src/outbox-folder.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/outbox.md: doctor's outbox row (ok, missing, read-only, inside the posts folder), draft render puts review/<slug>/draft.mp4 in the sandbox's outbox/, the review is the user's (built in memory) and moves it to ready/, copy set, cover render, post finalize and post archive keep ready/ in step, a foreign file stays, a failing copy is outboxWarning, outbox sync over the CLI and MCP; no temporary file left anywhere.",
+	},
+	{
 		id: "slides",
 		paths: [
 			"packages/domain/src/carousel.ts",

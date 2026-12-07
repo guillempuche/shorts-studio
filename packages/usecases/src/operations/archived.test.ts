@@ -24,6 +24,7 @@ const ALLOWED = new Set([
 	"post_history",
 	"post_archive",
 	"note_export",
+	"outbox_sync",
 	"draft_check",
 	"draft_preview",
 	"carousel_check",

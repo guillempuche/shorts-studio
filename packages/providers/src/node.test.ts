@@ -153,6 +153,22 @@ describe("makeContext", () => {
 		});
 	});
 
+	it("should read the outbox folder from config.json, and let SHORTS_OUTBOX_DIR replace it", () => {
+		// GIVEN a config.json naming an outbox folder
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+		writeFileSync(join(data, "config.json"), '{ "outbox": { "dir": "/synced/outbox" } }');
+
+		// WHEN the settings are loaded without and with the variable
+		const fromFile = makeContext({ SHORTS_DATA_DIR: data });
+		const fromEnv = makeContext({ SHORTS_DATA_DIR: data, SHORTS_OUTBOX_DIR: "/elsewhere" });
+
+		// THEN the file's folder is used, and the variable's wins over it
+		expect(fromFile.config.outbox).toEqual({ dir: "/synced/outbox" });
+		expect(fromEnv.config.outbox).toEqual({ dir: "/elsewhere" });
+		expect(fromEnv.settingsIssues).toEqual([]);
+	});
+
 	it("should report a SHORTS_* variable that isn't valid, and still use the file and the other variables", () => {
 		// GIVEN a config.json with a lowered cap
 		const data = join(tempDir(), "data");
@@ -370,7 +386,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, providers, download, captions and notes.",
+			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, providers, download, captions, notes and outbox.",
 		);
 	});
 

@@ -152,6 +152,15 @@ export const Config = Schema.Struct({
 		}),
 		"Notes about each post, for a notes app.",
 	),
+	outbox: setting(
+		Schema.Struct({
+			dir: setting(
+				Schema.String,
+				"Absolute path of an existing folder, e.g. inside Dropbox, OneDrive or iCloud Drive, that gets copies of each draft waiting for review (review/<slug>/) and of each post ready to publish (ready/<slug>/). Unset: nothing is copied.",
+			),
+		}),
+		"Copies of drafts and finished posts, for watching and posting from another device.",
+	),
 });
 export type Config = typeof Config.Type;
 

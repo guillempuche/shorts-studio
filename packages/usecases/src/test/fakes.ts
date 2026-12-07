@@ -26,6 +26,7 @@ import {
 	MediaTools,
 	MusicMaker,
 	NotesFolder,
+	Outbox,
 	type Ports,
 	Renderer,
 	RhythmFinder,
@@ -41,6 +42,7 @@ import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { sharedHistory } from "./history.ts";
 import { sharedNotes } from "./notes-folder.ts";
+import { sharedOutbox } from "./outbox.ts";
 import { fakeRenderer } from "./renderer.ts";
 
 export type FakeImageMaker = ImageMaker["Service"] & {
@@ -404,6 +406,7 @@ export const fakePorts = (
 		readonly layoutDrawer?: LayoutDrawer["Service"];
 		readonly fontDownloader?: FontDownloader["Service"];
 		readonly notes?: NotesFolder["Service"];
+		readonly outbox?: Outbox["Service"];
 		readonly capcutApp?: CapcutApp["Service"];
 		readonly brands?: Brands["Service"];
 	} = {},
@@ -424,6 +427,7 @@ export const fakePorts = (
 		Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
 		Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
 		Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
+		Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
 		Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
 		Layer.succeed(Brands, services.brands ?? fakeBrands()),
 	);

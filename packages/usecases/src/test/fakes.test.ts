@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { musicMakerContract, voiceMakerContract } from "./audio-maker.contract.ts";
@@ -13,6 +13,8 @@ import { fakeHistory } from "./history.ts";
 import { imageMakerContract } from "./image-maker.contract.ts";
 import { notesFolderContract } from "./notes-folder.contract.ts";
 import { fakeNotesFolder } from "./notes-folder.ts";
+import { outboxContract } from "./outbox.contract.ts";
+import { fakeOutbox } from "./outbox.ts";
 import { transcriberContract } from "./transcriber.contract.ts";
 
 // Use-case tests rely on these fakes, so the fakes pass the same contracts as real providers.
@@ -82,5 +84,30 @@ notesFolderContract("the in-memory fake", {
 		const notes = fakeNotesFolder();
 		notes.addFolder("/notes");
 		return { notes, dir: "/notes", missingDir: "/missing" };
+	},
+});
+
+outboxContract("the in-memory fake", {
+	make: async () => {
+		const outbox = fakeOutbox();
+		outbox.addRoot("/outbox");
+		const sources = mkdtempSync(join(tmpdir(), "shorts-outbox-sources-"));
+		let count = 0;
+		return {
+			outbox,
+			root: "/outbox",
+			missingRoot: "/missing",
+			source: (content) => {
+				count += 1;
+				const file = join(sources, `source-${count}`);
+				writeFileSync(file, content);
+				return file;
+			},
+			list: (folder) => [...outbox.filesIn("/outbox", folder).keys()].sort(),
+			hasFolder: (folder) => outbox.hasFolder("/outbox", folder),
+			read: (folder, name) => outbox.filesIn("/outbox", folder).get(name),
+			put: (folder, name, content) => outbox.put("/outbox", folder, name, content),
+			remove: (folder, name) => outbox.deleteCopy("/outbox", folder, name),
+		};
 	},
 });

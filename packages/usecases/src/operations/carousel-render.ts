@@ -39,6 +39,7 @@ import {
 import type { Context } from "../context.ts";
 import { fileHash, fileStep, hashBytes, hashOf } from "../files.ts";
 import { defineOperation, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { LayoutDrawer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
@@ -314,6 +315,7 @@ export const carouselRender = defineOperation({
 		/** The user already decided on these slides; only the look changed since. */
 		lookChanged: Schema.Boolean,
 		warnings: Schema.Array(Problem),
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -342,6 +344,7 @@ export const carouselRender = defineOperation({
 			skipped: outcome !== "rendered",
 			lookChanged: outcome === "kept",
 			warnings: plan.warnings,
+			...(yield* syncOutbox(ctx, post.slug, "carousel render")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -353,6 +356,7 @@ export const carouselRender = defineOperation({
 					? `The ${o.platform} slides are up to date.`
 					: `Rendered ${o.slides.length} ${o.platform} slides at ${o.size} in ${o.dir} (render ${o.render}).`,
 			...(o.warnings.length === 0 ? [] : ["Warnings:", problemLines(o.warnings)]),
+			...outboxWarningLines(o.outboxWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

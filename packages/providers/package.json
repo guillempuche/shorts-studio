@@ -12,6 +12,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@effect/platform-node-shared": "4.1.2",
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/usecases": "workspace:*",
     "@takumi-rs/core": "2.22.1",

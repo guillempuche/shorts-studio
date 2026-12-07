@@ -20,6 +20,7 @@ import type { Context } from "../context.ts";
 import { fileHash } from "../files.ts";
 import { parseNumberedNotes, requireUser } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -155,7 +156,12 @@ export const carouselReview = defineOperation({
 			p.string('Notes per slide, numbered from 1: "3:too long;5:wrong photo"'),
 		),
 	},
-	output: Schema.Struct({ platform: CarouselPlatform, status: CarouselStatus, ...NextFields }),
+	output: Schema.Struct({
+		platform: CarouselPlatform,
+		status: CarouselStatus,
+		...OutboxField,
+		...NextFields,
+	}),
 	surface: "cli-only",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
@@ -207,8 +213,14 @@ export const carouselReview = defineOperation({
 			platform: input.platform,
 			// The render matches the slides: `renderToReview` checked it under the lock.
 			status: carouselStatusOf(carousel, input.platform, true),
+			...(yield* syncOutbox(ctx, post.slug, "carousel review")),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
-	render: (o) => `Review recorded: the ${o.platform} carousel is ${o.status}.\nNext: ${o.next}`,
+	render: (o) =>
+		[
+			`Review recorded: the ${o.platform} carousel is ${o.status}.`,
+			...outboxWarningLines(o.outboxWarning),
+			`Next: ${o.next}`,
+		].join("\n"),
 });

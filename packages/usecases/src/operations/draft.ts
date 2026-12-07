@@ -33,6 +33,7 @@ import {
 import { captionLayoutOf } from "../layouts.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
 import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
@@ -306,6 +307,7 @@ export const draftRender = defineOperation({
 		/** What draft check finds without measuring: the draft rendered anyway, with these in it. */
 		problems: Schema.optionalKey(Schema.Array(Problem)),
 		...LengthWarningsField,
+		...OutboxField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -314,9 +316,12 @@ export const draftRender = defineOperation({
 	run: Effect.fn("draft_render")(function* (input, ctx, mode: RunMode) {
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* readPost(ctx, input.post);
-		return yield* withRender(ctx, input.post, "draft render", mode, (inSlot) =>
+		const rendered = yield* withRender(ctx, input.post, "draft render", mode, (inSlot) =>
 			runDraftRender(input, ctx, inSlot),
 		);
+		// Also when skipped: a copy that failed before is made now. After the render lock, so a
+		// long copy never holds up the next render.
+		return { ...rendered, ...(yield* syncOutbox(ctx, input.post, "draft render")) };
 	}),
 	render: (o) => {
 		const head = o.lookChanged
@@ -332,7 +337,10 @@ export const draftRender = defineOperation({
 			o.problems === undefined
 				? ""
 				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check lists them all):\n${problemLines(o.problems)}`;
-		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
+		const warnings = [
+			...lengthWarningLines(o.lengthWarnings),
+			...outboxWarningLines(o.outboxWarning),
+		].map((line) => `\n${line}`);
 		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}${warnings.join("")}\nNext: ${o.next}`;
 	},
 });

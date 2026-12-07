@@ -2,10 +2,10 @@
 // and whether the tools work. Run one before deciding something is broken.
 
 import { accessSync, constants, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Job } from "@shorts-studio/domain/models";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
 import {
 	CORES_PER_RENDER_SLOT,
 	type Context,
@@ -21,6 +21,7 @@ import { lookChecks } from "../look-checks.ts";
 import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation } from "../operation.ts";
+import { outboxDirOf } from "../outbox-dir.ts";
 import {
 	Brands,
 	type Check,
@@ -149,6 +150,68 @@ const folderCheck = (name: string, dir: string, setBy: string | undefined, envNa
 				: `Set ${setBy} to a folder you can write, or unset it to use the default. ${MCP_RESTART}`,
 		code: "failed" as const,
 	};
+};
+
+/** Whether `inner` is `outer` or a folder inside it. */
+const isWithin = (inner: string, outer: string): boolean => {
+	const path = relative(resolve(outer), resolve(inner));
+	return path === "" || (path.split(sep)[0] !== ".." && !isAbsolute(path));
+};
+
+const OUTBOX_SET_BY = "outbox.dir (or SHORTS_OUTBOX_DIR)";
+
+/**
+ * The outbox row, only while one is set. It must already exist: unlike the posts folder, a
+ * mistyped outbox shouldn't become a new folder. One inside the posts or data folder, or holding
+ * them, works but defeats it: syncing it syncs post.json and its locks too.
+ */
+const outboxCheck = (ctx: Context): ReadonlyArray<Check> => {
+	const dir = outboxDirOf(ctx);
+	if (Result.isFailure(dir)) {
+		return [
+			{
+				name: "outbox folder",
+				status: "fail",
+				detail: dir.failure.message,
+				fix: dir.failure.fix,
+				code: "failed",
+			},
+		];
+	}
+	if (Option.isNone(dir.success)) return [];
+
+	const outbox = dir.success.value;
+	const problem =
+		statOrMissing(outbox)?.isDirectory() === true
+			? folderProblem(outbox)
+			: `${outbox} isn't a folder`;
+	if (problem !== undefined) {
+		return [
+			{
+				name: "outbox folder",
+				status: "fail",
+				detail: `${problem} (set by ${OUTBOX_SET_BY})`,
+				fix: `Create it, or set ${OUTBOX_SET_BY} to a folder you can write. ${MCP_RESTART}`,
+				code: "failed",
+			},
+		];
+	}
+
+	const overlapping = (
+		[
+			["posts", ctx.paths.posts],
+			["data", ctx.paths.data],
+		] as const
+	).filter(([, folder]) => isWithin(outbox, folder) || isWithin(folder, outbox));
+	if (overlapping.length === 0) return [{ name: "outbox folder", status: "ok", detail: outbox }];
+	return [
+		{
+			name: "outbox folder",
+			status: "warn",
+			detail: `${outbox} overlaps the ${overlapping.map(([name]) => name).join(" and ")} folder, so syncing it syncs posts and their locks too`,
+			fix: `Set ${OUTBOX_SET_BY} to a folder outside both. ${MCP_RESTART}`,
+		},
+	];
 };
 
 /** The ledger row: the caps are checked against it, so a ledger that doesn't read blocks spending. */
@@ -335,6 +398,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		folderCheck("posts folder", ctx.paths.posts, ctx.pathsFrom.posts, "SHORTS_POSTS_DIR"),
 		...(yield* postKeysCheck(ctx)),
 		folderCheck("cache folder", ctx.paths.cache, ctx.pathsFrom.cache, "SHORTS_CACHE_DIR"),
+		...outboxCheck(ctx),
 		renderSlotsCheck(ctx),
 		...providerSettingsChecks(
 			ctx,

@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { fakeBrands } from "../test/brands.ts";
@@ -492,5 +492,74 @@ describe("config check (doctor), with brand profiles", () => {
 			["fonts (north)", "ok"],
 			["layout (north)", "ok"],
 		]);
+	});
+});
+
+describe("config check's outbox folder row", () => {
+	const outboxRow = async (dir: string | undefined, ctx = testContext()) => {
+		const withOutbox = { ...ctx, config: dir === undefined ? {} : { outbox: { dir } } };
+		const result = await run(configShow.run({}, withOutbox, MODE));
+		return result.checks.find((check) => check.name === "outbox folder");
+	};
+
+	it("should have no row while no outbox is set", async () => {
+		// GIVEN no outbox.dir
+		// WHEN the checks run
+		// THEN there's no outbox row: the outbox is optional
+		expect(await outboxRow(undefined)).toBeUndefined();
+	});
+
+	it("should pass a folder that exists and can be written", async () => {
+		// GIVEN an outbox folder that exists
+		const dir = tempDir();
+
+		// THEN its row is ok, naming it
+		expect(await outboxRow(dir)).toMatchObject({ status: "ok", detail: dir });
+	});
+
+	it("should fail a folder that isn't there, naming the setting, instead of making one", async () => {
+		// GIVEN an outbox folder that doesn't exist, under one that does
+		const dir = join(tempDir(), "Dropbx", "outbox");
+
+		// THEN its row fails, naming the folder and both ways to set it
+		const row = await outboxRow(dir);
+		expect(row).toMatchObject({ status: "fail", code: "failed" });
+		expect(row?.detail).toContain(dir);
+		expect(row?.detail).toContain("outbox.dir (or SHORTS_OUTBOX_DIR)");
+	});
+
+	it.skipIf(process.getuid?.() === 0)("should fail a folder that can't be written", async () => {
+		// GIVEN an outbox folder without write permission
+		const dir = tempDir();
+		chmodSync(dir, 0o555);
+
+		// THEN its row fails, saying so
+		const row = await outboxRow(dir);
+		chmodSync(dir, 0o755);
+		expect(row).toMatchObject({ status: "fail" });
+		expect(row?.detail).toContain("can't be written");
+	});
+
+	it("should fail a path that isn't absolute", async () => {
+		// GIVEN outbox.dir written with a ~
+		// THEN its row fails, saying to write it out in full
+		const row = await outboxRow("~/Dropbox/outbox");
+		expect(row).toMatchObject({ status: "fail" });
+		expect(row?.fix).toContain("Write ~ out in full");
+	});
+
+	it("should warn when the outbox is inside the posts folder, or holds it", async () => {
+		// GIVEN posts in <root>/posts, and an outbox inside them, and one holding them
+		const ctx = testContext();
+		const inside = join(ctx.paths.posts, "outbox");
+		mkdirSync(inside, { recursive: true });
+		const holding = dirname(ctx.paths.posts);
+
+		// THEN both rows warn, naming the folder they overlap
+		for (const dir of [inside, holding]) {
+			const row = await outboxRow(dir, ctx);
+			expect(row, dir).toMatchObject({ status: "warn" });
+			expect(row?.detail, dir).toContain("posts");
+		}
 	});
 });

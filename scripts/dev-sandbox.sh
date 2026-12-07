@@ -115,11 +115,14 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 	done
 
 	# The cache holds the render and request slots: the sandbox's own, so branch code never takes
-	# over or holds the machine's real ones. The notes folder is the sandbox's too: a
-	# SHORTS_NOTES_DIR from the user's shell would let branch code write into their notes app.
+	# over or holds the machine's real ones. The notes and outbox folders are the sandbox's too: a
+	# SHORTS_NOTES_DIR or SHORTS_OUTBOX_DIR from the user's shell would let branch code write into
+	# their notes app or their synced folder.
 	export SHORTS_DATA_DIR="$shorts_sandbox_dir/data" SHORTS_POSTS_DIR="$shorts_sandbox_dir/posts" \
-		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache" SHORTS_NOTES_DIR="$shorts_sandbox_dir/notes"
-	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" "$SHORTS_NOTES_DIR" || return 2
+		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache" SHORTS_NOTES_DIR="$shorts_sandbox_dir/notes" \
+		SHORTS_OUTBOX_DIR="$shorts_sandbox_dir/outbox"
+	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" "$SHORTS_NOTES_DIR" \
+		"$SHORTS_OUTBOX_DIR" || return 2
 
 	# Node's fetch refuses port 9 before sending anything, so no request, paid or free, leaves the
 	# machine, unless the verify skill started a local fake for that service in this sandbox.
