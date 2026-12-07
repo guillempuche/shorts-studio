@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { fakeBrands } from "../test/brands.ts";
 import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
@@ -445,5 +446,51 @@ describe("a provider's address overridden", () => {
 		// THEN both list the warning, and the check still passes
 		expect(shown.checks).toContainEqual(expect.objectContaining(warning));
 		expect(checked.checks).toContainEqual(expect.objectContaining(warning));
+	});
+});
+
+describe("config check (doctor), with brand profiles", () => {
+	it("should fail on a profile's broken setting and missing font, naming the profile", async () => {
+		// GIVEN north names a font fonts/ doesn't have, and has a broken setting
+		const ctx = testContext();
+		const brands = fakeBrands({
+			north: {
+				brand: { look: { fonts: { titles: "Lora" } } },
+				issues: [
+					{
+						source: "/data/brands/north/brand.json",
+						risk: "brand",
+						text: "look.textSize: Expected a number",
+					},
+				],
+			},
+		});
+
+		// WHEN the check runs
+		const error = await runFailure(configCheck.run({}, ctx, MODE), fakePorts({ brands }));
+
+		// THEN north's rows say what's wrong in its file and that Lora has no file
+		expect(error.message).toMatch(
+			/✗ brand north +\/data\/brands\/north\/brand\.json: look\.textSize/,
+		);
+		expect(error.message).toMatch(
+			/✗ fonts \(north\) +.*brands\/north\/brand\.json's look names "Lora"/,
+		);
+	});
+
+	it("should list a healthy profile's look as ok, without repeating the default's rows", async () => {
+		// GIVEN a north with nothing wrong
+		const ctx = testContext();
+		const brands = fakeBrands({ north: { brand: {} } });
+
+		// WHEN the check runs
+		const result = await run(configCheck.run({}, ctx, MODE), fakePorts({ brands }));
+
+		// THEN north's fonts and layout are ok rows of their own
+		const north = result.checks.filter((row) => row.name.includes("north"));
+		expect(north.map((row) => [row.name, row.status])).toEqual([
+			["fonts (north)", "ok"],
+			["layout (north)", "ok"],
+		]);
 	});
 });

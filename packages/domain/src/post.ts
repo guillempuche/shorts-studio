@@ -6,6 +6,7 @@
 // file, never stored: see `stageOf`.
 
 import { Schema, Struct } from "effect";
+import { BrandName } from "./brand-name.ts";
 import { CaptionEdits } from "./caption-edits.ts";
 import { Carousel } from "./carousel.ts";
 import {
@@ -198,6 +199,8 @@ export const Post = Schema.Struct({
 	createdAt: Schema.String,
 	/** Goes up by one on every write. Each write re-reads the file under the post's lock first. */
 	revision: Schema.Int,
+	/** The brand profile every command on the post draws, prompts and speaks with. Unset: brand.json. */
+	brand: Schema.optionalKey(BrandName),
 	brief: Schema.optionalKey(
 		Schema.Struct({
 			title: Schema.optionalKey(Schema.String),

@@ -2,11 +2,13 @@
 // and MCP. The parity test checks that they agree.
 
 import type { Operation } from "../operation.ts";
+import { withPostBrand } from "../post-brand.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
 import { audioMusic } from "./audio-music.ts";
 import { audioVoice } from "./audio-voice.ts";
 import { beatPlan, beatSet } from "./beat.ts";
+import { brandList } from "./brand.ts";
 import { budgetShow } from "./budget.ts";
 import { capcutExport } from "./capcut.ts";
 import { captionBreak, captionFix } from "./caption.ts";
@@ -43,6 +45,7 @@ const all: Array<Operation> = [
 	configShow,
 	configCheck,
 	modelsList,
+	brandList,
 	fontList,
 	fontAdd,
 	layoutList,
@@ -100,4 +103,5 @@ const all: Array<Operation> = [
 // `schema show` describes every operation, itself included.
 all.push(makeSchemaShow(() => all));
 
-export const operations: ReadonlyArray<Operation> = all;
+/** Each runs with its post's brand profile, when the post records one. */
+export const operations: ReadonlyArray<Operation> = all.map(withPostBrand);

@@ -33,6 +33,14 @@ export const cliOf = (tool: string, args: Readonly<Record<string, Arg>>, yes = f
 		...(yes ? ["--yes"] : []),
 	].join(" ");
 
+/** A command's input as a step's arguments: the flags it was given, without those left out. */
+export const definedArgs = (
+	input: Readonly<Record<string, Arg | undefined>>,
+): Readonly<Record<string, Arg>> =>
+	Object.fromEntries(
+		Object.entries(input).filter((entry): entry is [string, Arg] => entry[1] !== undefined),
+	);
+
 interface StepOptions {
 	readonly note?: string;
 	readonly or?: boolean;

@@ -1,8 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { brandFile } from "../brand-files.ts";
 import type { RunMode } from "../operation.ts";
 import { fakeVoiceMaker } from "../test/audio-makers.ts";
+import { fakeBrands } from "../test/brands.ts";
 import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { voiceAdd, voicePreview, voiceSearch } from "./voice.ts";
@@ -22,6 +24,7 @@ const add = (
 			vibe: undefined,
 			model: undefined,
 			preview: undefined,
+			brand: undefined,
 			...fields,
 		},
 		ctx,
@@ -82,6 +85,39 @@ describe("voice add", () => {
 		// AND it was added to the account
 		expect(maker.added).toEqual(["v-bright"]);
 		expect(result.addedToAccount).toBe(true);
+	});
+
+	it("should save the voice in a brand profile's library with --brand, leaving brand.json", async () => {
+		// GIVEN a profile north
+		const ctx = testContext();
+		const brands = fakeBrands({ north: { brand: {} } });
+
+		// WHEN a voice is saved for north
+		const result = await run(add(ctx, { brand: "north" }), fakePorts({ brands }));
+
+		// THEN north's file has it, and brand.json wasn't made
+		const saved = JSON.parse(readFileSync(brandFile(ctx.paths.data, "north"), "utf8"));
+		expect(saved.voices["bright-young"]).toEqual(expect.objectContaining({ voiceId: "v-bright" }));
+		expect(result).toEqual(expect.objectContaining({ brand: "north" }));
+		expect(existsSync(join(ctx.paths.data, "brand.json"))).toBe(false);
+	});
+
+	it("should refuse a brand that isn't a profile before changing the account", async () => {
+		// GIVEN a profile north
+		const ctx = testContext();
+		const maker = fakeVoiceMaker();
+		const brands = fakeBrands({ north: { brand: {} } });
+
+		// WHEN a shared voice is saved for nort
+		const error = await runFailure(
+			add(ctx, { brand: "nort", owner: "owner-1" }),
+			fakePorts({ voiceMaker: maker, brands }),
+		);
+
+		// THEN it's a usage error suggesting north, and the account is as it was
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain("north");
+		expect(maker.added).toEqual([]);
 	});
 
 	it.each([

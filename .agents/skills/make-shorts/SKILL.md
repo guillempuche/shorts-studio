@@ -13,11 +13,12 @@ The order of the steps. The rules behind them are in [AGENTS.md](https://github.
 
 1. `doctor`: everything must be ✓. Stop and tell the user about any ✗.
 2. `post list`: continue posts already in progress before starting new ones. `post show --post <slug>` names the next step every time.
-3. A result with `lengthWarnings` runs longer than a platform takes: past 3 minutes YouTube no longer counts it as a Short, and Instagram stops showing it to new audiences. Take a warning's `fix` yourself only when it's `by: agent`: a shorter script before the user approves it, or shorter music on a dry run. Otherwise tell the user once, with the seconds over, and carry on. A longer post is still valid, and never remake paid audio shorter unasked.
+3. `brand list`: when it shows profiles besides `default` and the user hasn't said which brand a new post is for, ask them; never guess, since a post can't change brand later. Pass the answer to `post create` as `--brand <name>`, and leave it out for `default`.
+4. A result with `lengthWarnings` runs longer than a platform takes: past 3 minutes YouTube no longer counts it as a Short, and Instagram stops showing it to new audiences. Take a warning's `fix` yourself only when it's `by: agent`: a shorter script before the user approves it, or shorter music on a dry run. Otherwise tell the user once, with the seconds over, and carry on. A longer post is still valid, and never remake paid audio shorter unasked.
 
 ## Flow A: original audio (a reel, a recording, a track)
 
-1. `post create --post <slug> --title "…"`
+1. `post create --post <slug> --title "…"` (with `--brand <name>` when the post is for a brand profile)
 2. `source import --post <slug> --file <audio-or-video> --origin mine|others|ai --kind speech|music`. Use `others` for someone else's reel: it's a guide track, and the post must be published with the platform's in-app sound.
 3. `audio transcribe --post <slug> --dry-run`, then the real run its next step names. It costs a little, counted toward the caps. Add `--language es` only when the auto-detected language is wrong. Music skips this step: `post show` goes straight to `beat plan`.
 4. `beat plan --post <slug>`, then direct the beats with the [story-direction skill](../story-direction/SKILL.md): mark each beat's moment, re-cut with `--by-moment`, then write one image prompt per beat.
@@ -34,8 +35,8 @@ The order of the steps. The rules behind them are in [AGENTS.md](https://github.
 
 ## Flow B: AI voice or music from a brief
 
-1. `post create`, then write the script with its header: `voice: <name>` (a voice from brand.json's library), `language: <code>` when the voice speaks several, and `music: <what it sounds like>` for music under the voice. Mark lines with `[moment: hook]` (the pace follows it), `[voice: <name>]` for another speaker, `[pause 0.6]`, and the provider's emotion tags such as `[whispers]`. A post with only music has `music:` and no `voice:`.
-2. No voice in the library yet: `voice search --language <code> --query <words>`, have the user listen (`voice preview --url <sample>`, CLI only), then `voice add --name <name> --voice-id <id> --languages <codes>` (with `--owner` for a shared ElevenLabs voice; it takes one of the account's voice slots).
+1. `post create` (with `--brand <name>` for a brand profile), then write the script with its header: `voice: <name>` (a voice from the post's brand library: brand.json's, or its profile's), `language: <code>` when the voice speaks several, and `music: <what it sounds like>` for music under the voice. Mark lines with `[moment: hook]` (the pace follows it), `[voice: <name>]` for another speaker, `[pause 0.6]`, and the provider's emotion tags such as `[whispers]`. A post with only music has `music:` and no `voice:`.
+2. No voice in the library yet: `voice search --language <code> --query <words>`, have the user listen (`voice preview --url <sample>`, CLI only), then `voice add --name <name> --voice-id <id> --languages <codes>` (with `--owner` for a shared ElevenLabs voice; it takes one of the account's voice slots, and `--brand <name>` for a post made for a brand profile).
 3. `script set`, then **stop**: the user approves the script, voices included, with `script approve`. A voice changed in the library afterwards needs approving again.
 4. `audio voice --post <slug> --dry-run`, show the estimate, then the real run. Pieces already made are reused at no cost. For music only: `audio music --post <slug> --seconds <n> --dry-run`, then the real run; beat plan then cuts on its beat.
 5. Continue from Flow A step 3 (`audio transcribe`, `beat plan`, prompts). With `music:` and a voice, `audio music --post <slug> --under --dry-run` puts the bed under it before the draft; `post show` offers it.

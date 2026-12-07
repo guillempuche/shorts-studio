@@ -234,6 +234,10 @@ const atRisk = (issue: SettingsIssue): string => {
 	}
 };
 
+/** Some issue is in a setting read when the process started; a brand profile is read on every call. */
+const readAtStart = (ctx: Context): boolean =>
+	ctx.settingsIssues.some((issue) => issue.source !== ctx.brandProfile?.file);
+
 /**
  * Why nothing may be spent while a setting can't be used, or undefined when every setting can be.
  * The message says what's at risk: caps that may be the defaults, images without the brand's
@@ -249,7 +253,7 @@ export const settingsRefusal = (ctx: Context): ShortsError | undefined => {
 	return fail(
 		"failed",
 		`A setting can't be used, so ${atRisk(leading)}, and nothing was spent: ${settingsIssueLine(leading)}${others}`,
-		`Run doctor (\`config_check\` over MCP) and ask the user to fix the settings it names, then run this again. ${MCP_RESTART}`,
+		`Run doctor (\`config_check\` over MCP) and ask the user to fix the settings it names, then run this again.${readAtStart(ctx) ? ` ${MCP_RESTART}` : ""}`,
 		[
 			agentStep("config_check", {}, { note: "lists every setting that can't be used" }),
 			userStep(undefined, `the user fixes the setting: ${settingsIssueLine(leading)}`),

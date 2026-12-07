@@ -95,6 +95,18 @@ shorts-studio font add --google "Lora" --weights 400,700
 
 Fonts go in the data folder's `fonts/`, as static `.ttf` or `.otf` files, so they travel with the data. `font list` shows them, `doctor` fails when the look names a family with no file, and `layout list` shows the layouts there are; `captionLayout` picks the captions' and `coverLayout` the covers'. Captions need a bold weight; the boxed caption layout needs `render.text: "takumi"`.
 
+### Several brands
+
+When you make posts for more than one brand, keep them in one data folder, with one ledger and one set of caps. Each brand other than `brand.json` is a profile: `brands/<name>/brand.json`, with the same settings and the same `$schema` line as `brand.json`. A name is lowercase letters, digits and dashes; `default` is taken, since it means `brand.json`. Fonts and layouts stay shared in `fonts/` and `layouts/`, and each profile's `look` names the ones it uses.
+
+```text
+<data>/brand.json             the default brand
+<data>/brands/north/brand.json
+<data>/brands/south/brand.json
+```
+
+Create a post for one with `post create --post <slug> --brand north`. The post records it in `post.json`, and every later command on that post draws, prompts and speaks with north, whatever `SHORTS_BRAND_*` variables your shell has set: those change `brand.json` only. A post made without `--brand` uses `brand.json`, as posts did before profiles, and a post never changes brand. `brand list` shows the brands, their fonts and colours and how many posts each has; `voice add --brand north` saves a voice in north's library; `budget show --by brand` splits today's and this month's spending by brand; `doctor` checks every profile's file and look. A profile is read on every command, so a running MCP server sees a change to one without a restart. If a profile's file goes missing, `post show` still shows its posts, and every other command on them stops until you put the file back.
+
 Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts, CapCut exports and clip conversions run at once: by default as many as the machine's memory and cores allow, at least one; `doctor` shows the number and which limit set it, and the [config schema](../schemas/config.schema.json) the rule. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
 
 ```json

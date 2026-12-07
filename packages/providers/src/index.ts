@@ -14,6 +14,7 @@ import {
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { aubioLayer } from "./aubio.ts";
+import { brandFilesLayer } from "./brands.ts";
 import { capcutAppLayer } from "./capcut-app.ts";
 import { elevenLabsMusicLayer, elevenLabsVoiceLayer } from "./elevenlabs.ts";
 import { type ProviderEnv, withEnv } from "./env.ts";
@@ -142,6 +143,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			googleFontsLayer,
 			notesFolderLayer,
 			capcutAppLayer,
+			brandFilesLayer,
 		),
 		ctx,
 	);

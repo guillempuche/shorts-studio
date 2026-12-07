@@ -3,13 +3,15 @@
 // Saving also adds a shared ElevenLabs voice to the account, which speaking it needs.
 
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
 import { type Context, LibraryVoice, VoiceName } from "../context.ts";
 import { ensureDir, hashOf, readJsonFile, writeJsonFile } from "../files.ts";
 import { defineOperation, p } from "../operation.ts";
 import { type FoundVoice, MediaTools, VoiceMaker } from "../ports.ts";
+import { profileNamed } from "../post-brand.ts";
+import { agentStep, definedArgs } from "../steps.ts";
 
 const FoundRow = Schema.Struct({
 	voiceId: Schema.String,
@@ -161,17 +163,16 @@ const BrandFile = Schema.Record(Schema.String, Schema.Unknown).check(
 	}),
 );
 
-/** brand.json with `voice` saved under `name`, every other value kept as written. */
+/** A brand file with `voice` saved under `name`, every other value kept as written. */
 const savedInBrand = Effect.fnUntraced(function* (
-	ctx: Context,
+	file: string,
 	name: string,
 	voice: typeof LibraryVoice.Type,
 ) {
-	const file = join(ctx.paths.data, "brand.json");
 	const fix = `Fix ${file} by hand (it must be a JSON object), then run voice add again.`;
 	const brand = existsSync(file) ? yield* readJsonFile(file, BrandFile, fix) : {};
 	const voices = (brand["voices"] ?? {}) as Readonly<Record<string, unknown>>;
-	yield* ensureDir(ctx.paths.data);
+	yield* ensureDir(dirname(file));
 	yield* writeJsonFile(file, BrandFile, { ...brand, voices: { ...voices, [name]: voice } });
 	return file;
 });
@@ -182,7 +183,7 @@ const decodeName = Schema.decodeUnknownEffect(VoiceName);
 export const voiceAdd = defineOperation({
 	name: "voice_add",
 	description:
-		"Save a voice in the library (brand.json voices) under a name scripts use with voice: <name> or [voice: <name>]. A shared ElevenLabs voice is also added to the account, which speaking it needs and which takes one of the account's voice slots. Free.",
+		"Save a voice in the library (brand.json voices, or a brand profile's with brand) under a name scripts use with voice: <name> or [voice: <name>]. A shared ElevenLabs voice is also added to the account, which speaking it needs and which takes one of the account's voice slots. Free.",
 	params: {
 		name: p.string("The name scripts use, e.g. deep-narrator"),
 		voiceId: p.string("The voice's id, as voice search lists it"),
@@ -195,11 +196,16 @@ export const voiceAdd = defineOperation({
 			p.string("The voice model it speaks with (default: voice.model in config.json)"),
 		),
 		preview: p.optional(p.string("Its sample's address, for voice preview")),
+		brand: p.optional(
+			p.string("Brand profile whose library it goes in, e.g. north (default: brand.json)"),
+		),
 	},
 	output: Schema.Struct({
 		name: Schema.String,
 		voiceId: Schema.String,
 		file: Schema.String,
+		/** The brand profile it went in; absent for brand.json. */
+		brand: Schema.optionalKey(Schema.String),
 		addedToAccount: Schema.Boolean,
 	}),
 	surface: "cli-and-mcp",
@@ -215,8 +221,14 @@ export const voiceAdd = defineOperation({
 				),
 			),
 		);
-		const maker = yield* VoiceMaker;
 		// Checked before the account changes, so a bad entry adds nothing.
+		const profile =
+			input.brand === undefined
+				? undefined
+				: yield* profileNamed(ctx, input.brand, (closest) =>
+						agentStep("voice_add", { ...definedArgs(input), brand: closest }),
+					);
+		const maker = yield* VoiceMaker;
 		const draft = yield* decodeVoice({
 			provider: maker.provider,
 			voiceId: input.voiceId,
@@ -242,12 +254,23 @@ export const voiceAdd = defineOperation({
 			ownerId: input.owner,
 		};
 		const voiceId = yield* maker.addToAccount(shared, name);
-		const file = yield* savedInBrand(ctx, name, { ...draft, voiceId });
-		return { name, voiceId, file, addedToAccount: input.owner !== undefined };
+		const file = yield* savedInBrand(profile?.file ?? join(ctx.paths.data, "brand.json"), name, {
+			...draft,
+			voiceId,
+		});
+		return {
+			name,
+			voiceId,
+			file,
+			...(profile === undefined ? {} : { brand: profile.name }),
+			addedToAccount: input.owner !== undefined,
+		};
 	}),
 	render: (o) =>
 		[
 			`Saved ${o.name} (${o.voiceId}) in ${o.file}${o.addedToAccount ? ", and added it to the provider's account" : ""}.`,
-			`Scripts use it with voice: ${o.name}. A running MCP server reads brand.json when it starts: restart it to use the voice.`,
+			o.brand === undefined
+				? `Scripts use it with voice: ${o.name}. A running MCP server reads brand.json when it starts: restart it to use the voice.`
+				: `Scripts of posts made with --brand ${o.brand} use it with voice: ${o.name}.`,
 		].join("\n"),
 });

@@ -170,6 +170,23 @@ const readSettings = <S extends Schema.Codec<unknown, unknown>>(
 };
 
 /**
+ * A brand profile's file, with brand.json's Schema and checks and no `SHORTS_BRAND_*` variables
+ * over it: a profile is exactly its file. The caller checks the file is there, since a missing
+ * one reads as all defaults.
+ */
+export const readBrandFile = (
+	file: string,
+): { readonly brand: Brand; readonly issues: ReadonlyArray<SettingsIssue> } => {
+	const issues: Array<SettingsIssue> = [];
+	const { value } = readSettings(
+		{ file, schema: Brand, envPrefix: "SHORTS_BRAND", riskOf: brandRisk },
+		{},
+		issues,
+	);
+	return { brand: value, issues };
+};
+
+/**
  * The keys in a settings file that name no setting, each with the one it most likely meant. A
  * second decode that fails on them finds them; the first one drops them, so the rest of the
  * file still applies.
@@ -577,6 +594,9 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		cores: coreLimit(availableCores(), cpus().length),
 		machineId: once(() => machineIdOf(paths.cache)),
 		settingsWarnings,
+		brandVariables: Object.keys(env).filter(
+			(name) => name.startsWith("SHORTS_BRAND_") && env[name],
+		),
 		interactive: process.stdin.isTTY === true,
 		agentShell: agentShellFrom(env),
 		log: (line) => process.stderr.write(`${line}\n`),

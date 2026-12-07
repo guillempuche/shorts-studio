@@ -5,20 +5,65 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_BRAND } from "@shorts-studio/domain/brand-name";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
-import { CapsFrom, capSetBy, SettingsIssue } from "../context.ts";
-import { daysNow } from "../days.ts";
-import { caps, readLedger, spent } from "../ledger.ts";
+import { CapsFrom, type Context, capSetBy, SettingsIssue } from "../context.ts";
+import { daysNow, type LocalDays } from "../days.ts";
+import { caps, type LedgerEntry, readLedger, spent } from "../ledger.ts";
 import { roundUsd, usd, usdOf } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
+import { recordedBrand } from "../post-brand.ts";
 import { readPost } from "../post-store.ts";
+
+const BrandSpend = Schema.Struct({
+	brand: Schema.String,
+	todayUsd: Schema.Finite,
+	monthUsd: Schema.Finite,
+});
+
+/**
+ * The brand each charge was for: its post's profile, else `default`, as for a saved collection or
+ * a post whose post.json is gone or can't be read.
+ */
+const brandOfCharge = (ctx: Context, post: string) =>
+	Effect.map(recordedBrand(ctx, post), (brand) => brand ?? DEFAULT_BRAND);
+
+/** Today's and this month's spending on `posts`, summed by brand, largest month first. */
+const spendByBrand = (
+	ctx: Context,
+	entries: ReadonlyArray<LedgerEntry>,
+	posts: ReadonlyArray<string>,
+	days: LocalDays,
+) =>
+	Effect.gen(function* () {
+		const totals = new Map<string, { todayUsd: number; monthUsd: number }>();
+		for (const post of posts) {
+			const brand = yield* brandOfCharge(ctx, post);
+			const sum = totals.get(brand) ?? { todayUsd: 0, monthUsd: 0 };
+			sum.todayUsd += spent(entries, { post, since: days.startOfToday });
+			sum.monthUsd += spent(entries, { post, since: days.startOfMonth });
+			totals.set(brand, sum);
+		}
+		return [...totals]
+			.map(([brand, sum]) => ({
+				brand,
+				todayUsd: roundUsd(sum.todayUsd),
+				monthUsd: roundUsd(sum.monthUsd),
+			}))
+			.sort((a, b) => b.monthUsd - a.monthUsd);
+	});
 
 export const budgetShow = defineOperation({
 	name: "budget_show",
 	description:
 		"Show today's spend, this month's and each post's total against the daily, monthly and per-post caps, where each cap was set, and every setting that can't be used. Days and months follow the machine's time zone.",
-	params: { post: p.optional(p.string("Only this post")) },
+	params: {
+		post: p.optional(p.string("Only this post")),
+		by: p.optional(
+			p.literals(["brand"], "Also split today's and this month's spending by the posts' brands"),
+		),
+	},
 	output: Schema.Struct({
 		day: Schema.String,
 		todayUsd: Schema.Finite,
@@ -28,6 +73,8 @@ export const budgetShow = defineOperation({
 		monthlyCapUsd: Schema.Finite,
 		postCapUsd: Schema.Finite,
 		posts: Schema.Array(Schema.Struct({ post: Schema.String, usd: Schema.Finite })),
+		/** With `by: brand`: each brand's share of today and this month, brand.json's as `default`. */
+		brands: Schema.optionalKey(Schema.Array(BrandSpend)),
 		capsFrom: CapsFrom,
 		settingsIssues: Schema.Array(SettingsIssue),
 	}),
@@ -58,6 +105,8 @@ export const budgetShow = defineOperation({
 			names.push(input.post);
 		}
 		const { dailyUsd, monthlyUsd, postUsd } = caps(ctx);
+		const brands =
+			input.by === "brand" ? yield* spendByBrand(ctx, entries, names, days) : undefined;
 		return {
 			day: days.today,
 			todayUsd: roundUsd(spent(entries, { since: days.startOfToday })),
@@ -69,6 +118,7 @@ export const budgetShow = defineOperation({
 			posts: names
 				.map((post) => ({ post, usd: roundUsd(spent(entries, { post })) }))
 				.sort((a, b) => b.usd - a.usd),
+			...(brands === undefined ? {} : { brands }),
 			capsFrom: ctx.capsFrom,
 			settingsIssues: ctx.settingsIssues,
 		};
@@ -82,5 +132,14 @@ export const budgetShow = defineOperation({
 				const [spentUsd, capUsd] = usdOf(row.usd, o.postCapUsd);
 				return `  ${spentUsd.padStart(7)} of ${capUsd}  ${row.post}`;
 			}),
+			...(o.brands === undefined
+				? []
+				: [
+						"By brand (today, this month):",
+						...o.brands.map(
+							(row) =>
+								`  ${usd(row.todayUsd).padStart(7)}  ${usd(row.monthUsd).padStart(7)}  ${row.brand}`,
+						),
+					]),
 		].join("\n"),
 });

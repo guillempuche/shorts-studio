@@ -14,6 +14,7 @@ import { Effect } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
 import { nextOf } from "../operations/post.ts";
+import { contextForBrand } from "../post-brand.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { sheetCount } from "./files.ts";
 import { draftBeatsShown } from "./notes.ts";
@@ -79,9 +80,10 @@ const decisionsOf = (post: Post, slides: ReadonlyArray<PlatformSlides>): Readonl
 	),
 ];
 
-/** `post` as the page shows it. */
-export const postViewOf = (ctx: Context, post: Post) =>
+/** `post` as the page shows it, its next step judged by the post's own brand. */
+export const postViewOf = (pageCtx: Context, post: Post) =>
 	Effect.gen(function* () {
+		const ctx = yield* contextForBrand(pageCtx, post.brand, true);
 		const slides = slidesOf(post);
 		const beats = draftBeatsShown(ctx, post);
 		const archived = post.archivedAt !== undefined;

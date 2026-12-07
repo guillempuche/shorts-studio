@@ -8,9 +8,16 @@ import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import type { Ports } from "@shorts-studio/usecases/ports";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
+import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { BROKEN_CONFIG, testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
-import { readyForImages, seedPost } from "@shorts-studio/usecases/test/posts";
+import {
+	readyForImages,
+	seedPost,
+	seedUpToDate,
+	withDraft,
+} from "@shorts-studio/usecases/test/posts";
+import { fakeRenderer } from "@shorts-studio/usecases/test/renderer";
 import { DateTime, Effect, Exit, Fiber, Layer, Runtime, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
@@ -1425,5 +1432,55 @@ describe("post watch", () => {
 		expect(agent.out).not.toContain("Review page:");
 		// AND post's help lists it
 		expect(help.out).toContain("watch");
+	});
+});
+
+describe("a batch across brand profiles", () => {
+	it("should draw each post of a day in its own brand's look, whatever runs beside it", async () => {
+		// GIVEN today's post for north and today's post for south, each in its own text colour
+		const ctx = testContext();
+		const { draft: _, ...noDraft } = withDraft();
+		await seedUpToDate(ctx, "2026-11-04-north-post", { ...noDraft, brand: "north" });
+		await seedUpToDate(ctx, "2026-11-04-south-post", { ...noDraft, brand: "south" });
+		const renderer = fakeRenderer();
+		const brands = fakeBrands({
+			north: { brand: { look: { colours: { text: "#111111" } } } },
+			south: { brand: { look: { colours: { text: "#222222" } } } },
+		});
+
+		// WHEN today's drafts render two at a time
+		const run = await runCli(
+			ctx,
+			["draft", "render", "--day", "today", "--parallel", "2", "--json"],
+			fakePorts({ renderer, brands }),
+		);
+
+		// THEN each was drawn with its own brand's colour
+		expect(run.exitCode).toBe(0);
+		const textColourOf = (slug: string) =>
+			renderer.renders.find((job) => job.cwd === postDir(ctx, slug))?.text?.look.colours.text;
+		expect(textColourOf("2026-11-04-north-post")).toBe("#111111ff");
+		expect(textColourOf("2026-11-04-south-post")).toBe("#222222ff");
+	});
+
+	it("should warn about brand.json only for runs that use it", async () => {
+		// GIVEN a broken brand.json, and a post made for north
+		const brokenBrand = { source: "/data/brand.json", risk: "brand" as const, text: "broken" };
+		const ctx = testContext({
+			settingsIssues: [brokenBrand],
+			brandVariables: ["SHORTS_BRAND_IMAGE_PROMPT_SUFFIX"],
+		});
+		await seedPost(ctx, "2026-11-04-north-post", { brand: "north" });
+		const ports = fakePorts({ brands: fakeBrands({ north: { brand: {} } }) });
+
+		// WHEN north's post is shown, then the brands are listed
+		const onNorth = await runCli(ctx, ["post", "show", "--post", "2026-11-04-north-post"], ports);
+		const onDefault = await runCli(ctx, ["font", "list"], ports);
+
+		// THEN north's run doesn't warn about brand.json, and names the variable it ignores
+		expect(onNorth.err).not.toContain("/data/brand.json");
+		expect(onNorth.err).toContain("SHORTS_BRAND_IMAGE_PROMPT_SUFFIX change brand.json only");
+		// AND a run on brand.json still warns about it
+		expect(onDefault.err).toContain("/data/brand.json: broken");
 	});
 });
