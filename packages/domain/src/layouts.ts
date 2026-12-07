@@ -128,26 +128,26 @@ export const stackHeight = (stack: Stack, textSize: number): number =>
 	stack.boxes.reduce((sum, box) => sum + boxHeight(box, textSize), 0) +
 	(stack.boxes.length - 1) * (stack.gap ?? DEFAULT_GAP);
 
-/** Where a stack `tall` pixels high sits on a frame of `height`, by its anchor and edge. */
+/** Where a stack `stackPixels` high sits on a frame of `frameHeight`, by its anchor and edge. */
 const rowsOf = (
 	stack: Stack,
-	tall: number,
-	height: number,
+	stackPixels: number,
+	frameHeight: number,
 ): { readonly top: number; readonly bottom: number } => {
-	if (stack.anchor === "top") return { top: stack.edge, bottom: stack.edge + tall };
+	if (stack.anchor === "top") return { top: stack.edge, bottom: stack.edge + stackPixels };
 	if (stack.anchor === "bottom")
-		return { top: height - stack.edge - tall, bottom: height - stack.edge };
-	const middle = height / 2 + stack.edge;
-	return { top: middle - tall / 2, bottom: middle + tall / 2 };
+		return { top: frameHeight - stack.edge - stackPixels, bottom: frameHeight - stack.edge };
+	const middle = frameHeight / 2 + stack.edge;
+	return { top: middle - stackPixels / 2, bottom: middle + stackPixels / 2 };
 };
 
-/** Rows a stack can reach on a frame of `height`: its top and bottom. */
+/** Rows a stack can reach on a frame of `frameHeight`: its top and bottom. */
 export const stackRows = (
 	stack: Stack,
 	textSize: number,
-	height: number,
+	frameHeight: number,
 ): { readonly top: number; readonly bottom: number } =>
-	rowsOf(stack, stackHeight(stack, textSize), height);
+	rowsOf(stack, stackHeight(stack, textSize), frameHeight);
 
 /** A box's height once drawn with `lines` lines: boxed text adds its box's padding. */
 const drawnBoxHeight = (box: Box, lines: number, textSize: number): number => {
@@ -172,16 +172,16 @@ export const drawnRows = (
 	stack: Stack,
 	lines: ReadonlyArray<number>,
 	textSize: number,
-	height: number,
+	frameHeight: number,
 ): { readonly top: number; readonly bottom: number } => {
 	// A box `lines` doesn't count is taken as full, as `stackHeight` does.
-	const tall =
+	const drawnHeight =
 		stack.boxes.reduce(
 			(sum, box, i) => sum + drawnBoxHeight(box, lines[i] ?? box.maxLines, textSize),
 			0,
 		) +
 		(stack.boxes.length - 1) * (stack.gap ?? DEFAULT_GAP);
-	const rows = rowsOf(stack, tall, height);
+	const rows = rowsOf(stack, drawnHeight, frameHeight);
 	const ink = stack.boxes.map((box) => inkOf(box, textSize));
 	return {
 		top: rows.top - Math.max(...ink.map((reach) => reach.above)),
@@ -197,15 +197,15 @@ export interface ClearEdges {
 	readonly right: number;
 }
 
-/** How far a stack at `rows` reaches into each of `clear`'s edges on a frame of `height`; 0 or less is clear. */
+/** How far a stack at `rows` reaches into each of `clear`'s edges on a frame of `frameHeight`; 0 or less is clear. */
 export const reachInto = (
 	stack: Stack,
 	rows: { readonly top: number; readonly bottom: number },
 	clear: ClearEdges,
-	height: number,
+	frameHeight: number,
 ): ClearEdges => ({
 	top: clear.top - rows.top,
-	bottom: rows.bottom - (height - clear.bottom),
+	bottom: rows.bottom - (frameHeight - clear.bottom),
 	left: clear.left - stack.left,
 	right: clear.right - stack.right,
 });

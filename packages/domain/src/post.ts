@@ -447,13 +447,13 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 	const madeFromApproved =
 		audio?.fromScript !== undefined && audio.fromScript === script.approvedHash;
 	if (script.approvedAudio !== audio?.hash && !madeFromApproved) changes.push("the audio");
-	const approved = script.approvedPrompts ?? [];
-	const current = promptsOf(post);
-	if (approved.length !== current.length) {
+	const approvedPrompts = script.approvedPrompts ?? [];
+	const currentPrompts = promptsOf(post);
+	if (approvedPrompts.length !== currentPrompts.length) {
 		changes.push("the beats");
 	} else {
 		const reprompted = (post.beats?.items ?? []).flatMap((b, i) =>
-			current[i] === approved[i] ? [] : [b.index],
+			currentPrompts[i] === approvedPrompts[i] ? [] : [b.index],
 		);
 		if (reprompted.length > 0) {
 			changes.push(
@@ -480,9 +480,12 @@ const recastBeats = (
 	approved: ReadonlyArray<ReadonlyArray<string>> | undefined,
 ): ReadonlyArray<number> =>
 	(post.beats?.items ?? []).flatMap((b, i) => {
-		const now = [...(b.characters ?? [])].sort();
-		const then = [...(approved?.[i] ?? [])].sort();
-		return now.length === then.length && now.every((name, j) => name === then[j]) ? [] : [b.index];
+		const current = [...(b.characters ?? [])].sort();
+		const approvedNames = [...(approved?.[i] ?? [])].sort();
+		return current.length === approvedNames.length &&
+			current.every((name, j) => name === approvedNames[j])
+			? []
+			: [b.index];
 	});
 
 /** The user approved the script, and nothing images are made from changed since. */
@@ -499,6 +502,7 @@ export const currentReview = (post: Post) =>
 export const markOf = (beat: Beat, at: string): Mark => ({
 	beat: beat.index,
 	firstFrame: frameOf(beat.start),
+	// The beat's end is the next beat's first frame, so its own last frame is one before.
 	lastFrame: frameOf(beat.end) - 1,
 	at,
 });
@@ -508,6 +512,7 @@ export const markOf = (beat: Beat, at: string): Mark => ({
  * review's beat number while that review still counts.
  */
 export const isMarked = (post: Post, beat: Beat): boolean => {
+	// Only the frames are compared, so the mark's time doesn't matter.
 	const { firstFrame, lastFrame } = markOf(beat, "");
 	return (
 		(post.marks ?? []).some((m) => m.firstFrame === firstFrame && m.lastFrame === lastFrame) ||
@@ -529,9 +534,9 @@ export const stageOf = (post: Post): Stage => {
 	if (review?.decision === "fix") return "needs-fix";
 	if (review?.decision === "reject") return "rejected";
 	if (post.draft !== undefined) return "draft";
-	const approved = isScriptApproved(post);
-	if (approved && (post.audio !== undefined || post.beats !== undefined)) return "assets";
-	if (approved) return "script-approved";
+	const scriptApproved = isScriptApproved(post);
+	if (scriptApproved && (post.audio !== undefined || post.beats !== undefined)) return "assets";
+	if (scriptApproved) return "script-approved";
 	if (post.script !== undefined) return "script-ready";
 	return "idea";
 };

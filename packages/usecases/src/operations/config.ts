@@ -317,10 +317,10 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const keys = new Map(
 		providers.flatMap((provider) => provider.keys.map((key) => [key.env, { provider, key }])),
 	);
-	// keyCheck never rejects: `secret` reads a lookup that fails as unset.
 	const requiredKeys = new Set(
 		requiredProviders.flatMap((provider) => provider.keys.map((key) => key.env)),
 	);
+	// keyCheck never rejects: `secret` reads a lookup that fails as unset.
 	const keyRows = yield* Effect.forEach(
 		[...keys.values()],
 		({ provider, key }) =>
@@ -359,12 +359,12 @@ const DETAIL_INDENT = " ".repeat(25);
 
 /** Each row, with a blocking one's code in brackets: the code a command would fail with. */
 const renderChecks = (checks: ReadonlyArray<Check>): ReadonlyArray<string> =>
-	checks.flatMap((c) => {
-		const detail = c.detail.replaceAll("\n", `\n${DETAIL_INDENT}`);
-		const code = c.status === "fail" && c.code !== undefined ? ` [${c.code}]` : "";
+	checks.flatMap((check) => {
+		const detail = check.detail.replaceAll("\n", `\n${DETAIL_INDENT}`);
+		const code = check.status === "fail" && check.code !== undefined ? ` [${check.code}]` : "";
 		return [
-			`  ${MARK[c.status]} ${c.name.padEnd(20)} ${detail}${code}`,
-			...(c.fix !== undefined && c.status !== "ok" ? [`      → ${c.fix}`] : []),
+			`  ${MARK[check.status]} ${check.name.padEnd(20)} ${detail}${code}`,
+			...(check.fix !== undefined && check.status !== "ok" ? [`      → ${check.fix}`] : []),
 		];
 	});
 

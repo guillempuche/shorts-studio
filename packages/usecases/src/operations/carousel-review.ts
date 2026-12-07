@@ -195,9 +195,11 @@ export const carouselReview = defineOperation({
 					...(input.note === undefined ? {} : { note: input.note }),
 					...(slideNotes.length === 0 ? {} : { slideNotes }),
 				};
-				const left = (current.waitingNotes?.slides ?? []).filter((note) => !shownIds.has(note.id));
+				const stillWaiting = (current.waitingNotes?.slides ?? []).filter(
+					(note) => !shownIds.has(note.id),
+				);
 				return {
-					...withWaitingNotes(current, "slides", left),
+					...withWaitingNotes(current, "slides", stillWaiting),
 					carousel: { ...carousel, [input.platform]: { ...carousel[input.platform], review } },
 				};
 			}),

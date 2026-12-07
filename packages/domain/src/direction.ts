@@ -199,6 +199,10 @@ export const motionAt = (
 	};
 };
 
+/**
+ * A beat's motion: its moment's, or the default without one. An override keeps that rate, except
+ * a punch-in's 0 (its zoom is fixed), which would leave the new type still: it takes the default's.
+ */
 export const motionOf = (moment: Moment | undefined, override: MotionType | undefined): Motion => {
 	const base = moment === undefined ? DEFAULT_MOTION : MOTION_BY_MOMENT[moment];
 	if (override === undefined) return base;

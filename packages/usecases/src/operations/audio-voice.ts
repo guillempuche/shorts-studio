@@ -360,6 +360,7 @@ export const audioVoice = defineOperation({
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: true },
 	run: Effect.fn("audio_voice")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* VoiceMaker;
+		// Read outside the lock for early refusals and the dry run; the paid run reads it again under it.
 		const first = yield* readPost(ctx, input.post);
 		yield* refuseArchived(first, "audio voice");
 		yield* checkReplaceable(first);

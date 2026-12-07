@@ -247,16 +247,19 @@ export const capcutProject = (
 	const totalFrames = timeline.clips.reduce((sum, clip) => sum + clip.frames, 0);
 	const totalMicros = microsAt(totalFrames);
 
-	let startFrame = 0;
+	let framesSoFar = 0;
 	addTrack(
 		"video",
 		TEMPLATE.tracks.video.flag,
 		timeline.clips.map((clip) => {
-			const from = startFrame;
-			startFrame += clip.frames;
+			const firstFrame = framesSoFar;
+			framesSoFar += clip.frames;
 			return {
 				material: videoMaterial(clip.path, clip.frames),
-				target: { start: microsAt(from), duration: microsAt(startFrame) - microsAt(from) },
+				target: {
+					start: microsAt(firstFrame),
+					duration: microsAt(framesSoFar) - microsAt(firstFrame),
+				},
 				source: { start: 0, duration: fileMicros(clip.frames) },
 				render: 0,
 				visible: true,
@@ -304,9 +307,9 @@ export const capcutProject = (
 
 	for (const audio of [timeline.voice, timeline.music]) {
 		if (audio === undefined) continue;
-		const fileLength = Math.round(audio.seconds * MICROS);
+		const fileDurationMicros = Math.round(audio.seconds * MICROS);
 		// The voice or music can run past the last clip; the project ends with the clips.
-		const played = Math.min(fileLength, totalMicros);
+		const playedMicros = Math.min(fileDurationMicros, totalMicros);
 		const material = addMaterial("audios", {
 			...TEMPLATE.materials.audios,
 			id: newId(),
@@ -314,13 +317,13 @@ export const capcutProject = (
 			music_id: newId().toLowerCase(),
 			path: audio.path,
 			name: fileName(audio.path),
-			duration: fileLength,
+			duration: fileDurationMicros,
 		});
 		addTrack("audio", TEMPLATE.tracks.audio.flag, [
 			{
 				material: material.id,
-				target: { start: 0, duration: played },
-				source: { start: 0, duration: played },
+				target: { start: 0, duration: playedMicros },
+				source: { start: 0, duration: playedMicros },
 				render: 0,
 				visible: true,
 			},

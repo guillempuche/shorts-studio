@@ -195,11 +195,11 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	}
 	// Checks the review, not the stage, so a post past its final video can still export again.
 	yield* refuseUnapproved(ctx, post, "capcut export");
+	const media = yield* MediaTools;
+	const renderer = yield* Renderer;
 	// The clips are rebuilt from the beats as they are now, so they must still be the ones
 	// the approved draft was rendered from, with every image and clip file there.
 	// A new caption look doesn't count: the export has no burned-in text.
-	const media = yield* MediaTools;
-	const renderer = yield* Renderer;
 	if (!ownInputsMatch(ctx, post, renderer.videoVersion)) {
 		return yield* fail(
 			"stale",
@@ -207,19 +207,21 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			yield* nextStep(ctx, post),
 		);
 	}
-	const fresh = yield* freshnessOf(ctx, post);
-	const gone = fresh.images.filter((image) => image.why === "file-gone").map((image) => image.beat);
-	if (gone.length > 0) {
+	const freshness = yield* freshnessOf(ctx, post);
+	const imagesGone = freshness.images
+		.filter((image) => image.why === "file-gone")
+		.map((image) => image.beat);
+	if (imagesGone.length > 0) {
 		return yield* fail(
 			"not-found",
-			`${input.post} has no image file for ${gone.length === 1 ? "beat" : "beats"} ${gone.join(", ")}, so nothing was exported.`,
+			`${input.post} has no image file for ${imagesGone.length === 1 ? "beat" : "beats"} ${imagesGone.join(", ")}, so nothing was exported.`,
 			yield* nextStep(ctx, post),
 		);
 	}
 	const clipsGone = clipProblems(
 		input.post,
 		beats,
-		fresh.clips.filter(({ why }) => why === "file-gone"),
+		freshness.clips.filter(({ why }) => why === "file-gone"),
 	);
 	if (clipsGone.length > 0) {
 		return yield* fail(
@@ -230,17 +232,17 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	}
 	const muted = input.mute || post.audio.origin === "others";
 	const dir = postDir(ctx, input.post);
-	const out = join(dir, FOLDER);
+	const exportDir = join(dir, FOLDER);
 	yield* fileStep(() => {
-		rmSync(out, { recursive: true, force: true });
-		mkdirSync(join(out, "clips"), { recursive: true });
+		rmSync(exportDir, { recursive: true, force: true });
+		mkdirSync(join(exportDir, "clips"), { recursive: true });
 	}, `Check that ${dir} is writable, then run it again.`);
 
 	// Only --mute silences the clips: the post's audio being someone else's says nothing of them.
 	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => renderBeatOf(b, input.mute));
 	ctx.log(`Exporting ${beats.length} clips…`);
 	// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
-	// laid end to end match the draft frame for frame. One slot covers every ffmpeg run, never two.
+	// laid end to end match the draft frame for frame.
 	const clips = Effect.forEach(
 		renderBeats,
 		(beat, i) =>
@@ -253,7 +255,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			}),
 		{ discard: true },
 	);
-	const clean = renderer.render({
+	const cleanDraft = renderer.render({
 		cwd: dir,
 		beats: renderBeats,
 		audio: muted ? undefined : post.audio.file,
@@ -273,12 +275,12 @@ const runCapcutExport = Effect.fnUntraced(function* (
 							: media.copyAudio(dir, music.file, join(FOLDER, MUSIC_FILE)),
 					),
 				);
-	const plan = yield* overlayPlan(ctx, post);
-	const overlay = plan.draw
+	const overlayChoice = yield* overlayPlan(ctx, post);
+	const overlay = overlayChoice.draw
 		? renderer
 				.renderOverlay({
 					cwd: dir,
-					text: plan.text,
+					text: overlayChoice.text,
 					frames: renderBeats.reduce((sum, beat) => sum + framesOf(beat), 0),
 					output: join(FOLDER, OVERLAY_FILE),
 				})
@@ -289,14 +291,14 @@ const runCapcutExport = Effect.fnUntraced(function* (
 						Effect.succeed(`${reason.message} ${reason.fix}`),
 					),
 				)
-		: Effect.succeed(plan.why);
+		: Effect.succeed(overlayChoice.why);
 	// One slot for every ffmpeg run of the export, the overlay included, never two.
-	const leftOut = yield* inSlot(
-		Effect.andThen(clips, clean).pipe(Effect.andThen(audio), Effect.andThen(overlay)),
+	const overlayLeftOut = yield* inSlot(
+		Effect.andThen(clips, cleanDraft).pipe(Effect.andThen(audio), Effect.andThen(overlay)),
 	);
 	// Copy the captions from the last render, so the SRT matches what was approved.
 	yield* Effect.try({
-		try: () => copyFileSync(join(dir, "captions.srt"), join(out, "captions.srt")),
+		try: () => copyFileSync(join(dir, "captions.srt"), join(exportDir, "captions.srt")),
 		catch: () =>
 			fail(
 				"not-found",
@@ -304,11 +306,11 @@ const runCapcutExport = Effect.fnUntraced(function* (
 				`Render the draft again: draft render --post ${input.post} --force`,
 			),
 	});
-	const withOverlay = plan.draw && leftOut === undefined;
+	const withOverlay = overlayChoice.draw && overlayLeftOut === undefined;
 	const project = input.project
 		? yield* projectOrWhyNot(ctx, {
 				slug: input.post,
-				out,
+				out: exportDir,
 				clips: renderBeats.map((beat, i) => ({ file: clipFile(i), frames: framesOf(beat) })),
 				voice: muted ? undefined : { file: "audio.m4a", seconds: post.audio.durationSec },
 				music: music === undefined ? undefined : { file: MUSIC_FILE, seconds: music.durationSec },
@@ -317,7 +319,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		: undefined;
 	const fromOthers = clipsFromOthers(beats);
 	yield* writeFileAtomic(
-		join(out, "README.txt"),
+		join(exportDir, "README.txt"),
 		instructions(
 			beats.length,
 			muted,
@@ -328,11 +330,11 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		),
 	);
 	return {
-		dir: out,
+		dir: exportDir,
 		clips: beats.length,
 		muted,
-		...(withOverlay ? { textOverlay: join(out, OVERLAY_FILE) } : {}),
-		...(leftOut === undefined ? {} : { textOverlayLeftOut: leftOut }),
+		...(withOverlay ? { textOverlay: join(exportDir, OVERLAY_FILE) } : {}),
+		...(overlayLeftOut === undefined ? {} : { textOverlayLeftOut: overlayLeftOut }),
 		...projectFields(project),
 		...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 		...(yield* nextOf(ctx, post, { exported: true })),

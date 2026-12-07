@@ -211,7 +211,7 @@ const filesAsDrawn = (ctx: Context, post: Post, render: CarouselRender | undefin
 					Effect.map((hash) => hash === slide.hash),
 					Effect.orElseSucceed(() => false),
 				),
-			).pipe(Effect.map((same) => same.every(Boolean)));
+			).pipe(Effect.map((matches) => matches.every(Boolean)));
 
 /** The render to record: its id names exactly these pictures. */
 const renderOf = (
@@ -280,10 +280,10 @@ const runCarouselRender = (
 		);
 		const post = yield* updatePost(ctx, input.post, "carousel render", (current) =>
 			Effect.gen(function* () {
-				const now = yield* carouselOf(current);
+				const latest = yield* carouselOf(current);
 				return {
 					...current,
-					carousel: { ...now, [input.platform]: { ...now[input.platform], render } },
+					carousel: { ...latest, [input.platform]: { ...latest[input.platform], render } },
 				};
 			}),
 		);
