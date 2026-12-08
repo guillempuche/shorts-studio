@@ -1,5 +1,6 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { type ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Context } from "@shorts-studio/usecases/context";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
@@ -33,6 +34,7 @@ import {
 	nounCommands,
 	parallelFlag,
 	root,
+	startHere,
 } from "./cli.ts";
 import { platform } from "./platform.ts";
 import { watchCommand } from "./watch.ts";
@@ -325,6 +327,97 @@ describe("CLI commands", () => {
 
 		// THEN each group has a description of its own
 		for (const group of groups) expect(group.description, group.name).not.toBe(group.name);
+	});
+});
+
+describe("the top-level help", () => {
+	/** What a run printed, without the colours a terminal would show. */
+	const plain = (out: string) => stripVTControlCharacters(out).trimEnd();
+
+	it.each([
+		["no command", []],
+		["--help", ["--help"]],
+		["-h", ["-h"]],
+		["--help --json", ["--help", "--json"]],
+	])("should end with where to start, given %s", async (_, argv) => {
+		// GIVEN a new machine with no posts
+		const ctx = testContext();
+
+		// WHEN shorts-studio runs this way
+		const run = await runCli(ctx, argv);
+
+		// THEN its help ends with the START HERE block (main.ts's teardown sets the exit code, so
+		// main.test.ts checks it)
+		expect(plain(run.out)).toMatch(/SUBCOMMANDS/);
+		expect(plain(run.out).endsWith(`\n\n${startHere(false)}`)).toBe(true);
+	});
+
+	it("should name each first step and where to read more", () => {
+		// GIVEN the START HERE block, as a terminal without colours shows it
+		const block = startHere(false);
+
+		// THEN it names doctor and its last line, a post's first two commands, the agents' way in
+		// and the getting-started doc
+		for (const step of [
+			"shorts-studio doctor",
+			"Ready.",
+			"post create --post <slug>",
+			"post show --post <slug>",
+			"mcp serve",
+			"make-shorts skill",
+			"https://github.com/guillempuche/shorts-studio/blob/main/docs/getting-started.md",
+		]) {
+			expect(block).toContain(step);
+		}
+	});
+
+	it("should make the heading bold only where colours show", () => {
+		// GIVEN the block for a terminal with colours and one without
+		// THEN only the first carries escape codes, around the same text
+		expect(startHere(true)).not.toBe(startHere(false));
+		expect(stripVTControlCharacters(startHere(true))).toBe(startHere(false));
+	});
+
+	it.each([
+		["post --help", ["post", "--help"]],
+		["doctor --help", ["doctor", "--help"]],
+		["post", ["post"]],
+	])("should leave a command's own help without it, given %s", async (_, argv) => {
+		// GIVEN a new machine with no posts
+		const ctx = testContext();
+
+		// WHEN a command's own help is shown
+		const run = await runCli(ctx, argv);
+
+		// THEN it has no START HERE block
+		expect(run.out).toContain("USAGE");
+		expect(run.out).not.toContain("START HERE");
+	});
+
+	it("should leave a usage error at the top level without it", async () => {
+		// GIVEN a new machine with no posts
+		const ctx = testContext();
+
+		// WHEN a command that doesn't exist is run
+		const run = await runCli(ctx, ["nope"]);
+
+		// THEN it fails without the START HERE block
+		expect(run.ok).toBe(false);
+		expect(run.out + run.err).not.toContain("START HERE");
+	});
+
+	it("should print only the usage error object when no command is given with --json", async () => {
+		// GIVEN a new machine with no posts
+		const ctx = testContext();
+
+		// WHEN shorts-studio runs with --json and nothing else
+		const run = await runCli(ctx, ["--json"]);
+
+		// THEN stdout holds one usage error object that points at the help
+		expect(run.ok).toBe(false);
+		const parsed = JSON.parse(run.out) as { error: { code: string; fix: string } };
+		expect(parsed.error.code).toBe("usage");
+		expect(parsed.error.fix).toContain("shorts-studio --help");
 	});
 });
 

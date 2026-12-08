@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { describe, expect, it } from "vitest";
 import pkg from "../package.json" with { type: "json" };
+import { startHere } from "./cli.ts";
 
 const MAIN = join(import.meta.dirname, "main.ts");
 
@@ -84,6 +86,21 @@ describe("shorts-studio", () => {
 		// THEN it exits with the usage code, and stdout is one usage error object
 		expect((await exited).code).toBe(2);
 		expect((JSON.parse(stdout) as { error: { code: string } }).error.code).toBe("usage");
+	}, 15_000);
+
+	it("should exit 0 and end its help with where to start when given no command", async () => {
+		// GIVEN no running process
+		// WHEN shorts-studio is run with no arguments
+		const { exited, child } = start([]);
+		let stdout = "";
+		child.stdout.on("data", (chunk: Buffer) => {
+			stdout += chunk.toString();
+		});
+
+		// THEN it exits 0, and its help ends with the START HERE block
+		const { code, stderr } = await exited;
+		expect(code, stderr).toBe(0);
+		expect(stripVTControlCharacters(stdout).trimEnd().endsWith(startHere(false))).toBe(true);
 	}, 15_000);
 
 	it("should print the version package.json declares", async () => {

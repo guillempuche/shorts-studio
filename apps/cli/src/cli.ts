@@ -30,7 +30,15 @@ import { contextForInput } from "@shorts-studio/usecases/post-brand";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { cliOf } from "@shorts-studio/usecases/steps";
 import { Console, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
-import { CliConfig, type CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli";
+import {
+	CliConfig,
+	type CliError,
+	CliOutput,
+	Command,
+	Flag,
+	GlobalFlag,
+	TerminalCapabilities,
+} from "effect/cli";
 
 export const OUTPUT_VERSION = 1;
 
@@ -121,11 +129,43 @@ export const usageHint = (errors: ReadonlyArray<CliError.CliError>): string | un
 };
 
 /**
+ * Where to start: the one place this wording lives. The doc is a full address because the
+ * released binary has no repository beside it.
+ */
+export const startHere = (canColor: boolean): string =>
+	[
+		// Bold like effect/cli's own headings.
+		canColor ? "\x1b[1mSTART HERE\x1b[0m" : "START HERE",
+		"  shorts-studio doctor                       until it ends with Ready.",
+		"  shorts-studio post create --post <slug>    makes a post, prints its full slug",
+		"  shorts-studio post show --post <slug>      where it stands and its next step",
+		"  Agents: shorts-studio mcp serve, or the make-shorts skill",
+		"  Setup: https://github.com/guillempuche/shorts-studio/blob/main/docs/getting-started.md",
+	].join("\n");
+
+/**
+ * effect/cli's own output, with the top-level help ending in where to start. A command's own help
+ * (path longer than the root) and a usage error (another event) stay as they are.
+ */
+const presentWithStartHere = (event: CliOutput.Presenter.Event) =>
+	CliOutput.defaultPresenter.present(event).pipe(
+		Effect.andThen(
+			event._tag === "Help" && event.commandPath.length === 1
+				? Effect.gen(function* () {
+						const { canColor } = yield* TerminalCapabilities.TerminalCapabilities;
+						yield* Console.log(`\n${startHere(canColor)}`);
+					})
+				: Effect.void,
+		),
+	);
+
+/**
  * How the CLI presents what effect/cli itself prints. With `--json`, a command called wrong prints
  * the one error object, instead of its help: stdout must hold exactly one JSON object. So do a
  * group of commands given no command (`post`) and `--version`. Help asked for with `--help` stays
  * text, and `--wizard`, which asks questions, isn't offered. Without `--json`, a usage error
- * still names the flag meant, when it's a known mix-up.
+ * still names the flag meant, when it's a known mix-up. Either way, the top-level help ends with
+ * where to start.
  */
 export const cliOutput = (argv: ReadonlyArray<string>): Layer.Layer<never> =>
 	jsonRequested(argv)
@@ -159,7 +199,7 @@ export const cliOutput = (argv: ReadonlyArray<string>): Layer.Layer<never> =>
 								}),
 							);
 						}
-						return CliOutput.defaultPresenter.present(event);
+						return presentWithStartHere(event);
 					},
 				}),
 				CliConfig.layer({
@@ -169,9 +209,9 @@ export const cliOutput = (argv: ReadonlyArray<string>): Layer.Layer<never> =>
 		: CliOutput.layerPresenter({
 				present: (event) => {
 					const hint = event._tag === "InvalidInvocation" ? usageHint(event.errors) : undefined;
-					return CliOutput.defaultPresenter
-						.present(event)
-						.pipe(Effect.andThen(hint === undefined ? Effect.void : Console.error(`→ ${hint}`)));
+					return presentWithStartHere(event).pipe(
+						Effect.andThen(hint === undefined ? Effect.void : Console.error(`→ ${hint}`)),
+					);
 				},
 			});
 
