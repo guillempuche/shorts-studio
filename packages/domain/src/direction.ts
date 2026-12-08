@@ -246,6 +246,11 @@ export const HOOK_LAYOUT = {
 	maxSec: 3,
 	/** Reading time per word, the BBC rule of thumb. */
 	secPerWord: 0.3,
+	/**
+	 * Time to notice the title before reading it, added to its reading time. An estimate with no
+	 * source in docs/research yet; with the 2–3 s clamp it only lengthens hooks of 4–6 words.
+	 */
+	noticeSec: 1,
 	/** A hook short enough to read in its 2–3 seconds, and long enough to say something. */
 	minWords: 3,
 	maxWords: 7,
@@ -365,7 +370,7 @@ export const COVER = {
 /** How long the hook title stays: enough to read it, within the first 3 seconds. */
 export const hookDuration = (title: string): number => {
 	const words = title.trim().split(/\s+/).filter(Boolean).length;
-	return N.clamp(words * HOOK_LAYOUT.secPerWord + 1, {
+	return N.clamp(words * HOOK_LAYOUT.secPerWord + HOOK_LAYOUT.noticeSec, {
 		minimum: HOOK_LAYOUT.minSec,
 		maximum: HOOK_LAYOUT.maxSec,
 	});

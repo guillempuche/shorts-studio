@@ -4,6 +4,10 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+### Fixed
+
+- `beat plan --by-moment` without `--force` names the prompts it would drop as `1 prompt`, not `1 prompts`, and counts the same prompts that make it refuse.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

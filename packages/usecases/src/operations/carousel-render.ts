@@ -71,7 +71,11 @@ const slidesMarkdown = (post: Post, plan: CarouselPlan): string => {
 	return `${parts.join("\n\n")}\n`;
 };
 
-/** The folders a render works with: the platform's, and its temporary and set-aside neighbours. */
+/**
+ * The folders a render works with: the platform's, and its temporary and set-aside neighbours.
+ * The pid follows the repo's naming of temporary files; it doesn't keep renders apart. The post's
+ * render lock does that, on a synced folder too, and `prepareFolder` clears any process's leftovers.
+ */
 const foldersOf = (ctx: Context, slug: string, platform: CarouselPlatform) => {
 	const root = join(postDir(ctx, slug), "carousel");
 	return {
