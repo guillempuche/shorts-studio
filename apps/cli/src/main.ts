@@ -18,7 +18,7 @@ import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cl
 import { platform } from "./platform.ts";
 import { watchCommand } from "./watch.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 const ctx = makeContext();
 const ports = providersLayer(ctx);

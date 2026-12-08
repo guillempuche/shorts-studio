@@ -4,6 +4,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - An outbox for your phone: set `outbox.dir` (or `SHORTS_OUTBOX_DIR`) to a folder inside Dropbox, OneDrive or iCloud Drive, and each draft waiting for review is copied to `review/<slug>/draft.mp4`, and each post approved to publish to `ready/<slug>/` (the video, `copy.md`, covers and approved carousel slides), without syncing the posts folder. The commands that change them keep them in step, `outbox sync --post <slug>` does it on demand, and archiving a post removes its copies. Files appear whole, only shorts-studio's own files are ever replaced or removed, and a copy that fails is a warning, never a failed command. `doctor` checks the folder. A worktree's sandbox keeps its outbox in `.sandbox/outbox/`.
@@ -152,14 +154,6 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - A paid call whose request never left the machine (a refused connection, a name that didn't resolve, a failed TLS handshake) frees its reservation instead of staying counted, and `source transcribe` stops at the first such file.
 - Two `image generate` runs on one post no longer both pay for the same beat: one run at a time makes a post's images, and the second fails with `conflict`, naming the first.
 - `--reroll` and `image import` no longer drop an image request already paid for: they refuse that beat with `conflict` and name the command that fetches it at no cost. A reroll stopped before sending, by a cap, a setting or Ctrl-C, keeps the old seed.
-
-### Removed
-
-- `source adopt`.
-- The npm package: Node doesn't run TypeScript from inside `node_modules`.
-
-### Fixed
-
 - A total that lands exactly on a cap is no longer refused because of floating-point sums: the 50th $0.04 image under the $2 post cap goes through.
 - A paid image or transcript is kept even when its ledger line can't be written.
 - A ledger whose last line lost its newline, or that starts with a byte-order mark, stays readable.
@@ -181,6 +175,11 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - Commands on a post that doesn't exist fail before taking its lock.
 - With `--json`, a spending command run without `--yes` printed two objects. It now prints one, holding both the estimate and the error.
 - Image estimates were about 24% low. FAL bills each image by whole megapixels, so a 1344×2400 image costs 4 MP: $0.012 with flux-schnell, $0.10 with flux-dev.
+
+### Removed
+
+- `source adopt`.
+- The npm package: Node doesn't run TypeScript from inside `node_modules`.
 
 ## [0.1.0] - 2026-11-06
 
