@@ -1,6 +1,6 @@
 {
   "name": "shorts-studio",
-  "version": "0.2.0",
+  "version": "2026.12.8-0",
   "description": "Turn audio into vertical short videos with AI images, word-timed captions and FFmpeg: a CLI and MCP server for Reels, TikTok and YouTube Shorts.",
   "license": "Apache-2.0",
   "author": "Guillem Puche",

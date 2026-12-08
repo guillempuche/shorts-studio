@@ -4,6 +4,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+## [2026.12.8-0] - 2026-12-08
+
 ### Added
 
 - An outbox for your phone: set `outbox.dir` (or `SHORTS_OUTBOX_DIR`) to a folder inside Dropbox, OneDrive or iCloud Drive, and each draft waiting for review is copied to `review/<slug>/draft.mp4`, and each post approved to publish to `ready/<slug>/` (the video, `copy.md`, covers and approved carousel slides), without syncing the posts folder. The commands that change them keep them in step, `outbox sync --post <slug>` does it on demand, and archiving a post removes its copies. Files appear whole, only shorts-studio's own files are ever replaced or removed, and a copy that fails is a warning, never a failed command. `doctor` checks the folder. A worktree's sandbox keeps its outbox in `.sandbox/outbox/`.
