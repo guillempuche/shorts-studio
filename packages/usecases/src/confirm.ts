@@ -1,0 +1,99 @@
+// What a spending run does when the caller hasn't confirmed it: `--yes` on the CLI, `yes` over
+// MCP. It runs its dry run, so the user sees the estimate, then decides from that dry run. Both
+// surfaces use this, so an agent meets the same rule whichever it drives.
+
+import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { NextStep } from "@shorts-studio/domain/next-step";
+import { Effect, Predicate, Schema } from "effect";
+import type { Context } from "./context.ts";
+import { Budget } from "./ledger.ts";
+import { usd } from "./money.ts";
+import type { Operation, RunMode } from "./operation.ts";
+
+/** Whether a run of `op` stands in a dry run for a confirmation it wasn't given. */
+export const needsConfirmation = (
+	op: Operation,
+	asked: { readonly dryRun: boolean; readonly yes: boolean },
+): boolean => op.spends && op.needsYes !== false && !asked.yes && !asked.dryRun;
+
+const isBudget = Schema.is(Budget);
+const isNextSteps = Schema.is(Schema.Array(NextStep));
+
+/** A spending result's budget, or undefined for one that has none. */
+export const budgetOf = (result: unknown): Budget | undefined =>
+	Predicate.hasProperty(result, "budget") && isBudget(result.budget) ? result.budget : undefined;
+
+/** A spending result's estimate, or 0 for one that has none. */
+export const estimateOf = (result: unknown): number =>
+	Predicate.hasProperty(result, "estimateUsd") &&
+	Predicate.isNumber(result.estimateUsd) &&
+	Number.isFinite(result.estimateUsd)
+		? result.estimateUsd
+		: 0;
+
+/** Whether a dry run's result says its real run could go ahead; true when it has no budget. */
+export const fitsOf = (result: unknown): boolean => budgetOf(result)?.fits !== false;
+
+/** A result's next steps, which an error repeats: an MCP client gets the error alone. */
+const nextStepsOf = (result: unknown): ReadonlyArray<NextStep> | undefined =>
+	Predicate.hasProperty(result, "nextSteps") && isNextSteps(result.nextSteps)
+		? result.nextSteps
+		: undefined;
+
+/**
+ * The run could go ahead, but wasn't confirmed. `estimateUsd` is what it would spend, for one run
+ * or a whole batch; the steps are its dry run's, whose real-run step carries `yes`.
+ */
+export const confirmationError = (
+	label: string,
+	estimateUsd?: number,
+	nextSteps?: ReadonlyArray<NextStep>,
+): ShortsError =>
+	fail(
+		"needs-confirmation",
+		`${label} would spend ${estimateUsd === undefined ? "money" : `about ${usd(estimateUsd)}`}; nothing was spent.`,
+		"Show the user the estimate; it fits the caps. Once they've seen it, run the same command with --yes (yes: true over MCP).",
+		nextSteps,
+	);
+
+/** The error the real run would fail with, from what stopped its dry run, with its steps. */
+export const refusalOf = (budget: Budget, nextSteps?: ReadonlyArray<NextStep>): ShortsError =>
+	fail(
+		budget.stoppedBy === "settings"
+			? "failed"
+			: budget.stoppedBy === "missing-key"
+				? "missing-key"
+				: "over-budget",
+		budget.why ?? "The real run can't go ahead; nothing was spent.",
+		budget.fix ?? "Run the same command with --dry-run to see what stops it.",
+		nextSteps,
+	);
+
+/**
+ * What the dry run standing in for a missing confirmation leads to. One that can't go ahead fails
+ * as the real run would, so the reader learns what stops it, not that confirmation is missing. One
+ * that spends nothing, such as fetching saved requests, runs for real: confirming is about
+ * spending, and there's none. Any other asks for confirmation.
+ */
+export const afterDryRun = Effect.fnUntraced(function* (
+	op: Operation,
+	label: string,
+	input: Readonly<Record<string, unknown>>,
+	planned: unknown,
+	ctx: Context,
+	via: RunMode["via"],
+) {
+	const budget = budgetOf(planned);
+	if (budget?.fits === false) {
+		return { result: planned, error: refusalOf(budget, nextStepsOf(planned)) };
+	}
+	if (estimateOf(planned) === 0) {
+		// Not confirmed: the real run refuses anything that turned out to cost money.
+		const mode: RunMode = { dryRun: false, confirmed: false, ...(via ? { via } : {}) };
+		return { result: yield* op.run(input, ctx, mode), error: undefined };
+	}
+	return {
+		result: planned,
+		error: confirmationError(label, estimateOf(planned), nextStepsOf(planned)),
+	};
+});

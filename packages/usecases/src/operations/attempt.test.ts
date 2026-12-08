@@ -81,16 +81,30 @@ describe("attempt pick", () => {
 		expect(historyOf(postDir(ctx, SLUG))).toHaveLength(lines);
 	});
 
-	it("should name the post's history when the attempt isn't there", async () => {
-		// GIVEN a post with attempts
-		const { ctx } = await triedOnce();
+	it("should name the post's history when the attempt isn't there, without asking the user", async () => {
+		// GIVEN a post with attempts, and a person who'd be asked to confirm
+		let asked = 0;
+		const { ctx } = await triedOnce(
+			testContext({
+				confirmDecision: async () => {
+					asked++;
+					return "yes";
+				},
+			}),
+		);
 
-		// WHEN an id it doesn't have is picked
+		// WHEN an id it doesn't have is picked, and then rejected
 		const error = await runFailure(pick(ctx, "ffffffffffff"));
+		const rejected = await runFailure(
+			attemptReject.run({ post: SLUG, attempt: "ffffffffffff", reason: undefined }, ctx, MODE),
+		);
 
 		// THEN it's not found, and the next step shows the post's attempts
 		expect(error.code).toBe("not-found");
 		expect(error.nextSteps).toEqual([expect.objectContaining({ tool: "post_history" })]);
+		expect(rejected.code).toBe("not-found");
+		// AND the user wasn't asked to confirm either one
+		expect(asked).toBe(0);
 	});
 
 	it("should refuse an attempt made from a prompt the beat no longer has", async () => {

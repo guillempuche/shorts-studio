@@ -38,7 +38,7 @@ const said = {
 
 export class Failed extends Schema.TaggedError<Failed>()("Failed", said) {}
 export class Usage extends Schema.TaggedError<Usage>()("Usage", said) {}
-/** Check the estimate, then run it again with `--yes`: the agent may do that. */
+/** Show the user the estimate, then run it again with `--yes` (`yes: true` over MCP). */
 export class NeedsConfirmation extends Schema.TaggedError<NeedsConfirmation>()(
 	"NeedsConfirmation",
 	said,

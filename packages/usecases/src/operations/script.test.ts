@@ -85,6 +85,29 @@ describe("script approve", () => {
 		expect(error.fix).toContain("outside the agent");
 		expect((await postOf(ctx)).script?.approvedHash).toBeUndefined();
 	});
+
+	it("should ask the person to confirm, and approve nothing when they decline", async () => {
+		// GIVEN a post waiting for approval, at a terminal, and a person who declines when asked
+		const asked: Array<string> = [];
+		const ctx = testContext({
+			confirmDecision: async (question) => {
+				asked.push(question);
+				return "no";
+			},
+		});
+		await waitingForApproval(ctx);
+
+		// WHEN the script is approved
+		const error = await runFailure(scriptApprove.run({ post: SLUG }, ctx, MODE));
+
+		// THEN they were asked about this very command
+		expect(asked).toHaveLength(1);
+		expect(asked[0]).toContain(`script approve --post ${SLUG}`);
+		// AND it stays unapproved, waiting on the user
+		expect(error.code).toBe("needs-approval");
+		expect(error.message).toContain("wasn't confirmed");
+		expect((await postOf(ctx)).script?.approvedHash).toBeUndefined();
+	});
 });
 
 describe("script set", () => {

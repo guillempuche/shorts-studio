@@ -175,6 +175,7 @@ export const scriptSet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["text", "file", "hook"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("script_set")(function* (input, ctx) {
 		const text = yield* scriptText(input);

@@ -53,6 +53,7 @@ export const sourceImport = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["file"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("source_import")(function* (input, ctx) {
 		const source = yield* inputFile(input.file, "Check the path and try again.");

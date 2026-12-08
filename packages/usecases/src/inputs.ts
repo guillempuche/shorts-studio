@@ -74,38 +74,65 @@ export const parseNumberedNotes = (
 export const RELATIVE_PATH = "a relative path is read from the folder shorts-studio runs in";
 
 /**
- * Fails unless a person is at the terminal. Approving a script or a draft is the user's
- * decision. An agent's shell has no terminal, however it writes the command, and one that opens
- * a pseudo-terminal still carries its agent's marker.
+ * Fails unless a person is at the terminal and, for a decision, confirms it. Approving a script or
+ * a draft is the user's decision. An agent's shell has no terminal, however it writes the command,
+ * and one that opens a pseudo-terminal may still carry its agent's marker; past both, the person
+ * is asked once more, in a system dialog where there is one (`Context.confirmDecision`).
  */
-export const requireUser = (
+export const requireUser = Effect.fnUntraced(function* (
 	ctx: Context,
 	command: string,
 	/** What the command does that only the user may start, as the refusal says it. */
 	what = "records the user's decision",
-): Effect.Effect<void, ShortsError> => {
+	/** Whether to ask the person to confirm: decisions do; serving the review page doesn't. */
+	{ ask = true }: { readonly ask?: boolean } = {},
+) {
 	const theirs = [userStep(command, "the user's decision, in their own terminal")];
 	if (ctx.agentShell !== undefined) {
-		return Effect.fail(
-			fail(
-				"needs-approval",
-				`${command} ${what}, and this runs in an agent's shell (${ctx.agentShell} is set).`,
-				`Ask the user to run it in their own terminal, outside the agent: ${command}`,
-				theirs,
-			),
+		return yield* fail(
+			"needs-approval",
+			`${command} ${what}, and this runs in an agent's shell (${ctx.agentShell} is set).`,
+			`Ask the user to run it in their own terminal, outside the agent: ${command}`,
+			theirs,
 		);
 	}
-	return ctx.interactive
-		? Effect.void
-		: Effect.fail(
-				fail(
-					"needs-approval",
-					`${command} ${what}, and no one is at a terminal.`,
-					`Ask the user to run it in their own terminal: ${command}`,
-					theirs,
-				),
-			);
-};
+	if (!ctx.interactive) {
+		return yield* fail(
+			"needs-approval",
+			`${command} ${what}, and no one is at a terminal.`,
+			`Ask the user to run it in their own terminal: ${command}`,
+			theirs,
+		);
+	}
+	if (ask) yield* confirmByUser(ctx, command, what);
+});
+
+/**
+ * Asks the person to confirm `command` before it records their decision, showing `shown`, such
+ * as the notes it takes in, so what they confirm is what gets recorded. A decision that has input
+ * to check or notes to list calls this once those are done, after `requireUser(…, { ask: false })`.
+ */
+export const confirmByUser = Effect.fnUntraced(function* (
+	ctx: Context,
+	command: string,
+	what = "records the user's decision",
+	shown: ReadonlyArray<string> = [],
+) {
+	const notes = shown.length === 0 ? "" : `\n\nIt takes in:\n${shown.join("\n")}`;
+	const answer = yield* Effect.promise(() =>
+		ctx.confirmDecision(
+			`${command}${notes}\n\nThis ${what}. Confirm only if you ran it yourself.`,
+			{ alone: shown.length > 0 },
+		),
+	);
+	if (answer === "yes") return;
+	return yield* fail(
+		"needs-approval",
+		`${command} wasn't confirmed, so nothing was recorded.`,
+		`Run it again in your own terminal and confirm it: ${command}`,
+		[userStep(command, "the user's decision, in their own terminal")],
+	);
+});
 
 /**
  * A language code to force on transcription, or undefined to detect it. Checked before the

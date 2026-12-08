@@ -224,6 +224,34 @@ describe("post review, with notes from the review page", () => {
 		);
 	});
 
+	it("should ask the user only once the notes are listed, showing them, and record nothing when declined", async () => {
+		// GIVEN a note from the review page, and a person who declines
+		const events: Array<string> = [];
+		const ctx = testContext({
+			log: (line) => events.push(`log ${line}`),
+			confirmDecision: async (question, options) => {
+				events.push(`asked alone=${options?.alone === true}: ${question}`);
+				return "no";
+			},
+		});
+		await seedDraft(ctx);
+		await note(ctx, 3, "cut sooner");
+
+		// WHEN the user asks for a fix
+		const error = await runFailure(review(ctx, "fix"));
+
+		// THEN the note was listed before the question, which shows it and stands on its own
+		const asked = events.findIndex((event) => event.startsWith("asked"));
+		expect(events.slice(0, asked)).toContain("log   0:03.0 beat 1: cut sooner");
+		expect(events[asked]).toContain("alone=true");
+		expect(events[asked]).toContain("0:03.0 beat 1: cut sooner");
+		// AND nothing was recorded, and the note still waits
+		expect(error.code).toBe("needs-approval");
+		const post = await postOf(ctx);
+		expect(post.review).toBeUndefined();
+		expect(post.waitingNotes?.draft).toHaveLength(1);
+	});
+
 	it("should list a note from an earlier draft as such, and keep it marked with that draft's hash", async () => {
 		// GIVEN a note taken on draft d1, then the draft rendered again as d2
 		const { ctx, lines } = logged();

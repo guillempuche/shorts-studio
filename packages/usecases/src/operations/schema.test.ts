@@ -53,10 +53,10 @@ describe("schema show", () => {
 		// WHEN the schema of image_generate is shown
 		const result = await run(schemaShow.run({ name: "image_generate" }, testContext(), MODE));
 
-		// THEN its input lists the command's parameters, with dryRun since it spends
+		// THEN its input lists the command's parameters, with dryRun and yes since it spends
 		const schema = result.schema as { input: { properties: object }; output: object };
 		expect(Object.keys(schema.input.properties).sort()).toEqual(
-			["beat", "dryRun", "experiment", "model", "post", "reroll", "try"].sort(),
+			["beat", "dryRun", "experiment", "model", "post", "reroll", "try", "yes"].sort(),
 		);
 		expect(schema.output).toBeDefined();
 	});

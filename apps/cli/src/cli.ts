@@ -11,12 +11,18 @@
 import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage, stageOf } from "@shorts-studio/domain/post";
 import {
+	afterDryRun,
+	confirmationError,
+	estimateOf,
+	fitsOf,
+	needsConfirmation,
+} from "@shorts-studio/usecases/confirm";
+import {
 	type Context,
 	type SettingsIssue,
 	settingsIssueLine,
 } from "@shorts-studio/usecases/context";
 import { daysNow, isDay } from "@shorts-studio/usecases/days";
-import { Budget } from "@shorts-studio/usecases/ledger";
 import {
 	commandPath,
 	flagName,
@@ -29,7 +35,7 @@ import { configCheck, configShow } from "@shorts-studio/usecases/operations/conf
 import { contextForInput } from "@shorts-studio/usecases/post-brand";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { cliOf } from "@shorts-studio/usecases/steps";
-import { Console, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
+import { Console, Effect, Layer, Option, Result, Schema } from "effect";
 import {
 	CliConfig,
 	type CliError,
@@ -232,6 +238,19 @@ export const parallelFlag = {
 		.flag("parallel"),
 };
 
+/**
+ * Whether every run of `op` takes a value that belongs to one post: a required one, or every
+ * parameter but `post` being one, as script set's text or file.
+ */
+const onlyOnePost = (op: Operation): boolean => {
+	const perPost = op.perPost ?? [];
+	const others = Object.keys(op.params).filter((key) => key !== "post");
+	return (
+		perPost.some((key) => op.params[key]?.optional !== true) ||
+		(others.length > 0 && others.every((key) => perPost.includes(key)))
+	);
+};
+
 /** A command acting on one existing post (a required `post`) can run on several. */
 export const isBatchable = (op: Operation): boolean =>
 	op.params["post"] !== undefined &&
@@ -244,6 +263,43 @@ export interface Selection {
 	readonly inStage?: typeof Stage.Type | undefined;
 	readonly day?: string | undefined;
 }
+
+/** The posts `--post` names, each once: a post named twice runs once, as two runs would only wait for each other. */
+export const slugsOf = (post: string | undefined): ReadonlyArray<string> => [
+	...new Set(
+		(post ?? "")
+			.split(",")
+			.map((slug) => slug.trim())
+			.filter(Boolean),
+	),
+];
+
+/**
+ * Refuses a run on several posts given a value that belongs to one (`Operation.perPost`), such
+ * as a script or a beat number, before any post is read. Picking posts by day or stage counts as
+ * several even when one matches: the post wasn't named.
+ */
+export const refusePerPost = (
+	op: Operation,
+	input: Readonly<Record<string, unknown>> & Selection,
+	label: string,
+) => {
+	const given = (op.perPost ?? []).filter(
+		(key) => input[key] !== undefined && input[key] !== false,
+	);
+	const byGroup = input.inStage !== undefined || input.day !== undefined;
+	// --post with --day is its own mistake, which selectPosts names.
+	if (input.post !== undefined && byGroup) return Effect.void;
+	const several = byGroup || slugsOf(input.post).length > 1;
+	if (given.length === 0 || !several) return Effect.void;
+
+	const flags = given.map((key) => `--${flagName(key)}`).join(", ");
+	return fail(
+		"usage",
+		`${flags} ${given.length === 1 ? "is" : "are"} one post's, so ${label} can't run on several posts with ${given.length === 1 ? "it" : "them"}.`,
+		`Name the post with --post <slug>, and run ${label} once for each post.`,
+	);
+};
 
 /**
  * The posts a batch selection names; one slug means a normal single run. Posts go by `--post`,
@@ -259,15 +315,7 @@ export const selectPosts = Effect.fn("selectPosts")(function* (ctx: Context, inp
 		);
 	}
 	if (!byGroup) {
-		// A post named twice runs once: two runs would only wait for each other.
-		const slugs = [
-			...new Set(
-				(input.post ?? "")
-					.split(",")
-					.map((slug) => slug.trim())
-					.filter(Boolean),
-			),
-		];
+		const slugs = slugsOf(input.post);
 		if (slugs.length > 0) return slugs;
 		return yield* fail(
 			"usage",
@@ -341,31 +389,6 @@ const interruptedError = (op: Operation, label: string) => {
 	return fail("interrupted", `${label} was interrupted.`, `${again}${paid}`);
 };
 
-const confirmationError = (label: string) =>
-	fail(
-		"needs-confirmation",
-		`${label} spends money; nothing was spent.`,
-		"Check the estimate above; it fits the caps. To spend it, run the same command with --yes.",
-	);
-
-const isBudget = Schema.is(Budget);
-
-/** A spending result's budget, or undefined for one that has none. */
-const budgetOf = (result: unknown): Budget | undefined =>
-	Predicate.hasProperty(result, "budget") && isBudget(result.budget) ? result.budget : undefined;
-
-/** The error the real run would fail with, from what stopped its dry run. */
-const refusalOf = (budget: Budget): ShortsError =>
-	fail(
-		budget.stoppedBy === "settings"
-			? "failed"
-			: budget.stoppedBy === "missing-key"
-				? "missing-key"
-				: "over-budget",
-		budget.why ?? "The real run can't go ahead; nothing was spent.",
-		budget.fix ?? "Run the same command with --dry-run to see what stops it.",
-	);
-
 /**
  * The code a batch with failed posts fails with: the one they share, else the one that waits on
  * the user, a cap before an approval, else `failed`. Not the highest exit code: a `usage` error
@@ -430,7 +453,8 @@ const againFor =
 						: JSON.stringify(value);
 		}
 		if (shared.dryRun) args["dryRun"] = true;
-		return cliOf(op.name, args, shared.yes);
+		if (shared.yes) args["yes"] = true;
+		return cliOf(op.name, args);
 	};
 
 /** A batch as it runs: its posts, each one's outcome once it's done, and how many have printed. */
@@ -523,6 +547,8 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 	const flags: Record<string, Flag.Flag<unknown>> = {};
 	for (const [key, param] of Object.entries(op.params)) flags[key] = param.flag(flagName(key));
 	if (batchable) Object.assign(flags, batchFlags);
+	// A command that always takes one post's value, such as script set's text, runs on one post.
+	if (batchable && onlyOnePost(op)) flags["post"] = p.optional(p.string("Post slug")).flag("post");
 	if (batchable && op.surface === "cli-and-mcp") Object.assign(flags, parallelFlag);
 	const encode = Schema.encodeUnknownSync(Schema.toCodecJson(op.output));
 	const render = (result: unknown) =>
@@ -547,34 +573,23 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		// Without --yes a spending command still runs as a dry run, so the user sees the estimate.
 		// With --json, it goes in the one object stdout holds, with the error that follows. A
 		// command with `needsYes: false` runs for real without --yes.
-		const needsConfirmation = op.spends && op.needsYes !== false && !shared.yes && !shared.dryRun;
-		const mode: RunMode = { dryRun: shared.dryRun || needsConfirmation, confirmed: shared.yes };
+		const unconfirmedRun = needsConfirmation(op, shared);
+		const mode: RunMode = { dryRun: shared.dryRun || unconfirmedRun, confirmed: shared.yes };
+		if (batchable) yield* refusePerPost(op, input, label);
 		const posts = batchable ? yield* selectPosts(ctx, input) : undefined;
 		if (!SHOWS_SETTINGS.has(op.name)) {
 			yield* warnBrands(op.name, ctx, posts?.map((post) => ({ ...input, post })) ?? [input]);
 		}
 
-		/**
-		 * What the dry run standing in for a missing --yes leads to. One that can't go ahead fails as
-		 * the real run would, so the reader learns what stops it, not that --yes is missing. One that
-		 * spends nothing, such as fetching saved requests, runs for real: --yes confirms spending,
-		 * and there's none. Any other asks for --yes.
-		 */
-		const afterDryRun = Effect.fnUntraced(function* (
+		/** A dry run standing in for a missing --yes goes on as `afterDryRun` says; any other run is done. */
+		const afterRun = (
 			postInput: Record<string, unknown>,
 			planned: unknown,
 			runCtx: Context = ctx,
-		) {
-			const outcome = (result: unknown, error?: ShortsError) => ({ result, error });
-			if (!needsConfirmation) return outcome(planned);
-			const budget = budgetOf(planned);
-			if (budget?.fits === false) return outcome(planned, refusalOf(budget));
-			if (estimateOf(planned) === 0) {
-				// Not confirmed: the real run refuses anything that turned out to cost money.
-				return outcome(yield* op.run(postInput, runCtx, { dryRun: false, confirmed: false }));
-			}
-			return outcome(planned, confirmationError(label));
-		});
+		) =>
+			unconfirmedRun
+				? afterDryRun(op, label, postInput, planned, runCtx, "cli")
+				: Effect.succeed({ result: planned, error: undefined as ShortsError | undefined });
 
 		if (input.parallel !== undefined && input.parallel < 1) {
 			return yield* fail(
@@ -585,7 +600,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 		}
 		if (posts === undefined || posts.length === 1) {
 			const single = posts === undefined ? input : { ...input, post: posts[0] };
-			const { result, error } = yield* afterDryRun(single, yield* op.run(single, ctx, mode));
+			const { result, error } = yield* afterRun(single, yield* op.run(single, ctx, mode));
 			if (!shared.json) yield* Console.log(render(result));
 			return { fields: () => ({ result: encode(result) }), error };
 		}
@@ -602,13 +617,15 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 			);
 		}
 		batch.posts = posts;
+		const batchCtx =
+			op.surface === "cli-only" ? askOnce(ctx, againFor(op, input, shared)(posts), posts) : ctx;
 		let plannedUsd = 0;
 		let unconfirmed = 0;
 		const results = yield* Effect.forEach(
 			posts,
 			(post, i) => {
 				// Every log line says which post it's about, since posts may run at once.
-				const postCtx: Context = { ...ctx, log: (line) => ctx.log(`${post}: ${line}`) };
+				const postCtx: Context = { ...batchCtx, log: (line) => ctx.log(`${post}: ${line}`) };
 				return op.run({ ...input, post }, postCtx, { ...mode, plannedUsd }).pipe(
 					Effect.tap((planned) =>
 						Effect.sync(() => {
@@ -616,7 +633,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 							if (mode.dryRun && fitsOf(planned)) plannedUsd += estimateOf(planned);
 						}),
 					),
-					Effect.flatMap((planned) => afterDryRun({ ...input, post }, planned, postCtx)),
+					Effect.flatMap((planned) => afterRun({ ...input, post }, planned, postCtx)),
 					Effect.flatMap(({ result, error }) => {
 						if (error === undefined) return Effect.succeed(result);
 						if (error.code !== "needs-confirmation") return Effect.fail(error);
@@ -647,7 +664,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 			}),
 			error:
 				unconfirmed > 0
-					? confirmationError(label)
+					? confirmationError(label, plannedUsd)
 					: failures.length === 0
 						? undefined
 						: batchError(failures, posts.length, againFor(op, input, shared)),
@@ -697,19 +714,27 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 	).pipe(Command.withDescription(op.description));
 };
 
+/**
+ * The user's decision on several posts asks the person once, with the command naming them all and
+ * its flags, rather than once a post: their one answer stands for every post of the run.
+ */
+const askOnce = (ctx: Context, command: string, posts: ReadonlyArray<string>): Context => {
+	let answer: ReturnType<Context["confirmDecision"]> | undefined;
+	return {
+		...ctx,
+		// A post whose question shows its own notes is asked on its own: the batch's answer didn't see them.
+		confirmDecision: (question, options) => {
+			if (options?.alone) return ctx.confirmDecision(question, options);
+			answer ??= ctx.confirmDecision(
+				`${command}\n\nThis records your decision on each of these ${posts.length} posts. Confirm only if you ran it yourself.`,
+			);
+			return answer;
+		},
+	};
+};
+
 /** Commands that list the settings' problems themselves, so a warning would say it twice. */
 const SHOWS_SETTINGS = new Set([configCheck.name, configShow.name, brandList.name]);
-
-/** A spending result's estimate, or 0 for one that has none. */
-const estimateOf = (result: unknown): number =>
-	Predicate.hasProperty(result, "estimateUsd") &&
-	Predicate.isNumber(result.estimateUsd) &&
-	Number.isFinite(result.estimateUsd)
-		? result.estimateUsd
-		: 0;
-
-/** Whether a dry run's result says its real run could go ahead; true when it has no budget. */
-const fitsOf = (result: unknown): boolean => budgetOf(result)?.fits !== false;
 
 /**
  * Names, on stderr, each setting that couldn't be used, once even when a batch's runs share it.

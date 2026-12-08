@@ -67,6 +67,18 @@ const refusalText = (call: ReturnType<McpTest.Client["callTool"]>) =>
 
 // Every case runs once per version the server offers, against the server's own list.
 describe.each(VERSIONS)("MCP tools on %s", (version) => {
+	/** The error report an MCP call failed with, as its text content holds it. */
+	const reportIn = (result: {
+		readonly content: ReadonlyArray<{ type: string; text?: string }>;
+	}) => {
+		const [content] = result.content;
+		return JSON.parse(content?.type === "text" ? (content.text ?? "{}") : "{}") as {
+			readonly code?: string;
+			readonly message?: string;
+			readonly nextSteps?: ReadonlyArray<{ readonly cli?: string }>;
+		};
+	};
+
 	const withClient = <A, E>(
 		ctx: Context,
 		ports: Layer.Layer<Ports>,
@@ -93,12 +105,17 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		// WHEN an MCP client lists the tools
 		const { tools } = await withClient(ctx, fakePorts(), (client) => client.listTools());
 
-		// THEN each shared operation is a tool whose properties are its parameters, and dryRun when it spends
+		// THEN each shared operation is a tool whose properties are its parameters, dryRun when it
+		// spends, and yes when the CLI needs --yes for it
 		const byName = new Map(tools.map((t) => [t.name, t]));
 		for (const op of mcpOperations(operations)) {
 			const schema = byName.get(op.name)?.inputSchema as { properties?: object } | undefined;
 			expect(schema, op.name).toBeDefined();
-			const expected = [...Object.keys(op.params), ...(op.spends ? ["dryRun"] : [])].sort();
+			const expected = [
+				...Object.keys(op.params),
+				...(op.spends ? ["dryRun"] : []),
+				...(op.spends && op.needsYes !== false ? ["yes"] : []),
+			].sort();
 			expect(Object.keys(schema?.properties ?? {}).sort(), op.name).toEqual(expected);
 		}
 		// AND decisions that belong to the user are not tools
@@ -282,31 +299,139 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		expect(text).toContain("It takes: nothing");
 	});
 
-	it("should spend without --yes, since the client's approval is the gate, and honour dryRun", async () => {
+	it("should spend nothing without yes, and name the estimate and the step that confirms it", async () => {
+		// GIVEN a post ready for images
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-mcp", readyForImages());
+		const maker = fakeImageMaker();
+
+		// WHEN a client asks for the images without dryRun or yes
+		const result = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+			client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
+		);
+
+		// THEN nothing reached the provider
+		expect(maker.submits).toHaveLength(0);
+		// AND the call fails asking for confirmation, naming the estimate
+		expect(result.isError).toBe(true);
+		const report = reportIn(result);
+		expect(report.code).toBe("needs-confirmation");
+		expect(report.message).toMatch(
+			/image_generate would spend about \$[\d.]+; nothing was spent\./,
+		);
+		// AND its first step is the same call with yes
+		expect(report.nextSteps?.[0]).toMatchObject({
+			by: "agent",
+			tool: "image_generate",
+			args: { post: "2026-11-04-mcp", yes: true },
+		});
+		expect(report.nextSteps?.[0]?.cli).toMatch(/ --yes$/);
+	});
+
+	it("should spend with yes, and stay a dry run with dryRun whatever yes says", async () => {
 		// GIVEN a post ready for images
 		const ctx = testContext();
 		await seedPost(ctx, "2026-11-04-mcp", readyForImages());
 		const maker = fakeImageMaker();
 		const ports = fakePorts({ imageMaker: maker });
 
-		// WHEN a client asks for a dry run, then for the images
+		// WHEN a client asks for a dry run with yes, then for the images with yes
 		const dry = await withClient(ctx, ports, (client) =>
 			client.callTool({
 				name: "image_generate",
-				arguments: { post: "2026-11-04-mcp", dryRun: true },
+				arguments: { post: "2026-11-04-mcp", dryRun: true, yes: true },
 			}),
 		);
 		const submitsAfterDryRun = maker.submits.length;
 		const real = await withClient(ctx, ports, (client) =>
-			client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
+			client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp", yes: true } }),
 		);
 
 		// THEN the dry run spent nothing
 		expect(dry.isError).not.toBe(true);
 		expect(submitsAfterDryRun).toBe(0);
-		// AND the real call paid for both images
+		// AND the confirmed call paid for both images
 		expect(real.isError).not.toBe(true);
 		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should fail as the real run would when a call without yes passes a cap", async () => {
+		// GIVEN a post ready for images and a daily cap below one image
+		const ctx = testContext({ config: { caps: { dailyUsd: 0.000001 } } });
+		await seedPost(ctx, "2026-11-04-mcp", readyForImages());
+		const maker = fakeImageMaker();
+
+		// WHEN a client asks for the images without yes
+		const result = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+			client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
+		);
+
+		// THEN it fails over budget, not asking for yes, and nothing reached the provider
+		expect(result.isError).toBe(true);
+		expect(reportIn(result).code).toBe("over-budget");
+		expect(maker.submits).toHaveLength(0);
+	});
+
+	it("should fetch saved requests without yes, since that spends nothing", async () => {
+		// GIVEN a post whose two beats' requests were sent and saved, then the call was cancelled
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-mcp", readyForImages());
+		const maker = fakeImageMaker();
+		maker.answer = "never";
+		const bothWaiting = Deferred.makeUnsafe<void>();
+		let collecting = 0;
+		const waiting = {
+			...maker,
+			result: (...args: Parameters<typeof maker.result>) =>
+				Effect.suspend(() => {
+					collecting++;
+					const collected = maker.result(...args);
+					return collecting === 2
+						? Deferred.succeed(bothWaiting, undefined).pipe(Effect.andThen(collected))
+						: collected;
+				}),
+		};
+		await withClient(ctx, fakePorts({ imageMaker: waiting }), (client) =>
+			Effect.gen(function* () {
+				const call = yield* Effect.forkChild(
+					client.callTool({
+						name: "image_generate",
+						arguments: { post: "2026-11-04-mcp", yes: true },
+					}),
+				);
+				yield* Deferred.await(bothWaiting).pipe(Effect.timeout("1 second"));
+				yield* Fiber.interrupt(call);
+			}),
+		);
+		maker.answer = "image";
+
+		// WHEN a client asks for the images without yes
+		const result = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+			client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
+		);
+
+		// THEN both images are fetched, and no new request is sent
+		expect(result.isError).not.toBe(true);
+		const post = await Effect.runPromise(readPost(ctx, "2026-11-04-mcp"));
+		expect(post.beats?.items.every((b) => b.image !== undefined)).toBe(true);
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should take no yes on transcription, which runs without it", async () => {
+		// GIVEN the registry
+		const ctx = testContext();
+
+		// WHEN a client lists the tools
+		const { tools } = await withClient(ctx, fakePorts(), (client) => client.listTools());
+
+		// THEN neither transcription tool takes yes
+		for (const name of ["audio_transcribe", "source_transcribe"]) {
+			const schema = tools.find((t) => t.name === name)?.inputSchema as
+				| { properties?: object }
+				| undefined;
+			expect(Object.keys(schema?.properties ?? {}), name).toContain("dryRun");
+			expect(Object.keys(schema?.properties ?? {}), name).not.toContain("yes");
+		}
 	});
 
 	it("should stop a tool's work when the client cancels the call", async () => {
@@ -328,7 +453,10 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
 			Effect.gen(function* () {
 				const call = yield* Effect.forkChild(
-					client.callTool({ name: "image_generate", arguments: { post: "2026-11-04-mcp" } }),
+					client.callTool({
+						name: "image_generate",
+						arguments: { post: "2026-11-04-mcp", yes: true },
+					}),
 				);
 				yield* Deferred.await(started).pipe(Effect.timeout("1 second"));
 				yield* Fiber.interrupt(call);

@@ -510,6 +510,7 @@ export const beatSet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["beats", "beat", "prompt", "moment", "motion", "characters", "from"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("beat_set")(function* (input, ctx) {
 		const patches = yield* checkPatches(yield* patchesOf(input));

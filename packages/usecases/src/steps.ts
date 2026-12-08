@@ -20,7 +20,7 @@ export const shellWord = (value: string): string =>
 		: `'${value.replaceAll("'", "'\\''")}'`;
 
 /** The terminal command for a tool call: `image_generate { post, dryRun }` → `image generate --post … --dry-run`. */
-export const cliOf = (tool: string, args: Readonly<Record<string, Arg>>, yes = false): string =>
+export const cliOf = (tool: string, args: Readonly<Record<string, Arg>>): string =>
 	[
 		...commandPath(tool),
 		...Object.entries(args).flatMap(([key, value]) =>
@@ -30,7 +30,6 @@ export const cliOf = (tool: string, args: Readonly<Record<string, Arg>>, yes = f
 					? []
 					: [`--${flagName(key)}`, shellWord(String(value))],
 		),
-		...(yes ? ["--yes"] : []),
 	].join(" ");
 
 /** A command's input as a step's arguments: the flags it was given, without those left out. */
@@ -44,7 +43,10 @@ export const definedArgs = (
 interface StepOptions {
 	readonly note?: string;
 	readonly or?: boolean;
-	/** On the CLI the real run of a spending command needs `--yes`; over MCP the client asks. */
+	/**
+	 * The real run of a spending command: `yes: true` goes last in its arguments, so the MCP call
+	 * confirms it and the command ends in `--yes`.
+	 */
 	readonly yes?: boolean;
 }
 
@@ -54,15 +56,16 @@ export const agentStep = (
 	args: Readonly<Record<string, Arg>>,
 	{ note, or, yes = false }: StepOptions = {},
 ): NextStep => {
+	const callArgs = yes ? { ...args, yes: true } : args;
 	const fill = Object.entries(args)
 		.filter(([, value]) => typeof value === "string" && PLACEHOLDER.test(value))
 		.map(([key]) => key);
 	return {
 		by: "agent",
 		...(or ? { or } : {}),
-		cli: cliOf(tool, args, yes),
+		cli: cliOf(tool, callArgs),
 		tool,
-		args: { ...args },
+		args: { ...callArgs },
 		...(fill.length === 0 ? {} : { fill }),
 		...(note === undefined ? {} : { note }),
 	};

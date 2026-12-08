@@ -90,7 +90,7 @@ export const p = {
 export interface RunMode {
 	/** Describe what would happen (files, estimated cost) and change nothing. */
 	readonly dryRun: boolean;
-	/** Spending is confirmed. Always true over MCP, where the client's approval is the gate. */
+	/** Spending is confirmed: `--yes` on the CLI, `yes` over MCP. */
 	readonly confirmed: boolean;
 	/**
 	 * What a batch dry run already planned to spend on earlier posts, so each post's budget counts
@@ -113,13 +113,19 @@ export interface Operation<P extends Params = Params, O = unknown> {
 	readonly output: Schema.Codec<O, unknown>;
 	/** Decisions that belong to the user (approving a script or a draft) stay off MCP. */
 	readonly surface: "cli-and-mcp" | "cli-only";
-	/** Spends money: supports `--dry-run` everywhere, and needs `--yes` on the CLI. */
+	/** Spends money: supports `--dry-run` everywhere, and needs `--yes` (`yes` over MCP). */
 	readonly spends: boolean;
 	/**
 	 * False for a paid step that runs without `--yes`: transcription costs under a cent a post
 	 * and runs before there is a script to approve. It still takes a dry run.
 	 */
 	readonly needsYes?: false;
+	/**
+	 * The parameters whose values belong to one post, such as a script, a file or a beat number.
+	 * Given one, the CLI refuses to run the command on several posts: an agent picking posts by
+	 * day would otherwise write the same content into each. A test checks each names a parameter.
+	 */
+	readonly perPost?: ReadonlyArray<string>;
 	readonly hints: {
 		readonly readonly: boolean;
 		readonly destructive: boolean;
@@ -206,6 +212,12 @@ export const toolInputSchema = (op: Operation) => {
 	if (op.spends) {
 		fields["dryRun"] = booleanField(
 			"Describe the files and estimated cost without spending anything",
+		);
+	}
+	// Like the CLI's --yes: without it, a run that would spend stops after its dry run.
+	if (op.spends && op.needsYes !== false) {
+		fields["yes"] = booleanField(
+			"Spend the money. Only once the user has seen this run's dry-run estimate",
 		);
 	}
 	return closedStruct(fields, "This tool");

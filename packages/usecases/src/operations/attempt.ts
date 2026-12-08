@@ -22,7 +22,7 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash } from "../freshness.ts";
 import { makeCurrent, readHistory } from "../history.ts";
-import { requireUser } from "../inputs.ts";
+import { confirmByUser, requireUser } from "../inputs.ts";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
@@ -178,9 +178,11 @@ export const attemptPick = defineOperation({
 	}),
 	surface: "cli-only",
 	spends: false,
+	perPost: ["attempt"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("attempt_pick")(function* (input, ctx, mode) {
-		yield* requireUser(ctx, `attempt pick --post ${input.post} --attempt ${input.attempt}`);
+		const command = `attempt pick --post ${input.post} --attempt ${input.attempt}`;
+		yield* requireUser(ctx, command, undefined, { ask: false });
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* refuseArchived(yield* readPost(ctx, input.post), "attempt pick");
 		const chosen = yield* findAttempt(
@@ -188,6 +190,8 @@ export const attemptPick = defineOperation({
 			input.post,
 			input.attempt,
 		);
+		// Asked once the attempt is found, so a mistyped id fails before the user is asked.
+		yield* confirmByUser(ctx, command);
 		if (chosen.job === "voice" || chosen.job === "music") {
 			const post = yield* pickAudio(ctx, input.post, chosen);
 			return {
@@ -290,11 +294,16 @@ export const attemptReject = defineOperation({
 	}),
 	surface: "cli-only",
 	spends: false,
+	perPost: ["attempt", "reason"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("attempt_reject")(function* (input, ctx) {
-		yield* requireUser(ctx, `attempt reject --post ${input.post} --attempt ${input.attempt}`);
+		const command = `attempt reject --post ${input.post} --attempt ${input.attempt}`;
+		yield* requireUser(ctx, command, undefined, { ask: false });
 		const post = yield* readPost(ctx, input.post);
 		yield* refuseArchived(post, "attempt reject");
+		// Found first outside the lock, so a mistyped id fails before the user is asked.
+		yield* findAttempt(yield* readHistory(ctx, input.post), input.post, input.attempt);
+		yield* confirmByUser(ctx, command);
 		const attempt = yield* withPostLock(
 			ctx,
 			input.post,
