@@ -1,34 +1,38 @@
 // Running a command against a lock that stays busy, without waiting out its 10 s.
 
-import { Effect, Fiber, Option } from "effect";
-import { TestClock } from "effect/testing";
-import { LOCK_WAIT_MS } from "../lock.ts";
+import { Clock, Duration, Effect } from "effect";
 
 /**
- * Clock jumps before giving up, 10 ms of real time apart: about 4 s, so a stuck lock fails here
- * with a message rather than at vitest's 5 s. A lock gives up within two on a quick machine.
+ * A clock where every sleep ends at once and moves the time on by its length, so a retry loop
+ * runs to its end without waiting, and the time it sees is the time its sleeps add up to. Nothing
+ * has to move it from outside, so there is no moment to get wrong.
  */
-const MAX_JUMPS = 400;
+const fastForwardClock = (): Clock.Clock => {
+	// In nanoseconds: a jittered sleep isn't a whole number of milliseconds.
+	let nanos = 0n;
+	const millis = () => Number(nanos / 1_000_000n);
+	const now = () => nanos;
+	return {
+		currentTimeMillisUnsafe: millis,
+		currentTimeMillis: Effect.sync(millis),
+		currentTimeNanosUnsafe: now,
+		currentTimeNanos: Effect.sync(now),
+		monotonicTimeNanosUnsafe: now,
+		monotonicTimeNanos: Effect.sync(now),
+		// An endless sleep throws here, which ends the test with a defect rather than a hang.
+		sleep: (duration) =>
+			Effect.sync(() => {
+				nanos += Duration.toNanosUnsafe(duration);
+			}),
+	};
+};
 
 /**
- * The error `effect` gives up with while another command holds its lock: the test clock jumps
- * past the wait instead of the test waiting for it.
+ * The error `effect` gives up with while another command holds its lock: its sleeps between tries
+ * end at once, so it runs past the wait without the test waiting for it. Only for an effect whose
+ * waits all end, as a lock's do: one that retries for good would spin.
  */
 export const failurePastLockWait = <A, E>(effect: Effect.Effect<A, E>): Promise<E> =>
 	Effect.runPromise(
-		Effect.gen(function* () {
-			const waiting = yield* Effect.forkChild(Effect.flip(effect));
-			// A jump only wakes a retry already asleep, and the first try settles in real time (file
-			// I/O, and a promise asking when the holder started). So jump again until the fiber
-			// ends: once it sleeps, the next jump runs it past the wait.
-			for (let jump = 0; jump < MAX_JUMPS; jump++) {
-				yield* TestClock.adjust(LOCK_WAIT_MS + 1_000);
-				const ended = yield* TestClock.withLive(
-					Fiber.await(waiting).pipe(Effect.timeoutOption("10 millis")),
-				);
-				if (Option.isSome(ended)) return yield* Fiber.join(waiting);
-			}
-			yield* Fiber.interrupt(waiting);
-			return yield* Effect.die(`The lock was still waiting after ${MAX_JUMPS} clock jumps.`);
-		}).pipe(Effect.provide(TestClock.layer())),
+		Effect.flip(effect).pipe(Effect.provideService(Clock.Clock, fastForwardClock())),
 	);
