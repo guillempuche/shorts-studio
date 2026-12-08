@@ -221,10 +221,10 @@ export const beatPlan = defineOperation({
 			if (existing.inputHash === recutHash && !input.force) {
 				return { beats: existing.items.map(row), skipped: true, ...(yield* nextOf(ctx, post)) };
 			}
-			if (existing.items.some((b) => b.prompt !== undefined) && !input.force) {
+			if (withPrompts > 0 && !input.force) {
 				return yield* fail(
 					"stale",
-					`Re-cutting by moment drops the plan's ${existing.items.filter((b) => b.prompt).length} prompts.`,
+					`Re-cutting by moment drops the plan's ${withPrompts} prompt${withPrompts === 1 ? "" : "s"}.`,
 					`Run beat plan --post ${input.post} --by-moment --force, then set the prompts again.`,
 				);
 			}

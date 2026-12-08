@@ -198,8 +198,14 @@ describe("beat plan, against the current transcript", () => {
 	];
 	/** Speech whose beats were cut from transcript t1 of audio a2, plainly or re-cut by moment. */
 	const planned = (
-		fields: { transcriptHash?: string; audioHash?: string; recut?: boolean } = {},
+		fields: {
+			transcriptHash?: string;
+			audioHash?: string;
+			recut?: boolean;
+			items?: Parameters<typeof recutInputHash>[1];
+		} = {},
 	) => {
+		const beats = fields.items ?? items;
 		const cutFrom = { audio: speech, transcript: transcript({ audioHash: "a2" }) };
 		const source = planInputHash({
 			manifestVersion: 1,
@@ -215,9 +221,9 @@ describe("beat plan, against the current transcript", () => {
 				hash: fields.transcriptHash ?? "t1",
 			}),
 			beats: {
-				inputHash: fields.recut ? recutInputHash(source, items) : source,
+				inputHash: fields.recut ? recutInputHash(source, beats) : source,
 				sourceHash: source,
-				items,
+				items: beats,
 			},
 		};
 	};
@@ -276,6 +282,25 @@ describe("beat plan, against the current transcript", () => {
 		expect(error.code).toBe("stale");
 		expect(error.message).toContain("an earlier transcript");
 		expect(error.message).toContain("2 prompts");
+		expect(await revisionOf(ctx)).toBe(before);
+	});
+
+	it("should refuse to re-cut by moment a plan with one prompt, naming it in the singular", async () => {
+		// GIVEN beats with moments from the current transcript, and a prompt on one of them
+		const ctx = testContext();
+		const onePrompt = [
+			{ index: 0, start: 0, end: 2, text: "one", moment: "hook" as const, prompt: "a red door" },
+			{ index: 1, start: 2, end: 4, text: "two", moment: "payoff" as const },
+		];
+		await seedPost(ctx, SPEECH, planned({ items: onePrompt }));
+		const before = await revisionOf(ctx);
+
+		// WHEN they're re-cut by moment without --force
+		const error = await runFailure(planSpeech(ctx, { byMoment: true }));
+
+		// THEN it fails with stale, counting the one prompt it would drop, and nothing changes
+		expect(error.code).toBe("stale");
+		expect(error.message).toContain("drops the plan's 1 prompt.");
 		expect(await revisionOf(ctx)).toBe(before);
 	});
 
