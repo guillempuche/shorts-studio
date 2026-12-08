@@ -4,6 +4,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+## [2026.12.8-1] - 2026-12-08
+
 ### Added
 
 - `shorts-studio` with no command, and `shorts-studio --help`, end with a `START HERE` block: `doctor` until it ends with `Ready.`, `post create`, `post show` for a post's next step, `mcp serve` or the make-shorts skill for agents, and the [getting-started guide](docs/getting-started.md). A command's own help is unchanged.
