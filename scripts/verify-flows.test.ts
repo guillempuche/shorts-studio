@@ -127,6 +127,17 @@ describe("flowsFor", () => {
 		expect(build).toEqual(["binary"]);
 	});
 
+	it("should need the release flow for a change to how releases are cut", () => {
+		// GIVEN a change to the release config and to the date version plugin
+		const paths = [".release-it.json", "scripts/release-calver.ts"];
+
+		// WHEN the flows are picked
+		const flows = ids(paths);
+
+		// THEN a release is rehearsed
+		expect(flows).toEqual(["release"]);
+	});
+
 	it("should need no flow for tests, test helpers, docs and generated skills", () => {
 		// GIVEN a change no user runs
 		const paths = [

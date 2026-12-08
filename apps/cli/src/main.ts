@@ -14,11 +14,13 @@ import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import { Cause, Effect, Exit, Layer, Logger, Runtime } from "effect";
 import { CliError, Command } from "effect/cli";
+import pkg from "../package.json" with { type: "json" };
 import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cli.ts";
 import { platform } from "./platform.ts";
 import { watchCommand } from "./watch.ts";
 
-export const VERSION = "0.2.0";
+// The release bumps package.json alone (.release-it.json), so the CLI reads its version there.
+export const VERSION = pkg.version;
 
 const ctx = makeContext();
 const ports = providersLayer(ctx);

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { describe, expect, it } from "vitest";
+import pkg from "../package.json" with { type: "json" };
 
 const MAIN = join(import.meta.dirname, "main.ts");
 
@@ -86,16 +86,17 @@ describe("shorts-studio", () => {
 		expect((JSON.parse(stdout) as { error: { code: string } }).error.code).toBe("usage");
 	}, 15_000);
 
-	it("should report the version package.json declares", () => {
-		// GIVEN the package's version and the CLI's version constant
-		const pkg = JSON.parse(
-			readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),
-		) as {
-			version: string;
-		};
-		const main = readFileSync(MAIN, "utf8");
+	it("should print the version package.json declares", async () => {
+		// GIVEN the version the release wrote into package.json
+		const { version } = pkg;
 
-		// THEN they are the same (main.ts can't be imported: it runs the CLI)
-		expect(main).toContain(`export const VERSION = "${pkg.version}";`);
-	});
+		// WHEN the CLI is asked for its version
+		const { exited, printed } = start(["--version"]);
+
+		// THEN it prints that version and exits 0; an early exit fails at once, showing stderr
+		const shown = await Promise.race([printed(version).then(() => true), exited.then(() => false)]);
+		const { code, stderr } = await exited;
+		expect(code, stderr).toBe(0);
+		expect(shown).toBe(true);
+	}, 15_000);
 });

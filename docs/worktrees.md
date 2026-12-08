@@ -1,6 +1,6 @@
 # Working in worktrees
 
-Several changes can be built at once, each in its own git worktree with its own agent session. The main checkout stays for daily use (making posts with your real keys), merging and archiving changes. Code is written in worktrees.
+Several changes can be built at once, each in its own git worktree with its own agent session. The main checkout stays for daily use (making posts with your real keys), merging and archiving changes, and releases. Code is written in worktrees.
 
 ## Starting one
 

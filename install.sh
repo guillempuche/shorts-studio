@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/guillempuche/shorts-studio/main/install.sh | sh
 #
-# SHORTS_VERSION      a release tag to install, e.g. v0.2.0 (default: the latest)
+# SHORTS_VERSION      a release tag to install, e.g. v2026.12.8-0 (default: the latest)
 # SHORTS_INSTALL_DIR  where to put the binary (default: ~/.local/bin, no sudo needed)
 #
 # Adapted from github.com/guillempuche/text-to-speech's installer.

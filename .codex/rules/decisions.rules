@@ -73,3 +73,62 @@ prefix_rule(
     decision = "prompt",
     justification = "Downloads read the user's browser cookies and hit platform rate limits.",
 )
+
+# A release pushes a tag, and the tag publishes a GitHub Release that installs pick up
+# (.agents/skills/release/SKILL.md). The user says when, in chat; dry runs ask too. Each way of
+# starting release-it gets its own rule, alone and inside `nix develop -c`.
+prefix_rule(
+    pattern = ["pnpm", "release"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["pnpm release --ci", "pnpm release --dry-run"],
+    not_match = ["pnpm test"],
+)
+prefix_rule(
+    pattern = ["pnpm", ["run", "-s", "--silent", "-w", "--workspace-root"], "release"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["pnpm run release --ci", "pnpm -s release --ci"],
+    not_match = ["pnpm run test"],
+)
+prefix_rule(
+    pattern = ["pnpm", ["exec", "dlx"], "release-it"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["pnpm exec release-it --ci"],
+    not_match = ["pnpm exec vitest run"],
+)
+prefix_rule(
+    pattern = ["npx", "release-it"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["npx release-it --ci"],
+    not_match = ["npx biome check ."],
+)
+prefix_rule(
+    pattern = [["release-it", "node_modules/.bin/release-it", "./node_modules/.bin/release-it"]],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["release-it --ci", "./node_modules/.bin/release-it --dry-run"],
+)
+prefix_rule(
+    pattern = ["nix", "develop", ["-c", "--command"], "pnpm", "release"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["nix develop -c pnpm release --ci", "nix develop --command pnpm release --dry-run"],
+    not_match = ["nix develop -c pnpm test"],
+)
+prefix_rule(
+    pattern = ["nix", "develop", ["-c", "--command"], "pnpm", ["run", "-s", "--silent", "-w", "--workspace-root"], "release"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["nix develop -c pnpm run release --ci"],
+    not_match = ["nix develop -c pnpm run test"],
+)
+prefix_rule(
+    pattern = ["nix", "develop", ["-c", "--command"], "pnpm", ["exec", "dlx"], "release-it"],
+    decision = "prompt",
+    justification = "A release pushes a tag that publishes a GitHub Release. Show the dry run and wait for the user's OK.",
+    match = ["nix develop -c pnpm exec release-it --ci"],
+    not_match = ["nix develop -c pnpm exec vitest run"],
+)
