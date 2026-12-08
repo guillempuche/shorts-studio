@@ -1,6 +1,8 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
-	existsSync,
+	accessSync,
+	constants,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -8,7 +10,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { startFakeTogether } from "../packages/providers/src/test/together-server.ts";
 import { addWorktree, cleanEnv, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -279,29 +283,42 @@ describe("bin/shorts-studio in a worktree", () => {
 const BIN_RUNS_TIMEOUT_MS = 30_000;
 
 describe("local fakes in the sandbox", () => {
-	const FAKE = join(ROOT, "packages/providers/src/test/together-server.ts");
-
-	/** Starts the real Together fake on its own, writing its file as `alpha`'s in `sandbox`. */
+	/**
+	 * Serves the real Together fake from this process, as `alpha`'s in `sandbox`, with the file the
+	 * verify skill's would write. It listens before this returns, so no test waits for a fake to
+	 * start; bin must then run without blocking this process, or the fake can't answer it.
+	 */
 	const startFake = async (sandbox: string) => {
+		const token = randomBytes(16).toString("hex");
+		const fake = await startFakeTogether({ standalone: { token, touched: () => {} } });
+		onTestFinished(fake.close);
 		const file = join(sandbox, "fakes", "alpha.url");
-		const child: ChildProcess = spawn(
-			process.execPath,
-			["--disable-warning=ExperimentalWarning", FAKE, "--url-file", file],
-			{ stdio: "ignore" },
-		);
-		onTestFinished(() => {
-			child.kill("SIGKILL");
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, `${fake.url}\n${token}\n`);
+		return { file, url: fake.url, token };
+	};
+
+	/** What the CLI saw when bin ran, with this process free to serve the fake meanwhile. */
+	const seenByBin = async (bin: string, env: NodeJS.ProcessEnv = {}) => {
+		const { stdout } = await promisify(execFile)(bin, ["post", "list", "--json"], {
+			env: userEnv(env),
+			encoding: "utf8",
 		});
-		for (let i = 0; i < 100 && !existsSync(file); i++) {
-			await new Promise((wait) => setTimeout(wait, 50));
-		}
-		const [url = "", token = ""] = readFileSync(file, "utf8").split("\n");
-		return { file, url, token };
+		return JSON.parse(stdout);
 	};
 
 	/** A PATH with links to every tool on the current one except `curl`. */
 	const pathWithoutCurl = (): string => {
 		const bin = tempFolder();
+		const dirs = (process.env["PATH"] ?? "").split(":");
+		const executable = (file: string) => {
+			try {
+				accessSync(file, constants.X_OK);
+				return true;
+			} catch {
+				return false;
+			}
+		};
 		for (const tool of [
 			"git",
 			"grep",
@@ -316,9 +333,7 @@ describe("local fakes in the sandbox", () => {
 			"sh",
 			"node",
 		]) {
-			const found = spawnSync("sh", ["-c", `command -v ${tool}`], {
-				encoding: "utf8",
-			}).stdout.trim();
+			const found = dirs.map((dir) => join(dir, tool)).find(executable);
 			if (found) symlinkSync(found, join(bin, tool));
 		}
 		return bin;
@@ -331,9 +346,9 @@ describe("local fakes in the sandbox", () => {
 		const fake = await startFake(sandbox);
 
 		// WHEN bin runs in that sandbox
-		const seen = runBin(join(worktree, "bin/shorts-studio"), {
+		const seen = await seenByBin(join(worktree, "bin/shorts-studio"), {
 			SHORTS_SANDBOX_DIR: sandbox,
-		}).seen();
+		});
 
 		// THEN alpha goes to the fake, and beta, with no fake, to the dead port
 		expect(seen.urls).toEqual({
@@ -366,9 +381,9 @@ describe("local fakes in the sandbox", () => {
 			for (const content of untrusted) {
 				// WHEN the file holds one of them and bin runs
 				writeFileSync(fake.file, content);
-				const seen = runBin(join(worktree, "bin/shorts-studio"), {
+				const seen = await seenByBin(join(worktree, "bin/shorts-studio"), {
 					SHORTS_SANDBOX_DIR: sandbox,
-				}).seen();
+				});
 
 				// THEN alpha stays on the dead port
 				expect(seen.urls.SHORTS_ALPHA_URL, JSON.stringify(content)).toBe("http://127.0.0.1:9");
@@ -385,12 +400,14 @@ describe("local fakes in the sandbox", () => {
 		const bin = join(worktree, "bin/shorts-studio");
 
 		// WHEN another sandbox gets the fake's address only from the environment
-		const fromEnv = runBin(bin, {
-			SHORTS_SANDBOX_DIR: join(tempFolder(), "other"),
-			SHORTS_ALPHA_URL: fake.url,
-		}).seen();
-		// AND the right sandbox runs where curl isn't on the PATH
-		const noCurl = runBin(bin, { SHORTS_SANDBOX_DIR: sandbox, PATH: pathWithoutCurl() }).seen();
+		// AND, at the same time, the right sandbox runs where curl isn't on the PATH
+		const [fromEnv, noCurl] = await Promise.all([
+			seenByBin(bin, {
+				SHORTS_SANDBOX_DIR: join(tempFolder(), "other"),
+				SHORTS_ALPHA_URL: fake.url,
+			}),
+			seenByBin(bin, { SHORTS_SANDBOX_DIR: sandbox, PATH: pathWithoutCurl() }),
+		]);
 
 		// THEN both keep alpha on the dead port
 		expect(fromEnv.urls.SHORTS_ALPHA_URL).toBe("http://127.0.0.1:9");
