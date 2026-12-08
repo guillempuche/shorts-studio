@@ -72,6 +72,7 @@ export const testContext = (
 		machineId: () => "test-machine",
 		interactive: true,
 		agentShell: undefined,
+		confirmDecision: async () => "yes",
 		log: () => {},
 		...rest,
 	};

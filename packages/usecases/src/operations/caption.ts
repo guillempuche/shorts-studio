@@ -152,6 +152,7 @@ export const captionFix = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["word", "text", "drop"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("caption_fix")(function* (input, ctx) {
 		const bothOrNeither = (input.text === undefined) === !input.drop;
@@ -274,6 +275,7 @@ export const captionBreak = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["afterWord", "join"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("caption_break")(function* (input, ctx) {
 		yield* readPost(ctx, input.post);

@@ -19,6 +19,7 @@ import {
 	type SettingsIssue,
 } from "@shorts-studio/usecases/context";
 import { DateTime, Option, Redacted, Result, Schema, type SchemaAST } from "effect";
+import { confirmDecisionWith, terminalAnswer } from "./confirm-decision.ts";
 import { runProcess, startPiped, tryRun } from "./process.ts";
 
 /** Base URLs of the paid services, by provider. Tests and local fakes override them. */
@@ -525,10 +526,16 @@ const timeZoneFrom = (env: NodeJS.ProcessEnv, warnings: Array<string>): DateTime
 };
 
 /**
- * Variables a coding agent sets in every shell it runs. Add one only once it's known to be set in
- * all of that agent's modes, or approvals would pass where it isn't.
+ * Variables a coding agent sets in the shells it runs. One that's set in only some of an agent's
+ * modes still helps: it can only add refusals, never let a run through.
  */
-const AGENT_MARKERS: ReadonlyArray<string> = ["CLAUDECODE"];
+const AGENT_MARKERS: ReadonlyArray<string> = [
+	"CLAUDECODE",
+	// Codex sets these only while it sandboxes a command: in its full-access mode neither is set.
+	// A marker missing from some modes still only adds refusals, so it's listed anyway.
+	"CODEX_SANDBOX",
+	"CODEX_SANDBOX_NETWORK_DISABLED",
+];
 
 const agentShellFrom = (env: NodeJS.ProcessEnv): string | undefined =>
 	AGENT_MARKERS.find((variable) => (env[variable] ?? "") !== "");
@@ -599,6 +606,12 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		),
 		interactive: process.stdin.isTTY === true,
 		agentShell: agentShellFrom(env),
+		confirmDecision: confirmDecisionWith({
+			platform: process.platform,
+			env,
+			run: (file, args) => runProcess(file, args),
+			ask: terminalAnswer,
+		}),
 		log: (line) => process.stderr.write(`${line}\n`),
 	};
 };

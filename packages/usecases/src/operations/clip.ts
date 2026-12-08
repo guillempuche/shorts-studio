@@ -242,6 +242,7 @@ export const clipImport = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["beat", "file", "from", "focus", "hold"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("clip_import")(function* (input, ctx, mode: RunMode) {
 		const source = yield* inputFile(input.file, "Check the path and try again.");
@@ -330,6 +331,7 @@ export const clipRemove = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["beat"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("clip_remove")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);

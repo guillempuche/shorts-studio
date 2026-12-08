@@ -435,11 +435,11 @@ describe("spending on the CLI", () => {
 			fakePorts({ imageMaker: maker }),
 		);
 
-		// THEN it shows the estimate and fails asking for confirmation, with exit 3
+		// THEN it shows the estimate and fails asking for confirmation, naming the estimate, with exit 3
 		expect(run.ok).toBe(false);
 		expect(run.exitCode).toBe(3);
 		expect(run.out).toContain("Would generate 2 images");
-		expect(run.err).toContain("spends money; nothing was spent.");
+		expect(run.err).toMatch(/image generate would spend about \$[\d.]+; nothing was spent\./);
 		// AND nothing reached the provider
 		expect(maker.submits).toHaveLength(0);
 	});
@@ -1575,5 +1575,209 @@ describe("a batch across brand profiles", () => {
 		expect(onNorth.err).toContain("SHORTS_BRAND_IMAGE_PROMPT_SUFFIX change brand.json only");
 		// AND a run on brand.json still warns about it
 		expect(onDefault.err).toContain("/data/brand.json: broken");
+	});
+});
+
+/**
+ * The parameters each batchable command shares across posts; every other one is its `perPost`.
+ * A new parameter must land in one list or the other, so the registry test below fails until
+ * someone decides whether its value belongs to one post.
+ */
+const SHARED_PARAMS: Readonly<Record<string, ReadonlyArray<string>>> = {
+	script_set: [],
+	source_import: ["origin", "kind"],
+	beat_set: [],
+	image_generate: ["beat", "reroll", "model", "try", "experiment"],
+	image_import: [],
+	clip_import: ["origin", "sound"],
+	clip_animate: ["model", "reroll"],
+	clip_remove: [],
+	caption_fix: [],
+	caption_break: [],
+	copy_set: ["platform"],
+	cover_render: ["platform", "layout", "force"],
+	carousel_set: ["platforms"],
+	slide_set: [],
+	post_finalize: [],
+	post_publish: ["platform"],
+	post_stats: ["platform", "readOn"],
+	attempt_pick: [],
+	attempt_reject: [],
+	post_review: ["decision"],
+	carousel_review: ["platform", "decision"],
+	script_approve: [],
+	audio_voice: [],
+	audio_music: ["under", "seconds", "model"],
+	audio_transcribe: ["language", "force"],
+	beat_plan: ["byMoment", "force"],
+	draft_render: ["force"],
+	draft_preview: ["at", "sheet", "full"],
+	capcut_export: ["mute", "project"],
+	carousel_render: ["platform", "aspect", "force"],
+	carousel_remove: ["platform"],
+	note_export: [],
+	outbox_sync: [],
+	post_archive: [],
+};
+
+describe("values that belong to one post", () => {
+	it("should split every batchable command's parameters into per-post and shared", () => {
+		// GIVEN every command that changes posts and can run on several
+		const batchable = operations.filter((op) => isBatchable(op) && !op.hints.readonly);
+
+		for (const op of batchable) {
+			// WHEN its parameters are split
+			const params = Object.keys(op.params).filter((key) => key !== "post");
+			const shared = SHARED_PARAMS[op.name];
+
+			// THEN each one is either shared or per-post, never both or neither
+			expect(shared, `${op.name} isn't classified`).toBeDefined();
+			expect([...(op.perPost ?? []), ...(shared ?? [])].sort(), op.name).toEqual(params.sort());
+		}
+	});
+
+	it("should refuse one post's script for a whole day, changing no post", async () => {
+		// GIVEN two posts made today
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+		await seedPost(ctx, "2026-11-04-b");
+
+		// WHEN one script is set for the day
+		const run = await runCli(ctx, [
+			"script",
+			"set",
+			"--day",
+			"today",
+			"--text",
+			"# Hook",
+			"--json",
+		]);
+
+		// THEN it's a usage error naming --text and how to name the post
+		expect(run.exitCode).toBe(2);
+		const { error } = JSON.parse(run.out) as {
+			error: { code: string; message: string; fix: string };
+		};
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("--text");
+		expect(error.fix).toContain("--post <slug>");
+		// AND neither post has a script
+		for (const slug of ["2026-11-04-a", "2026-11-04-b"]) {
+			expect((await Effect.runPromise(readPost(ctx, slug))).script, slug).toBeUndefined();
+		}
+	});
+
+	it("should refuse a day that holds one post, since the post wasn't named", async () => {
+		// GIVEN one post made today
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+
+		// WHEN its script is set by day
+		const run = await runCli(ctx, ["script", "set", "--day", "today", "--text", "# Hook"]);
+
+		// THEN it's refused
+		expect(run.exitCode).toBe(2);
+		expect((await Effect.runPromise(readPost(ctx, "2026-11-04-a"))).script).toBeUndefined();
+	});
+
+	it("should refuse several posts named in --post, and run a post named twice once", async () => {
+		// GIVEN two posts
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a");
+		await seedPost(ctx, "2026-11-04-b");
+
+		// WHEN a script is set on both, then on one post named twice
+		const both = await runCli(ctx, [
+			"script",
+			"set",
+			"--post",
+			"2026-11-04-a,2026-11-04-b",
+			"--text",
+			"# Hook",
+		]);
+		const twice = await runCli(ctx, [
+			"script",
+			"set",
+			"--post",
+			"2026-11-04-a,2026-11-04-a",
+			"--text",
+			"# Hook",
+			"--json",
+		]);
+
+		// THEN the first is refused, and the second saves post a's script as one run
+		expect(both.exitCode).toBe(2);
+		expect(twice.exitCode).toBe(0);
+		expect(JSON.parse(twice.out)).toHaveProperty("result");
+		expect((await Effect.runPromise(readPost(ctx, "2026-11-04-a"))).script).toBeDefined();
+		expect((await Effect.runPromise(readPost(ctx, "2026-11-04-b"))).script).toBeUndefined();
+	});
+
+	it("should still dry-run images for a whole day, a value shared by every post", async () => {
+		// GIVEN two posts ready for images today
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-a", readyForImages());
+		await seedPost(ctx, "2026-11-04-b", readyForImages());
+
+		// WHEN beat 0 of today's posts is dry-run
+		const run = await runCli(ctx, [
+			"image",
+			"generate",
+			"--day",
+			"today",
+			"--beat",
+			"0",
+			"--dry-run",
+			"--json",
+		]);
+
+		// THEN both posts ran
+		expect(run.exitCode).toBe(0);
+		expect(slugsOf(run.out)).toEqual(["2026-11-04-a", "2026-11-04-b"]);
+	});
+
+	it("should record the user's decision on a whole day, asking once, but refuse a note for all", async () => {
+		// GIVEN two drafts made today, and a person who confirms
+		const asked: Array<string> = [];
+		const ctx = testContext({
+			confirmDecision: async (question) => {
+				asked.push(question);
+				return "yes";
+			},
+		});
+		await seedPost(ctx, "2026-11-04-a", withDraft());
+		await seedPost(ctx, "2026-11-04-b", withDraft());
+
+		// WHEN the day is approved, and then given one note
+		const approve = await runCli(ctx, [
+			"post",
+			"review",
+			"--day",
+			"today",
+			"--decision",
+			"approve",
+			"--json",
+		]);
+		const noted = await runCli(ctx, [
+			"post",
+			"review",
+			"--day",
+			"today",
+			"--decision",
+			"fix",
+			"--note",
+			"too dark",
+		]);
+
+		// THEN both posts are approved after one question naming them both
+		expect(approve.exitCode).toBe(0);
+		expect(slugsOf(approve.out)).toEqual(["2026-11-04-a", "2026-11-04-b"]);
+		expect(asked).toHaveLength(1);
+		expect(asked[0]).toContain("2026-11-04-a");
+		expect(asked[0]).toContain("2026-11-04-b");
+		// AND the question names the decision it records
+		expect(asked[0]).toContain("--decision approve");
+		// AND the note for every post is refused
+		expect(noted.exitCode).toBe(2);
 	});
 });

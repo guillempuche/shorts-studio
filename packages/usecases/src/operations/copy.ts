@@ -252,6 +252,7 @@ export const copySet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["copy", "from", "hook", "title", "description", "hashtags", "cta"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("copy_set")(function* (input, ctx) {
 		const patches = yield* patchesOf(input);

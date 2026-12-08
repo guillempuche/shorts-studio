@@ -42,11 +42,15 @@ const walk = () => {
 		const op = operations.find((candidate) => candidate.name === step?.tool);
 		expect(op, step?.tool).toBeDefined();
 		if (op === undefined || step === undefined) return;
-		const { dryRun, ...input } = (await Effect.runPromise(
+		// The real run's step carries yes, as an MCP client would send it.
+		const { dryRun, yes, ...input } = (await Effect.runPromise(
 			Schema.decodeUnknownEffect(toolInputSchema(op))({ ...step.args, ...fill }),
 		)) as Record<string, unknown>;
 		const result = (await run(
-			op.run(input, ctx, { dryRun: dryRun === true, confirmed: true }),
+			op.run(input, ctx, {
+				dryRun: dryRun === true,
+				confirmed: yes === true || !op.spends || op.needsYes === false,
+			}),
 			ports,
 		)) as { readonly nextSteps?: ReadonlyArray<NextStep> };
 		steps = result.nextSteps ?? [];

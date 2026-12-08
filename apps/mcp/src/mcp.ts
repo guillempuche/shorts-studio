@@ -5,11 +5,13 @@
 // `{ code, message, fix }` the CLI prints, so an agent always gets the next step. Arguments that
 // don't match the tool's Schema get Effect's own error instead, before any operation runs.
 //
-// Spending tools take `dryRun` but not `yes`: the MCP client's approval prompt does that job (the
-// repository's .claude/settings.json asks before each one).
+// Spending tools take `dryRun`, and `yes` when the CLI needs `--yes`: without it, a run that would
+// spend stops after its dry run, with the estimate and the step to confirm (`confirm.ts`), as on
+// the CLI. The client's approval prompt, where it has one, comes on top.
 
 import { readFile } from "node:fs/promises";
 import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
+import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";
 import { type Operation, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { Ports } from "@shorts-studio/usecases/ports";
@@ -21,7 +23,7 @@ export const SERVER_INSTRUCTIONS = [
 	"shorts-studio turns audio into vertical short videos (Reels, TikTok, Shorts) from AI images timed to the audio.",
 	"Start with post_list or post_show: post_show always returns `next`, the exact step to take.",
 	"Approving a script or a draft is the user's decision and isn't available as a tool.",
-	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate.",
+	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate. Only once the user has seen it, call again with yes: true; without yes, a call that would spend stops with needs-confirmation and spends nothing.",
 	"Fixes name CLI commands: `noun verb --some-flag` is the tool noun_verb with someFlag. An error's `nextSteps` give the tool and its arguments; a step by `user` is the user's to take, so ask them.",
 	"The daily loop, step by step, is the skill at skill://shorts-studio/make-shorts/SKILL.md: read it as a resource if your client doesn't list skills.",
 ].join(" ");
@@ -143,10 +145,30 @@ export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Cont
 				ops.map((op) => [
 					op.name,
 					// The input arrives decoded through the tool's Schema, so a boolean left out is false.
-					({ dryRun, ...input }: Record<string, unknown>) =>
-						op
-							.run(input, ctx, { dryRun: dryRun === true, confirmed: true, via: "mcp" })
-							.pipe(Effect.mapError(reportOf), Effect.provide(services)),
+					({ dryRun, yes, ...input }: Record<string, unknown>) => {
+						const asked = { dryRun: dryRun === true, yes: yes === true };
+						const unconfirmed = needsConfirmation(op, asked);
+						return op
+							.run(input, ctx, {
+								dryRun: asked.dryRun || unconfirmed,
+								// A tool with needsYes false, such as transcription, runs without yes, as on the CLI.
+								confirmed: asked.yes || op.needsYes === false,
+								via: "mcp",
+							})
+							.pipe(
+								Effect.flatMap((planned) =>
+									unconfirmed
+										? afterDryRun(op, op.name, input, planned, ctx, "mcp").pipe(
+												Effect.flatMap(({ result, error }) =>
+													error === undefined ? Effect.succeed(result) : Effect.fail(error),
+												),
+											)
+										: Effect.succeed(planned),
+								),
+								Effect.mapError(reportOf),
+								Effect.provide(services),
+							);
+					},
 				]),
 			),
 		);

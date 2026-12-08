@@ -18,7 +18,7 @@ import { Effect, Schema } from "effect";
 import { carouselInputHash, carouselOf } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
 import { fileHash } from "../files.ts";
-import { parseNumberedNotes, requireUser } from "../inputs.ts";
+import { confirmByUser, parseNumberedNotes, requireUser } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
@@ -164,9 +164,10 @@ export const carouselReview = defineOperation({
 	}),
 	surface: "cli-only",
 	spends: false,
+	perPost: ["render", "note", "slideNotes"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("carousel_review")(function* (input, ctx) {
-		yield* requireUser(ctx, reviewCommand(input));
+		yield* requireUser(ctx, reviewCommand(input), undefined, { ask: false });
 		const notes = yield* parseNumberedNotes(
 			input.slideNotes,
 			"slide",
@@ -176,13 +177,16 @@ export const carouselReview = defineOperation({
 		yield* refuseArchived(before, "carousel review");
 		// Every page note the review takes in is listed before anything is recorded.
 		const shown = waitingOn(before, input.platform);
-		for (const line of slideNoteLines(shown, input.platform)) ctx.log(line);
+		const noteLines = slideNoteLines(shown, input.platform);
+		for (const line of noteLines) ctx.log(line);
 		const shownIds = new Set(shown.map((note) => note.id));
 		yield* refuseChangedFiles(
 			ctx,
 			before,
 			yield* renderToReview(before, input.platform, input.render),
 		);
+		// Asked once the input is checked and the notes listed: they're what the user confirms.
+		yield* confirmByUser(ctx, reviewCommand(input), undefined, shown.length === 0 ? [] : noteLines);
 		const post = yield* updatePost(ctx, input.post, "carousel review", (current) =>
 			Effect.gen(function* () {
 				yield* refuseArchived(current, "carousel review");

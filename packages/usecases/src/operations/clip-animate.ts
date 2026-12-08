@@ -234,11 +234,13 @@ const checkCanRun = Effect.fnUntraced(function* (
 
 /** The run of this command that sends a new request, as the user confirms it. */
 const againWithYes = (slug: string, plan: Plan): string =>
-	cliOf(
-		"clip_animate",
-		{ post: slug, beat: plan.beat.index, model: plan.model.name, prompt: plan.prompt },
-		true,
-	);
+	cliOf("clip_animate", {
+		post: slug,
+		beat: plan.beat.index,
+		model: plan.model.name,
+		prompt: plan.prompt,
+		yes: true,
+	});
 
 /** Reserves the length asked for, sends the request and saves it on the beat, uninterrupted. */
 const sendClipRequest = Effect.fnUntraced(function* (
@@ -565,6 +567,7 @@ export const clipAnimate = defineOperation({
 	surface: "cli-and-mcp",
 	spends: true,
 	// With reroll, calling it twice pays twice, and an MCP client may retry an idempotent tool.
+	perPost: ["beat", "prompt"],
 	hints: { readonly: false, destructive: false, idempotent: false, openWorld: true },
 	run: Effect.fn("clip_animate")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* ClipMaker;

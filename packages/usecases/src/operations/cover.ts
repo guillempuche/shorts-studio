@@ -324,6 +324,7 @@ export const coverRender = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["at", "beat", "text"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("cover_render")(function* (input, ctx) {
 		if (input.at !== undefined && input.beat !== undefined) {

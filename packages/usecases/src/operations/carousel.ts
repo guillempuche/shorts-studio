@@ -132,6 +132,7 @@ export const carouselSet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["slides", "from"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("carousel_set")(function* (input, ctx) {
 		const inputs = yield* slidesOf(input);
@@ -259,6 +260,7 @@ export const slideSet = defineOperation({
 	output: Schema.Struct({ slide: Schema.Int, ...OutboxField, ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["slide", "title", "body", "role", "layout", "focus", "image"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("slide_set")(function* (input, ctx) {
 		if (!changesSomething(input)) {

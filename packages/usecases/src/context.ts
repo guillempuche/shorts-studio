@@ -293,6 +293,9 @@ export interface KeySpec {
 	readonly keychain: string;
 }
 
+/** The person's answer when asked to confirm a decision. */
+export type Decision = "yes" | "no";
+
 export interface Context {
 	readonly paths: Paths;
 	/** The variable that chose each folder (`SHORTS_DATA_DIR`), or undefined for its default. */
@@ -342,10 +345,21 @@ export interface Context {
 	 */
 	readonly interactive: boolean;
 	/**
-	 * The variable that marks this shell as a coding agent's (`CLAUDECODE`), or undefined. An agent
-	 * with a pseudo-terminal passes `interactive`, so the user's decisions check this too.
+	 * The variable that marks this shell as a coding agent's (`CLAUDECODE`, Codex's sandbox), or
+	 * undefined. An agent with a pseudo-terminal passes `interactive`, so the user's decisions check
+	 * this too.
 	 */
 	readonly agentShell: string | undefined;
+	/**
+	 * Asks the person to confirm one of their decisions, outside the shell that ran it where it can
+	 * (a system dialog on a Mac at its screen), else in the terminal. `alone`: the question shows
+	 * something of its own post, such as the notes it records, so a batch's one question can't
+	 * stand in for it.
+	 */
+	readonly confirmDecision: (
+		question: string,
+		options?: { readonly alone?: boolean },
+	) => Promise<Decision>;
 	/** Progress and diagnostics: always stderr, since stdout carries results and MCP messages. */
 	readonly log: (line: string) => void;
 }

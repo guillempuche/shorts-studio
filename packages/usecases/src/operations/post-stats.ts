@@ -152,6 +152,17 @@ export const postStats = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: [
+		"views",
+		"likes",
+		"comments",
+		"shares",
+		"saves",
+		"follows",
+		"avgWatchSec",
+		"completedPct",
+		"stayedPct",
+	],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_stats")(function* (input, ctx) {
 		const before = yield* readPost(ctx, input.post);

@@ -32,6 +32,7 @@ import type { Context } from "../context.ts";
 import { fileHash, fileStep } from "../files.ts";
 import { readHistory } from "../history.ts";
 import {
+	confirmByUser,
 	inputFile,
 	parseBeatList,
 	parseNumberedNotes,
@@ -163,9 +164,11 @@ export const postReview = defineOperation({
 	}),
 	surface: "cli-only",
 	spends: false,
+	perPost: ["note", "beatNotes", "noteAt", "animate"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_review")(function* (input, ctx) {
-		yield* requireUser(ctx, `post review --post ${input.post} --decision ${input.decision}`);
+		const command = `post review --post ${input.post} --decision ${input.decision}`;
+		yield* requireUser(ctx, command, undefined, { ask: false });
 		const beatNotes = yield* parseBeatNotes(input.beatNotes);
 		const animate = yield* parseBeatList(input.animate);
 		// Read before the post's lock: the change made under it can't ask for services.
@@ -175,7 +178,10 @@ export const postReview = defineOperation({
 		const typedNotes = yield* timedNotes(input.noteAt, before);
 		// Every note the review takes in is listed before anything is recorded, whoever wrote it.
 		const shown = before.waitingNotes?.draft ?? [];
-		for (const line of waitingNoteLines(shown, before.draft?.hash)) ctx.log(line);
+		const noteLines = waitingNoteLines(shown, before.draft?.hash);
+		for (const line of noteLines) ctx.log(line);
+		// Asked once the input is checked and the notes listed: they're what the user confirms.
+		yield* confirmByUser(ctx, command, undefined, shown.length === 0 ? [] : noteLines);
 		const shownIds = new Set(shown.map((note) => note.id));
 		const post = yield* updatePost(ctx, input.post, "post review", (current) => {
 			if (current.draft === undefined) {
@@ -266,6 +272,7 @@ export const postFinalize = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["file"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_finalize")(function* (input, ctx) {
 		const source = yield* inputFile(
@@ -379,6 +386,7 @@ export const postPublish = defineOperation({
 	output: Schema.Struct({ platforms: Schema.Array(Platform), ...NextFields }),
 	surface: "cli-and-mcp",
 	spends: false,
+	perPost: ["url", "aiLabel"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("post_publish")(function* (input, ctx) {
 		if (!isAddress(input.url)) {

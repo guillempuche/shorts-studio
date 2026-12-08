@@ -126,7 +126,9 @@ const watch = (
 	input: Selection & { readonly port?: number | undefined },
 ) =>
 	Effect.gen(function* () {
-		yield* requireUser(ctx, commandLine(input), "serves your posts for you to review");
+		yield* requireUser(ctx, commandLine(input), "serves your posts for you to review", {
+			ask: false,
+		});
 		const { describe, selected } = yield* selectionOf(ctx, input);
 		return yield* servePage({
 			ctx,

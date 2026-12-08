@@ -29,6 +29,7 @@ export const imageImport = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	// Each call keeps the image as a new attempt, so calling it twice records two.
+	perPost: ["beat", "file"],
 	hints: { readonly: false, destructive: false, idempotent: false, openWorld: false },
 	run: Effect.fn("image_import")(function* (input, ctx) {
 		const source = yield* inputFile(input.file, "Check the path and try again.");
