@@ -35,7 +35,13 @@
       "Bash(*pnpm*cli*source transcribe*)",
       "Bash(*pnpm*cli*clip animate*)",
       "Bash(*pnpm*cli*audio voice*)",
-      "Bash(*pnpm*cli*audio music*)"
+      "Bash(*pnpm*cli*audio music*)",
+      "Bash(*pnpm release*)",
+      "Bash(*pnpm run release*)",
+      "Bash(*pnpm exec release-it*)",
+      "Bash(*npx release-it*)",
+      "Bash(*bin/release-it*)",
+      "Bash(release-it*)"
     ],
     "deny": [
       "Read(**/.env)",

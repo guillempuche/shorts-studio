@@ -25,4 +25,4 @@ body:
     id: version
     attributes:
       label: Version and install method
-      placeholder: v0.2.0, install.sh / nix / from source
+      placeholder: v2026.12.8-0, install.sh / nix / from source

@@ -232,6 +232,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/page.md: the user starts post watch in their own terminal in the worktree; the agent opens its address in the built-in browser and looks at the page, plays and pauses the draft, presses N and saves a note that names the beat on screen, then draft render --force and sees the page load the new draft at the same moment; curl with another Host, no token, another post, a cross-site POST and an OPTIONS gets nothing; post show lists the waiting note; Ctrl-C in the user's terminal stops it within a second.",
 	},
 	{
+		id: "release",
+		paths: [
+			".release-it.json",
+			"scripts/release-calver.ts",
+			".github/workflows/release.yml",
+			".agents/skills/release/",
+		],
+		walk: "Walk .agents/skills/verify/references/release.md: two releases the same day in a scratch clone pushing to a local bare origin (gates run, commit, tag, CHANGELOG section, version, then -1), release.yml's tag check and notes on that tree, and pnpm release --dry-run in the worktree showing the next version and its notes. Nothing reaches GitHub.",
+	},
+	{
 		id: "skill",
 		paths: [".agents/skills/"],
 		walk: "Every command and flag the skill names exists in --help today.",

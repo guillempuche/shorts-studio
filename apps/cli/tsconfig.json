@@ -1,4 +1,7 @@
 {
   "extends": "@shorts-studio/tsconfig/base.json",
+  "compilerOptions": {
+    "resolveJsonModule": true
+  },
   "include": ["src", "*.config.ts"]
 }

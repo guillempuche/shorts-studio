@@ -4,12 +4,6 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
-### Fixed
-
-- `beat plan --by-moment` without `--force` names the prompts it would drop as `1 prompt`, not `1 prompts`, and counts the same prompts that make it refuse.
-
-## [0.2.0] - 2026-12-08
-
 ### Added
 
 - An outbox for your phone: set `outbox.dir` (or `SHORTS_OUTBOX_DIR`) to a folder inside Dropbox, OneDrive or iCloud Drive, and each draft waiting for review is copied to `review/<slug>/draft.mp4`, and each post approved to publish to `ready/<slug>/` (the video, `copy.md`, covers and approved carousel slides), without syncing the posts folder. The commands that change them keep them in step, `outbox sync --post <slug>` does it on demand, and archiving a post removes its copies. Files appear whole, only shorts-studio's own files are ever replaced or removed, and a copy that fails is a warning, never a failed command. `doctor` checks the folder. A worktree's sandbox keeps its outbox in `.sandbox/outbox/`.
@@ -72,6 +66,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Changed
 
+- Versions are the day of the release: `2026.12.8-0`, then `2026.12.8-1` for a second release that day. To install one with `install.sh` or `install.ps1`, set `SHORTS_VERSION=v2026.12.8-0`.
 - A key in `post.json` that no field takes, such as a misspelt `brief.titles`, is no longer dropped without a word. `post show`, `post list` and `doctor` name it with the field it most likely meant, and commands that would change the post refuse it until you rename or remove the key. A field written by a newer shorts-studio counts as unknown too, so update every machine that shares the posts folder.
 - Drafts and CapCut exports take about a third of the memory and render 3–4× faster, with the same frames (but for the fixes below). Each image is read once and every still is moved by one `zoompan`, instead of one looping input per beat, and the draft is cut to the video's length instead of ending it with `-shortest`. The draft's audio now lasts to the video's last frame, 15 ms more; nothing else in it changes, so approved drafts still export. With less memory per render, the `render.slots` default is now one per 4 GB after 4 GB kept for the system, and at most one per 5 cores, so a machine with few cores can get fewer slots than before; `doctor` says which limit set it ([render memory](docs/research/render-memory.md)).
 - After one beat fails, `image generate` starts no other beat of that post, and the beats already sent finish and save their images before the run fails with the first error. Before, they were cut off and fetched on the next run.
@@ -142,6 +137,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Fixed
 
+- `beat plan --by-moment` without `--force` names the prompts it would drop as `1 prompt`, not `1 prompts`, and counts the same prompts that make it refuse.
 - A draft with several 1-frame beats in a row (set by hand) has a frame for each; one was lost. A beat whose image is an animated WebP or PNG shows its first frame instead of failing the draft. With `render.text` set to `takumi`, the captions and hook no longer show a frame late on some frames after a cut.
 - `post review --beat-notes` refuses a note it can't read, such as `11` or `1x:too dark`, instead of putting it on another beat.
 - A `post finalize` refused because the post was published or archived meanwhile leaves the final video as it was, matching `post.json`.
