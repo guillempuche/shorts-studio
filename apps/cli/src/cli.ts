@@ -788,10 +788,12 @@ const NOUNS: Record<string, string> = {
 	audio: "Read the script aloud, make music, and transcribe audio with word timings",
 	character:
 		"The people, mascots and products that look the same in every beat: their reference pictures",
+	world:
+		"Named looks for a post's pictures, apart from its brand: style, what to avoid, model and pictures; sample and compare them",
 	beat: "Split the audio into beats and give each an image prompt",
 	image: "Generate or attach one image per beat",
 	attempt:
-		"Pick or reject the images, AI clips, voice-overs and music a post got, and report on them by model",
+		"Pick or reject the images, AI clips, voice-overs and music a post got, and report on them by model or world",
 	clip: "Put a video on a beat, in place of its image: your own, or an AI clip of the image",
 	caption: "Fix a caption word's spelling, drop a filler word, or move where a caption breaks",
 	draft: "Preview, check and render the reviewable draft video",
@@ -805,7 +807,7 @@ const NOUNS: Record<string, string> = {
 	outbox: "Copies of drafts and posts ready to publish, in the folder outbox.dir names",
 	budget: "Spend against the daily and per-post caps",
 	schema:
-		"JSON Schemas of post.json, the settings, layouts and every command but post watch and mcp serve",
+		"JSON Schemas of post.json, the settings, layouts, worlds and every command but post watch and mcp serve",
 };
 
 /**

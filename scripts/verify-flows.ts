@@ -97,6 +97,16 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/brands.md: two profiles in one sandbox data folder, each in its own font and colours; post create --brand for each (and a misspelt one refused with the closest); brand list; draft render --day today, a frame of each post's draft and a cover of each looked at side by side; SHORTS_BRAND_* set in the shell changes neither; doctor names a broken profile; budget show --by brand; a removed profile stops its post but post show; post_create and brand_list over mcp serve.",
 	},
 	{
+		id: "worlds",
+		paths: [
+			"packages/domain/src/world.ts",
+			"packages/usecases/src/world",
+			"packages/usecases/src/image-look.ts",
+			"packages/usecases/src/operations/world",
+		],
+		walk: "Walk .agents/skills/verify/references/worlds.md: world add from flags and from an example, world list, show and check, a hand-broken world in doctor; world sample --dry-run of two worlds, then against the fake, cut short and run again; post create --world and beat set --world; image generate --dry-run naming each beat's model and avoid route; a world edit that re-buys nothing; image generate --try --world; attempt report --by world; the world_* tools over mcp serve.",
+	},
+	{
 		id: "clips",
 		paths: [
 			"packages/domain/src/clip.ts",

@@ -57,6 +57,8 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 	readonly submits: Array<{
 		readonly endpoint: string;
 		readonly prompt: string;
+		/** Sent only to a model whose entry names a negative-prompt field. */
+		readonly negativePrompt?: string | undefined;
 		readonly seed: number;
 		/** The reference pictures sent, as bytes. */
 		readonly pictures: ReadonlyArray<Uint8Array>;
@@ -187,7 +189,7 @@ export const fakeImageMaker = (
 		collectDelayMs: 0,
 		inFlight: 0,
 		maxInFlight: 0,
-		submit: (model, { prompt, seed, pictures }) =>
+		submit: (model, { prompt, negativePrompt, seed, pictures }) =>
 			Effect.suspend(() => {
 				if (pictures.length > 0 && model.reference === undefined) {
 					return Effect.fail(
@@ -201,7 +203,13 @@ export const fakeImageMaker = (
 				}
 				const endpoint =
 					pictures.length > 0 ? (model.reference?.endpoint ?? model.endpoint) : model.endpoint;
-				maker.submits.push({ endpoint, prompt, seed, pictures });
+				maker.submits.push({
+					endpoint,
+					prompt,
+					...(model.negativePrompt === undefined ? {} : { negativePrompt }),
+					seed,
+					pictures,
+				});
 				if (maker.refuse.has(maker.submits.length)) return Effect.fail(paidCallFailure("refused"));
 				if (
 					maker.answer === "refused" ||

@@ -204,6 +204,7 @@ describe("the daily loop", () => {
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,

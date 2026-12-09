@@ -277,6 +277,22 @@ describe("FAL submit", () => {
 		expect(fake.submits[0]?.extra).not.toHaveProperty("num_inference_steps");
 	});
 
+	it("should send the avoid list in the field a model names for its negative prompt", async () => {
+		// GIVEN FAL, and a model added in config.json that takes a negative prompt
+		const { fake, fal } = await withFakeFal();
+		const negative: Model = { ...schnell, negativePrompt: "negative_prompt" };
+
+		// WHEN an image is submitted with what to avoid, with that model and then with flux-schnell
+		const ask = { prompt: "a red door", negativePrompt: "text, logos", seed: 7, pictures: [] };
+		await Effect.runPromise(fal.submit(negative, ask));
+		await Effect.runPromise(fal.submit(schnell, ask));
+
+		// THEN the first request carries it in that field, and flux-schnell's carries none
+		expect(fake.submits[0]?.extra["negative_prompt"]).toBe("text, logos");
+		expect(fake.submits[1]?.extra).not.toHaveProperty("negative_prompt");
+		expect(fake.submits[1]?.prompt).toBe("a red door");
+	});
+
 	it("should send the size, count, seed and prompt the estimate used, whatever a model's options say", async () => {
 		// GIVEN FAL, and a model added in config.json whose options ask for four landscape images
 		// of another prompt and seed

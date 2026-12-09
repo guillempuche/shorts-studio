@@ -141,7 +141,7 @@ export const falLayer = Layer.effect(
 	Effect.gen(function* () {
 		const queue = yield* falQueue;
 
-		const submit = (model: Model, { prompt, seed, pictures }: ImageAsk) =>
+		const submit = (model: Model, { prompt, negativePrompt, seed, pictures }: ImageAsk) =>
 			Effect.suspend(() => {
 				const target = targetOf(model, pictures);
 				if (target === undefined) return Effect.fail(noReferences(model));
@@ -158,6 +158,9 @@ export const falLayer = Layer.effect(
 					seed,
 					num_images: 1,
 					...target.fields,
+					...(model.negativePrompt === undefined || negativePrompt === undefined
+						? {}
+						: { [model.negativePrompt]: negativePrompt }),
 				});
 			});
 

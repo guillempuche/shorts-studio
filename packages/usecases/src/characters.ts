@@ -16,6 +16,7 @@ import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { fileStep, hashBytes } from "./files.ts";
 import { userStep } from "./steps.ts";
+import { worldPicturesFolder } from "./world-files.ts";
 
 export const charactersFolder = (ctx: Context): string => join(ctx.paths.data, "characters");
 
@@ -49,7 +50,7 @@ const isMissing = (error: unknown): boolean =>
  * The entries of `folder` that pass `keep`, by name; none when the folder doesn't exist. An entry
  * gone between the listing and `keep`, such as a picture being renamed in, is left out.
  */
-const entriesOf = (folder: string, keep: (path: string) => boolean) =>
+export const entriesOf = (folder: string, keep: (path: string) => boolean) =>
 	fileStep(() => {
 		const kept = (entry: string) => {
 			try {
@@ -75,8 +76,13 @@ const PICTURE_NAME = /^[0-9a-f]{16}\.jpg$/u;
  * by the start of their own hash count, since that name is how a run finds an approved picture: a
  * file renamed or edited by hand would be approved and then never found.
  */
-export const picturesOf = Effect.fn("characters.pictures")(function* (ctx: Context, name: string) {
-	const folder = characterFolder(ctx, name);
+export const picturesOf = (ctx: Context, name: string) => picturesIn(characterFolder(ctx, name));
+
+/**
+ * The kept pictures in `folder`, a character's or a world's, hashed from their bytes; none when
+ * there's no folder.
+ */
+export const picturesIn = Effect.fn("pictures.in")(function* (folder: string) {
 	const files = yield* entriesOf(
 		folder,
 		(path) => PICTURE_NAME.test(basename(path)) && statSync(path).isFile(),
@@ -108,14 +114,23 @@ export const approvedPictureBytes = (
 	slug: string,
 	references: ReadonlyArray<Reference>,
 ): Effect.Effect<ReadonlyArray<Uint8Array>, ShortsError> =>
-	Effect.forEach(references, ({ character, hash }) =>
+	Effect.forEach(references, (reference) =>
 		Effect.suspend(() => {
-			const file = join(characterFolder(ctx, character), pictureFileName(hash));
+			const file = pictureFile(ctx, reference);
 			const bytes = readIfThere(file);
-			return bytes !== undefined && hashBytes(bytes) === hash
+			return bytes !== undefined && hashBytes(bytes) === reference.hash
 				? Effect.succeed(bytes)
-				: Effect.fail(pictureChanged(slug, character, file, bytes === undefined));
+				: Effect.fail(pictureChanged(slug, reference, file, bytes === undefined));
 		}),
+	);
+
+/** Where a reference's picture is kept: in its character's folder or its world's. */
+export const pictureFile = (ctx: Context, reference: Reference): string =>
+	join(
+		"character" in reference
+			? characterFolder(ctx, reference.character)
+			: worldPicturesFolder(ctx, reference.world),
+		pictureFileName(reference.hash),
 	);
 
 /** A file's bytes, or undefined when it can't be read: for a run, both mean it isn't the picture. */
@@ -127,13 +142,20 @@ const readIfThere = (file: string): Uint8Array | undefined => {
 	}
 };
 
-const pictureChanged = (slug: string, character: string, file: string, gone: boolean) =>
-	fail(
+const pictureChanged = (slug: string, reference: Reference, file: string, gone: boolean) => {
+	// A world's name reads as "the world dusk", capitalised only where it starts the sentence.
+	const [owner, listCommand] =
+		"character" in reference
+			? [reference.character, "character list"]
+			: [`the world ${reference.world}`, `world show --name ${reference.world}`];
+	const sentenceOwner = owner.charAt(0).toUpperCase() + owner.slice(1);
+	return fail(
 		"needs-approval",
-		`${character}'s picture ${file}, which the user approved for ${slug}, ${gone ? "is gone" : "was changed since"}, so nothing was spent.`,
-		`Ask the user to look at ${character}'s pictures (character list) and approve again in their own terminal: script approve --post ${slug}`,
+		`${sentenceOwner}'s picture ${file}, which the user approved for ${slug}, ${gone ? "is gone" : "was changed since"}, so nothing was spent.`,
+		`Ask the user to look at ${owner}'s pictures (${listCommand}) and approve again in their own terminal: script approve --post ${slug}`,
 		[userStep(`script approve --post ${slug}`, "the user's decision, in their own terminal")],
 	);
+};
 
 /** A character a post's beats name, and how its pictures stand against the post's approval. */
 export interface CharacterState {

@@ -28,7 +28,11 @@ describe("post create, checking the name", () => {
 		Effect.gen(function* () {
 			const ctx = testContext();
 			const error = yield* Effect.flip(
-				postCreate.run({ post, title: undefined, notes: undefined, brand: undefined }, ctx, MODE),
+				postCreate.run(
+					{ post, title: undefined, notes: undefined, brand: undefined, world: undefined },
+					ctx,
+					MODE,
+				),
 			);
 			return {
 				error,
@@ -83,7 +87,13 @@ describe("post create", () => {
 		// WHEN a post is created as "morning-routine"
 		const created = await run(
 			postCreate.run(
-				{ post: "morning-routine", title: undefined, notes: undefined, brand: undefined },
+				{
+					post: "morning-routine",
+					title: undefined,
+					notes: undefined,
+					brand: undefined,
+					world: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -103,7 +113,13 @@ describe("post create", () => {
 		// WHEN a post is created as "morning-routine"
 		const created = await run(
 			postCreate.run(
-				{ post: "morning-routine", title: undefined, notes: undefined, brand: undefined },
+				{
+					post: "morning-routine",
+					title: undefined,
+					notes: undefined,
+					brand: undefined,
+					world: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -122,7 +138,7 @@ describe("post create", () => {
 		// WHEN a post is created as "late"
 		const created = await run(
 			postCreate.run(
-				{ post: "late", title: undefined, notes: undefined, brand: undefined },
+				{ post: "late", title: undefined, notes: undefined, brand: undefined, world: undefined },
 				ctx,
 				MODE,
 			),
@@ -141,7 +157,13 @@ describe("post create", () => {
 		// WHEN a post is created with a dated slug
 		const created = await run(
 			postCreate.run(
-				{ post: "2026-12-01-advent", title: undefined, notes: undefined, brand: undefined },
+				{
+					post: "2026-12-01-advent",
+					title: undefined,
+					notes: undefined,
+					brand: undefined,
+					world: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -362,6 +384,7 @@ describe("next steps", () => {
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,
@@ -395,6 +418,7 @@ describe("next steps", () => {
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,
@@ -424,6 +448,7 @@ describe("next steps", () => {
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,

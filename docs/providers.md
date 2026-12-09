@@ -89,6 +89,8 @@ A model added in `config.json` takes pictures with a whole `reference` (`config.
 
 `endpoint` under `reference` is where a request with pictures goes; leave it out when it's the model's own. `usdPerPicture` is required: write 0 when pictures are free.
 
+An image model that takes a negative prompt names its request field with `negativePrompt`, e.g. `"negativePrompt": "negative_prompt"`: a world's avoid list is sent there. Without it the list is added to the prompt as "no …" words, which every model reads. None of the built-in FAL models takes one.
+
 ## Clip models
 
 Image-to-video models make only some lengths, take the image in a field of their own and write a length their own way, so each clip model says so under `clip`. `clip animate` asks for the shortest of `lengths` that covers the beat, and reserves that many seconds. A model added in `config.json` needs every field; check its page for the price and the fields, as the ones below are only an example:

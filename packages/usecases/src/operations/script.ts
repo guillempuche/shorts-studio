@@ -29,6 +29,7 @@ import {
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { worldsOfPost } from "../worlds.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 const SCRIPT_FILE = "script.md";
@@ -153,6 +154,22 @@ const picturesToApprove = Effect.fn("picturesToApprove")(function* (ctx: Context
 	return approved;
 });
 
+/**
+ * Each world the beats use, with the hashes of its pictures as they are now: the pictures this
+ * approval lets go with its beats. A world whose file is gone or broken stops the approval.
+ */
+const worldPicturesToApprove = Effect.fn("worldPicturesToApprove")(function* (
+	ctx: Context,
+	post: Post,
+) {
+	const worlds = yield* worldsOfPost(ctx, post);
+	const approved: Record<string, ReadonlyArray<string>> = {};
+	for (const [name, world] of worlds) {
+		if (world.pictures.length > 0) approved[name] = world.pictures.map((picture) => picture.hash);
+	}
+	return approved;
+});
+
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -223,6 +240,8 @@ export const scriptApprove = defineOperation({
 		approvedAt: Schema.String,
 		/** Each character the beats name, with how many of its pictures were approved. */
 		characters: Schema.Array(Schema.Struct({ name: Schema.String, pictures: Schema.Int })),
+		/** Each world with pictures the beats use, with how many were approved. */
+		worlds: Schema.Array(Schema.Struct({ name: Schema.String, pictures: Schema.Int })),
 		...NextFields,
 	}),
 	surface: "cli-only",
@@ -244,23 +263,36 @@ export const scriptApprove = defineOperation({
 				}
 				const voices = approvedVoicesOf(ctx, post.script.spoken?.voices ?? []);
 				const pictures = yield* picturesToApprove(ctx, post);
+				const worldPictures = yield* worldPicturesToApprove(ctx, post);
 				return {
 					...post,
 					script: {
-						// An earlier approval's characters go: this one records the beats as they are.
-						...Struct.omit(post.script, ["approvedCharacters", "approvedPictures"]),
+						// An earlier approval's characters and worlds go: this one records the beats as they are.
+						...Struct.omit(post.script, [
+							"approvedCharacters",
+							"approvedPictures",
+							"approvedWorlds",
+							"approvedWorldPictures",
+						]),
 						...approvalOf(post),
 						approvedAt,
 						...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
 						...(Object.keys(pictures).length === 0 ? {} : { approvedPictures: pictures }),
+						...(Object.keys(worldPictures).length === 0
+							? {}
+							: { approvedWorldPictures: worldPictures }),
 					},
 				};
 			}),
 		);
-		const characters = Object.entries(post.script?.approvedPictures ?? {}).map(
-			([name, hashes]) => ({ name, pictures: hashes.length }),
-		);
-		return { approvedAt, characters, ...(yield* nextOf(ctx, post)) };
+		const counted = (approved: Readonly<Record<string, ReadonlyArray<string>>> | undefined) =>
+			Object.entries(approved ?? {}).map(([name, hashes]) => ({ name, pictures: hashes.length }));
+		return {
+			approvedAt,
+			characters: counted(post.script?.approvedPictures),
+			worlds: counted(post.script?.approvedWorldPictures),
+			...(yield* nextOf(ctx, post)),
+		};
 	}),
 	render: (o) =>
 		[
@@ -268,6 +300,10 @@ export const scriptApprove = defineOperation({
 			...o.characters.map(
 				({ name, pictures }) =>
 					`  ${name}: ${pictures} reference picture${pictures === 1 ? "" : "s"}, sent with the beats that name ${name}`,
+			),
+			...o.worlds.map(
+				({ name, pictures }) =>
+					`  world ${name}: ${pictures} reference picture${pictures === 1 ? "" : "s"}, sent with its beats`,
 			),
 			`Next: ${o.next}`,
 		].join("\n"),

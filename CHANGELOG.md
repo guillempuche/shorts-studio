@@ -34,6 +34,13 @@ Notable changes, newest first. The release workflow publishes each version's sec
 ### Removed
 
 - **Breaking:** the Intel macOS build. On an Intel Mac, install.sh says that shorts-studio needs Apple Silicon. Earlier releases keep their Intel file.
+### Added
+
+- Worlds: a named look for a post's pictures, apart from its brand. `worlds/<name>.json` in the data folder holds a style line (added to every prompt before the brand's style), an avoid list (sent as the model's negative prompt where its models-list entry names a `negativePrompt` field, else added as "no …"), a preferred image model, up to 4 reference pictures and 1 to 3 test scenes. `post create --world <name>` sets a post's world (else the brand's new `defaultWorld`, fixed when the post is made), and `beat set --world` gives one beat its own. New commands, on the CLI and over MCP: `world add` (with `--from-example soft-daylight`, `dusk-film` or `still-dream`), `world list`, `world show`, `world check`, `world from` (a world from an image you kept), `world import` (worlds from a Markdown table) and `world sample` (each world's test scenes drawn under the caps as `worlds/<name>`, dry run first, a cut-off run fetched instead of paid again). `image generate --try --world a,b`, `attempt report --by world` and `post report --world` compare them. `script approve` covers each beat's world and its world's pictures; `doctor` and `schema show --name world` check them ([getting started](docs/getting-started.md#worlds)). Upgrade every machine that shares the posts folder: an older release refuses to change a post with the new keys.
+
+### Fixed
+
+- A plain `image generate` no longer pays again for images `post show` counts as current after a new brand style or configured model: an image stays while its prompt, seed and pictures do, and a request already paid for is fetched as the beat's image whatever model sent it. `--reroll`, or `--try` then `attempt pick`, makes images in the new style or model.
 
 ## [2026.12.8-1] - 2026-12-08
 

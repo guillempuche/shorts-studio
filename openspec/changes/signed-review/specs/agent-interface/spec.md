@@ -14,7 +14,7 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 - **WHEN** an MCP client lists the server's tools
 - **THEN** every shared operation is listed, with its parameters as the tool's inputs
 - **AND** `script_approve` is not listed
-- **AND** `review_serve`, `review_wait` and the `world_*` tools are listed
+- **AND** the `world_*` tools, `review_serve` and `review_wait` are listed
 
 #### Scenario: A spending tool
 
@@ -107,19 +107,3 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 **Reason**: The page now records signed decisions and edits, and an agent may start it to hand the user a link. Its safety moves from "an agent can't start it and it can't decide" to "nothing is recorded without the user's passkey".
 
 **Migration**: `post watch` stays as an alias of `review serve`. Its address rules (127.0.0.1, token, `Host` check, only the selected posts) move to `review-decisions`' "An agent SHALL be able to start the page but never decide", and recording to "The review page SHALL record decisions only with a passkey signature".
-
-## ADDED Requirements
-
-### Requirement: A post SHALL use the world it was created with unless a beat names another
-
-`post create --world <name>` SHALL record the world in `post.json`; every later command SHALL use it for beats that name none, whatever the brand's default becomes. A post whose world file is gone SHALL stop on every command but `post show`, which says to restore it or set another with `beat set`.
-
-#### Scenario: The brand's default changes later
-
-- **WHEN** a post was created with `--world daylight` and the brand's `defaultWorld` later becomes `dream`
-- **THEN** the post's beats still use `daylight`
-
-#### Scenario: A deleted world
-
-- **WHEN** the post's world file is deleted
-- **THEN** `image generate` stops with `not-found`, naming the world, and `post show` still works

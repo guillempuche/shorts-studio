@@ -1,0 +1,8 @@
+{
+  "style": "natural soft daylight, gentle shadows, true-to-life colours, shallow depth of field",
+  "avoid": ["text", "logos", "watermarks"],
+  "scenes": [
+    "a wooden kitchen table with a cup of coffee by a window",
+    "a person walking along a quiet tree-lined path"
+  ]
+}

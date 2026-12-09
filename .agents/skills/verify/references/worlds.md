@@ -1,0 +1,11 @@
+# Walking the worlds flow
+
+Worlds are named looks in the sandbox data folder's `worlds/`. Every paid step here runs only at the dead port or this run's fakes (`fake-services.sh`), with `SHORTS_SANDBOX=1 SHORTS_SANDBOX_DIR="$SANDBOX"` in front.
+
+1. **Making worlds:** `world add --name daylight --from-example soft-daylight`, then `world add --name dream --style "pastel haze" --avoid "text, logos" --scenes '["a cloud room","a stair"]'`. `world list`, `world show --name dream`, `world check`. Edit `worlds/dream.json` by hand to add a misspelt key: `world check` fails naming it, and `doctor` shows a failing `worlds` row. Put it back.
+2. **Sampling:** `world sample --name daylight,dream --dry-run`: one row per scene, the estimate, nothing in the ledger. Then the real run against the fake: one picture per scene in `worlds/<name>/samples/`; look at them. Run it again: every scene skipped. Start one more real run with `--reroll` and stop it with Ctrl-C while it waits; the next run fetches the saved request and reserves nothing new (`budget show --post worlds/dream`).
+3. **A post in a world:** `post create --post demo --world daylight`, a misspelt `--world` refused with the closest name; set beats and prompts, then `beat set --post demo --beat 1 --world dream`. `post show` lists both worlds and their beats.
+4. **Approval:** `script approve` is the user's. Ask them to run it in their own terminal with the sandbox variables in front, or build the approved post in memory (step 3 of the skill), or mark it `not walked: needs the user`.
+5. **Images:** `image generate --post demo --dry-run`: each beat's model (dream's own when it names one) and `avoid` route. Against the fake: the request prompts end with the world's style, the brand's, then "no …". Then edit `worlds/daylight.json`'s style and run `image generate --post demo --dry-run`: every beat `skip`; `post show` names the beats made with the older style and the reroll dry run.
+6. **Comparing:** `image generate --post demo --beat 0 --try --world daylight,dream --dry-run`, then against the fake; `attempt report --by world`, `post report --world dream`.
+7. **MCP:** `tools/list` shows `world_add`, `world_list`, `world_show`, `world_check`, `world_from`, `world_import` and `world_sample` (with `dryRun`), and no decision tool; `tools/call world_list {}` gives what the CLI's `--json` gives.

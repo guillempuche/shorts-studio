@@ -39,8 +39,12 @@ export const AttemptLine = Schema.Struct({
 	script: Schema.optionalKey(Schema.String),
 	/** For music: the post's whole audio, or a bed under its voice-over. */
 	track: Schema.optionalKey(Schema.Literals(["audio", "bed"])),
-	/** The brand's style as it was added to the prompt, if any. */
+	/** The styles added to the prompt, its world's then the brand's, if any. */
 	style: Schema.optionalKey(Schema.String),
+	/** For an image: the world it was made in, if any. */
+	world: Schema.optionalKey(Schema.String),
+	/** For an image: what its world asked it to leave out, as sent. */
+	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** For an image: the reference pictures it was made from, if any. */
 	references: Schema.optionalKey(Schema.Array(Reference)),
 	/** What it cost; unknown for an image made before history was kept. */
@@ -134,10 +138,16 @@ export const keptIds = (lines: ReadonlyArray<HistoryLine>, post: Post): Readonly
 	return kept;
 };
 
-/** One job and model's record across the posts a report reads. */
-export interface ModelRecord {
+/** What a report groups attempts by: the model that made them, or the world they were made in. */
+export type RecordsBy = "model" | "world";
+
+/** One job and model's, or one world's, record across the posts a report reads. */
+export interface AttemptRecord {
 	readonly job: Job;
-	readonly model: string;
+	/** With `by: model`. */
+	readonly model?: string;
+	/** With `by: world`: the world, `none` for an image made in none. */
+	readonly world?: string;
 	readonly attempts: number;
 	readonly kept: number;
 	/** The sum of the costs that are known. */
@@ -153,22 +163,26 @@ export interface PostHistory {
 }
 
 /**
- * Attempts, kept attempts and spending per job and model, across `posts`. With `experiment`,
- * only the attempts tagged with it count.
+ * Attempts, kept attempts and spending per job and model, or per world for images, across
+ * `posts`. With `experiment`, only the attempts tagged with it count.
  */
-export const recordsByModel = (
+export const recordsBy = (
+	by: RecordsBy,
 	posts: ReadonlyArray<PostHistory>,
 	experiment?: string,
-): ReadonlyArray<ModelRecord> => {
-	const records = new Map<string, ModelRecord>();
+): ReadonlyArray<AttemptRecord> => {
+	const records = new Map<string, AttemptRecord>();
 	for (const { post, lines } of posts) {
 		const kept = keptIds(lines, post);
 		for (const attempt of attemptsOf(lines)) {
 			if (experiment !== undefined && attempt.experiment !== experiment) continue;
-			const key = `${attempt.job}\u0000${attempt.model}`;
+			// Only images are made in a world.
+			if (by === "world" && attempt.job !== "image") continue;
+			const group = by === "model" ? { model: attempt.model } : { world: attempt.world ?? "none" };
+			const key = `${attempt.job}\u0000${group.model ?? group.world}`;
 			const record = records.get(key) ?? {
 				job: attempt.job,
-				model: attempt.model,
+				...group,
 				attempts: 0,
 				kept: 0,
 				spentUsd: 0,
@@ -183,7 +197,8 @@ export const recordsByModel = (
 			});
 		}
 	}
+	const groupName = (record: AttemptRecord) => record.model ?? record.world ?? "";
 	return [...records.values()].sort(
-		(a, b) => a.job.localeCompare(b.job) || a.model.localeCompare(b.model),
+		(a, b) => a.job.localeCompare(b.job) || groupName(a).localeCompare(groupName(b)),
 	);
 };

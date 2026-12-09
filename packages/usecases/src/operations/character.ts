@@ -20,10 +20,9 @@ import {
 	characterFolder,
 	charactersFolder,
 	pictureFileName,
-	picturesOf,
+	picturesIn,
 	readCharacters,
 } from "../characters.ts";
-import type { Context } from "../context.ts";
 import { ensureDir, fileStep, hashBytes } from "../files.ts";
 import { headOf, imageFormatOf } from "../image-format.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
@@ -47,7 +46,7 @@ const checkName = (name: string): Effect.Effect<string, ShortsError> => {
 };
 
 /** `--file a.jpg,b.png` as absolute paths, each checked to be a picture before anything's written. */
-const picturesAsked = (files: string) =>
+export const picturesAsked = (files: string) =>
 	Effect.forEach(
 		files
 			.split(",")
@@ -147,7 +146,7 @@ export const characterAdd = defineOperation({
 			join(charactersFolder(ctx), `${name}.lock`),
 			"character add",
 			lockBusy(`The character ${name}`),
-			addPictures(ctx, name, folder, sources),
+			keepPictures(folder, sources, { name, kind: "character", max: MAX_PICTURES_PER_CHARACTER }),
 			{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
 		);
 	}),
@@ -162,25 +161,35 @@ export const characterAdd = defineOperation({
 		].join("\n"),
 });
 
-/** Prepares every picture, refuses going over the limit, then renames the new ones in. */
-const addPictures = (
-	ctx: Context,
-	name: string,
+/** Whose pictures a folder keeps, and how many it may: a character's or a world's. */
+export interface PictureOwner {
+	readonly name: string;
+	readonly kind: "character" | "world";
+	readonly max: number;
+}
+
+/**
+ * Prepares every picture, refuses going over `owner.max`, then renames the new ones into
+ * `folder`. The caller holds the owner's lock.
+ */
+export const keepPictures = (
 	folder: string,
 	sources: ReadonlyArray<string>,
+	owner: PictureOwner,
 ) => {
+	const { name, kind, max } = owner;
 	const temps: Array<string> = [];
 	return Effect.gen(function* () {
-		const hashesBefore = new Set((yield* picturesOf(ctx, name)).map((picture) => picture.hash));
+		const hashesBefore = new Set((yield* picturesIn(folder)).map((picture) => picture.hash));
 		// The same picture passed twice is added, and reported, once.
 		const prepared = firstOfEach(yield* prepare(folder, sources, temps));
 		const fresh = prepared.filter((picture) => !hashesBefore.has(picture.hash));
 		const total = hashesBefore.size + fresh.length;
-		if (total > MAX_PICTURES_PER_CHARACTER) {
+		if (total > max) {
 			return yield* fail(
 				"usage",
-				`${name} would have ${total} pictures; a character keeps at most ${MAX_PICTURES_PER_CHARACTER}, so nothing was added.`,
-				`Pick the clearest ${MAX_PICTURES_PER_CHARACTER - hashesBefore.size}, or remove some from ${folder}.`,
+				`${name} would have ${total} pictures; a ${kind} keeps at most ${max}, so nothing was added.`,
+				`Pick the clearest ${max - hashesBefore.size}, or remove some from ${folder}.`,
 			);
 		}
 		yield* fileStep(() => {

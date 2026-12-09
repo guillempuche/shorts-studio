@@ -31,10 +31,6 @@ export const attemptFile = (beat: number, id: string, extension: string): string
 export const clipAttemptFile = (beat: number, id: string): string =>
 	join("clips", `ai-beat-${String(beat).padStart(2, "0")}-${id}.mp4`);
 
-/** The brand's style as `fullPrompt` adds it, for the record. */
-export const styleOf = (ctx: Context): string | undefined =>
-	ctx.brand.imagePrompt?.suffix?.trim() || undefined;
-
 /**
  * The line for a beat's image made before history was kept, so replacing it doesn't lose the way
  * back. Its id comes from the file, so recording it twice gives one attempt.
@@ -74,6 +70,7 @@ export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
 	source: line.source,
 	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
 	...(line.references === undefined ? {} : { references: line.references }),
+	...(line.world === undefined ? {} : { world: line.world }),
 	attempt: line.id,
 });
 

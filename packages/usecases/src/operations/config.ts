@@ -5,6 +5,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Job } from "@shorts-studio/domain/models";
+import { problemLines } from "@shorts-studio/domain/problems";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import {
 	CORES_PER_RENDER_SLOT,
@@ -39,6 +40,8 @@ import {
 import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { worldNames } from "../worlds.ts";
+import { worldProblems } from "./world.ts";
 
 const CheckRow = Schema.Struct({
 	name: Schema.String,
@@ -264,6 +267,26 @@ const postKeysCheck = (ctx: Context): Effect.Effect<ReadonlyArray<Check>> =>
 		Effect.orElseSucceed((): ReadonlyArray<Check> => []),
 	);
 
+/** The worlds: a broken file, a model the provider doesn't offer, a default with no file. */
+const worldsCheck = (ctx: Context): Effect.Effect<ReadonlyArray<Check>, never, ImageMaker> =>
+	Effect.gen(function* () {
+		const names = yield* worldNames(ctx);
+		if (names.length === 0 && ctx.brand.defaultWorld === undefined) return [];
+		const problems = yield* worldProblems(ctx);
+		if (problems.length === 0) {
+			return [{ name: "worlds", status: "ok" as const, detail: names.join(", ") }];
+		}
+		return [
+			{
+				name: "worlds",
+				status: "fail" as const,
+				detail: problemLines(problems),
+				fix: "Fix each file it names; world check checks them again.",
+				code: "failed" as const,
+			},
+		];
+	}).pipe(Effect.orElseSucceed((): ReadonlyArray<Check> => []));
+
 const gib = (bytes: number): string => `${Number((bytes / 1024 ** 3).toFixed(1))} GB`;
 
 /** How many renders run at once here, and which limit set that number. */
@@ -407,6 +430,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		yield* ledgerCheck(ctx),
 		...lookRows,
 		...(yield* profileChecks(ctx, text, lookRows)),
+		...(yield* worldsCheck(ctx)),
 		...modelRows.map(withCode("failed")),
 		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,

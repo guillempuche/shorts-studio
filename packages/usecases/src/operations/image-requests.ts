@@ -30,12 +30,14 @@ import {
 	savedMediaOf,
 	withoutPending,
 } from "@shorts-studio/domain/post";
+import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { approvedPictureBytes } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
-import { fullPrompt, imageInputHash, seedOf } from "../freshness.ts";
-import { attemptFile, attemptIdOf, recordAttempt, styleOf } from "../history.ts";
+import { imageInputHash, seedOf } from "../freshness.ts";
+import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
+import { fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { busyPost, withLock } from "../lock.ts";
@@ -135,26 +137,53 @@ const freeFetch = (slug: string, beats: ReadonlyArray<Beat>, model?: string) => 
 };
 
 /**
- * Whether fetching `beat`'s saved request with the model that sent it also makes a new image: its
- * prompt, seed, style or approved pictures changed since the request was sent, and its image
- * doesn't fit either.
+ * Whether fetching `beat`'s saved request also makes a new image: its prompt, seed or approved
+ * pictures changed since the request was sent, and its image doesn't fit either.
  */
 const fetchAlsoGenerates = (ctx: Context, post: Post, beat: Beat): boolean => {
-	const hash = savedRequestHash(ctx, post, beat);
+	const saved = beat.pending;
+	if (saved === undefined || beat.prompt === undefined) return false;
+	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
 	return (
-		hash !== undefined &&
-		beat.pending?.inputHash !== hash &&
-		beat.image?.inputHash !== hash &&
+		!savedRequestFits(ctx, post, beat) &&
+		!imageFits(ctx, post, beat, seed) &&
 		beat.image?.source !== "imported"
 	);
 };
 
-/** What `beat`'s saved request would hash to if sent now with the model that sent it. */
-const savedRequestHash = (ctx: Context, post: Post, beat: Beat): string | undefined => {
+/**
+ * Whether `beat`'s saved request still fits the beat as approved: the same prompt, seed and
+ * pictures, whatever model, style or world sent it. One sent before prompts were recorded is
+ * judged by its hash with today's style, as earlier versions did.
+ */
+export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean => {
 	const saved = beat.pending;
-	if (saved === undefined || beat.prompt === undefined) return undefined;
+	if (saved === undefined || beat.prompt === undefined) return false;
 	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
-	return imageInputHash(ctx, saved.model, beat, seed, approvedReferences(post, beat));
+	const references = approvedReferences(post, beat);
+	return fitsBeat(
+		saved,
+		beat,
+		seed,
+		references,
+		worldNameOf(post, beat),
+		() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
+	);
+};
+
+/** Whether `beat`'s image still fits the beat made with `seed`, by `savedRequestFits`'s rule. */
+export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): boolean => {
+	const image = beat.image;
+	if (image === undefined) return false;
+	const references = approvedReferences(post, beat);
+	return fitsBeat(
+		image,
+		beat,
+		seed,
+		references,
+		worldNameOf(post, beat),
+		() => image.inputHash === imageInputHash(ctx, image.model, beat, seed, references),
+	);
 };
 
 /** The saved requests of `beats`, grouped by what fetches them: the model, and whether `--try` sent them. */
@@ -214,6 +243,8 @@ export interface RequestFor {
 	/** Sent by `--try`: the beat's seed stays as it is, and its image is made beside the current one. */
 	readonly tried: boolean;
 	readonly experiment?: string | undefined;
+	/** The world it's made in, as planned. */
+	readonly world?: SentWorld | undefined;
 }
 
 /**
@@ -225,12 +256,13 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	maker: Maker,
 	model: NamedModel,
 	slug: string,
-	{ beat, seed, inputHash, references, tried, experiment }: RequestFor,
+	{ beat, seed, inputHash, references, tried, experiment, world }: RequestFor,
 ) {
 	// Read and checked before anything is reserved: once it's paid for, nothing is read from disk.
 	const pictures = yield* approvedPictureBytes(ctx, slug, references);
 	const cost = requestCost(model, pictures.length);
-	const style = styleOf(ctx);
+	const style = styleOf(ctx, world);
+	const text = imageTextOf(ctx, beat.prompt ?? "", world, model);
 	const again = againOf(slug, beat, { tried, model: model.name, seed });
 	return yield* sendUninterrupted(
 		ctx,
@@ -242,7 +274,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 				note: `beat ${beat.index}`,
 			});
 			const submitted = yield* withSubmitDeadline(
-				maker.submit(model, { prompt: fullPrompt(ctx, beat.prompt ?? ""), seed, pictures }),
+				maker.submit(model, { ...text, seed, pictures }),
 				{ what: `beat ${beat.index}'s request`, again },
 			).pipe(Effect.tapError((error) => releaseIfNothingBilled(ctx, ledgerId, error)));
 			const sent = { ...submitted, ledgerId };
@@ -262,6 +294,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 							...(beat.prompt === undefined ? {} : { prompt: beat.prompt }),
 							usd: cost.usd,
 							...(style === undefined ? {} : { style }),
+							...worldRecord(world),
 							...(tried ? { tried: true as const } : {}),
 							...(experiment === undefined ? {} : { experiment }),
 							...(references.length === 0 ? {} : { references }),
@@ -275,6 +308,12 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	);
 });
 
+/** The world a request or attempt records: its name, and its avoid list when it had one. */
+const worldRecord = (world: SentWorld | undefined) =>
+	world === undefined
+		? {}
+		: { world: world.name, ...(world.avoid.length === 0 ? {} : { avoid: world.avoid }) };
+
 /** What an image was made from, as its attempt records it. */
 export interface MadeWith {
 	readonly inputHash: string;
@@ -284,8 +323,11 @@ export interface MadeWith {
 	/** The beat's prompt, without the brand's style; unknown for an old request sent for an older one. */
 	readonly prompt?: string | undefined;
 	readonly usd?: number | undefined;
-	/** The brand's style as it was sent; unknown for an old request. */
+	/** The styles as they were sent, the world's then the brand's; unknown for an old request. */
 	readonly style?: string | undefined;
+	/** The world it was made in, and what that world asked it to leave out. */
+	readonly world?: string | undefined;
+	readonly avoid?: ReadonlyArray<string> | undefined;
 	readonly experiment?: string | undefined;
 	readonly tried: boolean;
 	/** The reference pictures it was sent with; none for an old request. */
@@ -302,6 +344,8 @@ export const madeWithSaved = (saved: Pending, fallbackPrompt?: string): MadeWith
 		prompt: saved.prompt ?? fallbackPrompt,
 		usd: saved.usd,
 		style: saved.style,
+		world: saved.world,
+		avoid: saved.avoid,
 		experiment: saved.experiment,
 		tried: saved.tried === true,
 		references: saved.references,
@@ -471,6 +515,8 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 			seed: made.seed,
 			...(made.prompt === undefined ? {} : { prompt: made.prompt }),
 			...(made.style === undefined ? {} : { style: made.style }),
+			...(made.world === undefined ? {} : { world: made.world }),
+			...(made.avoid === undefined ? {} : { avoid: made.avoid }),
 			...(made.references === undefined || made.references.length === 0
 				? {}
 				: { references: made.references }),
@@ -585,6 +631,8 @@ export interface Step {
 	readonly fetchesSaved: boolean;
 	/** Made by `--try`, beside the beat's image. */
 	readonly tried: boolean;
+	/** The world it's made in; none for a beat without one. */
+	readonly world?: SentWorld | undefined;
 }
 
 /** Whether a step calls the provider: to send a new request, or to fetch a saved one. */
@@ -635,7 +683,10 @@ const picturesProblem = Effect.fnUntraced(function* (
 	const reference = step.model.reference;
 	const index = step.beat.index;
 	if (reference === undefined) {
-		return `Beat ${index} shows characters, and ${step.model.name} takes no reference pictures`;
+		const whyPictures = step.references.some((ref) => "world" in ref)
+			? `is in the world ${step.world?.name ?? ""}, which has reference pictures`
+			: "shows characters";
+		return `Beat ${index} ${whyPictures}, and ${step.model.name} takes no reference pictures`;
 	}
 	if (step.references.length > reference.maxPictures) {
 		return `Beat ${index} sends ${step.references.length} reference pictures, and ${step.model.name} takes at most ${reference.maxPictures}`;
@@ -650,11 +701,11 @@ const picturesProblem = Effect.fnUntraced(function* (
 
 /**
  * `step` reduced to fetching its beat's saved request: resumed as the beat's own when it still
- * fits the beat as approved (with the model that sent it), else fetched beside the beat's image.
+ * fits the beat as approved, else fetched beside the beat's image.
  */
 const fetchOnly = (ctx: Context, post: Post, step: Step): Step => {
 	const saved = step.beat.pending;
-	const fits = saved?.tried !== true && saved?.inputHash === savedRequestHash(ctx, post, step.beat);
+	const fits = saved?.tried !== true && savedRequestFits(ctx, post, step.beat);
 	return fits
 		? { ...step, action: "resume", fetchesSaved: false }
 		: { ...step, action: "skip", fetchesSaved: true };
@@ -701,7 +752,7 @@ export const fitPictures = Effect.fn("fitPictures")(function* (
 	const choose =
 		referenceModels.length === 0
 			? "No image model in use takes reference pictures: add one under models in config.json (models list shows the fields)"
-			: `Use a model that takes them, or takes more: ${referenceModels.join(", ")} (image generate --model <name>, or image.model in config.json), or name fewer characters with beat set`;
+			: `Use a model that takes them, or takes more: ${referenceModels.join(", ")} (image generate --model <name>, the world's model with world add --model, or image.model in config.json), or name fewer characters with beat set`;
 	return yield* fail(
 		"usage",
 		`${refused.join(". ")}, so nothing was spent.`,
@@ -838,7 +889,10 @@ const generateOne = Effect.fn("generateOne")(function* (
 			seed: step.seed,
 			prompt: step.beat.prompt ?? "",
 			usd: requestCost(step.model, step.references.length).usd,
-			style: styleOf(ctx),
+			style: styleOf(ctx, step.world),
+			world: step.world?.name,
+			avoid:
+				step.world === undefined || step.world.avoid.length === 0 ? undefined : step.world.avoid,
 			experiment,
 			tried: step.tried,
 			references: step.references,

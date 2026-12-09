@@ -85,6 +85,8 @@ export interface ClipMedia {
 /** What an image model is asked for: the full prompt, the seed, and any reference pictures. */
 export interface ImageAsk {
 	readonly prompt: string;
+	/** What the image must not show, for a model whose models-list entry names its field. */
+	readonly negativePrompt?: string | undefined;
 	readonly seed: number;
 	/**
 	 * Reference pictures as JPEG bytes, already read and checked against what the user approved, so

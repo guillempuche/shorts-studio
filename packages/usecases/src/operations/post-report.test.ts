@@ -7,7 +7,7 @@ import { postDir } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { sharedHistory } from "../test/history.ts";
-import { handEdit, seedPost } from "../test/posts.ts";
+import { handEdit, readyForImages, seedPost } from "../test/posts.ts";
 import { postReport } from "./post-report.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -17,6 +17,7 @@ const NO_FILTERS = {
 	day: undefined,
 	since: undefined,
 	experiment: undefined,
+	world: undefined,
 	platform: undefined,
 	published: false,
 	sort: undefined,
@@ -312,5 +313,38 @@ describe("post report", () => {
 				tiktok_days_after: "3",
 			});
 		});
+	});
+});
+
+describe("post report --world", () => {
+	it("should list only posts with a beat in that world", async () => {
+		// GIVEN a post in daylight, one with only beat 1 in dream, and one in no world
+		const ctx = testContext();
+		const twoBeats = readyForImages().beats;
+		await seedPost(ctx, "2026-12-05-day", {
+			world: "daylight",
+			...(twoBeats && { beats: twoBeats }),
+		});
+		await seedPost(ctx, "2026-12-05-mixed", {
+			world: "daylight",
+			...(twoBeats && {
+				beats: {
+					...twoBeats,
+					items: twoBeats.items.map((b) => (b.index === 1 ? { ...b, world: "dream" } : b)),
+				},
+			}),
+		});
+		await seedPost(ctx, "2026-12-05-plain", {});
+
+		// WHEN the report asks for dream, then daylight
+		const dream = await run(report(ctx, { world: "dream" }));
+		const daylight = await run(report(ctx, { world: "daylight" }));
+
+		// THEN dream lists only the mixed post, and daylight both posts in it
+		expect(dream.rows.map((row) => row.post)).toEqual(["2026-12-05-mixed"]);
+		expect(daylight.rows.map((row) => row.post).sort()).toEqual([
+			"2026-12-05-day",
+			"2026-12-05-mixed",
+		]);
 	});
 });

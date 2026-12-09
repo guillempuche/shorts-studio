@@ -2,8 +2,8 @@
 // the transcript (or the audio, for music) for beats, a beat's prompt and seed for its image, and
 // `draft render`'s own rule for the draft. Next steps and the commands that use an output ask here.
 //
-// A new provider, model or brand style doesn't count: the commands that make outputs keep their
-// own hash rules, so nothing already paid for is sent back to be made again.
+// A new provider, model, brand style or world style doesn't count, so nothing already paid for is
+// sent back to be made again.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -22,12 +22,15 @@ import {
 	currentReview,
 	type Post,
 } from "@shorts-studio/domain/post";
+import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
+import { imageTextOf, type SentWorld } from "./image-look.ts";
 import { captionLayoutOf } from "./layouts.ts";
+import type { NamedModel } from "./models.ts";
 import { Renderer, type TextRenderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 
@@ -46,29 +49,33 @@ export const seedOf = (slug: string, beat: Beat): number =>
 export const rerolledSeed = (slug: string, beat: Beat): number =>
 	(seedOf(slug, beat) + 1) % SEED_LIMIT;
 
-/** A beat's prompt with the brand's style after it, as it's sent. */
-export const fullPrompt = (ctx: Context, prompt: string): string => {
-	const suffix = ctx.brand.imagePrompt?.suffix?.trim();
-	return suffix ? `${prompt}, ${suffix}` : prompt;
-};
-
 /**
  * Hashes the model's name, as earlier versions did: hashing anything else would make saved
  * images look out of date, and they would be paid for again. For the same reason, reference
- * pictures join the hash only when there are some. Beats without a prompt are always skipped, so
- * the empty fallback is never sent.
+ * pictures join the hash only when there are some, and a world only when there is one. Beats
+ * without a prompt are always skipped, so the empty fallback is never sent.
+ *
+ * The hash names one request, for a try's "made already" and the attempt's record: whether an
+ * image still fits its beat is `fitsBeat`'s rule (image-look.ts), which no style counts in.
  */
 export const imageInputHash = (
 	ctx: Context,
-	modelName: string,
+	model: string | Pick<NamedModel, "name" | "negativePrompt">,
 	beat: Beat,
 	seed: number,
 	references: ReadonlyArray<Reference>,
+	world?: SentWorld,
 ) => {
-	const prompt = fullPrompt(ctx, beat.prompt ?? "");
-	return references.length === 0
-		? hashOf(prompt, modelName, seed, IMAGE_SIZE)
-		: hashOf(prompt, modelName, seed, IMAGE_SIZE, references);
+	const named = typeof model === "string" ? { name: model } : model;
+	const text = imageTextOf(ctx, beat.prompt ?? "", world, named);
+	return hashOf(
+		text.prompt,
+		named.name,
+		seed,
+		IMAGE_SIZE,
+		...(references.length === 0 ? [] : [references]),
+		...(world === undefined ? [] : [world.name, text.negativePrompt ?? ""]),
+	);
 };
 
 /** What the plan is made from: the transcript for speech, the audio itself for music. */
@@ -323,13 +330,17 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 	// Older images don't record their prompt, and were made before reference pictures: their hash
 	// with today's brand style stands in for it.
 	const references = approvedReferences(post, beat);
+	// A beat moved to another world needs an image made in it, as `image generate` sees it; an
+	// image the user picked stays wherever it was made.
+	const sameWorld = image.picked === true || image.world === worldNameOf(post, beat);
 	const sameInputs =
 		image.prompt === undefined
 			? references.length === 0 &&
 				image.inputHash === imageInputHash(ctx, image.model, beat, seed, [])
 			: image.prompt === beat.prompt &&
 				image.seed === seed &&
-				sameReferences(image.references, references);
+				sameReferences(image.references, references) &&
+				sameWorld;
 	return sameInputs ? undefined : "changed";
 };
 

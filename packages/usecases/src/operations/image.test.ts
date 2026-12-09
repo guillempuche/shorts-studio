@@ -52,7 +52,15 @@ const generate = (ctx: Context, flags: ImageFlags = {}, dryRun = false) =>
 /** A real run without the CLI's `--yes`, as the CLI runs one whose dry run estimated $0. */
 const generateUnconfirmed = (ctx: Context, beat?: string) =>
 	imageGenerate.run(
-		{ post: SLUG, beat, reroll: false, model: undefined, try: false, experiment: undefined },
+		{
+			post: SLUG,
+			beat,
+			reroll: false,
+			model: undefined,
+			try: false,
+			world: undefined,
+			experiment: undefined,
+		},
 		ctx,
 		{
 			dryRun: false,
@@ -478,22 +486,23 @@ describe("image generate", () => {
 		);
 	});
 
-	it("should fetch a request sent with another model when the beat is fetched without --model", async () => {
+	it("should take a request sent with another model as the beat's image, buying nothing new", async () => {
 		// GIVEN beat 0's request sent with fake-fine, not the default model, and not fetched
 		const { ctx, maker, ports } = await ready();
 		await leaveRequestSaved(ctx, maker, ports, "0", "fake-fine");
 		const { calls, ports: recorded } = recordingCalls(maker);
 
-		// WHEN the free fetch runs: image generate --beat 0, without --model
+		// WHEN beat 0 is generated without --model
 		await run(generate(ctx, { beat: "0" }), recorded);
 
-		// THEN the saved request is fetched first, and settled at fake-fine's $0.05
+		// THEN the saved request is fetched and settled at fake-fine's $0.05
 		expect(calls[0]).toBe("collect req-1");
 		const entries = await ledgerOf(ctx);
 		const first = entries.find((e) => e.type === "reserve")?.id;
 		expect(entries.find((e) => e.type === "settle" && e.id === first)?.usd).toBeCloseTo(0.05);
-		// AND only then does the default model, which has no image yet, get a new request
-		expect(maker.submits.map((s) => s.endpoint)).toEqual(["fake/fine", "fake/fast"]);
+		// AND it's beat 0's image: a model change alone never pays for a new one
+		expect(maker.submits.map((s) => s.endpoint)).toEqual(["fake/fine"]);
+		expect((await postOf(ctx)).beats?.items[0]?.image?.model).toBe("fake-fine");
 	});
 
 	it("should refuse a beat whose saved request another image provider holds, sending nothing", async () => {
@@ -1385,6 +1394,7 @@ describe("image generate after a failure, and its provider's request limit", () 
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,

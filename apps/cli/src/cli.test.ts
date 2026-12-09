@@ -1587,7 +1587,7 @@ const SHARED_PARAMS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	script_set: [],
 	source_import: ["origin", "kind"],
 	beat_set: [],
-	image_generate: ["beat", "reroll", "model", "try", "experiment"],
+	image_generate: ["beat", "reroll", "model", "try", "world", "experiment"],
 	image_import: [],
 	clip_import: ["origin", "sound"],
 	clip_animate: ["model", "reroll"],
@@ -1618,6 +1618,7 @@ const SHARED_PARAMS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	note_export: [],
 	outbox_sync: [],
 	post_archive: [],
+	world_from: [],
 };
 
 describe("values that belong to one post", () => {

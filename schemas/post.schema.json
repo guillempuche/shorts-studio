@@ -26,6 +26,11 @@
       "pattern": "^(?!default$)[a-z0-9][a-z0-9-]{0,39}$",
       "description": "A brand profile in the data folder's brands/<name>/brand.json."
     },
+    "world": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+      "description": "A world in the data folder's worlds/<name>.json."
+    },
     "brief": {
       "type": "object",
       "properties": {
@@ -73,6 +78,24 @@
           "type": "object",
           "patternProperties": {
             "^[a-z0-9][a-z0-9-]{0,63}$": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        },
+        "approvedWorlds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "approvedWorldPictures": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9-]{0,39}$": {
               "type": "array",
               "items": {
                 "type": "string"
@@ -350,6 +373,11 @@
                   "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                 }
               },
+              "world": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+                "description": "A world in the data folder's worlds/<name>.json."
+              },
               "seed": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -382,6 +410,9 @@
                     "type": "string",
                     "enum": ["generated", "imported"]
                   },
+                  "world": {
+                    "type": "string"
+                  },
                   "prompt": {
                     "type": "string"
                   },
@@ -395,18 +426,35 @@
                   "references": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "character": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "character": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["character", "hash"],
+                          "additionalProperties": true
                         },
-                        "hash": {
-                          "type": "string"
+                        {
+                          "type": "object",
+                          "properties": {
+                            "world": {
+                              "type": "string"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["world", "hash"],
+                          "additionalProperties": true
                         }
-                      },
-                      "required": ["character", "hash"],
-                      "additionalProperties": true
+                      ]
                     }
                   }
                 },
@@ -451,6 +499,17 @@
                   "style": {
                     "type": "string"
                   },
+                  "world": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+                    "description": "A world in the data folder's worlds/<name>.json."
+                  },
+                  "avoid": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "tried": {
                     "type": "boolean",
                     "enum": [true]
@@ -461,18 +520,35 @@
                   "references": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "character": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "character": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["character", "hash"],
+                          "additionalProperties": true
                         },
-                        "hash": {
-                          "type": "string"
+                        {
+                          "type": "object",
+                          "properties": {
+                            "world": {
+                              "type": "string"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["world", "hash"],
+                          "additionalProperties": true
                         }
-                      },
-                      "required": ["character", "hash"],
-                      "additionalProperties": true
+                      ]
                     }
                   },
                   "media": {
@@ -519,18 +595,35 @@
                   "references": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "character": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "character": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["character", "hash"],
+                          "additionalProperties": true
                         },
-                        "hash": {
-                          "type": "string"
+                        {
+                          "type": "object",
+                          "properties": {
+                            "world": {
+                              "type": "string"
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["world", "hash"],
+                          "additionalProperties": true
                         }
-                      },
-                      "required": ["character", "hash"],
-                      "additionalProperties": true
+                      ]
                     }
                   },
                   "inputHash": {

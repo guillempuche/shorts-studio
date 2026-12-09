@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Where the JSON Schema for this file is, so an editor can complete and check it."
+    },
+    "style": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Added to every image prompt in this world, before the brand's own style, e.g. \"soft morning light, pastel colours\"."
+    },
+    "avoid": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "What images in this world must not show, e.g. [\"text\", \"logos\"]: sent as the negative prompt where the model takes one, else added as \"no …\"."
+    },
+    "model": {
+      "type": "string",
+      "description": "The image model beats in this world use when a run names none. Unset: image.model in config.json."
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "1 to 3 test scenes: the prompts world sample draws in this world."
+    }
+  },
+  "required": ["style"],
+  "additionalProperties": true,
+  "description": "A world: a named look for a post's pictures."
+}
