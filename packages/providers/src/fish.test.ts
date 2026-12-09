@@ -60,4 +60,22 @@ describe("Fish Audio", () => {
 			}),
 		]);
 	});
+
+	it("should keep counted, and return nothing, when speech comes back empty", async () => {
+		// GIVEN Fish Audio answering a paid call with 200 and no bytes
+		const fake = await startFakeFish({ audio: () => new Uint8Array() });
+		onTestFinished(() => fake.close());
+		const voices = await providerOf(VoiceMaker, fishLayer, contextAt(fake.url, true));
+
+		// WHEN a line is spoken
+		const error = await Effect.runPromise(
+			Effect.flip(
+				voices.speak(FISH_MODELS["s3-pro"], { voiceId: "fish-warm", text: "Hola.", speed: 1 }),
+			),
+		);
+
+		// THEN it fails as an unknown outcome, so no empty file is saved as audio
+		expect(error.reason._tag).toBe("ProviderFailed");
+		expect(error.message).toContain("an empty body");
+	});
 });

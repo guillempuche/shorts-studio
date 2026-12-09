@@ -95,14 +95,24 @@ const imageMakerLayer = (name: string): ProviderLayer<ImageMaker> => {
 	const layer = IMAGE_MAKERS[name];
 	if (layer !== undefined) return layer;
 	const { info, failing } = unknownProvider("image", name, IMAGE_MAKERS);
-	return Layer.succeed(ImageMaker, { ...info, submit: () => failing, collect: () => failing });
+	return Layer.succeed(ImageMaker, {
+		...info,
+		submit: () => failing,
+		result: () => failing,
+		download: () => failing,
+	});
 };
 
 const clipMakerLayer = (name: string): ProviderLayer<ClipMaker> => {
 	const layer = CLIP_MAKERS[name];
 	if (layer !== undefined) return layer;
 	const { info, failing } = unknownProvider("clip", name, CLIP_MAKERS);
-	return Layer.succeed(ClipMaker, { ...info, submit: () => failing, collect: () => failing });
+	return Layer.succeed(ClipMaker, {
+		...info,
+		submit: () => failing,
+		result: () => failing,
+		download: () => failing,
+	});
 };
 
 const voiceMakerLayer = (name: string): ProviderLayer<VoiceMaker> => {

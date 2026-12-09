@@ -3,12 +3,20 @@
 import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { failBecause, NotSent } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
-import { type ImageAsk, ImageMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
+import {
+	type ImageAsk,
+	ImageMaker,
+	type ImageMedia,
+	type QueuedRequest,
+} from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";
-import { ended, FAL, FAL_KEY, falQueue, jpegDataUri } from "./fal-queue.ts";
+import { FAL, FAL_KEY, falQueue, jpegDataUri, type WaitLimit, withoutMedia } from "./fal-queue.ts";
 
 export { FAL_KEY };
+
+/** How long a run waits for one image, queued or running, before it says to resume later. */
+const IMAGE_WAIT: WaitLimit = "15 minutes";
 
 /**
  * FAL's own models, priced from their pages on fal.ai. FLUX.1 is billed by the megapixel, rounded
@@ -153,14 +161,13 @@ export const falLayer = Layer.effect(
 				});
 			});
 
-		const collect = Effect.fn("fal.collect")(function* (request: QueuedRequest) {
-			const result = yield* queue.result(request, Result);
-			const url = result.images[0]?.url;
-			if (url === undefined) {
-				return yield* ended(`FAL request ${request.requestId} returned no image`);
+		const result = Effect.fn("fal.result")(function* (request: QueuedRequest) {
+			const answer = yield* queue.result(request, Result, IMAGE_WAIT);
+			const url = answer.images[0]?.url;
+			if (url === undefined || url === "") {
+				return yield* withoutMedia(`FAL request ${request.requestId} returned no image`);
 			}
-			const bytes = yield* queue.download(url);
-			return { bytes, flagged: isFlagged(result) };
+			return { url, flagged: isFlagged(answer) } satisfies ImageMedia;
 		});
 
 		return ImageMaker.of({
@@ -170,7 +177,8 @@ export const falLayer = Layer.effect(
 			models: FAL_MODELS,
 			defaultModel: "flux-schnell",
 			submit,
-			collect,
+			result,
+			download: (media: ImageMedia) => queue.download(media.url),
 		});
 	}),
 );

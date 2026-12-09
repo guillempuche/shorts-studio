@@ -4,7 +4,14 @@
 
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fail, failBecause, NotSent, Refused, RequestEnded } from "@shorts-studio/domain/errors";
+import {
+	fail,
+	failBecause,
+	NotSent,
+	Refused,
+	RequestEnded,
+	RequestGone,
+} from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
 import { Effect, Latch, Layer } from "effect";
@@ -55,15 +62,29 @@ export type FakeImageMaker = ImageMaker["Service"] & {
 		readonly pictures: ReadonlyArray<Uint8Array>;
 	}>;
 	/**
-	 * How the fake answers, read on every call. `collect` answers with the image; with the image
-	 * flagged by a safety checker; never, so a run can be interrupted while it waits; or by ending
-	 * the request, as a provider that gave up would. `submit` fails when refused (an HTTP 4xx), dropped (no answer, outcome unknown) or
+	 * How the fake answers, read on every call. `result` answers with the image; with the image
+	 * flagged by a safety checker; never, so a run can be interrupted while it waits; by ending
+	 * the request, as a provider that gave up would (nothing billed); or as gone (over, maybe
+	 * billed). `submit` fails when refused (an HTTP 4xx), dropped (no answer, outcome unknown) or
 	 * unreachable (never sent). When held, it waits for `letGo()`, so a run can be interrupted
 	 * mid-send.
 	 */
-	answer: "image" | "flagged" | "never" | "ended" | "refused" | "dropped" | "unreachable" | "held";
-	/** How many `collect` calls were left waiting because `answer` was "never". */
+	answer:
+		| "image"
+		| "flagged"
+		| "never"
+		| "ended"
+		| "gone"
+		| "refused"
+		| "dropped"
+		| "unreachable"
+		| "held";
+	/** How many `result` calls were left waiting because `answer` was "never". */
 	waits: number;
+	/** How many `result` calls were made: a download from saved media makes none. */
+	results: number;
+	/** How many downloads fail next, as a dropped connection does, before they work again. */
+	downloadFails: number;
 	/** How many `submit` calls are waiting for `letGo()` because `answer` was "held". */
 	held: number;
 	/** Lets held submits answer, as a provider does after a slow reply. */
@@ -155,6 +176,8 @@ export const fakeImageMaker = (
 		submits: [],
 		answer: "image",
 		waits: 0,
+		results: 0,
+		downloadFails: 0,
 		held: 0,
 		letGo: () => {
 			Latch.openUnsafe(gate);
@@ -202,14 +225,28 @@ export const fakeImageMaker = (
 				}
 				return Effect.succeed(request);
 			}),
-		collect: (request) =>
+		result: (request) =>
 			Effect.sleep(maker.collectDelayMs).pipe(
-				Effect.andThen(collectNow(request)),
+				Effect.andThen(resultNow(request)),
 				Effect.ensuring(Effect.sync(() => maker.inFlight--)),
 			),
+		download: (media) =>
+			Effect.suspend(() => {
+				const requestNumber = Number(media.url.slice("memory://req-".length).split("/")[0]);
+				const sent = maker.submits[requestNumber - 1];
+				if (sent === undefined) {
+					return Effect.fail(fail("provider", `No image at ${media.url}.`, "Submit it."));
+				}
+				if (maker.downloadFails > 0) {
+					maker.downloadFails--;
+					return Effect.fail(fail("provider", "The download dropped.", "Run it again."));
+				}
+				return Effect.succeed(fakeImageBytes(sent.prompt, sent.seed));
+			}),
 	};
-	const collectNow = (request: ImageRequest) =>
+	const resultNow = (request: ImageRequest) =>
 		Effect.suspend(() => {
+			maker.results++;
 			const requestNumber = Number(request.requestId.slice("req-".length));
 			const sent = maker.submits[requestNumber - 1];
 			if (sent === undefined) {
@@ -229,9 +266,18 @@ export const fakeImageMaker = (
 							}),
 						),
 					);
+				case "gone":
+					return Effect.fail(
+						failBecause(
+							new RequestGone({
+								message: `Request ${request.requestId} expired.`,
+								fix: "A new request pays again.",
+							}),
+						),
+					);
 				default:
 					return Effect.succeed({
-						bytes: fakeImageBytes(sent.prompt, sent.seed),
+						url: `memory://${request.requestId}/image`,
 						flagged: maker.answer === "flagged" || maker.flag.has(requestNumber),
 					});
 			}

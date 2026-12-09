@@ -1,8 +1,18 @@
 import { ImageMaker, Transcriber } from "@shorts-studio/usecases/ports";
-import { Cause, Effect, Layer } from "effect";
-import { HttpClientError, HttpClientRequest } from "effect/http";
+import { Cause, Effect, Fiber, Layer } from "effect";
+import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
-import { type PaidService, providerFailure, readFailure, withEnv, withoutDataUris } from "./env.ts";
+import {
+	type ErrorReader,
+	failureOf,
+	type PaidService,
+	PLAIN_ERRORS,
+	providerFailure,
+	readFailure,
+	withEnv,
+	withoutDataUris,
+} from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { providerContext } from "./test/context.ts";
 import { togetherLayer } from "./together.ts";
@@ -27,6 +37,22 @@ const systemError = (code: string) => Object.assign(new Error(`connect ${code}`)
 const fetchFailed = (cause: unknown) => new TypeError("fetch failed", { cause });
 
 const sendFailure = (error: unknown) => Effect.runPromise(Effect.flip(providerFailure(FAL)(error)));
+
+/** A reply with `status` and `body`, as the client fails on one. */
+const answered = (status: number, body: string | ReadableStream) =>
+	new HttpClientError.HttpClientError({
+		reason: new HttpClientError.StatusCodeError({
+			request,
+			response: HttpClientResponse.fromWeb(request, new Response(body, { status })),
+		}),
+	});
+
+/** A provider that says `code` in its body's `why`, with its own fix for `busy`. */
+const coded: ErrorReader = {
+	said: (_status, body) => ({ words: body, code: body, requestId: "r-1" }),
+	fixFor: (said) =>
+		said.code === "busy" ? { text: "It's busy: try again in a few minutes." } : undefined,
+};
 
 describe("providerFailure", () => {
 	it.each([
@@ -184,6 +210,93 @@ describe("withoutDataUris", () => {
 		expect(withoutDataUris(body)).toBe(
 			'{"detail":[{"loc":["image_urls",0],"input":"data:…","msg":"too small"}]}',
 		);
+	});
+});
+
+describe("failureOf", () => {
+	it("should leave a 408 or a 499 counted when sending, since a gateway may answer after the job started", async () => {
+		// GIVEN a send answered 408, and one answered 499
+		// WHEN each becomes a failure
+		const timeout = await sendFailure(answered(408, "timeout"));
+		const closed = await sendFailure(answered(499, "client closed"));
+
+		// THEN neither is a refusal: both stay counted
+		expect(timeout.reason._tag).toBe("ProviderFailed");
+		expect(closed.reason._tag).toBe("ProviderFailed");
+	});
+
+	it("should open a provider's own fix with the reason's counting sentence, whatever the status", async () => {
+		// GIVEN a provider whose code `busy` has its own fix, answered with a 4xx and with a 503
+		const fail = (status: number) =>
+			Effect.runPromise(Effect.flip(failureOf(FAL, "send", coded)(answered(status, "busy"))));
+
+		// WHEN each becomes a failure
+		const refused = await fail(429);
+		const unknown = await fail(503);
+
+		// THEN the refusal says nothing was counted, the 503 that its cost stays counted
+		expect(refused.fix).toBe(
+			"FAL refused the request, so nothing was counted. It's busy: try again in a few minutes.",
+		);
+		expect(unknown.fix).toMatch(/^The outcome is unknown, so its cost stays counted\./);
+		expect(unknown.fix).toContain("It's busy");
+		// AND the message gives the provider's words and its request id
+		expect(refused.message).toContain("busy (request r-1)");
+	});
+
+	it("should cut an inline picture and a long list out of a provider's decoded words", async () => {
+		// GIVEN a provider whose decoded words quote a picture sent inline, and run long
+		const echoing: ErrorReader = {
+			said: () => ({
+				words: `image_urls.0: can't read data:image/jpeg;base64,/9j/4AAQSkZJRg== ${"too small; ".repeat(60)}`,
+			}),
+		};
+
+		// WHEN its 422 becomes a failure
+		const failure = await Effect.runPromise(
+			Effect.flip(failureOf(FAL, "send", echoing)(answered(422, "{}"))),
+		);
+
+		// THEN the picture's bytes are cut, and the words end after 300 characters
+		expect(failure.message).toContain("data:…");
+		expect(failure.message).not.toContain("base64");
+		expect(failure.message.endsWith("…")).toBe(true);
+		expect(failure.message.length).toBeLessThan(400);
+	});
+
+	it("should say nothing about cost for a free call", async () => {
+		// GIVEN a free call refused, one answered 500, and one never sent
+		const fail = (error: unknown) =>
+			Effect.runPromise(Effect.flip(failureOf(FAL, "free", PLAIN_ERRORS)(error)));
+
+		// WHEN each becomes a failure
+		const failures = [
+			await fail(answered(403, "no")),
+			await fail(answered(500, "oops")),
+			await fail(dropped(fetchFailed(systemError("ECONNREFUSED")))),
+		];
+
+		// THEN no fix speaks of counting, and the unknown one says it costs nothing
+		for (const failure of failures) expect(failure.fix).not.toMatch(/counted/);
+		expect(failures[1]?.fix).toContain("It costs nothing");
+	});
+
+	it("should give up on an error body that never arrives", async () => {
+		// GIVEN a 502 whose body never ends
+		const stalled = answered(502, new ReadableStream({ start: () => undefined }));
+
+		// WHEN it becomes a failure, and the clock moves past the body's limit
+		const failure = await Effect.runPromise(
+			Effect.gen(function* () {
+				const fiber = yield* Effect.forkChild(Effect.flip(providerFailure(FAL)(stalled)));
+				yield* TestClock.adjust("11 seconds");
+				return yield* Fiber.join(fiber);
+			}).pipe(Effect.provide(TestClock.layer())),
+		);
+
+		// THEN it still fails, as an unknown outcome naming the status
+		expect(failure.reason._tag).toBe("ProviderFailed");
+		expect(failure.message).toContain("502");
 	});
 });
 

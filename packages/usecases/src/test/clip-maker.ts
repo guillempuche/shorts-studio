@@ -2,7 +2,7 @@
 // how long they are, which the fake clip tools read back as the video's length.
 
 import { writeFileSync } from "node:fs";
-import { fail, failBecause, RequestEnded } from "@shorts-studio/domain/errors";
+import { fail, failBecause, RequestEnded, RequestGone } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import { Effect, Latch } from "effect";
 import type { KeySpec } from "../context.ts";
@@ -44,14 +44,19 @@ export type FakeClipMaker = ClipMaker["Service"] & {
 	readonly submits: Array<{ readonly endpoint: string } & ClipAsk>;
 	/**
 	 * How the fake answers, read on every call: with the video; never, so a run can be interrupted
-	 * while it waits; by ending the request; or, on submit, refused (a 4xx), dropped (outcome
-	 * unknown) or unreachable (never sent). When held, submits wait for `letGo()`.
+	 * while it waits; by ending the request (nothing billed); as gone (over, maybe billed); or, on
+	 * submit, refused (a 4xx), dropped (outcome unknown) or unreachable (never sent). When held,
+	 * submits wait for `letGo()`.
 	 */
-	answer: "video" | "never" | "ended" | "refused" | "dropped" | "unreachable" | "held";
+	answer: "video" | "never" | "ended" | "gone" | "refused" | "dropped" | "unreachable" | "held";
 	/** How much shorter than asked each video comes back, in seconds. */
 	shortBySec: number;
-	/** How many `collect` calls are waiting because `answer` was "never". */
+	/** How many `result` calls are waiting because `answer` was "never". */
 	waits: number;
+	/** How many `result` calls were made: a download from saved media makes none. */
+	results: number;
+	/** How many downloads fail next, as a dropped connection does, before they work again. */
+	downloadFails: number;
 	/** Lets held submits answer. */
 	letGo: () => void;
 };
@@ -73,6 +78,8 @@ export const fakeClipMaker = (
 		answer: "video",
 		shortBySec: 0,
 		waits: 0,
+		results: 0,
+		downloadFails: 0,
 		letGo: () => {
 			Latch.openUnsafe(gate);
 		},
@@ -96,8 +103,9 @@ export const fakeClipMaker = (
 					? gate.await.pipe(Effect.as(request))
 					: Effect.succeed(request);
 			}),
-		collect: (request, output) =>
+		result: (request) =>
 			Effect.suspend(() => {
+				maker.results++;
 				const sent = sentOf(request);
 				if (sent === undefined) {
 					return Effect.fail(fail("provider", `No request ${request.requestId}.`, "Submit it."));
@@ -115,14 +123,36 @@ export const fakeClipMaker = (
 								}),
 							),
 						);
-					default:
-						return Effect.sync(() =>
-							writeFileSync(
-								output,
-								`${FAKE_VIDEO}\n${sent.seconds - maker.shortBySec}\n${request.requestId}\n`,
+					case "gone":
+						return Effect.fail(
+							failBecause(
+								new RequestGone({
+									message: `Request ${request.requestId} expired.`,
+									fix: "A new request pays again.",
+								}),
 							),
 						);
+					default:
+						return Effect.succeed({ url: `memory://${request.requestId}/video` });
 				}
+			}),
+		download: (media, output) =>
+			Effect.suspend(() => {
+				const requestId = media.url.slice("memory://".length).split("/")[0] ?? "";
+				const sent = sentOf({ requestId, statusUrl: "", responseUrl: "" });
+				if (sent === undefined) {
+					return Effect.fail(fail("provider", `No video at ${media.url}.`, "Submit it."));
+				}
+				if (maker.downloadFails > 0) {
+					maker.downloadFails--;
+					return Effect.fail(fail("provider", "The download dropped.", "Run it again."));
+				}
+				return Effect.sync(() =>
+					writeFileSync(
+						output,
+						`${FAKE_VIDEO}\n${sent.seconds - maker.shortBySec}\n${requestId}\n`,
+					),
+				);
 			}),
 	};
 	return maker;

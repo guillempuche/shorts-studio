@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { price } from "@shorts-studio/domain/models";
-import { ClipMaker } from "@shorts-studio/usecases/ports";
+import { ClipMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
 import { clipMakerContract } from "@shorts-studio/usecases/test/clip-maker.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -33,19 +33,25 @@ const still = () => {
 	return { image, output: join(dir, "clip.mp4") };
 };
 
+/** How the fake FAL is set up for each of the contract's answers it can give. */
+const fakeAnswering: Readonly<
+	Record<"video" | "ended" | "gone" | "refused" | "unknown", FakeFalOptions>
+> = {
+	video: {},
+	ended: { outcome: () => "ended" },
+	gone: { outcome: () => "expired" },
+	refused: { submitStatus: 403 },
+	unknown: { submitStatus: 502 },
+};
+
+/** A request's video written to `output`, as a use case fetches it. */
+const collect = (fal: ClipMaker["Service"], request: QueuedRequest, output: string) =>
+	fal.result(request).pipe(Effect.flatMap((media) => fal.download(media, output)));
+
 clipMakerContract("FAL", {
 	make: async ({ answer, withKey }) => {
 		if (answer === "unreachable") return falVideoAt(await closedUrl(), withKey ? undefined : {});
-		const { fal } = await withFakeFal(
-			answer === "ended"
-				? { finalStatus: "FAILED" }
-				: answer === "refused"
-					? { submitStatus: 422 }
-					: answer === "unknown"
-						? { submitStatus: 502 }
-						: {},
-			withKey ? undefined : {},
-		);
+		const { fal } = await withFakeFal(fakeAnswering[answer], withKey ? undefined : {});
 		return fal;
 	},
 });
@@ -122,7 +128,7 @@ describe("FAL clip collect", () => {
 		);
 
 		// WHEN it's collected
-		await Effect.runPromise(fal.collect(request, output));
+		await Effect.runPromise(collect(fal, request, output));
 
 		// THEN the file holds the video's bytes
 		expect(new Uint8Array(readFileSync(output))).toEqual(video);
@@ -138,7 +144,7 @@ describe("FAL clip collect", () => {
 
 		// WHEN it's collected into that folder
 		const error = await Effect.runPromise(
-			Effect.flip(fal.collect(request, join(tmpdir(), "no-such-folder-here", "clip.mp4"))),
+			Effect.flip(collect(fal, request, join(tmpdir(), "no-such-folder-here", "clip.mp4"))),
 		);
 
 		// THEN it fails with failed, saying the paid video is fetched again without paying

@@ -55,8 +55,13 @@ export class MissingKey extends Schema.TaggedError<MissingKey>()("MissingKey", s
 export class ProviderFailed extends Schema.TaggedError<ProviderFailed>()("ProviderFailed", said) {}
 /** The provider answered no, with an HTTP 4xx: it took nothing on, so it billed nothing. */
 export class Refused extends Schema.TaggedError<Refused>()("Refused", said) {}
-/** The provider gave up on a request: waiting for it again never succeeds. */
+/** The provider gave up on a request without billing it: waiting for it again never succeeds. */
 export class RequestEnded extends Schema.TaggedError<RequestEnded>()("RequestEnded", said) {}
+/**
+ * The provider's request is over and can't be fetched any more, and it may have been billed: its
+ * result expired, or the model rejected the input after taking the job on.
+ */
+export class RequestGone extends Schema.TaggedError<RequestGone>()("RequestGone", said) {}
 /**
  * The request never left this machine: the connection was refused, the name didn't resolve, or
  * the TLS handshake failed. The provider saw nothing, so it billed nothing.
@@ -87,6 +92,7 @@ export const Reason = Schema.Union([
 	ProviderFailed,
 	Refused,
 	RequestEnded,
+	RequestGone,
 	NotSent,
 	Interrupted,
 	ChecksFound,
@@ -107,12 +113,14 @@ const CODE: Readonly<Record<Reason["_tag"], ErrorCode>> = {
 	ProviderFailed: "provider",
 	Refused: "provider",
 	RequestEnded: "provider",
+	RequestGone: "provider",
 	NotSent: "provider",
 	Interrupted: "interrupted",
 	ChecksFound: "problems",
 };
 
-type Said = Schema.Struct.Type<typeof said>;
+/** What every reason says, to build one from another's words. */
+export type Said = Schema.Struct.Type<typeof said>;
 
 /**
  * The reason `fail` builds for each code. `provider` builds `ProviderFailed`, the outcome-unknown

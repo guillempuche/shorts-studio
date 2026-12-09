@@ -8,7 +8,15 @@
 
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES, type Reference } from "@shorts-studio/domain/characters";
-import { fail, failBecause, RequestEnded, type ShortsError } from "@shorts-studio/domain/errors";
+import {
+	fail,
+	failBecause,
+	ProviderFailed,
+	RequestEnded,
+	RequestGone,
+	type Said,
+	type ShortsError,
+} from "@shorts-studio/domain/errors";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
 import {
 	approvedReferences,
@@ -18,6 +26,8 @@ import {
 	mapBeats,
 	type Pending,
 	type Post,
+	type SavedMedia,
+	savedMediaOf,
 	withoutPending,
 } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -32,7 +42,7 @@ import { busyPost, withLock } from "../lock.ts";
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import type { ImageMaker, ImageRequest } from "../ports.ts";
+import type { ImageMaker, ImageMedia, ImageRequest } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";
@@ -333,53 +343,96 @@ const beatAfterFetch =
 		return { ...fetched, flagged: flag };
 	};
 
+/** A caught provider failure with the command that acts on it after the provider's own fix. */
+export const withCommand = (reason: Said, then: string): Said => ({
+	message: reason.message,
+	fix: `${reason.fix} ${then}`,
+	...(reason.nextSteps === undefined ? {} : { nextSteps: reason.nextSteps }),
+});
+
+/** A saved request as the provider's port takes it, with its media once its result was read. */
+export type SentRequest = ImageRequest & {
+	readonly ledgerId: string;
+	readonly media?: SavedMedia | undefined;
+};
+
 /**
  * Fetches a sent request's image, keeps it in a file of its own and records it as an attempt, then
  * settles the request's reservation. With `current`, the image also becomes the beat's, unless the
  * provider's safety checker flagged it. Returns whether it did.
+ *
+ * Where the image is gets saved with the request before it's downloaded: the provider keeps a
+ * result for less time than its media, so a download cut short is fetched from there next time.
  */
 export const collectAndSave = Effect.fn("collectAndSave")(function* (
 	ctx: Context,
 	maker: Maker,
 	slug: string,
 	index: number,
-	request: ImageRequest & { readonly ledgerId: string },
+	request: SentRequest,
 	made: MadeWith,
 	placement: Placement,
 	again: string,
 ) {
-	const forgetRequest = release(ctx, request.ledgerId).pipe(
-		Effect.andThen(
-			updatePost(ctx, slug, "image generate", (post) =>
-				Effect.succeed(withBeat(post, index, withoutPending)),
-			),
-		),
-		Effect.ignore,
+	const withoutRequest = updatePost(ctx, slug, "image generate", (post) =>
+		Effect.succeed(withBeat(post, index, withoutPending)),
 	);
-	const { bytes, flagged } = yield* maker.collect(request).pipe(
+	const saveMedia = (media: ImageMedia) =>
+		updatePost(ctx, slug, "image generate", (post) =>
+			Effect.succeed(
+				withBeat(post, index, (beat) =>
+					beat.pending?.requestId === request.requestId
+						? { ...beat, pending: { ...beat.pending, media: savedMediaOf(media) } }
+						: beat,
+				),
+			),
+		);
+	const findMedia =
+		request.media === undefined
+			? maker.result(request).pipe(Effect.tap(saveMedia))
+			: Effect.succeed({ url: request.media.url, flagged: request.media.flagged === true });
+	const { bytes, flagged } = yield* findMedia.pipe(
+		Effect.flatMap((found) =>
+			maker.download(found).pipe(Effect.map((bytes) => ({ bytes, flagged: found.flagged }))),
+		),
 		Effect.catchReasons("ShortsError", {
-			// The provider ended this request without an image, so it will never finish: forget it
-			// and free the reservation.
+			// The provider ended it without billing it, so it will never finish: forget it and free
+			// the reservation.
 			RequestEnded: (reason) =>
-				forgetRequest.pipe(
+				release(ctx, request.ledgerId).pipe(
+					Effect.andThen(withoutRequest),
+					Effect.ignore,
 					Effect.andThen(
 						failBecause(
-							new RequestEnded({
-								message: reason.message,
-								fix: `Run ${again} to send a new request.`,
-							}),
+							new RequestEnded(withCommand(reason, `Run ${again} to send a new request.`)),
+						),
+					),
+				),
+			// It's over and may have been billed: forget it, and keep its cost counted.
+			RequestGone: (reason) =>
+				settle(ctx, request.ledgerId, request.requestId).pipe(
+					Effect.andThen(withoutRequest),
+					Effect.ignore,
+					Effect.andThen(
+						failBecause(
+							new RequestGone(
+								withCommand(reason, `Then run ${again} to send a new request: it pays again.`),
+							),
 						),
 					),
 				),
 			// The fix leaves out --reroll: running again with it would pick a new seed and pay again.
 			ProviderFailed: (reason) =>
 				Effect.fail(
-					fail(
-						"provider",
-						reason.message,
-						made.tried
-							? `Run ${again}: it resumes this request.`
-							: `Run ${again} (without --reroll): it resumes this request.`,
+					failBecause(
+						new ProviderFailed(
+							withCommand(
+								reason,
+								made.tried
+									? `Run ${again}: it resumes this request.`
+									: `Run ${again} (without --reroll): it resumes this request.`,
+							),
+						),
 					),
 				),
 		}),

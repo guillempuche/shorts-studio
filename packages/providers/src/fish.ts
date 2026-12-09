@@ -15,10 +15,13 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
 	addressChecks,
+	audioOf,
+	audioReplyOf,
+	failureOf,
 	type PaidService,
+	PLAIN_ERRORS,
 	ProviderEnv,
 	providerFailure,
-	readFailure,
 } from "./env.ts";
 
 // Each on one line: the worktree sandbox finds paid services and keys by reading these lines.
@@ -77,7 +80,8 @@ export const fishLayer = Layer.effect(
 				http.execute,
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(Library)),
 				Effect.timeout(SEARCH_TIMEOUT),
-				Effect.catch(readFailure(FISH)),
+				// A search costs nothing, so its failure never speaks of cost.
+				Effect.catch(failureOf(FISH, "free", PLAIN_ERRORS)),
 			);
 			return reply.items.slice(0, query.limit).map(
 				(item): FoundVoice => ({
@@ -105,11 +109,11 @@ export const fishLayer = Layer.effect(
 					prosody: { speed: job.speed },
 				}),
 				http.execute,
-				Effect.flatMap((response) => response.arrayBuffer),
+				Effect.flatMap(audioReplyOf),
 				Effect.timeout(SPEAK_TIMEOUT),
 				Effect.catch(providerFailure(FISH)),
 			);
-			return new Uint8Array(bytes);
+			return yield* audioOf(FISH, PLAIN_ERRORS)(bytes);
 		});
 
 		return VoiceMaker.of({

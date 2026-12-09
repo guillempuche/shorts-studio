@@ -30,7 +30,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "provider",
 		paths: ["packages/providers/src/"],
-		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing. Then with fake-services.sh started: the real run reaches the fake, and only the sandbox's ledger records it.",
+		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing. Then with fake-services.sh started: the real run reaches the fake, and only the sandbox's ledger records it. For a failure, steer the fakes: an image prompt with [ended], [rejected], [cancelled], [expired] or [queued] for FAL; a voice id, a music-prompt word or a voice search of fails-<code> for ElevenLabs (codes in ELEVENLABS_FAILURES, plus json-200 and empty-200). Check each fix, nextSteps, whether the request stays in post.json, and the ledger (release, settle, or still reserved).",
 	},
 	{
 		id: "render",

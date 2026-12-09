@@ -317,7 +317,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		const stopped = Deferred.makeUnsafe<void>();
 		const maker = {
 			...fakeImageMaker(),
-			collect: () =>
+			result: () =>
 				Deferred.succeed(started, undefined).pipe(
 					Effect.andThen(Effect.never),
 					Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),

@@ -7,6 +7,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { failBecause, ProviderFailed } from "@shorts-studio/domain/errors";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
@@ -81,10 +82,10 @@ const recordingCalls = (maker: FakeImageMaker) => {
 				calls.push(`submit ${ask.prompt}`);
 				return maker.submit(model, ask);
 			}),
-		collect: (request) =>
+		result: (request) =>
 			Effect.suspend(() => {
 				calls.push(`collect ${request.requestId}`);
-				return maker.collect(request);
+				return maker.result(request);
 			}),
 	};
 	return { calls, ports: fakePorts({ imageMaker: recording }) };
@@ -372,8 +373,8 @@ describe("image generate", () => {
 		const base = fakeImageMaker();
 		const maker = {
 			...base,
-			collect: (request: Parameters<typeof base.collect>[0]) =>
-				damageLedger(ctx).pipe(Effect.andThen(base.collect(request))),
+			result: (request: Parameters<typeof base.result>[0]) =>
+				damageLedger(ctx).pipe(Effect.andThen(base.result(request))),
 		};
 		const { ports } = await ready(ctx, maker);
 
@@ -863,12 +864,81 @@ describe("image generate", () => {
 		// WHEN beat 0's image is generated
 		const error = await runFailure(generate(ctx, { beat: "0" }), ports);
 
-		// THEN it fails as a provider failure that says to send a new request
+		// THEN it fails as a provider failure that keeps the provider's words, then says to send a
+		// new request
 		expect(error.code).toBe("provider");
-		expect(error.fix).toBe(`Run image generate --post ${SLUG} --yes to send a new request.`);
+		expect(error.fix).toBe(
+			`Submit a new request. Run image generate --post ${SLUG} --yes to send a new request.`,
+		);
 		// AND nothing counts as spent and no request is left to resume
 		expect(spent(await ledgerOf(ctx), { since: daysNow(ctx).startOfToday })).toBe(0);
 		expect((await postOf(ctx)).beats?.items[0]?.pending).toBeUndefined();
+	});
+
+	it("should remove a request the provider no longer has and keep its cost counted", async () => {
+		// GIVEN a provider whose requests expire before they're fetched
+		const { ctx, maker, ports } = await ready();
+		maker.answer = "gone";
+
+		// WHEN beat 0's image is generated
+		const error = await runFailure(generate(ctx, { beat: "0" }), ports);
+
+		// THEN it keeps the provider's words, then says a new request pays again
+		expect(error.code).toBe("provider");
+		expect(error.fix).toBe(
+			`A new request pays again. Then run image generate --post ${SLUG} --yes to send a new request: it pays again.`,
+		);
+		// AND the request is gone, its reservation settled rather than released
+		expect((await postOf(ctx)).beats?.items[0]?.pending).toBeUndefined();
+		expect((await ledgerOf(ctx)).map((e) => e.type)).toEqual(["reserve", "settle"]);
+	});
+
+	it("should fetch an image from where its result said, once that result has expired", async () => {
+		// GIVEN beat 0's image download drops after its result was read
+		const { ctx, maker, ports } = await ready();
+		maker.downloadFails = 1;
+		await runFailure(generate(ctx, { beat: "0" }), ports);
+		const saved = (await postOf(ctx)).beats?.items[0]?.pending;
+		// AND a provider that no longer has the request's result
+		maker.answer = "gone";
+
+		// WHEN the run goes again
+		await run(generate(ctx, { beat: "0" }), ports);
+
+		// THEN the request was saved with where its image is, and the image fetched from there
+		expect(saved?.media?.url).toBe("memory://req-1/image");
+		expect(maker.results).toBe(1);
+		expect((await postOf(ctx)).beats?.items[0]?.image?.file).toMatch(/^images\/beat-00-/);
+		// AND nothing new was sent or reserved
+		expect(maker.submits).toHaveLength(1);
+		expect((await ledgerOf(ctx)).filter((e) => e.type === "reserve")).toHaveLength(1);
+	});
+
+	it("should keep the provider's fix and its steps when a check on a saved request fails", async () => {
+		// GIVEN a provider whose check on beat 0's request fails with its own fix and a user step
+		const { ctx, maker, ports } = await ready();
+		const result = maker.result;
+		maker.result = () =>
+			Effect.fail(
+				failBecause(
+					new ProviderFailed({
+						message: "HTTP 403",
+						fix: "The account may be locked.",
+						nextSteps: [{ by: "user", note: "check the account" }],
+					}),
+				),
+			);
+
+		// WHEN beat 0's image is generated
+		const error = await runFailure(generate(ctx, { beat: "0" }), ports);
+		maker.result = result;
+
+		// THEN the fix keeps the provider's words, then the command that resumes the request
+		expect(error.fix).toBe(
+			`The account may be locked. Run image generate --post ${SLUG} --yes (without --reroll): it resumes this request.`,
+		);
+		// AND the provider's step is still there
+		expect(error.nextSteps).toEqual([{ by: "user", note: "check the account" }]);
 	});
 
 	it("should fail on a missing key before reserving anything", async () => {

@@ -474,6 +474,20 @@
                       "required": ["character", "hash"],
                       "additionalProperties": true
                     }
+                  },
+                  "media": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      },
+                      "flagged": {
+                        "type": "boolean",
+                        "enum": [true]
+                      }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": true
                   }
                 },
                 "required": [
@@ -672,6 +686,20 @@
                   },
                   "inputHash": {
                     "type": "string"
+                  },
+                  "media": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      },
+                      "flagged": {
+                        "type": "boolean",
+                        "enum": [true]
+                      }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": true
                   },
                   "attempt": {
                     "type": "string"

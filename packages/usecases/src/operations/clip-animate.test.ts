@@ -253,6 +253,48 @@ describe("clip animate", () => {
 		expect((await beatOf(ctx, 0))?.clip?.ai?.prompt).toBe("slow push in");
 	});
 
+	it("should fetch a video from where its result said, once that result has expired", async () => {
+		// GIVEN a marked beat whose video download drops after its result was read
+		const ctx = testContext();
+		const { maker, ports } = await ready(ctx);
+		maker.downloadFails = 1;
+		await runFailure(animate(ctx), ports);
+		const saved = (await beatOf(ctx, 0))?.clipRequest;
+		// AND a provider that no longer has the request's result
+		maker.answer = "gone";
+
+		// WHEN it runs again
+		const result = await run(animate(ctx, { prompt: undefined }), ports);
+
+		// THEN the request was saved with where its video is, and fetched from there
+		expect(saved?.media?.url).toBe("memory://clip-1/video");
+		expect(result.action).toBe("resume");
+		expect(maker.results).toBe(1);
+		// AND nothing new was sent or reserved
+		expect(maker.submits).toHaveLength(1);
+		expect((await ledgerOf(ctx)).filter((e) => e.type === "reserve")).toHaveLength(1);
+		expect((await beatOf(ctx, 0))?.clip?.ai?.prompt).toBe("slow push in");
+	});
+
+	it("should remove a request the provider no longer has and keep its cost counted", async () => {
+		// GIVEN a marked beat, and a provider whose requests expire before they're fetched
+		const ctx = testContext();
+		const { maker, ports } = await ready(ctx);
+		maker.answer = "gone";
+
+		// WHEN it's animated
+		const error = await runFailure(animate(ctx), ports);
+
+		// THEN it fails as a provider error that keeps the provider's words and says a new one pays
+		expect(error.code).toBe("provider");
+		expect(error.fix).toMatch(
+			/^A new request pays again\. Then run clip animate .* it pays again\.$/,
+		);
+		// AND the request is gone from the beat, and its reservation settled, not released
+		expect((await beatOf(ctx, 0))?.clipRequest).toBeUndefined();
+		expect((await ledgerOf(ctx)).map((e) => e.type)).toEqual(["reserve", "settle"]);
+	});
+
 	it("should do nothing for a beat whose clip came from the same image, model and motion", async () => {
 		// GIVEN a beat animated once
 		const ctx = testContext();

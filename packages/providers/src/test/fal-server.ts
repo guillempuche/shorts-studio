@@ -9,6 +9,15 @@
 // an image its safety checker flagged: black, with `has_nsfw_concepts: [true]`. `GET /submits`
 // lists what was sent, each data URI cut to its type and length, so a check can see which
 // pictures went where without printing them.
+//
+// It answers as FAL documents its queue: 202 while a request waits or runs, 200 once it's
+// COMPLETED, and a failed request COMPLETED with `error`, its result answering the model's error.
+// A prompt marker picks how a request ends, for the verify skill's walk (`FAL_MARKS`):
+//   [ended]      the model failed: status `error`, result 500 with `error_type` (FAL bills nothing)
+//   [rejected]   result 422 `content_policy_violation` on the prompt, echoing it back
+//   [cancelled]  result 499 `client_cancelled`
+//   [expired]    status 404 `NOT_FOUND`, result 404: FAL no longer keeps it
+//   [queued]     IN_QUEUE for good, its place falling to 1
 
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -44,8 +53,8 @@ export interface FakeFalOptions {
 	 * as FAL answers for an image its safety checker passed, unless set.
 	 */
 	readonly nsfw?: (prompt: string, index: number) => unknown;
-	/** Status to end with instead of COMPLETED, to test failed requests. */
-	readonly finalStatus?: string;
+	/** How each request ends, from its prompt; it finishes with its media when undefined. */
+	readonly outcome?: (prompt: string) => FalOutcome | undefined;
 	/** HTTP status to answer every submit with instead of queueing it, to test refusals. */
 	readonly submitStatus?: number;
 	/** Set only when run on its own, to answer the sandbox's identity check. */
@@ -54,11 +63,93 @@ export interface FakeFalOptions {
 
 const PLACEHOLDER = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
+/**
+ * How a request can end besides with its media: the five the markers pick, and `hiccup` (its
+ * result answers 503 from the queue itself, without an error on its status), `failed-hiccup`
+ * (the same 503 after a status with an error), `no-media` (a 200 without media), `media-gone`
+ * (its media answers 404), `media-forbidden` (403) and `media-busy` (503).
+ */
+export type FalOutcome =
+	| "ended"
+	| "rejected"
+	| "cancelled"
+	| "expired"
+	| "queued"
+	| "hiccup"
+	| "failed-hiccup"
+	| "no-media"
+	| "media-gone"
+	| "media-forbidden"
+	| "media-busy";
+
+/** The outcomes a prompt marker picks in the standalone fake, by marker. */
+export const FAL_MARKS: Readonly<Record<string, FalOutcome>> = {
+	"[ended]": "ended",
+	"[rejected]": "rejected",
+	"[cancelled]": "cancelled",
+	"[expired]": "expired",
+	"[queued]": "queued",
+};
+
+/** The outcome a prompt's marker picks, if it has one. */
+export const outcomeOfMark = (prompt: string): FalOutcome | undefined =>
+	Object.entries(FAL_MARKS).find(([mark]) => prompt.includes(mark))?.[1];
+
+/** What FAL's status says about a finished request that failed: only failures carry `error`. */
+const failedStatus: Partial<Record<FalOutcome, { error: string; error_type?: string }>> = {
+	ended: { error: "Runner disconnected", error_type: "runner_disconnected" },
+	rejected: { error: "The content could not be processed." },
+	cancelled: { error: "Request cancelled", error_type: "client_cancelled" },
+	"failed-hiccup": { error: "The content could not be processed." },
+};
+
+/** The result call's error reply for an outcome, in the shapes FAL documents. */
+const resultError = (
+	outcome: FalOutcome,
+	prompt: string,
+): { status: number; body: unknown } | undefined => {
+	switch (outcome) {
+		case "ended":
+			return {
+				status: 500,
+				body: { detail: "Runner disconnected", error_type: "runner_disconnected" },
+			};
+		case "rejected":
+			return {
+				status: 422,
+				body: {
+					detail: [
+						{
+							loc: ["body", "prompt"],
+							msg: "The content could not be processed because it contained material flagged by a content checker.",
+							type: "content_policy_violation",
+							url: "https://docs.fal.ai/errors#content_policy_violation",
+							input: prompt,
+						},
+					],
+				},
+			};
+		case "cancelled":
+			return { status: 499, body: { detail: "Request cancelled", error_type: "client_cancelled" } };
+		case "expired":
+			return { status: 404, body: { detail: "Request not found" } };
+		case "hiccup":
+		case "failed-hiccup":
+			return { status: 503, body: { detail: "Internal error" } };
+		default:
+			return undefined;
+	}
+};
+
 export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => {
 	const submits: FakeFal["submits"] = [];
 	const polls = new Map<string, number>();
 	const videoIds = new Set<string>();
 	const prompts = new Map<string, { prompt: string; index: number; duration: unknown }>();
+	const outcomeOf = (id: string) => {
+		const prompt = prompts.get(id)?.prompt;
+		return prompt === undefined ? undefined : options.outcome?.(prompt);
+	};
 	let base = "";
 	const nsfwOf = options.nsfw ?? (() => [false]);
 
@@ -82,7 +173,7 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 					duration?: unknown;
 				};
 				if (options.submitStatus !== undefined) {
-					return json(options.submitStatus, { detail: "not taken" });
+					return json(options.submitStatus, { detail: `Refused with ${options.submitStatus}` });
 				}
 				const id = `req-${submits.length + 1}`;
 				if (path.endsWith("-to-video")) videoIds.add(id);
@@ -109,24 +200,57 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 		const statusMatch = /^\/requests\/([^/]+)\/status$/.exec(path);
 		if (statusMatch?.[1] !== undefined) {
 			const id = statusMatch[1];
+			const outcome = outcomeOf(id);
+			if (outcome === "expired") return json(404, { status: "NOT_FOUND" });
 			const count = (polls.get(id) ?? 0) + 1;
 			polls.set(id, count);
-			const done = count > (options.pollsBeforeDone ?? 0);
-			return json(200, { status: done ? (options.finalStatus ?? "COMPLETED") : "IN_PROGRESS" });
+			if (outcome === "queued") {
+				return json(202, {
+					status: "IN_QUEUE",
+					request_id: id,
+					queue_position: Math.max(1, 4 - count),
+				});
+			}
+			if (count <= (options.pollsBeforeDone ?? 0)) {
+				return json(202, { status: "IN_PROGRESS", request_id: id });
+			}
+			const failure = outcome === undefined ? undefined : failedStatus[outcome];
+			return json(200, { status: "COMPLETED", request_id: id, ...failure });
 		}
 		const resultMatch = /^\/requests\/([^/]+)$/.exec(path);
 		if (resultMatch?.[1] !== undefined) {
 			const id = resultMatch[1];
-			if (videoIds.has(id)) return json(200, { video: { url: `${base}/videos/${id}.mp4` } });
+			const outcome = outcomeOf(id);
+			const error =
+				outcome === undefined ? undefined : resultError(outcome, prompts.get(id)?.prompt ?? "");
+			if (error !== undefined) return json(error.status, error.body);
+			const media =
+				outcome === "media-gone"
+					? "gone"
+					: outcome === "media-forbidden"
+						? "forbidden"
+						: outcome === "media-busy"
+							? "busy"
+							: id;
+			if (videoIds.has(id)) {
+				return json(200, {
+					video: { url: outcome === "no-media" ? "" : `${base}/videos/${media}.mp4` },
+				});
+			}
+			if (outcome === "no-media") return json(200, { images: [] });
 			const request = prompts.get(id);
 			const nsfw = request === undefined ? [false] : nsfwOf(request.prompt, request.index);
 			return json(200, {
-				images: [{ url: `${base}/images/${id}.jpg` }],
+				images: [{ url: `${base}/images/${media}.jpg` }],
 				...(nsfw === undefined ? {} : { has_nsfw_concepts: nsfw }),
 			});
 		}
 		const videoMatch = /^\/videos\/([^/]+)\.mp4$/.exec(path);
 		if (videoMatch?.[1] !== undefined) {
+			// FAL's CDN keeps media for days, then answers 404.
+			if (videoMatch[1] === "gone") return json(404, { detail: "Not found" });
+			if (videoMatch[1] === "forbidden") return json(403, { detail: "Forbidden" });
+			if (videoMatch[1] === "busy") return json(503, { detail: "Busy" });
 			const request = prompts.get(videoMatch[1]);
 			res.writeHead(200, { "content-type": "video/mp4" });
 			res.end(
@@ -136,6 +260,10 @@ export const startFakeFal = (options: FakeFalOptions = {}): Promise<FakeFal> => 
 		}
 		const imageMatch = /^\/images\/([^/]+)\.jpg$/.exec(path);
 		if (imageMatch?.[1] !== undefined) {
+			// FAL's CDN keeps media for days, then answers 404.
+			if (imageMatch[1] === "gone") return json(404, { detail: "Not found" });
+			if (imageMatch[1] === "forbidden") return json(403, { detail: "Forbidden" });
+			if (imageMatch[1] === "busy") return json(503, { detail: "Busy" });
 			const request = prompts.get(imageMatch[1]);
 			res.writeHead(200, { "content-type": "image/jpeg" });
 			res.end(
@@ -218,6 +346,12 @@ export const testPattern = (duration: unknown, _index: number): Uint8Array => {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
 	await runStandalone((standalone) =>
-		startFakeFal({ image: colourCard, video: testPattern, nsfw: nsfwOfMark, standalone }),
+		startFakeFal({
+			image: colourCard,
+			video: testPattern,
+			nsfw: nsfwOfMark,
+			outcome: outcomeOfMark,
+			standalone,
+		}),
 	);
 }
