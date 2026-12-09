@@ -48,7 +48,7 @@ A command SHALL save the provider's request id and result URLs in `post.json` be
 
 ### Requirement: A dry run SHALL spend nothing
 
-With `--dry-run`, or without `--yes` on a CLI command that needs it, a spending command SHALL report what it would make, the estimated cost, and whether the real run could go ahead: the keys it would call the provider with are set, and the estimate fits the caps, counting what a batch dry run planned for earlier posts. When it couldn't, it SHALL name what stops it. It SHALL change nothing. Transcription SHALL take a dry run, but SHALL NOT need `--yes`.
+With `--dry-run`, or without `--yes` on a CLI command that needs it (`yes` over MCP), a spending command SHALL report what it would make, the estimated cost, and whether the real run could go ahead: the keys it would call the provider with are set, and the estimate fits the caps, counting what a batch dry run planned for earlier posts. When it couldn't, it SHALL name what stops it. It SHALL change nothing. Transcription SHALL take a dry run, but SHALL NOT need `--yes` or `yes`.
 
 #### Scenario: Without --yes
 
@@ -393,7 +393,7 @@ When a dry run says the real run can't go ahead, its next steps SHALL start with
 
 ### Requirement: The CLI SHALL ask for --yes only when the run could go ahead
 
-Without `--yes`, a CLI spending command that needs it SHALL fail with `needs-confirmation` only when its dry run could go ahead. When it couldn't, it SHALL fail as the real run would: `over-budget` past a cap, `missing-key` without a key, `failed` on a setting. A run whose estimate is $0, such as one that only fetches saved requests, SHALL NOT need `--yes`, and SHALL run for real.
+Without `--yes` on the CLI, or `yes` over MCP, a spending command that needs it SHALL fail with `needs-confirmation` only when its dry run could go ahead. When it couldn't, it SHALL fail as the real run would: `over-budget` past a cap, `missing-key` without a key, `failed` on a setting. A run whose estimate is $0, such as one that only fetches saved requests, SHALL NOT need `--yes`, and SHALL run for real.
 
 #### Scenario: Without --yes, over a cap
 

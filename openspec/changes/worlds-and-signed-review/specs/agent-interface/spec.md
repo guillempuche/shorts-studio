@@ -20,6 +20,12 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 
 - **WHEN** a tool that spends money is listed
 - **THEN** it also takes `dryRun`
+- **AND** it takes `yes` when the CLI command needs `--yes`
+
+#### Scenario: Transcription
+
+- **WHEN** `audio_transcribe` or `source_transcribe` is listed
+- **THEN** it takes `dryRun` but not `yes`
 
 ### Requirement: The evening check SHALL be the user's
 
@@ -42,7 +48,7 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 
 ### Requirement: The user's decisions SHALL need a terminal or a passkey
 
-`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker such as `CLAUDECODE` is set. Their fix SHALL name both routes: the command in the user's own terminal, and the review page's address command, `review serve`.
+`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. Their fix SHALL name both routes: the command in the user's own terminal, and the review page's address command, `review serve`.
 
 #### Scenario: An agent runs an approval
 
@@ -57,9 +63,15 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 - **THEN** the script stays unapproved
 - **AND** the fix asks the user to run it in a terminal outside the agent or to approve on the review page
 
+#### Scenario: A Codex shell
+
+- **WHEN** `script approve` runs with a terminal and `CODEX_SANDBOX` set
+- **THEN** the script stays unapproved
+- **AND** it exits 3 with code `needs-approval`
+
 #### Scenario: The user approves
 
-- **WHEN** the user runs `script approve` in their terminal
+- **WHEN** the user runs `script approve` in their terminal and confirms
 - **THEN** the script is approved
 
 ### Requirement: Carousels SHALL be reviewed by the user

@@ -20,6 +20,12 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 
 - **WHEN** a tool that spends money is listed
 - **THEN** it also takes `dryRun`
+- **AND** it takes `yes` when the CLI command needs `--yes`
+
+#### Scenario: Transcription
+
+- **WHEN** `audio_transcribe` or `source_transcribe` is listed
+- **THEN** it takes `dryRun` but not `yes`
 
 ### Requirement: Output SHALL keep results apart from log messages
 
@@ -90,7 +96,8 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 #### Scenario: After a dry run of images
 
 - **WHEN** `image generate --dry-run` runs on that post
-- **THEN** its first step is the tool `image_generate` with `{ post: <slug> }` and the CLI command with `--yes`
+- **THEN** its first step is the tool `image_generate` with `{ post: <slug>, yes: true }` and the CLI command ending in `--yes`
+- **AND** its note says it waits until the user has seen the estimate
 
 #### Scenario: After a dry run that won't fit
 
@@ -237,7 +244,7 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 
 ### Requirement: Post commands SHALL run on several posts from the CLI
 
-Every CLI command that works on one existing post SHALL also accept a comma-separated `--post`, or `--day today|YYYY-MM-DD` and `--in-stage <stage>`, alone or together, but never `--post` with them. It SHALL run once for each matching post and report each post's result or error, in one object with `--json`. When posts fail, it SHALL fail with the code they share, else with `over-budget`, `needs-approval` or `failed` in that order, and its fix SHALL name the failed posts.
+Every CLI command that works on one existing post SHALL also accept a comma-separated `--post`, or `--day today|YYYY-MM-DD` and `--in-stage <stage>`, alone or together, but never `--post` with them, and SHALL then run once per matching post, reporting each post's result or error, in one object with `--json`; a value of one post refuses this. Failed posts SHALL fail the batch with the code they share, else `over-budget`, `needs-approval` or `failed` in that order, and its fix SHALL name them.
 
 #### Scenario: Today's posts
 
@@ -350,7 +357,7 @@ API keys SHALL come only from the environment or the OS keychain, and SHALL neve
 
 ### Requirement: The user's decisions SHALL need an interactive terminal
 
-`script approve` and `post review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker such as `CLAUDECODE` is set. An agent's shell has no terminal, and one that has a pseudo-terminal still carries its marker.
+`script approve`, `post review`, `carousel review`, `attempt pick` and `attempt reject` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. An agent's shell has no terminal, and one that has a pseudo-terminal may still carry its marker.
 
 #### Scenario: An agent runs an approval
 
@@ -365,9 +372,15 @@ API keys SHALL come only from the environment or the OS keychain, and SHALL neve
 - **THEN** the script stays unapproved
 - **AND** the fix asks the user to run it in a terminal outside the agent
 
+#### Scenario: A Codex shell
+
+- **WHEN** `script approve` runs with a terminal and `CODEX_SANDBOX` set
+- **THEN** the script stays unapproved
+- **AND** it exits 3 with code `needs-approval`
+
 #### Scenario: The user approves
 
-- **WHEN** the user runs `script approve` in their terminal
+- **WHEN** the user runs `script approve` in their terminal and confirms
 - **THEN** the script is approved
 
 ### Requirement: Models SHALL be data, not code
@@ -1478,3 +1491,92 @@ When a post records a brand whose `brands/<name>/brand.json` no longer exists, e
 - **WHEN** `shorts-studio --json` runs
 - **THEN** stdout holds one JSON object whose `error.code` is `usage`
 - **AND** it exits 2
+
+### Requirement: A value that belongs to one post SHALL refuse a batch
+
+A parameter whose value belongs to one post, such as a script, a file, a URL, a beat, word or slide number, a platform's numbers or a note, SHALL fail with `usage` when posts are picked by `--day`, `--in-stage` or more than one post in `--post`, before any post is read. The fix SHALL name the flag and say to name the post with `--post`.
+
+#### Scenario: One post's script for a whole day
+
+- **WHEN** `script set --day today --text "…"` runs
+- **THEN** it exits 2 with code `usage`
+- **AND** no post's script changes
+- **AND** its fix names `--text` and says to name one post with `--post`
+
+#### Scenario: A day with one post
+
+- **WHEN** `script set --day today --text "…"` runs and today has one post
+- **THEN** it exits 2, since the post wasn't named
+
+#### Scenario: The same post twice
+
+- **WHEN** `script set --post a,a --text "…"` runs
+- **THEN** it saves post a's script once
+
+#### Scenario: Shared values still batch
+
+- **WHEN** `cover render --day today --platform tiktok` runs
+- **THEN** every post of today gets its cover
+
+#### Scenario: The user's notes
+
+- **WHEN** `post review --day today --decision approve` runs
+- **THEN** it records the decision on every post of today
+- **AND** with `--note`, it exits 2 instead
+
+### Requirement: Spending over MCP SHALL need yes
+
+A spending tool that needs `--yes` on the CLI SHALL take `yes` over MCP. Called without `yes` or `dryRun`, it SHALL run its dry run and then follow the CLI's rule: fail with `needs-confirmation` when the run could go ahead, holding the estimate in its message and the dry run's next steps; fail as the real run would when it couldn't; run for real when the estimate is $0. With `dryRun`, it SHALL be a dry run whatever `yes` says.
+
+#### Scenario: No yes
+
+- **WHEN** a client calls `image_generate` with `{ post: <slug> }` and the estimate fits
+- **THEN** nothing is reserved or sent
+- **AND** the call fails with `needs-confirmation`, naming the estimate
+- **AND** its first next step is `image_generate` with `{ post: <slug>, yes: true }`
+
+#### Scenario: With yes
+
+- **WHEN** a client calls `image_generate` with `{ post: <slug>, yes: true }`
+- **THEN** the images are made
+
+#### Scenario: No yes, over a cap
+
+- **WHEN** a client calls `image_generate` without `yes` and the estimate passes today's cap
+- **THEN** the call fails with `over-budget` and nothing is reserved
+
+#### Scenario: Only saved requests
+
+- **WHEN** a client calls `image_generate` without `yes` and every image is a saved request
+- **THEN** the images are fetched
+
+### Requirement: A decision SHALL ask the person outside the shell
+
+Once the terminal and marker checks pass, the user's decisions SHALL ask the person once per run, however many posts it names: on macOS outside an SSH session in a system dialog, else for `yes` typed in the terminal. Declined, or after 5 minutes, it SHALL fail with `needs-approval` and record nothing.
+
+#### Scenario: The person declines
+
+- **WHEN** the user runs `script approve` in their terminal and cancels the dialog
+- **THEN** the script stays unapproved
+- **AND** it exits 3 with code `needs-approval`
+
+#### Scenario: Approving a day at once
+
+- **WHEN** the user runs `post review --day today --decision approve` on three posts
+- **THEN** they are asked once, with the command naming the three posts and the decision
+
+#### Scenario: Notes from the review page
+
+- **WHEN** the user runs `post review` on a post with notes waiting from the review page
+- **THEN** the notes are listed first, and the question shows them
+- **AND** in a batch, that post is asked on its own
+
+#### Scenario: A mistyped attempt
+
+- **WHEN** the user runs `attempt pick` with an id the post doesn't have
+- **THEN** it fails with `not-found` without asking them
+
+#### Scenario: Over SSH
+
+- **WHEN** the user runs `post review` over SSH
+- **THEN** it asks for `yes` in the terminal instead of a dialog
