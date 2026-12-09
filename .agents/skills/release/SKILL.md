@@ -7,7 +7,7 @@ compatibility: Needs the main checkout on main, the repository's nix develop she
 
 # Cut a release
 
-`pnpm release` (release-it, [.release-it.json](../../../.release-it.json)) runs the gates, takes the version from the day (`2026.12.8-0`, then `2026.12.8-1` for a second release that day; [why that form](../../../scripts/release-calver.ts)), moves CHANGELOG.md's `[Unreleased]` into that version, writes it into `apps/cli/package.json`, commits `chore: release <version>`, tags `v<version>`, and pushes both at once. The tag starts [release.yml](../../../.github/workflows/release.yml), which builds and smoke-tests the binaries and publishes the GitHub Release, with the version's CHANGELOG section as its notes.
+`pnpm release` (release-it, [.release-it.json](../../../.release-it.json)) runs the gates, takes the version from the day (`2026.12.8-0`, then `2026.12.8-1` for a second release that day; [why that form](../../../scripts/release-calver.ts)), moves CHANGELOG.md's `[Unreleased]` into that version, writes it into `apps/cli/package.json`, commits `chore: release <version>`, tags `v<version>`, and pushes both at once. The tag starts [release.yml](../../../.github/workflows/release.yml): it builds each binary on a machine of its kind and smoke-tests it ([binaries.yml](../../../.github/workflows/binaries.yml), the same jobs CI runs on every pull request), then publishes only those files, each with a build attestation. The release stays a draft until every file is uploaded, and its notes are [the install lines](../../../.github/release-notes-preamble.md) followed by the version's CHANGELOG section.
 
 ## Gotchas
 
@@ -52,7 +52,7 @@ The gates take a few minutes. It ends with `Done`. Anything else: see [When some
 
 ```bash
 gh run list --workflow release.yml --branch "v<version>" --json databaseId,status   # empty for a few seconds after the push: list again
-gh run watch <databaseId> --exit-status                                           # about 10 minutes: run it in the background
+gh run watch <databaseId> --exit-status                                           # 10 to 15 minutes: run it in the background
 ```
 
 ## 6. Check the release
@@ -62,8 +62,10 @@ gh release view "v<version>" --json isDraft,isPrerelease,body,assets --jq '{isDr
 gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name
 ```
 
-- `assets`: `shorts-studio-macos-arm64`, `-macos-x64`, `-linux-x64`, `-linux-arm64`, `-windows-x64.exe`, `checksums.txt`, `NOTICE` and the fonts' `OFL-*.txt`.
-- `body`: the version's CHANGELOG section. Not a draft, not a prerelease, and the latest release is `v<version>`.
+- `assets`: the binaries [check-release-assets.sh](../../../scripts/check-release-assets.sh) lists, `checksums.txt`, `NOTICE` and the fonts' `OFL-*.txt`.
+- `body`: the install lines, then the version's CHANGELOG section. Not a draft, not a prerelease, and the latest release is `v<version>`.
+- One binary's provenance: `gh release download "v<version>" -p shorts-studio-linux-x64 -D "$(mktemp -d)"`, then `gh attestation verify <that file> -R guillempuche/shorts-studio`.
+- If the release adds a build the previous one lacked, the installers on `main` already ask for it: cut releases soon after such a change merges.
 
 Tell the user the version, the release's address, and anything that didn't match.
 
@@ -71,4 +73,4 @@ Tell the user the version, the release's address, and anything that didn't match
 
 - **A gate fails:** nothing has changed yet. The fix goes in a pull request; then start again at step 1.
 - **The push is refused** (`main` moved, or a pre-push hook failed): `--atomic` keeps both the branch and the tag off GitHub, and release-it takes its commit and tag back locally. Check with `git log -1 --oneline`, `git tag -l 'v*'` and `git ls-remote --tags origin`, then start again at step 1.
-- **The release workflow fails:** the tag exists, but there's no release, and `latest` is still the previous one. Read the failed step with `gh run view <databaseId> --log-failed`. If it's a passing problem (the network, the runner), re-run it with `gh run rerun <databaseId> --failed`, but only for the newest tag. If it's a real problem, fix it in a pull request and cut the next release. Deleting a pushed tag is the user's decision.
+- **The release workflow fails:** the tag exists, but there's no public release, and `latest` is still the previous one (a failed `publish` may leave a draft, which the next run reuses). Read the failed step with `gh run view <databaseId> --log-failed`. If it's a passing problem (the network, the runner), re-run it with `gh run rerun <databaseId> --failed`, but only for the newest tag. If the workflow itself needed a fix, merge it, then run it again on the same tag: `gh workflow run release.yml -f tag=v<version>`. Deleting a pushed tag is the user's decision.
