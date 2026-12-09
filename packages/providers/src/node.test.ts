@@ -13,6 +13,7 @@ import {
 	makeContext,
 	memoryLimit,
 	processStartedAt,
+	resolvePaths,
 } from "./node.ts";
 
 describe("makeContext", () => {
@@ -615,6 +616,82 @@ describe("makeContext", () => {
 		for (const marker of ["CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"]) {
 			expect(makeContext({ SHORTS_DATA_DIR: "/d", [marker]: "1" }).agentShell, marker).toBe(marker);
 		}
+	});
+});
+
+describe("resolvePaths", () => {
+	const home = "/home/ana";
+
+	it.each(["darwin", "linux", "win32"] as const)(
+		"should keep the data folder in shorts-studio in the home folder on %s",
+		(platform) => {
+			// GIVEN no folder variable on that platform
+			// WHEN the folders are worked out
+			const paths = resolvePaths({}, home, platform);
+
+			// THEN the data folder is <home>/shorts-studio, with posts inside it
+			expect(paths.data).toBe(join(home, "shorts-studio"));
+			expect(paths.posts).toBe(join(home, "shorts-studio", "posts"));
+		},
+	);
+
+	it("should keep the cache in each OS's cache folder", () => {
+		// GIVEN each platform's own cache variables
+		const env = { LOCALAPPDATA: "C:\\Users\\ana\\AppData\\Local", XDG_CACHE_HOME: "/x/cache" };
+
+		// WHEN the folders are worked out
+		const [mac, linux, windows] = (["darwin", "linux", "win32"] as const).map(
+			(platform) => resolvePaths(env, home, platform).cache,
+		);
+
+		// THEN each is that OS's per-user cache folder
+		expect(mac).toBe(join(home, "Library", "Caches", "shorts-studio"));
+		expect(linux).toBe(join("/x/cache", "shorts-studio"));
+		expect(windows).toBe(join(env.LOCALAPPDATA, "shorts-studio", "cache"));
+	});
+
+	it("should use the folders the variables name", () => {
+		// GIVEN every folder variable set
+		const env = { SHORTS_DATA_DIR: "/d", SHORTS_POSTS_DIR: "/p", SHORTS_CACHE_DIR: "/c" };
+
+		// WHEN the folders are worked out
+		const paths = resolvePaths(env, home, "linux");
+
+		// THEN they win over the defaults
+		expect(paths).toEqual({ data: "/d", posts: "/p", cache: "/c" });
+	});
+
+	it("should put only the posts elsewhere when SHORTS_POSTS_DIR alone is set", () => {
+		// GIVEN only the posts folder named
+		// WHEN the folders are worked out
+		const paths = resolvePaths({ SHORTS_POSTS_DIR: "/p" }, home, "darwin");
+
+		// THEN posts go there and the rest stays in the default folder
+		expect(paths.posts).toBe("/p");
+		expect(paths.data).toBe(join(home, "shorts-studio"));
+	});
+
+	it("should read an empty variable as unset, so no folder is ever relative", () => {
+		// GIVEN every variable that names a folder set to an empty value
+		const env = {
+			SHORTS_DATA_DIR: "",
+			SHORTS_POSTS_DIR: "",
+			SHORTS_CACHE_DIR: "",
+			XDG_CACHE_HOME: "",
+			LOCALAPPDATA: "",
+		};
+
+		// WHEN the folders are worked out on Linux and Windows
+		const linux = resolvePaths(env, home, "linux");
+		const windows = resolvePaths(env, home, "win32");
+
+		// THEN each falls back to its default under the home folder
+		expect(linux).toEqual({
+			data: join(home, "shorts-studio"),
+			posts: join(home, "shorts-studio", "posts"),
+			cache: join(home, ".cache", "shorts-studio"),
+		});
+		expect(windows.cache).toBe(join(home, "AppData", "Local", "shorts-studio", "cache"));
 	});
 });
 
