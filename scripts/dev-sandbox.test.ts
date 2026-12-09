@@ -175,16 +175,31 @@ describe("bin/shorts-studio in a worktree", () => {
 		});
 	});
 
-	it("should refuse a SHORTS_SANDBOX_DIR that holds or sits inside the user's real data", () => {
-		// GIVEN a worktree, and the user's real data folder where the CLI would look by default
+	it("should refuse a SHORTS_SANDBOX_DIR on the data folder older releases used", () => {
+		// GIVEN a worktree, and the application-data folder where releases before ~/shorts-studio kept the data
 		const { worktree } = repoWithWorktree();
 		const home = tempFolder();
-		const real =
+		const old =
 			process.platform === "darwin"
 				? join(home, "Library", "Application Support", "shorts-studio")
 				: join(home, ".local", "share", "shorts-studio");
 		const bin = join(worktree, "bin/shorts-studio");
-		const env = { HOME: home, XDG_DATA_HOME: "" };
+
+		// WHEN an agent points the sandbox at it
+		const run = runBin(bin, { HOME: home, XDG_DATA_HOME: "", SHORTS_SANDBOX_DIR: old });
+
+		// THEN it stops before the CLI starts, naming that folder
+		expect(run.status).toBe(2);
+		expect(run.stderr).toContain(old);
+	});
+
+	it("should refuse a SHORTS_SANDBOX_DIR that holds or sits inside the user's real data", () => {
+		// GIVEN a worktree, and the user's real data folder where the CLI would look by default
+		const { worktree } = repoWithWorktree();
+		const home = tempFolder();
+		const real = join(home, "shorts-studio");
+		const bin = join(worktree, "bin/shorts-studio");
+		const env = { HOME: home };
 
 		// WHEN an agent points the sandbox at that folder, at a folder holding it, or inside it
 		const runs = [real, home, join(real, "sub")].map((dir) =>

@@ -94,22 +94,20 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 	# Never the user's real data, nor a folder holding it or inside it: otherwise any shell could
 	# point the sandbox at the real posts. The real data is where the CLI looks without the
 	# sandbox (resolvePaths in packages/providers/src/node.ts); symbolic links are resolved first.
-	if [ "$(uname -s)" = Darwin ]; then
-		shorts_sandbox_apps="$HOME/Library/Application Support"
-	else
-		shorts_sandbox_apps=${XDG_DATA_HOME:-$HOME/.local/share}
-	fi
-	shorts_sandbox_real=${SHORTS_DATA_DIR:-$shorts_sandbox_apps/shorts-studio}
+	shorts_sandbox_real=${SHORTS_DATA_DIR:-$HOME/shorts-studio}
 	shorts_sandbox_resolved() {
 		if [ -d "$1" ]; then (cd "$1" && pwd -P); else printf '%s' "${1%/}"; fi
 	}
 	shorts_sandbox_mine=$(shorts_sandbox_resolved "$shorts_sandbox_dir")
-	for shorts_sandbox_path in "$shorts_sandbox_real" "${SHORTS_POSTS_DIR:-$shorts_sandbox_real/posts}"; do
-		shorts_sandbox_path=$(shorts_sandbox_resolved "$shorts_sandbox_path")
+	# Releases before 2026-12-10 kept the data in the OS's application-data folder, and it may still
+	# hold real posts until the user moves it, so the sandbox stays away from there too.
+	for shorts_sandbox_named in "$shorts_sandbox_real" "${SHORTS_POSTS_DIR:-$shorts_sandbox_real/posts}" \
+		"$HOME/Library/Application Support/shorts-studio" "${XDG_DATA_HOME:-$HOME/.local/share}/shorts-studio"; do
+		shorts_sandbox_path=$(shorts_sandbox_resolved "$shorts_sandbox_named")
 		case "$shorts_sandbox_mine/" in "$shorts_sandbox_path/"*) shorts_sandbox_path='' ;; esac
 		case "$shorts_sandbox_path/" in "$shorts_sandbox_mine/"*) shorts_sandbox_path='' ;; esac
 		if [ -z "$shorts_sandbox_path" ]; then
-			echo "shorts-studio: SHORTS_SANDBOX_DIR \"$shorts_sandbox_dir\" overlaps the user's real data in \"$shorts_sandbox_real\"; give a scratch folder elsewhere." >&2
+			echo "shorts-studio: SHORTS_SANDBOX_DIR \"$shorts_sandbox_dir\" overlaps the user's real data in \"$shorts_sandbox_named\"; give a scratch folder elsewhere." >&2
 			return 2
 		fi
 	done
@@ -139,7 +137,7 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 fi
 
 unset shorts_sandbox_own shorts_sandbox_shared shorts_sandbox_file shorts_sandbox_on \
-	shorts_sandbox_dir shorts_sandbox_id shorts_sandbox_key shorts_sandbox_apps shorts_sandbox_real \
+	shorts_sandbox_dir shorts_sandbox_id shorts_sandbox_key shorts_sandbox_real shorts_sandbox_named \
 	shorts_sandbox_mine shorts_sandbox_path shorts_sandbox_fake shorts_sandbox_url shorts_sandbox_token \
 	shorts_sandbox_port
 unset -f shorts_sandbox_in_worktree shorts_sandbox_declared shorts_sandbox_resolved shorts_sandbox_address

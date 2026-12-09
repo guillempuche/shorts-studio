@@ -13,8 +13,16 @@ Pick one option from the [README's install table](../README.md#install). Nix is 
 ## Keys and folders
 
 1. Set `TOGETHER_API_KEY` and `FAL_KEY` (see [providers](providers.md#keys)).
-2. By default, posts go in your system's application-data folder. To choose another place, set `SHORTS_POSTS_DIR` (and `SHORTS_DATA_DIR`) in your shell profile.
+2. By default, everything you make and set lives in one folder, `shorts-studio` in your home folder. To choose another place, set `SHORTS_DATA_DIR` (or only `SHORTS_POSTS_DIR` for the posts) in your shell profile.
 3. `shorts-studio doctor` should end with `Ready.`
+
+| What                                                                                            | Where by default                                                                                                     | Moved by           |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| Settings (`config.json`, `brand.json`, `brands/`), fonts, layouts, characters, the spend ledger | `~/shorts-studio` (`%USERPROFILE%\shorts-studio` on Windows)                                                         | `SHORTS_DATA_DIR`  |
+| Posts                                                                                           | `~/shorts-studio/posts`                                                                                              | `SHORTS_POSTS_DIR` |
+| This machine's own files: render slots, font copies, previews                                   | macOS `~/Library/Caches/shorts-studio`, Linux `~/.cache/shorts-studio`, Windows `%LOCALAPPDATA%\shorts-studio\cache` | `SHORTS_CACHE_DIR` |
+
+The `shorts-studio` folder is yours, like a photo library: it shows in Finder and Explorer, and one git repository can keep all of it ([below](#keeping-your-data-in-git)). The cache can be deleted at any time; shorts-studio makes it again.
 
 ## Keeping your data in git
 

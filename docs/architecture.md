@@ -24,8 +24,8 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
                                      Node (settings, keychain,
                                      processes)
 
- SHORTS_DATA_DIR: config.json, brand.json, brands/<name>/brand.json, ledger.jsonl, fonts/, layouts/
- SHORTS_POSTS_DIR/mine/<date-slug>/: post.json, history.jsonl, copy.md, audio/, images/, clips/, draft.mp4, carousel/, covers/
+ SHORTS_DATA_DIR (default ~/shorts-studio): config.json, brand.json, brands/<name>/brand.json, ledger.jsonl, fonts/, layouts/, characters/
+ SHORTS_POSTS_DIR (default <data>/posts)/mine/<date-slug>/: post.json, history.jsonl, copy.md, audio/, images/, clips/, draft.mp4, carousel/, covers/
 ```
 
 The arrows are package dependencies, and they point inward. `domain` depends on nothing but Effect. `usecases` depends on `domain`. `providers` depends on both, because it implements the ports `usecases` declares. Only the apps see everything. Each package lists the packages it may import, so pnpm refuses an import that points the wrong way.

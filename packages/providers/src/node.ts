@@ -34,32 +34,31 @@ export interface ProviderContext extends Context {
 	readonly startPiped: typeof startPiped;
 }
 
-/** The OS's per-user application data folder. */
-const appDataDir = (env: NodeJS.ProcessEnv): string => {
-	if (process.platform === "darwin") return join(homedir(), "Library", "Application Support");
-	if (process.platform === "win32") return env["APPDATA"] ?? join(homedir(), "AppData", "Roaming");
-	return env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
-};
-
 /** The OS's per-user cache folder for shorts-studio: this machine's own files, never synced. */
-const cacheDir = (env: NodeJS.ProcessEnv): string => {
-	if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "shorts-studio");
-	if (process.platform === "win32") {
-		return join(
-			env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"),
-			"shorts-studio",
-			"cache",
-		);
+const cacheDir = (env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): string => {
+	if (platform === "darwin") return join(home, "Library", "Caches", "shorts-studio");
+	if (platform === "win32") {
+		return join(env["LOCALAPPDATA"] || join(home, "AppData", "Local"), "shorts-studio", "cache");
 	}
-	return join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "shorts-studio");
+	return join(env["XDG_CACHE_HOME"] || join(home, ".cache"), "shorts-studio");
 };
 
-export const resolvePaths = (env: NodeJS.ProcessEnv): Paths => {
-	const data = env["SHORTS_DATA_DIR"] || join(appDataDir(env), "shorts-studio");
+/**
+ * The folders shorts-studio uses. The data folder is the user's library (settings, the ledger,
+ * fonts, characters and posts, kept in one git repository), so it sits in plain sight in the
+ * home folder on every OS rather than in a hidden application-data folder. An empty variable
+ * counts as unset, so a folder is never relative.
+ */
+export const resolvePaths = (
+	env: NodeJS.ProcessEnv,
+	home: string = homedir(),
+	platform: NodeJS.Platform = process.platform,
+): Paths => {
+	const data = env["SHORTS_DATA_DIR"] || join(home, "shorts-studio");
 	return {
 		data,
 		posts: env["SHORTS_POSTS_DIR"] || join(data, "posts"),
-		cache: env["SHORTS_CACHE_DIR"] || cacheDir(env),
+		cache: env["SHORTS_CACHE_DIR"] || cacheDir(env, home, platform),
 	};
 };
 
