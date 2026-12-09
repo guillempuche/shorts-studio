@@ -2,7 +2,7 @@
 
 name: make-shorts
 description: Run the daily short-video loop with shorts-studio - from audio or a brief to a reviewable draft per post, with the user approving each script and its image prompts before anything is spent on images. Use when asked to make, continue or batch short videos, reels or TikToks, or to prepare today's posts.
-compatibility: Any agent with the shorts-studio CLI or its MCP server; the CLI needs Node 26 and an FFmpeg with libass (shorts-studio doctor checks them).
+compatibility: Any agent with the shorts-studio CLI or its MCP server; the CLI needs Node 26 and an FFmpeg, with libass for ASS captions (shorts-studio doctor checks them).
 ---
 
 # Make shorts

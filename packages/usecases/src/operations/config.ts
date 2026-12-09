@@ -1,8 +1,9 @@
 // `config show` and `config check` (alias `doctor`): where everything lives, which keys are set,
 // and whether the tools work. Run one before deciding something is broken.
 
-import { accessSync, constants, statSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Job } from "@shorts-studio/domain/models";
 import { problemLines } from "@shorts-studio/domain/problems";
@@ -17,6 +18,7 @@ import {
 	MEMORY_PER_RENDER_SLOT,
 	settingsIssueLine,
 } from "../context.ts";
+import { keyFix } from "../inputs.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
 import { lookChecks } from "../look-checks.ts";
 import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
@@ -74,11 +76,7 @@ const keyCheck = async (
 				detail: required
 					? `missing (${provider} needs it)`
 					: `missing (${provider} needs it for voice-overs and music, which no post makes until you set it)`,
-				// In backticks, so no full stop after the command reads as part of it.
-				fix:
-					process.platform === "darwin"
-						? `\`export ${key.env}=…\`, or: \`security add-generic-password -U -a "$USER" -s ${key.keychain} -w\`. ${MCP_RESTART} A key in the macOS Keychain is read on every call, so adding one there needs no restart.`
-						: `\`export ${key.env}=…\`. ${MCP_RESTART}`,
+				fix: keyFix(process.platform, process.env["SHELL"], key),
 				code: "missing-key",
 			};
 
@@ -153,6 +151,80 @@ const folderCheck = (name: string, dir: string, setBy: string | undefined, envNa
 				: `Set ${setBy} to a folder you can write, or unset it to use the default. ${MCP_RESTART}`,
 		code: "failed" as const,
 	};
+};
+
+/**
+ * `path` with symlinks resolved, through its nearest folder that exists (`/var` is `/private/var`).
+ * The native call also gives macOS's on-disk case, so `/users/me` compares equal to `/Users/me`.
+ */
+const realOf = (path: string): string => {
+	try {
+		return realpathSync.native(path);
+	} catch {
+		const parent = dirname(path);
+		return parent === path ? path : join(realOf(parent), basename(path));
+	}
+};
+
+/** `~/Library/CloudStorage/<folder>`'s service: the folder is `<Service>-<account>`. */
+const CLOUD_STORAGE: ReadonlyArray<readonly [prefix: string, service: string]> = [
+	["Dropbox", "Dropbox"],
+	["OneDrive", "OneDrive"],
+	["GoogleDrive", "Google Drive"],
+	["Box", "Box"],
+];
+
+/**
+ * The service that syncs `path`, or undefined. Both paths are already resolved. Folders directly
+ * in the home folder only, so a `Dropbox` folder deep in a project, or `~/Dropbox-old`, isn't one.
+ * With iCloud's Desktop & Documents on, those two folders are synced too.
+ */
+export const syncServiceOf = (
+	path: string,
+	home: string,
+	desktopAndDocumentsInICloud: boolean,
+): string | undefined => {
+	const inside = relative(home, path);
+	if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return undefined;
+	const [first = "", second = "", third = ""] = inside.split(/[\\/]/);
+	if (first === "Library" && second === "Mobile Documents") return "iCloud Drive";
+	if (first === "Library" && second === "CloudStorage") {
+		// A service not in the list is still named, by the part before its account.
+		return (
+			CLOUD_STORAGE.find(([prefix]) => third.startsWith(prefix))?.[1] ??
+			(third.split("-")[0] || undefined)
+		);
+	}
+	if (first === "Dropbox" || first.startsWith("Dropbox (")) return "Dropbox";
+	if (first === "OneDrive" || first.startsWith("OneDrive - ")) return "OneDrive";
+	if (first === "Google Drive") return "Google Drive";
+	if (first === "iCloudDrive") return "iCloud Drive";
+	if (desktopAndDocumentsInICloud && (first === "Desktop" || first === "Documents")) {
+		return "iCloud Drive (Desktop & Documents)";
+	}
+	return undefined;
+};
+
+/**
+ * A warning row when a posts or data folder is synced: post locks and the ledger aren't safe to
+ * share that way, though everything works until a second machine touches them.
+ */
+const syncedCheck = (name: string, dir: string, envName: string): ReadonlyArray<Check> => {
+	const home = realOf(homedir());
+	// iCloud keeps synced Desktop and Documents folders here while that option is on.
+	const desktopInICloud =
+		statOrMissing(join(home, "Library", "Mobile Documents", "com~apple~CloudDocs", "Desktop")) !==
+		undefined;
+	const service = syncServiceOf(realOf(dir), home, desktopInICloud);
+	if (service === undefined) return [];
+	return [
+		{
+			name,
+			status: "warn",
+			detail: `${dir} is synced by ${service}: post locks and the spend ledger aren't safe to share between machines that way`,
+			fix: `Move it out of ${service} and set ${envName} to where it went, then set ${OUTBOX_SET_BY} to a folder in ${service} instead, which gets copies of drafts and finished posts. ${MCP_RESTART}`,
+		},
+	];
 };
 
 /** Whether `inner` is `outer` or a folder inside it. */
@@ -418,7 +490,9 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	return [
 		...settingsChecks(ctx),
 		folderCheck("data folder", ctx.paths.data, ctx.pathsFrom.data, "SHORTS_DATA_DIR"),
+		...syncedCheck("data folder", ctx.paths.data, "SHORTS_DATA_DIR"),
 		folderCheck("posts folder", ctx.paths.posts, ctx.pathsFrom.posts, "SHORTS_POSTS_DIR"),
+		...syncedCheck("posts folder", ctx.paths.posts, "SHORTS_POSTS_DIR"),
 		...(yield* postKeysCheck(ctx)),
 		folderCheck("cache folder", ctx.paths.cache, ctx.pathsFrom.cache, "SHORTS_CACHE_DIR"),
 		...outboxCheck(ctx),
@@ -516,7 +590,7 @@ export const configShow = defineOperation({
 export const configCheck = defineOperation({
 	name: "config_check",
 	description:
-		"Check that this machine can run shorts-studio: the settings, the data and posts folders, keys in posts that no field takes, the spend ledger, ffmpeg with libass, ffprobe, yt-dlp, and the API keys of the providers in use. Fails and lists the fixes when something it needs is missing.",
+		"Check that this machine can run shorts-studio: the settings, the data and posts folders, keys in posts that no field takes, the spend ledger, ffmpeg (with libass while ASS draws the captions), ffprobe, yt-dlp, and the API keys of the providers in use. Fails and lists the fixes when something it needs is missing.",
 	params: {},
 	output: Schema.Struct({ checks: Schema.Array(CheckRow) }),
 	surface: "cli-and-mcp",

@@ -1,5 +1,5 @@
-// ffmpeg and ffprobe: reading durations, converting audio and rendering videos. The ffmpeg
-// must be built with libass, or captions can't be burned into drafts.
+// ffmpeg and ffprobe: reading durations, converting audio and rendering videos. ASS captions
+// need an ffmpeg built with libass; Takumi draws the text itself, so any ffmpeg does then.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,11 +33,20 @@ import {
 	stillArgs,
 	type TextInput,
 } from "./ffmpeg-render.ts";
-import type { ProviderContext } from "./node.ts";
+import { isFile, type ProviderContext } from "./node.ts";
 import { pipeFrames } from "./piped.ts";
 import { firstLine, tryRun } from "./process.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
+import {
+	brokenToolDetail,
+	brokenToolFix,
+	missingToolDetail,
+	missingToolFix,
+	noLibassFix,
+	noLibassTakumiFix,
+} from "./tool-fixes.ts";
+import { findOnPath } from "./tools.ts";
 
 /**
  * Runs ffmpeg or ffprobe to the end, in `cwd` when given. Only a tool that can't start fails
@@ -81,44 +90,86 @@ export const peakOf = (stderr: string): number | undefined => {
 	return match[1].endsWith("inf") ? Number.NEGATIVE_INFINITY : Number.parseFloat(match[1]);
 };
 
-const ffmpegCheck = async (ctx: ProviderContext): Promise<Check> => {
-	const version = await tryRun(ctx, "ffmpeg", ["-hide_banner", "-version"]);
-	if (version === undefined || version.code !== 0) {
-		return {
-			name: "ffmpeg",
-			status: "fail",
-			detail: "not found",
-			fix: "Enter the Nix shell (nix develop), or install an ffmpeg built with libass.",
-		};
-	}
+/** Where a tool that ran came from, for its row: its path and the setting, or where PATH found it. */
+export const ranFrom = (ctx: ProviderContext, name: "ffmpeg" | "ffprobe"): string => {
+	const source = ctx.tool(name);
+	if (source.from !== "PATH") return `${source.path}, from ${source.from}`;
+	return findOnPath(name, ctx.host, isFile) ?? "on PATH";
+};
+
+const missingRow = (ctx: ProviderContext, name: "ffmpeg" | "ffprobe"): Check => {
+	const source = ctx.tool(name);
+	const fix = missingToolFix(ctx.host, source, `tools.${name}`);
+	return {
+		name,
+		status: "fail",
+		detail: missingToolDetail(ctx.host, source),
+		fix: name === "ffprobe" && source.problem === undefined ? `It comes with ffmpeg. ${fix}` : fix,
+	};
+};
+
+/** The row of a tool that started but exited with an error, so it's there and broken. */
+const brokenRow = (
+	ctx: ProviderContext,
+	name: "ffmpeg" | "ffprobe",
+	result: { readonly code: number | null; readonly stderr: string },
+): Check => ({
+	name,
+	status: "fail",
+	detail: brokenToolDetail(ranFrom(ctx, name), result),
+	fix: brokenToolFix(ctx.host, `tools.${name}`),
+});
+
+/**
+ * Runs `name -version` for its row: a path the settings got wrong fails before anything runs,
+ * since it may still start from one folder (a bare name, a relative path) and not from another.
+ */
+const versionOf = async (
+	ctx: ProviderContext,
+	name: "ffmpeg" | "ffprobe",
+): Promise<{ readonly row: Check } | { readonly version: string }> => {
+	if (ctx.tool(name).problem !== undefined) return { row: missingRow(ctx, name) };
+	const result = await tryRun(ctx, name, ["-hide_banner", "-version"]);
+	if (result === undefined) return { row: missingRow(ctx, name) };
+	if (result.code !== 0) return { row: brokenRow(ctx, name, result) };
+	return { version: firstLine(result.stdout) };
+};
+
+const ffmpegCheck = async (ctx: ProviderContext, text: TextRenderer): Promise<Check> => {
+	const ran = await versionOf(ctx, "ffmpeg");
+	if ("row" in ran) return ran.row;
 	const filters = await tryRun(ctx, "ffmpeg", ["-hide_banner", "-filters"]);
 	const hasSubtitles = filters?.stdout.includes(" subtitles ") ?? false;
-	return hasSubtitles
-		? { name: "ffmpeg", status: "ok", detail: firstLine(version.stdout) }
+	const found = `${ran.version} (${ranFrom(ctx, "ffmpeg")})`;
+	if (hasSubtitles) return { name: "ffmpeg", status: "ok", detail: found };
+	// Takumi draws the text itself, so only ASS captions need libass.
+	return text === "takumi"
+		? {
+				name: "ffmpeg",
+				status: "warn",
+				detail: `${found}, without libass: fine while Takumi draws the text`,
+				fix: noLibassTakumiFix(ctx.host),
+			}
 		: {
 				name: "ffmpeg",
 				status: "fail",
-				detail: `${firstLine(version.stdout)}, without the subtitles filter (no libass)`,
-				fix: "Use the Nix shell's ffmpeg-full (nix develop), or an ffmpeg built with --enable-libass.",
+				detail: `${found}, without the subtitles filter (no libass), which ASS captions need`,
+				fix: noLibassFix(ctx.host),
 			};
 };
 
 const ffprobeCheck = async (ctx: ProviderContext): Promise<Check> => {
-	const result = await tryRun(ctx, "ffprobe", ["-hide_banner", "-version"]);
-	return result?.code === 0
-		? { name: "ffprobe", status: "ok", detail: firstLine(result.stdout) }
-		: {
-				name: "ffprobe",
-				status: "fail",
-				detail: "not found",
-				fix: "It ships with ffmpeg: nix develop.",
-			};
+	const ran = await versionOf(ctx, "ffprobe");
+	if ("row" in ran) return ran.row;
+	return { name: "ffprobe", status: "ok", detail: `${ran.version} (${ranFrom(ctx, "ffprobe")})` };
 };
 
 const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 	provider: "ffmpeg",
 	keys: [],
-	checks: Effect.promise(() => Promise.all([ffmpegCheck(ctx), ffprobeCheck(ctx)])),
+	checks: Effect.promise(() =>
+		Promise.all([ffmpegCheck(ctx, ctx.config.render?.text ?? "ass"), ffprobeCheck(ctx)]),
+	),
 
 	duration: Effect.fn("ffmpeg.duration")(function* (file: string) {
 		const result = yield* runTool(ctx, "ffprobe", [

@@ -282,6 +282,21 @@
       "additionalProperties": true,
       "description": "Rendering drafts."
     },
+    "tools": {
+      "type": "object",
+      "properties": {
+        "ffmpeg": {
+          "type": "string",
+          "description": "Absolute path of the ffmpeg to run, e.g. /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg. The ffprobe and ffplay beside it are used too. Unset: the one on PATH."
+        },
+        "ffprobe": {
+          "type": "string",
+          "description": "Absolute path of the ffprobe to run. Unset: the one beside tools.ffmpeg, else the one on PATH."
+        }
+      },
+      "additionalProperties": true,
+      "description": "The programs to run, for an ffmpeg that isn't on PATH (a keg-only Homebrew one, or an MCP server started by an app)."
+    },
     "providers": {
       "type": "object",
       "additionalProperties": {

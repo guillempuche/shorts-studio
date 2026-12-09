@@ -7,6 +7,7 @@ import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
 import { tryRun } from "./process.ts";
+import { aubioFix } from "./tool-fixes.ts";
 
 const TRACKER = "aubiotrack";
 
@@ -24,7 +25,7 @@ const trackerCheck = async (ctx: ProviderContext): Promise<Check> => {
 				name: "aubio",
 				status: "warn",
 				detail: "not found: music is cut into beats of equal length",
-				fix: "Install aubio (it comes with nix develop) to cut music on its beat.",
+				fix: aubioFix(ctx.host),
 			}
 		: { name: "aubio", status: "ok", detail: `${TRACKER} found: music is cut on its beat` };
 };

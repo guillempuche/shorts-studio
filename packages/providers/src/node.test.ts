@@ -387,7 +387,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, providers, download, captions, notes and outbox.",
+			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, tools, providers, download, captions, notes and outbox.",
 		);
 	});
 
@@ -840,5 +840,38 @@ describe("coreLimit", () => {
 		// THEN they're the machine's, or one
 		expect(coreLimit(undefined, 8)).toBe(8);
 		expect(coreLimit(0, 0)).toBe(1);
+	});
+});
+
+describe("makeContext's tools", () => {
+	it("should run the ffmpeg SHORTS_TOOLS_FFMPEG names, and the ffprobe beside it", () => {
+		// GIVEN an ffmpeg and ffprobe in a folder off PATH, named by the variable
+		const bin = tempDir();
+		writeFileSync(join(bin, "ffmpeg"), "");
+		writeFileSync(join(bin, "ffprobe"), "");
+
+		// WHEN the context is made
+		const ctx = makeContext({
+			SHORTS_DATA_DIR: tempDir(),
+			SHORTS_TOOLS_FFMPEG: join(bin, "ffmpeg"),
+		});
+
+		// THEN both come from that folder, with no settings issue
+		expect(ctx.tool("ffmpeg")).toEqual({ path: join(bin, "ffmpeg"), from: "tools.ffmpeg" });
+		expect(ctx.tool("ffprobe")).toEqual({
+			path: join(bin, "ffprobe"),
+			from: "beside tools.ffmpeg",
+		});
+		expect(ctx.settingsIssues).toEqual([]);
+	});
+
+	it("should know it runs from a clone, and the PATH it was given", () => {
+		// GIVEN this test, which runs from the repository's source
+		// WHEN the context is made with a short PATH
+		const ctx = makeContext({ SHORTS_DATA_DIR: tempDir(), PATH: "/usr/bin:/bin" });
+
+		// THEN it's in a clone, and searches that PATH
+		expect(ctx.host.inClone).toBe(true);
+		expect(ctx.host.searchPath).toEqual(["/usr/bin", "/bin"]);
 	});
 });

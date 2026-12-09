@@ -4,6 +4,17 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+### Added
+
+- `tools.ffmpeg` and `tools.ffprobe` in `config.json` (or `SHORTS_TOOLS_FFMPEG`, `SHORTS_TOOLS_FFPROBE`) name the FFmpeg to run, for Homebrew's keg-only `ffmpeg-full` or an MCP server started by an app with a short PATH. The ffprobe and ffplay beside a named FFmpeg come with it. `doctor` names the program it ran and where it came from, or the PATH it searched.
+- On Windows, a key that isn't in the environment is read from Credential Manager (`cmdkey /generic:fal-key /user:shorts-studio /pass`), as the Keychain is on macOS.
+- `doctor` warns when the posts or data folder is inside iCloud Drive, Dropbox, OneDrive or Google Drive.
+
+### Changed
+
+- `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).
+- With `render.text: "takumi"`, an FFmpeg without libass is a warning, not a blocking problem: Takumi draws the text itself.
+
 ## [2026.12.11-0] - 2026-12-11
 
 ### Fixed

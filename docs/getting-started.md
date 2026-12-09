@@ -4,7 +4,20 @@ How to set up a machine to run shorts-studio, and how to connect Claude Code or 
 
 ## Install
 
-Pick one option from the [README's install table](../README.md#install). Nix is the easiest on macOS and Linux. It brings an FFmpeg built with libass, which captions need. Many FFmpeg builds lack libass, Homebrew's included. With the binary, install FFmpeg yourself and check that `ffmpeg -filters` lists `subtitles`, and `zscale` too if you'll import HDR video (most iPhone footage): Homebrew's default FFmpeg has neither. `doctor` checks both.
+Pick one option from the [README's install table](../README.md#install). Nix is the easiest on macOS and Linux: it brings every tool below. With the binary, install FFmpeg yourself, then run `shorts-studio doctor`: each fix it prints is for your operating system.
+
+### FFmpeg
+
+shorts-studio renders with FFmpeg. Captions drawn with ASS (`render.text: "ass"`, the default) need an FFmpeg built with libass (`ffmpeg -filters` lists `subtitles`), and importing HDR video (most iPhone footage) needs `zscale`. Many builds lack both, Homebrew's plain `ffmpeg` included.
+
+- **macOS:** `brew install ffmpeg-full`. Homebrew keeps that formula off PATH, so name it in `config.json`: `{ "tools": { "ffmpeg": "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg" } }`. `doctor` prints the exact path once it's installed.
+- **Debian and Ubuntu:** `sudo apt install ffmpeg` has both.
+- **Windows:** `winget install Gyan.FFmpeg`, then open a new terminal.
+- **Other Linux:** your distribution's FFmpeg, if `ffmpeg -filters` lists `subtitles` and `zscale`.
+
+`tools.ffmpeg` (or `SHORTS_TOOLS_FFMPEG`) names the FFmpeg to run, as an absolute path; the `ffprobe` and `ffplay` in the same folder come with it, and `tools.ffprobe` names another ffprobe. Unset, shorts-studio runs the ones on PATH. `doctor` names the program it ran and where it came from, and lists the PATH it searched when it found none.
+
+An FFmpeg without libass still works when Takumi draws the text (`render.text: "takumi"`): `doctor` then only warns. Takumi wraps lines differently from ASS, so pick one for a brand and keep it.
 
 ## From source
 
@@ -12,7 +25,11 @@ Pick one option from the [README's install table](../README.md#install). Nix is 
 
 ## Keys and folders
 
-1. Set `TOGETHER_API_KEY` and `FAL_KEY` (see [providers](providers.md#keys)).
+1. Set `TOGETHER_API_KEY` and `FAL_KEY` (see [providers](providers.md#keys)). A key is read from the environment first, then from the OS's own key store, which is read on every call, so a running MCP server sees a key added there without a restart:
+   - **bash or zsh:** `export FAL_KEY=…` in your shell profile; fish: `set -gx FAL_KEY …`.
+   - **macOS Keychain:** `security add-generic-password -U -a "$USER" -s fal-key -w`, which asks for the key. Each key's entry name is in [providers](providers.md#keys).
+   - **PowerShell:** `$env:FAL_KEY = "…"` for one session, or `[Environment]::SetEnvironmentVariable("FAL_KEY", "…", "User")` to keep it (then open a new terminal).
+   - **Windows Credential Manager:** `cmdkey /generic:fal-key /user:shorts-studio /pass`, which asks for the key. The target is the same name as the Keychain entry.
 2. By default, everything you make and set lives in one folder, `shorts-studio` in your home folder. To choose another place, set `SHORTS_DATA_DIR` (or only `SHORTS_POSTS_DIR` for the posts) in your shell profile.
 3. `shorts-studio doctor` should end with `Ready.`
 
@@ -138,7 +155,7 @@ The render and request slots live in the machine's cache folder, not the data fo
 
 ## Watching and posting from your phone
 
-Posts stay on the machine that makes them. Don't put the posts or data folder in Dropbox, OneDrive or iCloud Drive to reach them from your phone: post locks and the spend ledger aren't safe to share that way (see [Keeping your data in git](#keeping-your-data-in-git)). Give shorts-studio an outbox instead: a folder of its own that only receives copies of what you need on the phone. Create the folder inside your synced one, and name it in `config.json`, or in `SHORTS_OUTBOX_DIR`:
+Posts stay on the machine that makes them. Don't put the posts or data folder in Dropbox, OneDrive or iCloud Drive to reach them from your phone: post locks and the spend ledger aren't safe to share that way (see [Keeping your data in git](#keeping-your-data-in-git)). `doctor` warns when either folder is inside iCloud Drive (Desktop and Documents too, while iCloud syncs them), Dropbox, OneDrive or Google Drive. Give shorts-studio an outbox instead: a folder of its own that only receives copies of what you need on the phone. Create the folder inside your synced one, and name it in `config.json`, or in `SHORTS_OUTBOX_DIR`:
 
 ```json
 { "outbox": { "dir": "/Users/<you>/Dropbox/shorts-outbox" } }
@@ -153,7 +170,7 @@ Your review is still a command in your own terminal: from the phone, open an SSH
 
 ## Downloading saved reels
 
-`source download` uses your own yt-dlp. Install it and keep it up to date with `pip install -U yt-dlp`, because Instagram and TikTok break old versions. Instagram needs your login. yt-dlp can read it from your browser, but only if you turn that on in `<data>/config.json`:
+`source download` uses your own yt-dlp. Install it with `brew install yt-dlp` on macOS, `pipx install yt-dlp` on Linux (pip refuses system-wide installs on most systems now) or `winget install yt-dlp.yt-dlp` on Windows, and keep it up to date the same way (`brew upgrade`, `pipx upgrade`, `winget upgrade`), because Instagram and TikTok break old versions. `doctor` warns when it's more than 60 days old. Instagram needs your login. yt-dlp can read it from your browser, but only if you turn that on in `<data>/config.json`:
 
 ```json
 { "download": { "cookiesFromBrowser": "chrome" } }
@@ -193,7 +210,7 @@ To build several changes at once, give each its own worktree and agent session: 
 
 ### Claude Code
 
-- **MCP server:** in a clone, `.mcp.json` registers it. With an installed binary, point your client at `shorts-studio mcp serve`. Claude Code asks you once to approve the project's server. The server runs on your machine over stdio, so there is nothing to sign in to. Keys come from your environment or the Keychain. Paid tools (image generation and transcription) ask before every call, and approvals are denied (set in `.claude/settings.json`).
+- **MCP server:** in a clone, `.mcp.json` registers it. With an installed binary, point your client at `shorts-studio mcp serve`, by its absolute path ([Other tools](#other-tools) has an example). Claude Code asks you once to approve the project's server. The server runs on your machine over stdio, so there is nothing to sign in to. Keys come from your environment or the Keychain. Paid tools (image generation and transcription) ask before every call, and approvals are denied (set in `.claude/settings.json`).
 - **Cloudflare MCP:** `.mcp.json` and `.codex/config.toml` also list Cloudflare's MCP server, for the R2 bucket that backs up posts. You only need it if you back up to R2. Sign in once per machine (`/mcp` in Claude Code, `codex mcp login cloudflare` in Codex) and pick the account.
 - **Skills:** `.claude/skills/` loads with the project. It is a copy of `.agents/skills/`. `commit`, `pr`, `test-bdd` and `plan-ship` come from the `ai-standards` plugin marketplace, which `.claude/settings.json` registers. They turn on once you trust the folder.
 
@@ -205,4 +222,18 @@ To build several changes at once, give each its own worktree and agent session: 
 
 ### Other tools
 
-Point any MCP client at `bin/shorts-studio mcp serve`, using its absolute path, over stdio. The server also publishes the `make-shorts` and `story-direction` skills, through the MCP Skills extension and as resources at `skill://shorts-studio/<name>/SKILL.md`, so a client without the repository can follow the daily loop. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.
+Point any MCP client at `bin/shorts-studio mcp serve` (or the installed binary), using its absolute path, over stdio. An app such as Claude Desktop starts the server with a short PATH that may hold no FFmpeg, so name it in `env`, or in `tools.ffmpeg` in `config.json`. Keys go in `env` too, unless they're in the macOS Keychain or Windows Credential Manager:
+
+```json
+{
+  "mcpServers": {
+    "shorts-studio": {
+      "command": "/Users/<you>/.local/bin/shorts-studio",
+      "args": ["mcp", "serve"],
+      "env": { "SHORTS_TOOLS_FFMPEG": "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg" }
+    }
+  }
+}
+```
+
+`config_check` from the client shows the PATH the server got, and which FFmpeg it found. The server also publishes the `make-shorts` and `story-direction` skills, through the MCP Skills extension and as resources at `skill://shorts-studio/<name>/SKILL.md`, so a client without the repository can follow the daily loop. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.

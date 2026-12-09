@@ -116,14 +116,14 @@ Image-to-video models make only some lengths, take the image in a field of their
 
 ## Keys
 
-Environment variables come first. On macOS, a key can live in the Keychain instead, under these service names. shorts-studio reads them with `security`:
+Environment variables come first. On macOS, a key can live in the Keychain instead, under these service names, which shorts-studio reads with `security`. On Windows, it can live in Credential Manager as a generic credential with the same name as its target, read through PowerShell ([how to add one](getting-started.md#keys-and-folders)):
 
-| Variable             | Keychain service     |
-| -------------------- | -------------------- |
-| `TOGETHER_API_KEY`   | `together-api-key`   |
-| `FAL_KEY`            | `fal-key`            |
-| `ELEVENLABS_API_KEY` | `elevenlabs-api-key` |
-| `FISH_API_KEY`       | `fish-audio-key`     |
+| Variable             | Keychain service, Credential Manager target |
+| -------------------- | ------------------------------------------- |
+| `TOGETHER_API_KEY`   | `together-api-key`                          |
+| `FAL_KEY`            | `fal-key`                                   |
+| `ELEVENLABS_API_KEY` | `elevenlabs-api-key`                        |
+| `FISH_API_KEY`       | `fish-audio-key`                            |
 
 `doctor` fails on a missing key of a provider in use. `ELEVENLABS_API_KEY` and `FISH_API_KEY` only warn until `config.json` sets `voice.provider` or `music.provider`, since posts without a voice-over or music never need them.
 

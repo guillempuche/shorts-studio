@@ -30,6 +30,7 @@ import {
 } from "@shorts-studio/usecases/ports";
 import { Effect } from "effect";
 import type { ProviderContext } from "./node.ts";
+import { noLibassFix, noLibassTakumiFix } from "./tool-fixes.ts";
 
 /** The files libass needs: the caption family's. It takes missing letters from system fonts. */
 const captionFiles = (fonts: TextFonts) => {
@@ -188,14 +189,26 @@ export const assFontsCheck = (
 						{ signal, cwd: work },
 					),
 				catch: () =>
-					fail("missing-tool", "ffmpeg didn't start.", "Check that ffmpeg works: doctor"),
+					fail(
+						"missing-tool",
+						"ffmpeg didn't start.",
+						"The ffmpeg check says why and how to get one.",
+					),
 			});
 			const picked = pickedFace(result.stderr, fonts.assFamily);
 			if (result.code !== 0 || picked === undefined) {
+				// Without libass, ffmpeg has no subtitles filter at all; anything else is in its own words.
+				const noLibass = result.stderr.includes("No such filter: 'subtitles'");
 				return row(
 					false,
-					`libass drew no caption (ffmpeg exited ${result.code}).`,
-					"Check ffmpeg (it needs libass): doctor.",
+					noLibass
+						? "libass drew no caption: this ffmpeg has no libass."
+						: `libass drew no caption (ffmpeg exited ${result.code}): ${result.stderr.trim().split("\n").at(-1) ?? ""}`,
+					noLibass
+						? text === "ass"
+							? noLibassFix(ctx.host)
+							: noLibassTakumiFix(ctx.host)
+						: "Check that the look's caption font is a font file libass can read (font list).",
 				);
 			}
 			return /[/\\]/.test(picked)

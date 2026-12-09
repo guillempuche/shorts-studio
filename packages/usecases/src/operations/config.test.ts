@@ -1,13 +1,14 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { keyFix } from "../inputs.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { handEdit, seedPost } from "../test/posts.ts";
-import { configCheck, configShow } from "./config.ts";
+import { configCheck, configShow, syncServiceOf } from "./config.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 const IMAGES_KEY = { env: "FAKE_IMAGES_KEY", keychain: "fake-images" };
@@ -17,8 +18,8 @@ const brokenMachine = () =>
 	fakePorts({
 		mediaTools: fakeMediaTools({
 			checks: [
-				{ name: "ffmpeg", status: "fail", detail: "not found", fix: "Enter the Nix shell." },
-				{ name: "yt-dlp", status: "warn", detail: "old", fix: "pip install -U yt-dlp" },
+				{ name: "ffmpeg", status: "fail", detail: "not found", fix: "Install ffmpeg." },
+				{ name: "yt-dlp", status: "warn", detail: "old", fix: "Update yt-dlp." },
 			],
 		}),
 		imageMaker: fakeImageMaker({ keys: [IMAGES_KEY] }),
@@ -35,9 +36,7 @@ describe("config check (doctor)", () => {
 		// THEN it fails as a missing tool, naming ffmpeg and the key, each with its fix
 		expect(error.code).toBe("missing-tool");
 		expect(error.message).toContain("2 blocking problems");
-		expect(error.message).toMatch(
-			/✗ ffmpeg +not found \[missing-tool\]\n +→ Enter the Nix shell\./,
-		);
+		expect(error.message).toMatch(/✗ ffmpeg +not found \[missing-tool\]\n +→ Install ffmpeg\./);
 		expect(error.message).toMatch(
 			/✗ FAKE_IMAGES_KEY +missing \(fake-images needs it\) \[missing-key\]\n +→ `export/,
 		);
@@ -562,4 +561,150 @@ describe("config check's outbox folder row", () => {
 			expect(row?.detail, dir).toContain("posts");
 		}
 	});
+});
+
+describe("a missing key's fix", () => {
+	const FAL = { env: "FAL_KEY", keychain: "fal-key" };
+
+	it("should give PowerShell's commands and Credential Manager on Windows without a POSIX shell", () => {
+		// GIVEN Windows, with SHELL unset as in PowerShell
+		// WHEN the fix is worded
+		const fix = keyFix("win32", undefined, FAL);
+
+		// THEN it names $env:, the user variable, cmdkey and the restart, and not export
+		expect(fix).toContain('`$env:FAL_KEY = "…"`');
+		expect(fix).toContain('`[Environment]::SetEnvironmentVariable("FAL_KEY", "…", "User")`');
+		expect(fix).toContain("`cmdkey /generic:fal-key /user:shorts-studio /pass`");
+		expect(fix).toContain("restart it after the fix");
+		expect(fix).not.toContain("export");
+	});
+
+	it("should give export in Git Bash on Windows, which sets SHELL", () => {
+		// GIVEN Windows, with SHELL set by Git Bash
+		// WHEN the fix is worded
+		// THEN it's the POSIX one
+		const fix = keyFix("win32", "/usr/bin/bash", FAL);
+		expect(fix).toMatch(/^`export FAL_KEY=…`\./);
+		expect(fix).toContain("cmdkey /generic:fal-key");
+	});
+
+	it("should give set -gx in fish, with the Keychain on macOS", () => {
+		// GIVEN fish on macOS
+		// WHEN the fix is worded
+		const fix = keyFix("darwin", "/opt/homebrew/bin/fish", FAL);
+
+		// THEN it uses fish's syntax and names the Keychain
+		expect(fix).toMatch(/^`set -gx FAL_KEY …`, or: `security add-generic-password/);
+	});
+
+	it("should give export on Linux", () => {
+		// GIVEN zsh on Linux
+		// WHEN the fix is worded
+		// THEN it's export, and the restart
+		expect(keyFix("linux", "/usr/bin/zsh", FAL)).toMatch(/^`export FAL_KEY=…`\. A running MCP/);
+	});
+});
+
+describe("synced posts and data folders", () => {
+	const HOME = "/Users/a";
+
+	it("should name iCloud Drive, and each service under CloudStorage", () => {
+		// GIVEN folders inside iCloud Drive, Dropbox, OneDrive and Google Drive on macOS
+		// WHEN each is looked at
+		// THEN its service is named
+		expect(
+			syncServiceOf(`${HOME}/Library/Mobile Documents/com~apple~CloudDocs/shorts`, HOME, false),
+		).toBe("iCloud Drive");
+		expect(syncServiceOf(`${HOME}/Library/CloudStorage/Dropbox/shorts`, HOME, false)).toBe(
+			"Dropbox",
+		);
+		expect(
+			syncServiceOf(`${HOME}/Library/CloudStorage/OneDrive-Personal/shorts`, HOME, false),
+		).toBe("OneDrive");
+		expect(
+			syncServiceOf(`${HOME}/Library/CloudStorage/GoogleDrive-a@b.c/My Drive`, HOME, false),
+		).toBe("Google Drive");
+	});
+
+	it("should name Dropbox and OneDrive folders directly in the home folder", () => {
+		// GIVEN ~/Dropbox, a business Dropbox and a work OneDrive
+		// WHEN each is looked at
+		// THEN its service is named
+		expect(syncServiceOf(`${HOME}/Dropbox/shorts`, HOME, false)).toBe("Dropbox");
+		expect(syncServiceOf(`${HOME}/Dropbox (Team)/shorts`, HOME, false)).toBe("Dropbox");
+		expect(syncServiceOf(`${HOME}/OneDrive - Acme/shorts`, HOME, false)).toBe("OneDrive");
+	});
+
+	it("should name no service for the CloudStorage folder itself", () => {
+		// GIVEN ~/Library/CloudStorage, with no service folder under it
+		// WHEN it's looked at
+		// THEN no service is named
+		expect(syncServiceOf(`${HOME}/Library/CloudStorage`, HOME, false)).toBeUndefined();
+	});
+
+	it("should leave alone a Dropbox folder that isn't the synced one", () => {
+		// GIVEN ~/Dropbox-old, a Dropbox folder inside a project, and a folder outside home
+		// WHEN each is looked at
+		// THEN none is synced
+		expect(syncServiceOf(`${HOME}/Dropbox-old/shorts`, HOME, false)).toBeUndefined();
+		expect(syncServiceOf(`${HOME}/code/Dropbox/shorts`, HOME, false)).toBeUndefined();
+		expect(syncServiceOf("/Volumes/Dropbox/shorts", HOME, false)).toBeUndefined();
+	});
+
+	it("should name Documents and Desktop only while iCloud syncs them", () => {
+		// GIVEN posts in ~/Documents, with iCloud's Desktop & Documents on, then off
+		// WHEN it's looked at
+		// THEN only the first is synced
+		expect(syncServiceOf(`${HOME}/Documents/shorts`, HOME, true)).toBe(
+			"iCloud Drive (Desktop & Documents)",
+		);
+		expect(syncServiceOf(`${HOME}/Documents/shorts`, HOME, false)).toBeUndefined();
+	});
+
+	/** A home folder of the test's own, so the machine's real Dropbox or iCloud can't change it. */
+	const scratchHome = (): string => {
+		const home = tempDir();
+		vi.stubEnv("HOME", home);
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		return home;
+	};
+
+	it("should warn in doctor, without blocking, when the posts folder is synced", async () => {
+		// GIVEN a posts folder in the Dropbox folder of a home folder
+		const posts = join(scratchHome(), "Dropbox", "shorts");
+		const ctx = testContext({ paths: { ...testContext().paths, posts } });
+
+		// WHEN doctor runs
+		const out = await run(configShow.run({}, ctx, MODE));
+
+		// THEN the posts folder warns about Dropbox and points at the outbox
+		const row = out.checks.find(
+			(check) => check.name === "posts folder" && check.status === "warn",
+		);
+		expect(row?.detail).toContain("is synced by Dropbox");
+		expect(row?.fix).toContain("outbox.dir");
+	});
+
+	it.runIf(process.platform === "darwin")(
+		"should warn about a synced folder typed in other case, as macOS opens it",
+		async () => {
+			// GIVEN a Dropbox folder in the home folder, and the posts folder typed in lower case
+			const home = scratchHome();
+			mkdirSync(join(home, "Dropbox"));
+			const posts = join(home, "Dropbox", "shorts").toLowerCase();
+			const ctx = testContext({ paths: { ...testContext().paths, posts } });
+
+			// WHEN doctor runs
+			const out = await run(configShow.run({}, ctx, MODE));
+
+			// THEN the posts folder still warns about Dropbox
+			expect(
+				out.checks.some(
+					(check) => check.name === "posts folder" && check.detail.includes("is synced by Dropbox"),
+				),
+			).toBe(true);
+		},
+	);
 });

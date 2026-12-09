@@ -9,6 +9,7 @@ import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
 import { tryRun } from "./process.ts";
+import { ytDlpInstall, ytDlpUpdate } from "./tool-fixes.ts";
 
 /** yt-dlp needs updating once it's this old: the platforms change faster than that. */
 const MAX_AGE_DAYS = 60;
@@ -20,7 +21,7 @@ const versionCheck = async (ctx: ProviderContext): Promise<Check> => {
 			name: "yt-dlp",
 			status: "warn",
 			detail: "not found (only needed to download reels)",
-			fix: "pip install -U yt-dlp",
+			fix: `Install it: ${ytDlpInstall(ctx.host)}.`,
 		};
 	}
 	const version = result.stdout.trim();
@@ -36,7 +37,7 @@ const versionCheck = async (ctx: ProviderContext): Promise<Check> => {
 				name: "yt-dlp",
 				status: "warn",
 				detail: `${version}, ${ageDays} days old`,
-				fix: "pip install -U yt-dlp",
+				fix: `Update it, since Instagram and TikTok break old versions: ${ytDlpUpdate(ctx.host)}.`,
 			}
 		: { name: "yt-dlp", status: "ok", detail: version };
 };
@@ -72,7 +73,7 @@ const downloader = (ctx: ProviderContext): Downloader["Service"] => {
 				const result = await ctx.run("yt-dlp", [...common(), ...args], { signal, cwd });
 				return { ok: result.code === 0, errors: errorLines(result.stderr) };
 			},
-			failWith("missing-tool", "Install yt-dlp: pip install -U yt-dlp"),
+			failWith("missing-tool", `Install yt-dlp: ${ytDlpInstall(ctx.host)}.`),
 		);
 
 	return {

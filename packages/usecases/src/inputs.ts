@@ -5,10 +5,35 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Predicate, type Redacted } from "effect";
-import type { Context, KeySpec } from "./context.ts";
+import { type Context, type KeySpec, MCP_RESTART } from "./context.ts";
 import { userStep } from "./steps.ts";
 
-/** An API key, or a `missing-key` failure that says where to set it. */
+/**
+ * How to set a missing key, in the user's shell. A set SHELL wins, since Git Bash on Windows has
+ * one; Windows without it is PowerShell. Commands are in backticks, so no full stop after one
+ * reads as part of it. Both OS key stores are read on every call, so they need no restart.
+ */
+export const keyFix = (
+	platform: NodeJS.Platform,
+	shell: string | undefined,
+	key: KeySpec,
+): string => {
+	if (platform === "win32" && !shell) {
+		return `For this PowerShell session: \`$env:${key.env} = "…"\`; to keep it: \`[Environment]::SetEnvironmentVariable("${key.env}", "…", "User")\`, then open a new terminal. ${MCP_RESTART} Or save it in Windows Credential Manager, which is read on every call and needs no restart: \`cmdkey /generic:${key.keychain} /user:shorts-studio /pass\` (it asks for the key).`;
+	}
+	const set = /(^|[/\\])fish(\.exe)?$/.test(shell ?? "")
+		? `\`set -gx ${key.env} …\``
+		: `\`export ${key.env}=…\``;
+	if (platform === "win32") {
+		return `${set}. ${MCP_RESTART} Or save it in Windows Credential Manager, which is read on every call and needs no restart: \`cmdkey /generic:${key.keychain} /user:shorts-studio /pass\`.`;
+	}
+	if (platform === "darwin") {
+		return `${set}, or: \`security add-generic-password -U -a "$USER" -s ${key.keychain} -w\`. ${MCP_RESTART} A key in the macOS Keychain is read on every call, so adding one there needs no restart.`;
+	}
+	return `${set}. ${MCP_RESTART}`;
+};
+
+/** An API key, or a `missing-key` failure that says where to set it, in the user's own shell. */
 export const requireKey = (
 	ctx: Context,
 	key: KeySpec,
@@ -18,7 +43,7 @@ export const requireKey = (
 			fail(
 				"missing-key",
 				`${key.env} isn't set.`,
-				`Ask the user to set ${key.env}: in their environment, or on macOS in the Keychain with security add-generic-password -U -a "$USER" -s ${key.keychain} -w. A running MCP server reads a Keychain key on its next call, but needs a restart for one set in the environment.`,
+				`Ask the user to set ${key.env}. ${keyFix(process.platform, process.env["SHELL"], key)}`,
 				[userStep(undefined, `the user sets ${key.env}; only the user handles API keys`)],
 			),
 		),

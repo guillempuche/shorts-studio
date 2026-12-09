@@ -1,11 +1,12 @@
 // The Node side of `Context`: folders from the environment, settings files, API keys from the
-// environment or the macOS Keychain, and what providers need to reach the outside world.
+// environment or the OS's key store (macOS Keychain, Windows Credential Manager), and what
+// providers need to reach the outside world.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import { cpus, homedir, hostname, totalmem } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { closest } from "@shorts-studio/domain/closest";
 import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
 import { listed, unexpectedKeys } from "@shorts-studio/domain/unknown-keys";
@@ -20,7 +21,18 @@ import {
 } from "@shorts-studio/usecases/context";
 import { DateTime, Option, Redacted, Result, Schema, type SchemaAST } from "effect";
 import { confirmDecisionWith, terminalAnswer } from "./confirm-decision.ts";
+import { powershellPath, readCredential } from "./credential-manager.ts";
 import { runProcess, startPiped, tryRun } from "./process.ts";
+import {
+	FFMPEG_KEGS,
+	type Host,
+	isDebianLike,
+	pathExtOf,
+	searchPathOf,
+	type ToolSource,
+	toolSources,
+	withToolPaths,
+} from "./tools.ts";
 
 /** Base URLs of the paid services, by provider. Tests and local fakes override them. */
 export type Endpoints = Readonly<Record<string, string>>;
@@ -32,6 +44,10 @@ export interface ProviderContext extends Context {
 	readonly run: typeof runProcess;
 	/** Starts a program that reads frames from its stdin (ffmpeg drawing a text layer). */
 	readonly startPiped: typeof startPiped;
+	/** The program a tool name runs, and where that came from (`tools.*`, or PATH). */
+	readonly tool: (name: "ffmpeg" | "ffprobe" | "ffplay") => ToolSource;
+	/** What fixes are worded for: the OS, a clone or not, the PATH searched. */
+	readonly host: Host;
 }
 
 /** The OS's per-user cache folder for shorts-studio: this machine's own files, never synced. */
@@ -454,8 +470,12 @@ const endpointsFrom = (env: NodeJS.ProcessEnv): Endpoints =>
 		}),
 	);
 
-/** Reads a key from the macOS Keychain with `security`; undefined anywhere else or if absent. */
+/**
+ * Reads a key from the OS's own store: the macOS Keychain with `security`, or Windows Credential
+ * Manager. Undefined anywhere else or if absent.
+ */
 const keychain = async (env: NodeJS.ProcessEnv, service: string): Promise<string | undefined> => {
+	if (process.platform === "win32") return readCredential(runProcess, service, powershellPath(env));
 	if (process.platform !== "darwin") return undefined;
 	const found = await tryRun({ run: runProcess }, "security", [
 		"find-generic-password",
@@ -553,6 +573,52 @@ const capsFromOf = (
 	return { dailyUsd: from("dailyUsd"), monthlyUsd: from("monthlyUsd"), postUsd: from("postUsd") };
 };
 
+/** Set by scripts/build-binary.ts inside the compiled binary, which is never a clone. */
+const BINARY_GLOBAL = "__shortsStudioBinary";
+
+/**
+ * Whether this code runs from a clone of the repository: its root, three folders above this
+ * file, holds the flake and the CLI's entry. The Nix package copies no flake.nix, and the binary
+ * says so itself, so neither counts.
+ */
+const runsFromClone = (): boolean => {
+	if ((globalThis as Record<string, unknown>)[BINARY_GLOBAL] === true) return false;
+	const root = resolve(import.meta.dirname, "..", "..", "..");
+	return (
+		existsSync(join(root, "flake.nix")) && existsSync(join(root, "apps", "cli", "src", "main.ts"))
+	);
+};
+
+const readOrEmpty = (file: string): string => {
+	try {
+		return readFileSync(file, "utf8");
+	} catch {
+		return "";
+	}
+};
+
+/** Whether `path` is a regular file; false for folders, missing paths and unreadable ones. */
+export const isFile = (path: string): boolean => {
+	try {
+		return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+	} catch {
+		return false;
+	}
+};
+
+const hostOf = (env: NodeJS.ProcessEnv): Host => {
+	const platform = process.platform;
+	const keg = platform === "darwin" ? FFMPEG_KEGS.find(isFile) : undefined;
+	return {
+		platform,
+		inClone: runsFromClone(),
+		searchPath: searchPathOf(env, platform),
+		pathExt: pathExtOf(env, platform),
+		...(platform === "linux" ? { debianLike: isDebianLike(readOrEmpty("/etc/os-release")) } : {}),
+		...(keg === undefined ? {} : { ffmpegKeg: keg }),
+	};
+};
+
 export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderContext => {
 	const paths = resolvePaths(env);
 	const settingsIssues: Array<SettingsIssue> = [];
@@ -574,6 +640,8 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		settingsIssues,
 	);
 	settingsIssues.push(...unknownVariables(env));
+	const tool = toolSources(config.value.tools, process.platform, isFile);
+	const tools = withToolPaths(runProcess, startPiped, tool);
 	return {
 		paths,
 		// resolvePaths reads an empty variable as unset too.
@@ -591,8 +659,10 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 			const value = env[key.env] || (await keychain(env, key.keychain));
 			return value === undefined ? undefined : Redacted.make(value);
 		},
-		run: runProcess,
-		startPiped,
+		run: tools.run,
+		startPiped: tools.startPiped,
+		tool,
+		host: hostOf(env),
 		now: () => new Date(),
 		processStartedAt: (pid) => processStartedAt(pid),
 		timeZone: timeZoneFrom(env, settingsWarnings),
