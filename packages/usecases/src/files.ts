@@ -18,7 +18,7 @@ import {
 import { hostname, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { Data, Effect, Option, Result, Schema } from "effect";
+import { Data, Effect, Option, Result, Schedule, Schema } from "effect";
 import { failWith } from "./attempt.ts";
 
 /**
@@ -70,11 +70,57 @@ export const writeFileAtomic = (
 	file: string,
 	data: string | Uint8Array,
 	options: { readonly hiddenTemp?: boolean } = {},
-): Effect.Effect<void, ShortsError> =>
-	fileStep(
-		() => writeAtomicSync(file, data, options.hiddenTemp === true),
-		`Check that the folder of ${file} exists and can be written, and that the disk isn't full.`,
+): Effect.Effect<void, ShortsError> => {
+	const tmp = options.hiddenTemp === true ? hiddenTempOf(file) : `${file}.${process.pid}.tmp`;
+	const fix = `Check that the folder of ${file} exists and can be written, and that the disk isn't full.`;
+	return fileStep(() => writeFileSync(tmp, data), fix).pipe(
+		Effect.andThen(renameIntoPlace(tmp, file, fix)),
+		Effect.ensuring(Effect.sync(() => rmSync(tmp, { force: true }))),
 	);
+};
+
+/**
+ * What Windows says when a rename meets a file another program has open (a video player, or an
+ * antivirus or sync app reading it): it lets go within moments, or once the user closes it.
+ */
+const HELD_FILE_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+/** How long a rename keeps trying while another program holds the file it replaces. */
+const HELD_FILE_WAIT = "3 seconds";
+
+/**
+ * Renames `from` over `to`. On Windows, a file another program holds open can't be replaced, so
+ * the rename tries again for a few seconds, then asks the user to close that program. Elsewhere
+ * a rename over an open file works, so those codes mean a real permission problem: `fix`.
+ */
+export const renameIntoPlace = (
+	from: string,
+	to: string,
+	fix: string,
+	options: {
+		readonly platform?: NodeJS.Platform;
+		readonly rename?: (from: string, to: string) => void;
+	} = {},
+): Effect.Effect<void, ShortsError> => {
+	const rename = options.rename ?? renameSync;
+	const held = (error: unknown): boolean =>
+		(options.platform ?? process.platform) === "win32" &&
+		HELD_FILE_CODES.has((error as NodeJS.ErrnoException | undefined)?.code ?? "");
+	return Effect.try({ try: () => rename(from, to), catch: (error) => error }).pipe(
+		Effect.retry({
+			while: held,
+			schedule: Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: HELD_FILE_WAIT })),
+		}),
+		Effect.mapError((error) =>
+			held(error)
+				? failWith(
+						"failed",
+						`Close the program that has ${to} open (a video player, or an antivirus or sync app reading it), then run it again.`,
+					)(error)
+				: failWith("failed", fix)(error),
+		),
+	);
+};
 
 export const appendText = (file: string, text: string): Effect.Effect<void, ShortsError> =>
 	fileStep(
@@ -199,16 +245,6 @@ export const hashOf = (...parts: ReadonlyArray<unknown>): string =>
  */
 export const hiddenTempOf = (file: string): string =>
 	join(dirname(file), `.${basename(file)}.${process.pid}.tmp`);
-
-const writeAtomicSync = (file: string, data: string | Uint8Array, hiddenTemp: boolean): void => {
-	const tmp = hiddenTemp ? hiddenTempOf(file) : `${file}.${process.pid}.tmp`;
-	try {
-		writeFileSync(tmp, data);
-		renameSync(tmp, file);
-	} finally {
-		rmSync(tmp, { force: true });
-	}
-};
 
 const isAlive = (pid: number): boolean => {
 	try {

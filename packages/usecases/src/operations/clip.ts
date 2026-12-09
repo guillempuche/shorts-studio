@@ -5,7 +5,7 @@
 // twice. Converting is a render's work: it holds the post's render lock and a render slot.
 
 import { existsSync, renameSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import {
 	type BeatClip,
 	coversBeat,
@@ -170,7 +170,7 @@ const notesOn = (probe: ClipProbe): ReadonlyArray<string> => {
  * same clip from the same start shares one copy, and a new way of converting makes a new one.
  */
 export const workingCopyOf = (sourceHash: string, from: number, convertVersion: number): string =>
-	join(CLIPS_DIR, `${sourceHash.slice(0, 16)}-f${frameOf(from)}-c${convertVersion}.mp4`);
+	posix.join(CLIPS_DIR, `${sourceHash.slice(0, 16)}-f${frameOf(from)}-c${convertVersion}.mp4`);
 
 /**
  * Makes the working copy, or counts the frames of the one already there. Writes to a temporary

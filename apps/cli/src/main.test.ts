@@ -52,18 +52,24 @@ const INITIALIZE = `${JSON.stringify({
 })}\n`;
 
 describe("shorts-studio", () => {
-	it("should exit 130 when interrupted with SIGINT", async () => {
-		// GIVEN the MCP server running as a real process, which has answered a first request
-		const { child, exited, printed } = start(["mcp", "serve"]);
-		child.stdin.write(INITIALIZE);
-		await printed('"id":1');
+	// Windows can't send another process SIGINT, only end it: scripts/smoke-binary.ts presses a
+	// real Ctrl-C there instead.
+	it.skipIf(process.platform === "win32")(
+		"should exit 130 when interrupted with SIGINT",
+		async () => {
+			// GIVEN the MCP server running as a real process, which has answered a first request
+			const { child, exited, printed } = start(["mcp", "serve"]);
+			child.stdin.write(INITIALIZE);
+			await printed('"id":1');
 
-		// WHEN it receives SIGINT
-		child.kill("SIGINT");
+			// WHEN it receives SIGINT
+			child.kill("SIGINT");
 
-		// THEN it stops cleanly with the interrupted exit code
-		expect((await exited).code).toBe(130);
-	}, 15_000);
+			// THEN it stops cleanly with the interrupted exit code
+			expect((await exited).code).toBe(130);
+		},
+		15_000,
+	);
 
 	it("should exit 2 when a command is called with a flag it doesn't have", async () => {
 		// GIVEN no running process

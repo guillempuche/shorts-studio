@@ -36,3 +36,7 @@ export const failurePastLockWait = <A, E>(effect: Effect.Effect<A, E>): Promise<
 	Effect.runPromise(
 		Effect.flip(effect).pipe(Effect.provideService(Clock.Clock, fastForwardClock())),
 	);
+
+/** Runs `effect` on the clock above, so the sleeps between its retries end at once. */
+export const runPastWaits = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+	Effect.runPromise(effect.pipe(Effect.provideService(Clock.Clock, fastForwardClock())));

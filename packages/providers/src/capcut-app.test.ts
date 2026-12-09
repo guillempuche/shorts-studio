@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { capcutAppContract } from "@shorts-studio/usecases/test/capcut-app.contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -100,7 +100,7 @@ describe("capcutApp", () => {
 
 		// THEN the app there is read
 		expect(version).toBe("10.1.0");
-		expect(calls.at(-1)?.at(-1)).toBe(join(apps, "CapCut.app", "Contents", "Info.plist"));
+		expect(calls.at(-1)?.at(-1)).toBe(posix.join(apps, "CapCut.app", "Contents", "Info.plist"));
 	});
 
 	it("should find no version when CapCut isn't installed, or its version can't be read", async () => {

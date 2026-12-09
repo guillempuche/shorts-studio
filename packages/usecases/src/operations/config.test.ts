@@ -38,7 +38,7 @@ describe("config check (doctor)", () => {
 		expect(error.message).toContain("2 blocking problems");
 		expect(error.message).toMatch(/✗ ffmpeg +not found \[missing-tool\]\n +→ Install ffmpeg\./);
 		expect(error.message).toMatch(
-			/✗ FAKE_IMAGES_KEY +missing \(fake-images needs it\) \[missing-key\]\n +→ `export/,
+			/✗ FAKE_IMAGES_KEY +missing \(fake-images needs it\) \[missing-key\]\n +→ (`export|For this PowerShell session: `\$env:)/,
 		);
 		// AND a warning alone doesn't block
 		expect(error.message).not.toContain("yt-dlp");
@@ -473,7 +473,7 @@ describe("config check (doctor), with brand profiles", () => {
 			/✗ brand north +\/data\/brands\/north\/brand\.json: look\.textSize/,
 		);
 		expect(error.message).toMatch(
-			/✗ fonts \(north\) +.*brands\/north\/brand\.json's look names "Lora"/,
+			/✗ fonts \(north\) +.*brands[\\/]north[\\/]brand\.json's look names "Lora"/,
 		);
 	});
 
@@ -527,17 +527,21 @@ describe("config check's outbox folder row", () => {
 		expect(row?.detail).toContain("outbox.dir (or SHORTS_OUTBOX_DIR)");
 	});
 
-	it.skipIf(process.getuid?.() === 0)("should fail a folder that can't be written", async () => {
-		// GIVEN an outbox folder without write permission
-		const dir = tempDir();
-		chmodSync(dir, 0o555);
+	// chmod takes no write permission away from root, nor on Windows, which ignores it.
+	it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+		"should fail a folder that can't be written",
+		async () => {
+			// GIVEN an outbox folder without write permission
+			const dir = tempDir();
+			chmodSync(dir, 0o555);
 
-		// THEN its row fails, saying so
-		const row = await outboxRow(dir);
-		chmodSync(dir, 0o755);
-		expect(row).toMatchObject({ status: "fail" });
-		expect(row?.detail).toContain("can't be written");
-	});
+			// THEN its row fails, saying so
+			const row = await outboxRow(dir);
+			chmodSync(dir, 0o755);
+			expect(row).toMatchObject({ status: "fail" });
+			expect(row?.detail).toContain("can't be written");
+		},
+	);
 
 	it("should fail a path that isn't absolute", async () => {
 		// GIVEN outbox.dir written with a ~
@@ -665,6 +669,8 @@ describe("synced posts and data folders", () => {
 	const scratchHome = (): string => {
 		const home = tempDir();
 		vi.stubEnv("HOME", home);
+		// Windows finds the home folder from USERPROFILE, not HOME.
+		vi.stubEnv("USERPROFILE", home);
 		onTestFinished(() => {
 			vi.unstubAllEnvs();
 		});

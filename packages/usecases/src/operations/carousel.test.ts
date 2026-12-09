@@ -443,7 +443,9 @@ describe("pictures that can't be made", () => {
 
 		// THEN each slide says the file is gone
 		expect(error.code).toBe("usage");
-		expect(error.message).toContain("images/beat-00.jpg is gone, so its picture can't be copied");
+		expect(error.message).toContain(
+			`${join("images", "beat-00.jpg")} is gone, so its picture can't be copied`,
+		);
 	});
 
 	it("should keep a missing ffmpeg as missing-tool, not a slide to fix", async () => {

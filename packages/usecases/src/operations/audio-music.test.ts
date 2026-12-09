@@ -152,7 +152,7 @@ describe("audio music", () => {
 		// THEN the draft and the clean draft were rendered with the bed
 		const withBed = renderer.renders.filter((job) => job.music === made.music?.file);
 		expect(withBed).toHaveLength(2);
-		expect(withBed.map((job) => job.output)).toContain("capcut/draft-clean.mp4");
+		expect(withBed.map((job) => job.output)).toContain(join("capcut", "draft-clean.mp4"));
 		// AND the CapCut folder has the bed as its own track
 		expect(existsSync(join(postDir(ctx, BED), "capcut", "music.m4a"))).toBe(true);
 	});

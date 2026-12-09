@@ -114,7 +114,8 @@ export const filterPath = (path: string): string =>
 /** The face libass picked for `family`, from ffmpeg's verbose log: a path means a system font. */
 const pickedFace = (stderr: string, family: string): string | undefined =>
 	stderr
-		.split("\n")
+		// ffmpeg on Windows ends its log lines with \r\n.
+		.split(/\r?\n/)
 		.map((line) => /fontselect: \((.+?), \d+, \d+\) -> (.+)$/.exec(line))
 		.find((match) => match?.[1] === family)?.[2];
 

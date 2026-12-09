@@ -180,7 +180,7 @@ describe("ffmpeg renderer", () => {
 		// AND ffmpeg burns it in with the caption family's files from the cache, never a system font
 		const filter = calls[0]?.join(" ") ?? "";
 		expect(filter).toMatch(
-			/subtitles=filename=captions\.ass:fontsdir=\S+\/fonts\/[0-9a-f]{16}\[vout\]/,
+			/subtitles=filename=captions\.ass:fontsdir=\S+fonts\W+[0-9a-f]{16}\[vout\]/,
 		);
 	});
 
@@ -316,6 +316,19 @@ describe("ffmpeg renderer", () => {
 		const failing = system.find((row) => row.name === "ass fonts");
 		expect(failing).toMatchObject({ status: "fail", code: "missing-tool" });
 		expect(failing?.detail).toContain("Helvetica.ttc");
+	});
+
+	it("should pass doctor's ASS fonts row from a log with Windows line endings", async () => {
+		// GIVEN libass on Windows, whose ffmpeg ends each log line with \r\n
+		const log = "[Parsed_subtitles_0] fontselect: (Inter, 700, 0) -> Inter-Bold, 0, Inter-Bold\r\n";
+
+		// WHEN doctor checks it with render.text ass
+		const checks = await Effect.runPromise(
+			rendererWith("ass", missingTakumi, fakeFfmpeg(), log).renderer.checks,
+		);
+
+		// THEN the row is ok: the font was read from its folder
+		expect(checks.find((row) => row.name === "ass fonts")?.status).toBe("ok");
 	});
 
 	it("should report Takumi as working in doctor when it loads", async () => {

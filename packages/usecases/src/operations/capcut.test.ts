@@ -587,35 +587,39 @@ describe("capcut export", () => {
 			expect(existsSync(projectDir(dir))).toBe(true);
 		});
 
-		it("should report a project it can't write, leaving the plain export whole and no half project", async () => {
-			// GIVEN a file where the project's folder must go, put there while the export runs, so
-			// its files are written and then can't be moved into place
-			const ctx = testContext();
-			const dir = await reviewed(ctx, "approve");
-			const capcutApp = {
-				...fakeCapcutApp(),
-				version: () =>
-					Effect.sync(() => {
-						mkdirSync(join(dir, "capcut", "project"), { recursive: true });
-						writeFileSync(projectDir(dir), "in the way");
-						return undefined;
-					}),
-			};
+		// Windows renames a folder over a file in its place, so nothing is in the way there.
+		it.skipIf(process.platform === "win32")(
+			"should report a project it can't write, leaving the plain export whole and no half project",
+			async () => {
+				// GIVEN a file where the project's folder must go, put there while the export runs, so
+				// its files are written and then can't be moved into place
+				const ctx = testContext();
+				const dir = await reviewed(ctx, "approve");
+				const capcutApp = {
+					...fakeCapcutApp(),
+					version: () =>
+						Effect.sync(() => {
+							mkdirSync(join(dir, "capcut", "project"), { recursive: true });
+							writeFileSync(projectDir(dir), "in the way");
+							return undefined;
+						}),
+				};
 
-			// WHEN it's exported with --project
-			const result = await exportWith(ctx, fakePorts({ capcutApp }));
+				// WHEN it's exported with --project
+				const result = await exportWith(ctx, fakePorts({ capcutApp }));
 
-			// THEN there's no project, and the output says why
-			expect(result.project).toBeUndefined();
-			expect(result.projectLeftOut).toContain("writable");
-			expect(result.projectLeftOut).toContain(`capcut export --post ${SLUG} --project`);
-			// AND the plain export is whole, its steps without the project
-			const out = join(dir, "capcut");
-			expect(existsSync(join(out, "captions.srt"))).toBe(true);
-			expect(readFileSync(join(out, "README.txt"), "utf8")).not.toContain("CapCut project");
-			// AND nothing is left of the half-written project
-			expect(readdirSync(join(out, "project"))).toEqual([NAME]);
-		});
+				// THEN there's no project, and the output says why
+				expect(result.project).toBeUndefined();
+				expect(result.projectLeftOut).toContain("writable");
+				expect(result.projectLeftOut).toContain(`capcut export --post ${SLUG} --project`);
+				// AND the plain export is whole, its steps without the project
+				const out = join(dir, "capcut");
+				expect(existsSync(join(out, "captions.srt"))).toBe(true);
+				expect(readFileSync(join(out, "README.txt"), "utf8")).not.toContain("CapCut project");
+				// AND nothing is left of the half-written project
+				expect(readdirSync(join(out, "project"))).toEqual([NAME]);
+			},
+		);
 
 		it("should report a bug while writing the project as one, not fail the export", async () => {
 			// GIVEN a CapCut lookup that dies

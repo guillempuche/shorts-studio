@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { Outbox } from "@shorts-studio/usecases/ports";
 import { outboxContract } from "@shorts-studio/usecases/test/outbox.contract";
 import { Effect } from "effect";
@@ -34,7 +34,12 @@ const filesUnder = (dir: string): ReadonlyArray<string> =>
 	existsSync(dir)
 		? readdirSync(dir, { recursive: true, withFileTypes: true })
 				.filter((entry) => entry.isFile() && entry.name !== MANIFEST)
-				.map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+				.map((entry) =>
+					join(entry.parentPath, entry.name)
+						.slice(dir.length + 1)
+						.split(sep)
+						.join("/"),
+				)
 				.sort()
 		: [];
 
@@ -89,7 +94,8 @@ describe("a folder on disk, as an outbox", () => {
 		});
 	});
 
-	it.skipIf(process.getuid?.() === 0)(
+	// chmod takes no write permission away from root, nor on Windows, which ignores it.
+	it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
 		"should fail on a folder it can't write, leaving no file in it",
 		async () => {
 			// GIVEN a post's folder in the outbox that can't be written
@@ -120,7 +126,7 @@ describe("a folder on disk, as an outbox", () => {
 	it("should never remove a file outside its folder that a synced manifest names", async () => {
 		// GIVEN a file beside the outbox, and a manifest from another device naming it with ..
 		const root = newDir();
-		const outside = join(dirname(root), `${root.split("/").at(-1)}-precious.txt`);
+		const outside = join(dirname(root), `${basename(root)}-precious.txt`);
 		writeFileSync(outside, "the user's");
 		onTestFinished(() => rmSync(outside, { force: true }));
 		const folder = join(root, "ready/2026-12-06-walk");
