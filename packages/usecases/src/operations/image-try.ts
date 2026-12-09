@@ -7,10 +7,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvedReferences, type Beat, type Post } from "@shorts-studio/domain/post";
+import { type Beat, type Post, referencesIn } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
+import type { SentWorld } from "../image-look.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
 import { beatsNamed, fetchSavedFix, type Step } from "./image-requests.ts";
@@ -37,14 +38,20 @@ export const checkTryable = (
 	);
 };
 
+/** One image a try makes for a beat: with this model, in this world (none for a beat without one). */
+export interface TryOf {
+	readonly model: NamedModel;
+	readonly world: SentWorld | undefined;
+}
+
 /**
- * Plans one try per chosen beat and model: resume the beat's saved try when it's that one, skip a
- * model whose image for this prompt and seed is already the beat's or in its history, else
- * generate. With `reroll`, each tries the beat's next seed, which stays unsaved.
+ * Plans one try per chosen beat and each of its `triesOf`: resume the beat's saved try when it's
+ * that one, skip one whose image for this prompt and seed is already the beat's or in its history,
+ * else generate. With `reroll`, each tries the beat's next seed, which stays unsaved.
  */
 export const planTries = (
 	ctx: Context,
-	models: ReadonlyArray<NamedModel>,
+	triesOf: (beat: Beat) => ReadonlyArray<TryOf>,
 	post: Post,
 	chosen: ReadonlyArray<Beat>,
 	{ reroll, history }: { readonly reroll: boolean; readonly history: ReadonlyArray<HistoryLine> },
@@ -55,13 +62,19 @@ export const planTries = (
 		.filter((beat) => beat.prompt !== undefined)
 		.flatMap((beat) => {
 			const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
-			const references = approvedReferences(post, beat);
-			const hashOf = (model: NamedModel) => imageInputHash(ctx, model.name, beat, seed, references);
-			// A saved try for none of these models is still fetched first, once, by the first.
+			const tries = triesOf(beat).map((one) => {
+				const references = referencesIn(post, beat, one.world?.name);
+				return {
+					...one,
+					references,
+					inputHash: imageInputHash(ctx, one.model, beat, seed, references, one.world),
+				};
+			});
+			// A saved try for none of these is still fetched first, once, by the first.
 			const savedElse =
-				beat.pending !== undefined && models.every((m) => beat.pending?.inputHash !== hashOf(m));
-			return models.map((model, i) => {
-				const inputHash = hashOf(model);
+				beat.pending !== undefined &&
+				tries.every((one) => beat.pending?.inputHash !== one.inputHash);
+			return tries.map(({ model, world, references, inputHash }, i) => {
 				const resumes = beat.pending?.inputHash === inputHash;
 				const madeAlready =
 					(beat.image?.inputHash === inputHash && fileThere(beat.image.file)) ||
@@ -80,6 +93,7 @@ export const planTries = (
 					action: resumes ? "resume" : madeAlready ? "skip" : "generate",
 					fetchesSaved: savedElse && i === 0,
 					tried: true,
+					world,
 				} satisfies Step;
 			});
 		});

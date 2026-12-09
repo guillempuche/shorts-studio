@@ -41,6 +41,9 @@ import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
 import { sourceDownload, sourceTranscribe } from "./source-download.ts";
 import { voiceAdd, voicePreview, voiceSearch } from "./voice.ts";
+import { worldAdd, worldCheck, worldList, worldShow } from "./world.ts";
+import { worldFrom, worldImport } from "./world-make.ts";
+import { worldSample } from "./world-sample.ts";
 
 const all: Array<Operation> = [
 	configShow,
@@ -68,6 +71,13 @@ const all: Array<Operation> = [
 	audioTranscribe,
 	characterList,
 	characterAdd,
+	worldAdd,
+	worldList,
+	worldShow,
+	worldCheck,
+	worldFrom,
+	worldImport,
+	worldSample,
 	beatPlan,
 	beatSet,
 	imageGenerate,

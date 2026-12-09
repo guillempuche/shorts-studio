@@ -23,6 +23,7 @@ import { closedStruct, defineOperation, p } from "../operation.ts";
 import { RhythmFinder } from "../ports.ts";
 import { postDir, readPost, refuseArchived, unknownKeysOf, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
+import { knownWorld } from "../worlds.ts";
 import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
@@ -127,6 +128,7 @@ const BeatRow = Schema.Struct({
 	motion: Schema.optionalKey(MotionType),
 	prompt: Schema.optionalKey(Schema.String),
 	characters: Schema.optionalKey(Schema.Array(Schema.String)),
+	world: Schema.optionalKey(Schema.String),
 });
 
 export const beatPlan = defineOperation({
@@ -295,6 +297,7 @@ const row = (beat: Beat): typeof BeatRow.Type => ({
 	...(beat.motion !== undefined ? { motion: beat.motion } : {}),
 	...(beat.prompt !== undefined ? { prompt: beat.prompt } : {}),
 	...(beat.characters !== undefined ? { characters: beat.characters } : {}),
+	...(beat.world !== undefined ? { world: beat.world } : {}),
 });
 
 const beatFields = {
@@ -304,6 +307,8 @@ const beatFields = {
 	motion: Schema.optionalKey(MotionType),
 	/** The characters the beat shows; `[]` names none. */
 	characters: Schema.optionalKey(Schema.Array(Schema.String)),
+	/** The beat's own world, in place of the post's; `""` goes back to the post's. */
+	world: Schema.optionalKey(Schema.String),
 };
 type BeatPatch = Schema.Struct.Type<typeof beatFields>;
 /**
@@ -351,6 +356,8 @@ type BeatSetInput = {
 	readonly motion: BeatPatch["motion"];
 	/** `--characters a,b` for `--beat`; empty names none. */
 	readonly characters: string | undefined;
+	/** `--world <name>` for `--beat`; empty goes back to the post's world. */
+	readonly world: string | undefined;
 };
 
 /** `--characters maria,leo` as a list; an empty value names none, which clears them. */
@@ -366,7 +373,8 @@ const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>,
 		input.prompt !== undefined ||
 		input.moment !== undefined ||
 		input.motion !== undefined ||
-		input.characters !== undefined;
+		input.characters !== undefined ||
+		input.world !== undefined;
 	const singleBeat = input.beat !== undefined || anySetting;
 	const formsGiven = [input.beats !== undefined, input.from !== undefined, singleBeat].filter(
 		Boolean,
@@ -395,6 +403,7 @@ const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>,
 			...(input.moment !== undefined ? { moment: input.moment } : {}),
 			...(input.motion !== undefined ? { motion: input.motion } : {}),
 			...(input.characters !== undefined ? { characters: charactersAsked(input.characters) } : {}),
+			...(input.world !== undefined ? { world: input.world.trim() } : {}),
 		},
 	]);
 };
@@ -414,14 +423,15 @@ const checkPatches = (
 			patch.prompt === undefined &&
 			patch.moment === undefined &&
 			patch.motion === undefined &&
-			patch.characters === undefined,
+			patch.characters === undefined &&
+			patch.world === undefined,
 	);
 	if (bare.length > 0) {
 		return Effect.fail(
 			fail(
 				"usage",
 				`Nothing to set on beat ${bare.map((patch) => patch.beat).join(", ")}.`,
-				"Give each beat a prompt, a moment, a motion or its characters.",
+				"Give each beat a prompt, a moment, a motion, its characters or a world.",
 			),
 		);
 	}
@@ -476,6 +486,27 @@ const checkCharacters = Effect.fn("checkCharacters")(function* (
 	);
 });
 
+/**
+ * Refuses, before anything is saved, a world that has no file, naming the closest one: a typo
+ * would otherwise stop every later run on the post.
+ */
+const checkWorlds = Effect.fn("checkWorlds")(function* (
+	ctx: Context,
+	slug: string,
+	patches: ReadonlyArray<BeatPatch>,
+) {
+	for (const patch of patches) {
+		if (patch.world === undefined || patch.world === "") continue;
+		yield* knownWorld(ctx, patch.world, (near) =>
+			agentStep("beat_set", { post: slug, beat: patch.beat, world: near }),
+		);
+	}
+});
+
+/** `beat` in `world`; `""` leaves the key out, so the beat takes the post's world. */
+const withWorld = (beat: Beat, world: string): Beat =>
+	world === "" ? Struct.omit(beat, ["world"]) : { ...beat, world };
+
 /** `beat` showing `characters`, each once in the order given; none leaves the key out. */
 const withCharacters = (beat: Beat, characters: ReadonlyArray<string>): Beat =>
 	characters.length === 0
@@ -484,7 +515,7 @@ const withCharacters = (beat: Beat, characters: ReadonlyArray<string>): Beat =>
 
 export const beatSet = defineOperation({
 	name: "beat_set",
-	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides and characters (people, mascots or products with reference pictures: character list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion or characters. Use only one of the three. A new prompt or new characters make that beat's image out of date and need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
+	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
 	params: {
 		post: p.string("Post slug"),
 		beats: p.optional(
@@ -499,6 +530,11 @@ export const beatSet = defineOperation({
 		characters: p.optional(
 			p.string('Characters --beat shows, comma-separated (e.g. maria,leo); "" names none'),
 		),
+		world: p.optional(
+			p.string(
+				"World --beat is made in, in place of the post's (world list); \"\" goes back to the post's",
+			),
+		),
 		from: p.optional(
 			p.string(`JSON file holding the beats' settings, like --beats; ${RELATIVE_PATH}`),
 		),
@@ -510,11 +546,12 @@ export const beatSet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
-	perPost: ["beats", "beat", "prompt", "moment", "motion", "characters", "from"],
+	perPost: ["beats", "beat", "prompt", "moment", "motion", "characters", "world", "from"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("beat_set")(function* (input, ctx) {
 		const patches = yield* checkPatches(yield* patchesOf(input));
 		yield* checkCharacters(ctx, patches);
+		yield* checkWorlds(ctx, input.post, patches);
 		const post = yield* updatePost(ctx, input.post, "beat set", (current) => {
 			// `refuseArchived` also refuses a post with unknown keys.
 			if (current.archivedAt !== undefined || unknownKeysOf(current).length > 0)
@@ -564,7 +601,9 @@ export const beatSet = defineOperation({
 					...(patch.moment !== undefined ? { moment: patch.moment } : {}),
 					...(patch.motion !== undefined ? { motion: patch.motion } : {}),
 				};
-				return patch.characters === undefined ? patched : withCharacters(patched, patch.characters);
+				const cast =
+					patch.characters === undefined ? patched : withCharacters(patched, patch.characters);
+				return patch.world === undefined ? cast : withWorld(cast, patch.world);
 			};
 			return Effect.succeed(mapBeats(current, apply));
 		});

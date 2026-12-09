@@ -33,17 +33,18 @@ describe("fileSchema", () => {
 });
 
 describe("schema show", () => {
-	it("should list the four files and every command's name when no name is given", async () => {
+	it("should list the five files and every command's name when no name is given", async () => {
 		// GIVEN the registry
 		// WHEN schema show runs without a name
 		const result = await run(schemaShow.run({ name: undefined }, testContext(), MODE));
 
-		// THEN it lists post, config, brand and layout, then each operation
+		// THEN it lists post, config, brand, layout and world, then each operation
 		expect(result.names).toEqual([
 			"post",
 			"config",
 			"brand",
 			"layout",
+			"world",
 			...operations.map((op) => op.name),
 		]);
 	});
@@ -56,7 +57,7 @@ describe("schema show", () => {
 		// THEN its input lists the command's parameters, with dryRun and yes since it spends
 		const schema = result.schema as { input: { properties: object }; output: object };
 		expect(Object.keys(schema.input.properties).sort()).toEqual(
-			["beat", "dryRun", "experiment", "model", "post", "reroll", "try", "yes"].sort(),
+			["beat", "dryRun", "experiment", "model", "post", "reroll", "try", "world", "yes"].sort(),
 		);
 		expect(schema.output).toBeDefined();
 	});

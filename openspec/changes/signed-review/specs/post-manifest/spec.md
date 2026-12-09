@@ -10,15 +10,6 @@ A signed submission on the review page SHALL record picks and rejections exactly
 - **THEN** beats 2 and 6 show the picked attempts
 - **AND** `history.jsonl` gets two verdict lines, each naming the page as its source
 
-### Requirement: A post SHALL record the world of each image
-
-`post.json` SHALL record the post's world and any beat's own world. Each image attempt SHALL record the world it was made in, its style line and avoid list as sent, and the hashes of the world's reference pictures it carried.
-
-#### Scenario: An attempt made in a world
-
-- **WHEN** beat 2 is made in `dusk`
-- **THEN** its attempt in `history.jsonl` names `dusk` and the style and avoid list that went with it
-
 ### Requirement: Decisions SHALL record where they came from
 
 Every approval, review, verdict and signed edit SHALL record its source (`terminal` or `page`), its time and, from the page, the enrolled passkey's id and the batch it was signed in. `post show` SHALL show the source of the post's latest decisions.

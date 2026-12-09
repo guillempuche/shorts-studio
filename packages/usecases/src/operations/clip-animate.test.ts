@@ -465,6 +465,7 @@ describe("an AI clip after its beat changes", () => {
 					reroll: true,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,

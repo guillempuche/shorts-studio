@@ -5,6 +5,7 @@
 import { fail } from "@shorts-studio/domain/errors";
 import { Layout } from "@shorts-studio/domain/layouts";
 import { Post } from "@shorts-studio/domain/post";
+import { World } from "@shorts-studio/domain/world";
 import { Effect, JsonSchema, Schema } from "effect";
 import { Brand, Config } from "../context.ts";
 import { defineOperation, type Operation, p, toolInputSchema } from "../operation.ts";
@@ -29,7 +30,13 @@ export const toJsonSchemaFile = (
 };
 
 /** The files shorts-studio reads and writes, by name: each is published as schemas/<name>.schema.json. */
-export const FILE_SCHEMAS = { post: Post, config: Config, brand: Brand, layout: Layout } as const;
+export const FILE_SCHEMAS = {
+	post: Post,
+	config: Config,
+	brand: Brand,
+	layout: Layout,
+	world: World,
+} as const;
 export type FileSchemaName = keyof typeof FILE_SCHEMAS;
 
 export const fileSchema = (name: FileSchemaName): Record<string, unknown> =>

@@ -5,6 +5,7 @@
 import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { Look } from "@shorts-studio/domain/look";
 import { ModelSettings } from "@shorts-studio/domain/models";
+import { WorldName } from "@shorts-studio/domain/world";
 import { type DateTime, type Redacted, Schema } from "effect";
 
 export interface Paths {
@@ -217,6 +218,10 @@ export const Brand = Schema.Struct({
 	look: setting(
 		Look,
 		"Fonts, colours, text size, corner radius and caption layout, for captions, slides and covers.",
+	),
+	defaultWorld: setting(
+		WorldName,
+		"The world a new post gets when post create names none: worlds/<name>.json in the data folder.",
 	),
 	voices: setting(
 		Schema.Record(VoiceName, LibraryVoice),

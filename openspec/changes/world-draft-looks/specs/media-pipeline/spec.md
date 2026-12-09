@@ -27,3 +27,12 @@ A beat's world MAY set a motion speed (0.5 to 2 times its moment's speed), a col
 
 - **WHEN** a beat's world uses a grade with no CapCut match
 - **THEN** the export still succeeds and its README names that beat and grade
+
+### Requirement: A world's draft hints SHALL be part of the draft's own inputs
+
+A world MAY hold a motion speed, a grade, grain, glow and a cut, and the World schema SHALL refuse other values. The hints each beat resolves to SHALL join the draft's own inputs, so a change to them makes the draft out of date, needs a new review, and stops exports until then, while its images stay current.
+
+#### Scenario: A new grade after review
+
+- **WHEN** the grade of the post's world changes after the draft was approved
+- **THEN** the draft is out of date, the post waits for a new render and review, and its images are not out of date

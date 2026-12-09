@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { fail } from "@shorts-studio/domain/errors";
-import { Platform, type Post, Stage, stageOf } from "@shorts-studio/domain/post";
+import { Platform, type Post, Stage, stageOf, worldsInUse } from "@shorts-studio/domain/post";
 import {
 	type PostFacts,
 	ReportRow,
@@ -100,12 +100,13 @@ const writeReport = (file: string, text: string, force: boolean) =>
 export const postReport = defineOperation({
 	name: "post_report",
 	description:
-		"One row per post: stage, experiments, the draft's hook, attempts, spend, each platform's URL and AI label, length, beats, models, and each platform's latest numbers (post stats) with how many days after publishing they were read, as a Markdown table (counts summed over platforms, or one platform's numbers with platform), CSV or JSON (every number). Filter by stage, day, a first day (since), experiment, platform (published there) or published. sort orders by a number, highest first, those without it last: counts are summed over platforms; a rate (avgWatchSec, completedPct, stayedPct) needs platform. Archived posts are listed only by stage archived, as in post list, or when sorting or with published. Written to out when given (a file already there only with force), else printed. Changes no post.",
+		"One row per post: stage, experiments, the draft's hook, attempts, spend, each platform's URL and AI label, length, beats, models, and each platform's latest numbers (post stats) with how many days after publishing they were read, as a Markdown table (counts summed over platforms, or one platform's numbers with platform), CSV or JSON (every number). Filter by stage, day, a first day (since), experiment, world (a beat in it), platform (published there) or published. sort orders by a number, highest first, those without it last: counts are summed over platforms; a rate (avgWatchSec, completedPct, stayedPct) needs platform. Archived posts are listed only by stage archived, as in post list, or when sorting or with published. Written to out when given (a file already there only with force), else printed. Changes no post.",
 	params: {
 		stage: p.optional(p.literals(Stage.literals, "Only posts at this stage")),
 		day: p.optional(p.string("Only posts of this day: today or YYYY-MM-DD")),
 		since: p.optional(p.string("Only posts from this day on: today or YYYY-MM-DD")),
 		experiment: p.optional(p.string("Only posts with an attempt tagged with this experiment")),
+		world: p.optional(p.string("Only posts with a beat in this world")),
 		platform: p.optional(
 			p.literals(Platform.literals, "Only posts published there; Markdown shows its numbers"),
 		),
@@ -160,6 +161,7 @@ export const postReport = defineOperation({
 		const rows: Array<ReportRow> = [];
 		for (const { slug, post } of posts) {
 			if (!inRange(slug) || !atStage(post) || !publishedAsAsked(post)) continue;
+			if (input.world !== undefined && !worldsInUse(post).includes(input.world)) continue;
 			const facts = yield* factsOf(ctx, post, ledger);
 			if (input.experiment !== undefined && !facts.experiments.includes(input.experiment)) continue;
 			rows.push(reportRowOf(post, facts));

@@ -26,6 +26,7 @@ import {
 } from "@shorts-studio/domain/post";
 import { noteLine } from "@shorts-studio/domain/review-notes";
 import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
+import type { WorldName } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
@@ -52,6 +53,8 @@ import {
 	unknownKeysOf,
 } from "../post-store.ts";
 import { agentNote, agentStep, BEAT_ITEM, definedArgs, userStep } from "../steps.ts";
+import { worldsFolder } from "../world-files.ts";
+import { knownWorld, worldNames, worldStates } from "../worlds.ts";
 
 /** `next` and `nextSteps`, for every output that moves a post on. */
 export const NextFields = { next: Schema.String, nextSteps: Schema.Array(NextStep) };
@@ -477,7 +480,7 @@ export const nextText = (steps: ReadonlyArray<NextStep>): string =>
 				.join("");
 
 /** `next` and `nextSteps` from steps. */
-const nextFields = (
+export const nextFields = (
 	nextSteps: ReadonlyArray<NextStep>,
 ): { next: string; nextSteps: ReadonlyArray<NextStep> } => ({
 	next: nextText(nextSteps),
@@ -799,12 +802,21 @@ export const postCreate = defineOperation({
 		title: p.optional(p.string("Working title")),
 		notes: p.optional(p.string("Brief: idea, angle, audience, references")),
 		brand: p.optional(p.string("Brand profile the post is made for, e.g. north (brand list)")),
+		world: p.optional(
+			p.string(
+				"World its beats use unless one names another (world list); unset: the brand's defaultWorld",
+			),
+		),
 	},
 	output: Schema.Struct({
 		slug: Schema.String,
 		dir: Schema.String,
 		/** The brand profile it records; absent for brand.json. */
 		brand: Schema.optionalKey(Schema.String),
+		/** The world it records: the one asked for, else the brand's default. */
+		world: Schema.optionalKey(Schema.String),
+		/** The brand's default world has no file, so the post was made without one. */
+		worldNote: Schema.optionalKey(Schema.String),
 		/** Without a brand while profiles exist: which brand it uses, since it can't change later. */
 		brandNote: Schema.optionalKey(Schema.String),
 		...NextFields,
@@ -827,30 +839,61 @@ export const postCreate = defineOperation({
 			...(input.notes !== undefined ? { notes: input.notes } : {}),
 		};
 		const brandNote = profile === undefined ? yield* defaultBrandNote(ctx) : undefined;
+		const postCtx = profile === undefined ? ctx : withProfile(ctx, profile);
+		const { world, worldNote } = yield* postWorld(postCtx, input.world, (closest) =>
+			agentStep("post_create", { ...definedArgs(input), world: closest }),
+		);
 		const post = yield* createPost(ctx, {
 			slug,
 			createdAt: at,
 			...(profile === undefined ? {} : { brand: profile.name }),
+			...(world === undefined ? {} : { world }),
 			...(Object.keys(brief).length > 0 ? { brief } : {}),
 			aiGenerated: true,
 		});
-		const postCtx = profile === undefined ? ctx : withProfile(ctx, profile);
 		return {
 			slug,
 			dir: postDir(ctx, slug),
 			...(profile === undefined ? {} : { brand: profile.name }),
+			...(world === undefined ? {} : { world }),
+			...(worldNote === undefined ? {} : { worldNote }),
 			...(brandNote === undefined ? {} : { brandNote }),
 			...(yield* nextOf(postCtx, post)),
 		};
 	}),
 	render: (o) =>
 		[
-			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}`,
+			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}${o.world === undefined ? "" : ` in ${o.world}`}`,
 			`  ${o.dir}`,
 			...(o.brandNote === undefined ? [] : [`! ${o.brandNote}`]),
+			...(o.worldNote === undefined ? [] : [`! ${o.worldNote}`]),
 			`Next: ${o.next}`,
 		].join("\n"),
 });
+
+/**
+ * The world a new post records: `--world`, refused when there's no such world, else the brand's
+ * default. A default with no file is only noted: the brand's setting shouldn't block every post.
+ */
+const postWorld = (
+	ctx: Context,
+	asked: string | undefined,
+	retry: (closest: WorldName) => NextStep,
+) =>
+	Effect.gen(function* () {
+		if (asked !== undefined) {
+			return { world: yield* knownWorld(ctx, asked, retry), worldNote: undefined };
+		}
+		const defaultWorld = ctx.brand.defaultWorld;
+		if (defaultWorld === undefined) return { world: undefined, worldNote: undefined };
+		const names = yield* worldNames(ctx);
+		return names.includes(defaultWorld)
+			? { world: defaultWorld, worldNote: undefined }
+			: {
+					world: undefined,
+					worldNote: `The brand's defaultWorld ${defaultWorld} has no file in ${worldsFolder(ctx)}, so the post has no world; beat set --world gives its beats one.`,
+				};
+	});
 
 /**
  * A post made without `--brand` while profiles exist: it uses brand.json for good, which is worth
@@ -940,6 +983,32 @@ const characterLines = (
 				]),
 	]);
 
+const WorldStateRow = Schema.Struct({
+	name: Schema.String,
+	beats: Schema.Array(Schema.Int),
+	pictures: Schema.Array(Schema.String),
+	/** Why runs on the post stop: its file is gone or broken. */
+	problem: Schema.optionalKey(Schema.String),
+	/** Beats made with the world's older style or another model: still current. */
+	restyled: Schema.Array(Schema.Int),
+});
+
+/** A world's lines: its beats and pictures, what's wrong with it, and the beats made before an edit. */
+const worldLines = (
+	slug: string,
+	worlds: ReadonlyArray<typeof WorldStateRow.Type>,
+): ReadonlyArray<string> =>
+	worlds.flatMap(({ name, beats, pictures, problem, restyled }) => [
+		`  world ${name}, beat${beats.length === 1 ? "" : "s"} ${beats.join(", ")}${pictures.length === 0 ? "" : `: ${pictures.length} picture${pictures.length === 1 ? "" : "s"}`}`,
+		...pictures.map((file) => `    ${file}`),
+		...(problem === undefined ? [] : [`    warning: ${problem}`]),
+		...(restyled.length === 0
+			? []
+			: [
+					`    ${beatsCalled(restyled)} ${restyled.length === 1 ? "was" : "were"} made with its older style or another model, and stay${restyled.length === 1 ? "s" : ""} as ${restyled.length === 1 ? "it is" : "they are"}; for the new look: image generate --post ${slug} --beat ${restyled.join(",")} --reroll --dry-run`,
+				]),
+	]);
+
 /**
  * What a run for beats that name characters needs: a model that takes their pictures, which the
  * default model may not. Which one, and its price, is the user's choice.
@@ -978,6 +1047,8 @@ export const postShow = defineOperation({
 		covers: Schema.optionalKey(CoverStates),
 		/** Each character the beats name: the pictures it sends, and what changed since approval. */
 		characters: Schema.optionalKey(Schema.Array(CharacterStateRow)),
+		/** Each world the beats use: its pictures, and the beats made with its older style. */
+		worlds: Schema.optionalKey(Schema.Array(WorldStateRow)),
 		...NextFields,
 		manifest: Schema.Unknown,
 	}),
@@ -993,11 +1064,13 @@ export const postShow = defineOperation({
 		const unknownKeys = unknownKeysOf(post);
 		const fresh = yield* freshnessOf(ctx, post);
 		const characters = yield* characterStates(ctx, post);
+		const attempts = attemptsOf(yield* readHistory(ctx, post.slug));
+		const worlds = yield* worldStates(ctx, post, attempts);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
 			dir: postDir(ctx, post.slug),
-			attempts: attemptsOf(yield* readHistory(ctx, post.slug)).length,
+			attempts: attempts.length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(hasAiParts(aiParts) ? { aiParts } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
@@ -1016,6 +1089,7 @@ export const postShow = defineOperation({
 					}),
 			...(post.covers === undefined ? {} : { covers: yield* coverStates(ctx, post) }),
 			...(characters.length === 0 ? {} : { characters }),
+			...(worlds.length === 0 ? {} : { worlds }),
 			...nextOfFresh(ctx, post, fresh),
 			manifest: post,
 		};
@@ -1049,6 +1123,7 @@ export const postShow = defineOperation({
 				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`
 				: "  script: none",
 			...characterLines(o.characters ?? []),
+			...worldLines(o.slug, o.worlds ?? []),
 			post.draft ? `  draft: ${post.draft.file}` : "  draft: none",
 			...reviewLines(post),
 			...waitingLines(post),

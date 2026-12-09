@@ -15,6 +15,8 @@ import { roundUsd, usd, usdOf } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
 import { recordedBrand } from "../post-brand.ts";
 import { readPost } from "../post-store.ts";
+import { agentStep } from "../steps.ts";
+import { knownWorld } from "../worlds.ts";
 
 const BrandSpend = Schema.Struct({
 	brand: Schema.String,
@@ -87,9 +89,13 @@ export const budgetShow = defineOperation({
 		const names = [...new Set(entries.map((e) => e.post))].filter(
 			(name) => input.post === undefined || name === input.post,
 		);
-		// A name with nothing spent is still listed, at $0, when it's a post or a saved
-		// collection; any other is a typo, which would otherwise read as nothing spent.
-		if (input.post !== undefined && names.length === 0) {
+		// A name with nothing spent is still listed, at $0, when it's a post, a saved collection or
+		// a world's samples; any other is a typo, which would otherwise read as nothing spent.
+		const world = input.post === undefined ? undefined : /^worlds\/(.+)$/.exec(input.post)?.[1];
+		if (world !== undefined && names.length === 0) {
+			yield* knownWorld(ctx, world, (near) => agentStep("budget_show", { post: `worlds/${near}` }));
+			names.push(`worlds/${world}`);
+		} else if (input.post !== undefined && names.length === 0) {
 			const collection = /^saved\/(.+)$/.exec(input.post)?.[1];
 			const folder =
 				collection === undefined ? undefined : join(ctx.paths.posts, "saved", collection);

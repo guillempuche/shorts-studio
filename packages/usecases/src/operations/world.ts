@@ -1,0 +1,352 @@
+// `world add`, `world list`, `world show` and `world check`: the named looks in the data folder's
+// `worlds/`. Making or editing a world spends nothing and changes no approval: a post sends a
+// world's pictures only once the user approves them for it, so agents may do it over MCP.
+
+import { existsSync, readFileSync, rmdirSync } from "node:fs";
+import { join } from "node:path";
+import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
+import { type Problem, problemLines } from "@shorts-studio/domain/problems";
+import {
+	decodeWorld,
+	MAX_PICTURES_PER_WORLD,
+	MAX_SCENES_PER_WORLD,
+	type World,
+	WorldName,
+} from "@shorts-studio/domain/world";
+import { Effect, Result, Schema } from "effect";
+import type { Context } from "../context.ts";
+import { ensureDir, fileStep, writeFileAtomic } from "../files.ts";
+import { RELATIVE_PATH } from "../inputs.ts";
+import { lockBusy, withLock } from "../lock.ts";
+import { modelsFor } from "../models.ts";
+import { defineOperation, p } from "../operation.ts";
+import { ImageMaker } from "../ports.ts";
+import { WORLD_EXAMPLE_NAMES, WORLD_EXAMPLES, type WorldExample } from "../world-examples.ts";
+import { worldFile, worldPicturesFolder, worldsFolder } from "../world-files.ts";
+import { readWorld, readWorlds, type WorldEntry, worldNames } from "../worlds.ts";
+import { keepPictures, picturesAsked } from "./character.ts";
+
+const isWorldName = Schema.is(WorldName);
+
+/** Refuses a name that can't be a file's. */
+const checkName = (name: string): Effect.Effect<WorldName, ShortsError> =>
+	isWorldName(name)
+		? Effect.succeed(name)
+		: Effect.fail(
+				fail(
+					"usage",
+					`"${name}" can't name a world: use lowercase letters, digits and dashes.`,
+					"Pick a name such as soft-daylight or dream.",
+				),
+			);
+
+/** `--avoid "text, logos"` as a list; an empty flag clears it. */
+const avoidList = (avoid: string): ReadonlyArray<string> =>
+	avoid
+		.split(",")
+		.map((item) => item.trim())
+		.filter((item) => item !== "");
+
+/** The image model a world names that the provider doesn't offer, as a problem; none when it does. */
+const modelProblems = (ctx: Context, name: string, world: World | undefined) =>
+	Effect.gen(function* () {
+		if (world?.model === undefined) return [];
+		const maker = yield* ImageMaker;
+		const models = yield* modelsFor(ctx, maker, "image");
+		return Object.hasOwn(models, world.model)
+			? []
+			: [
+					{
+						where: name,
+						what: `model ${world.model} isn't an image model the provider offers (models list shows them)`,
+					} satisfies Problem,
+				];
+	});
+
+/**
+ * Everything wrong with a world: its file, then its model. For doctor, `modelsRequired: false`
+ * leaves the model out when the provider's models can't be read: doctor's own row names that, and
+ * a broken file is still worth showing.
+ */
+const problemsOf = (ctx: Context, entry: WorldEntry, { modelsRequired = true } = {}) =>
+	Effect.map(
+		modelsRequired
+			? modelProblems(ctx, entry.name, entry.world)
+			: modelProblems(ctx, entry.name, entry.world).pipe(
+					Effect.orElseSucceed((): ReadonlyArray<Problem> => []),
+				),
+		(fromModel): ReadonlyArray<Problem> => [
+			...(entry.problem === undefined ? [] : [{ where: entry.file, what: entry.problem }]),
+			...fromModel,
+		],
+	);
+
+const ShownWorld = Schema.Struct({
+	name: Schema.String,
+	file: Schema.String,
+	style: Schema.optionalKey(Schema.String),
+	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
+	model: Schema.optionalKey(Schema.String),
+	scenes: Schema.optionalKey(Schema.Array(Schema.String)),
+	pictures: Schema.Array(Schema.Struct({ file: Schema.String, hash: Schema.String })),
+	/** What's wrong with its file; it can't be used until fixed. */
+	problem: Schema.optionalKey(Schema.String),
+});
+type ShownWorld = typeof ShownWorld.Type;
+
+/** The world as returned; a broken file has only its name, file, pictures and problem. */
+const shown = (entry: WorldEntry): ShownWorld => ({
+	name: entry.name,
+	file: entry.file,
+	...(entry.world === undefined
+		? {}
+		: {
+				style: entry.world.style,
+				...(entry.world.avoid === undefined ? {} : { avoid: entry.world.avoid }),
+				...(entry.world.model === undefined ? {} : { model: entry.world.model }),
+				...(entry.world.scenes === undefined ? {} : { scenes: entry.world.scenes }),
+			}),
+	pictures: entry.pictures.map(({ file, hash }) => ({ file, hash })),
+	...(entry.problem === undefined ? {} : { problem: entry.problem }),
+});
+
+const describe = (world: ShownWorld): string =>
+	[
+		`${world.name}${world.problem === undefined ? "" : ` (broken: ${world.problem})`}`,
+		...(world.style === undefined ? [] : [`  style: ${world.style}`]),
+		...(world.avoid === undefined ? [] : [`  avoid: ${world.avoid.join(", ")}`]),
+		...(world.model === undefined ? [] : [`  model: ${world.model}`]),
+		...(world.scenes ?? []).map((scene) => `  scene: ${scene}`),
+		...world.pictures.map((picture) => `  picture: ${picture.file}`),
+	].join("\n");
+
+export const worldAdd = defineOperation({
+	name: "world_add",
+	description: `Add a world, or change one: a named look for a post's pictures, kept in the data folder's worlds/<name>.json. Its style goes into every prompt in the world, before the brand's own; its avoid list is sent as the negative prompt where the model takes one, else as "no …" words; its model is used when a run names none; its pictures (at most ${MAX_PICTURES_PER_WORLD}) go to models that take references, once the user approves them for a post. A flag left out keeps the world's value. Spends nothing.`,
+	params: {
+		name: p.string("The world's name: lowercase letters, digits and dashes, e.g. soft-daylight"),
+		style: p.optional(
+			p.string('Added to every prompt in the world, e.g. "soft morning light, pastel colours"'),
+		),
+		avoid: p.optional(
+			p.string(
+				'What its images must not show, comma-separated, e.g. "text, logos"; empty clears it',
+			),
+		),
+		model: p.optional(
+			p.string("The image model its beats use when a run names none; empty clears it"),
+		),
+		scenes: p.optional(
+			p.json(
+				Schema.Array(Schema.String),
+				`1 to ${MAX_SCENES_PER_WORLD} test scenes world sample draws, e.g. ["a quiet street at dawn"]; [] clears them`,
+			),
+		),
+		refs: p.optional(
+			p.string(`Reference pictures to add, comma-separated: JPEG, PNG or WebP; ${RELATIVE_PATH}`),
+		),
+		fromExample: p.optional(
+			p.literals(WORLD_EXAMPLE_NAMES, "Start from an example world the CLI ships"),
+		),
+	},
+	output: Schema.Struct({
+		world: ShownWorld,
+		/** The world didn't exist before. */
+		created: Schema.Boolean,
+	}),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("world_add")(function* (input, ctx) {
+		const name = yield* checkName(input.name);
+		const sources = input.refs === undefined ? [] : yield* picturesAsked(input.refs);
+		yield* ensureDir(worldsFolder(ctx));
+		return yield* withLock(
+			join(worldsFolder(ctx), `${name}.lock`),
+			"world add",
+			lockBusy(`The world ${name}`),
+			Effect.gen(function* () {
+				const before = yield* currentWorld(ctx, name);
+				const world = yield* changedWorld(name, before, input);
+				const problems = yield* modelProblems(ctx, name, world);
+				if (problems.length > 0) {
+					return yield* failWithProblems(
+						`The world ${name} wasn't saved:\n${problemLines(problems)}`,
+						"Pick a model models list shows, or leave --model out.",
+						problems,
+					);
+				}
+				// Pictures first: a picture refused leaves the file as it was.
+				if (sources.length > 0) {
+					const folder = worldPicturesFolder(ctx, name);
+					yield* ensureDir(folder);
+					yield* keepPictures(folder, sources, {
+						name,
+						kind: "world",
+						max: MAX_PICTURES_PER_WORLD,
+					}).pipe(
+						// Refused pictures leave no empty folder behind; a folder with pictures stays.
+						Effect.tapError(() => Effect.sync(() => rmEmptyFolder(folder))),
+					);
+				}
+				yield* writeFileAtomic(worldFile(ctx, name), `${JSON.stringify(world, null, "\t")}\n`);
+				return { world: shown(yield* readWorld(ctx, name)), created: before === undefined };
+			}),
+			{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
+		);
+	}),
+	render: (o) =>
+		`${o.created ? "Added" : "Changed"} the world ${o.world.name} (${o.world.file}).\n${describe(o.world)}`,
+});
+
+/** Removes `folder` when it's empty; anything in it, or an error, leaves it. */
+const rmEmptyFolder = (folder: string) => {
+	try {
+		rmdirSync(folder);
+	} catch {
+		// Not empty, or already gone: either way, nothing to clean up.
+	}
+};
+
+/** The world's fields as saved now, or undefined when there's no file; a broken file stops. */
+const currentWorld = (ctx: Context, name: WorldName) =>
+	Effect.gen(function* () {
+		const file = worldFile(ctx, name);
+		if (!existsSync(file)) return undefined;
+		const text = yield* fileStep(
+			() => readFileSync(file, "utf8"),
+			`Check that ${file} is readable.`,
+		);
+		const read = Result.flatMap(
+			Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))(text),
+			decodeWorld,
+		);
+		if (Result.isFailure(read)) {
+			return yield* fail(
+				"usage",
+				`The world ${name} has a broken file, so nothing was changed.`,
+				`Fix ${file} by hand (world check says what's wrong), or remove it and add the world again.`,
+			);
+		}
+		return read.success;
+	});
+
+interface WorldFlags {
+	readonly style?: string | undefined;
+	readonly avoid?: string | undefined;
+	readonly model?: string | undefined;
+	readonly scenes?: ReadonlyArray<string> | undefined;
+	readonly fromExample?: WorldExample | undefined;
+}
+
+/** The world after the flags: a flag given beats the saved world, which beats the example. */
+const changedWorld = (name: string, before: World | undefined, flags: WorldFlags) =>
+	Effect.gen(function* () {
+		const example = flags.fromExample === undefined ? {} : WORLD_EXAMPLES[flags.fromExample];
+		const merged: Record<string, unknown> = { ...example, ...before };
+		if (flags.style !== undefined) merged["style"] = flags.style.trim();
+		if (flags.avoid !== undefined) merged["avoid"] = avoidList(flags.avoid);
+		if (flags.model !== undefined) merged["model"] = flags.model.trim();
+		if (flags.scenes !== undefined) merged["scenes"] = flags.scenes;
+		// An empty flag clears its field.
+		for (const key of ["avoid", "scenes"] as const) {
+			if (Array.isArray(merged[key]) && merged[key].length === 0) delete merged[key];
+		}
+		if (merged["model"] === "") delete merged["model"];
+		if (merged["style"] === undefined) {
+			return yield* fail(
+				"usage",
+				`The world ${name} needs a style, so nothing was saved.`,
+				`Pass --style "<the look, e.g. soft morning light>", or --from-example ${WORLD_EXAMPLE_NAMES.join("|")}.`,
+			);
+		}
+		const read = decodeWorld(merged);
+		if (Result.isFailure(read)) {
+			return yield* fail(
+				"usage",
+				`The world ${name} wasn't saved: ${issueLine(read.failure)}.`,
+				"Fix the flag it names and run it again.",
+			);
+		}
+		return read.success;
+	});
+
+export const worldList = defineOperation({
+	name: "world_list",
+	description:
+		"List the worlds in the data folder: each one's style, avoid list, model, test scenes and pictures, and what's wrong with a broken file.",
+	params: {},
+	output: Schema.Struct({ worlds: Schema.Array(ShownWorld) }),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("world_list")(function* (_input, ctx) {
+		return { worlds: (yield* readWorlds(ctx)).map(shown) };
+	}),
+	render: (o) =>
+		o.worlds.length === 0
+			? `No worlds yet. Add one with world add --name <name> --style <text>, or from an example: world add --from-example ${WORLD_EXAMPLE_NAMES[0] ?? "<example>"} --name <name>.`
+			: o.worlds.map(describe).join("\n"),
+});
+
+export const worldShow = defineOperation({
+	name: "world_show",
+	description: "Show one world: its style, avoid list, model, test scenes and picture files.",
+	params: { name: p.string("The world, as world list names it") },
+	output: Schema.Struct({ world: ShownWorld }),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("world_show")(function* (input, ctx) {
+		return { world: shown(yield* readWorld(ctx, yield* checkName(input.name))) };
+	}),
+	render: (o) => describe(o.world),
+});
+
+export const worldCheck = defineOperation({
+	name: "world_check",
+	description:
+		"Check every world's file, or one: a key no field takes, an empty style, too many scenes, a model the provider doesn't offer. Fails naming each problem.",
+	params: { name: p.optional(p.string("Only this world")) },
+	output: Schema.Struct({ worlds: Schema.Array(Schema.String) }),
+	surface: "cli-and-mcp",
+	spends: false,
+	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	run: Effect.fn("world_check")(function* (input, ctx) {
+		const entries =
+			input.name === undefined
+				? yield* readWorlds(ctx)
+				: [yield* readWorld(ctx, yield* checkName(input.name))];
+		const problems = (yield* Effect.forEach(entries, (entry) => problemsOf(ctx, entry))).flat();
+		if (problems.length > 0) {
+			return yield* failWithProblems(
+				`Some worlds can't be used:\n${problemLines(problems)}`,
+				"Fix each file it names, then check again: world show prints one world's fields.",
+				problems,
+			);
+		}
+		return { worlds: entries.map((entry) => entry.name) };
+	}),
+	render: (o) =>
+		o.worlds.length === 0 ? "No worlds to check." : `Every world is fine: ${o.worlds.join(", ")}.`,
+});
+
+/** Every world's problems, for doctor: never fails, so doctor still shows the rest. */
+export const worldProblems = (ctx: Context) =>
+	Effect.gen(function* () {
+		const entries = yield* readWorlds(ctx);
+		const problems = (yield* Effect.forEach(entries, (entry) =>
+			problemsOf(ctx, entry, { modelsRequired: false }),
+		)).flat();
+		const names = yield* worldNames(ctx);
+		const missingDefault =
+			ctx.brand.defaultWorld !== undefined && !names.includes(ctx.brand.defaultWorld)
+				? [
+						{
+							where: "brand.json",
+							what: `defaultWorld ${ctx.brand.defaultWorld} has no file in ${worldsFolder(ctx)}`,
+						},
+					]
+				: [];
+		return [...problems, ...missingDefault];
+	});

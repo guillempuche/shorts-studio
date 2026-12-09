@@ -12,12 +12,13 @@ import {
 	type AttemptLine,
 	attemptsOf,
 	type HistoryLine,
-	recordsByModel,
+	recordsBy,
 	type VerdictLine,
 } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvedReferences, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { type Beat, mapBeats, type Post, referencesIn } from "@shorts-studio/domain/post";
+import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash } from "../freshness.ts";
@@ -122,9 +123,11 @@ const checkPickable = (
 			),
 		);
 	}
+	// A try made in another world is compared with the pictures the beat sends in that world:
+	// picking it moves the beat there.
 	if (
 		attempt.source === "generated" &&
-		!sameReferences(attempt.references, approvedReferences(post, beat))
+		!sameReferences(attempt.references, referencesIn(post, beat, worldOfPick(post, beat, attempt)))
 	) {
 		return Effect.fail(
 			fail(
@@ -158,6 +161,22 @@ const checkPickable = (
 		);
 	}
 	return Effect.void;
+};
+
+/**
+ * The world a picked image puts its beat in: the one it was made in. An imported image, or one
+ * made before prompts were recorded, leaves the beat in the world it's in now.
+ */
+const worldOfPick = (post: Post, beat: Beat, attempt: AttemptLine): string | undefined =>
+	attempt.source === "generated" && attempt.prompt !== undefined
+		? attempt.world
+		: worldNameOf(post, beat);
+
+/** `beat` in `world`: its own world only when it differs from the post's. */
+const inWorld = (post: Post, beat: Beat, world: string | undefined): Beat => {
+	if (world === worldNameOf(post, beat)) return beat;
+	const { world: _old, ...rest } = beat;
+	return world === undefined || world === post.world ? rest : { ...rest, world };
 };
 
 export const attemptPick = defineOperation({
@@ -231,16 +250,20 @@ export const attemptPick = defineOperation({
 						attempt.prompt === undefined && attempt.source === "generated" && prompt !== undefined
 							? { ...attempt, prompt }
 							: attempt;
-					// An image made with a seed brings it back to the beat, so it counts as up to date.
+					// An image made with a seed brings it back to the beat, so it counts as up to date; one
+					// made in another world moves the beat there, which the user approves again.
 					const next = makeCurrent(
 						current,
 						attempt.beat ?? -1,
 						withPrompt,
 						ctx.now().toISOString(),
-						(beat) =>
-							attempt.seed === undefined || attempt.source === "imported"
-								? beat
-								: { ...beat, seed: attempt.seed },
+						(beat) => {
+							const seeded =
+								attempt.seed === undefined || attempt.source === "imported"
+									? beat
+									: { ...beat, seed: attempt.seed };
+							return inWorld(current, seeded, worldOfPick(current, beat, attempt));
+						},
 					);
 					yield* AttemptHistory.use((history) =>
 						history.append(postDir(ctx, input.post), [
@@ -339,9 +362,12 @@ export const attemptReject = defineOperation({
 		].join("\n"),
 });
 
-const ModelRow = Schema.Struct({
+const RecordRow = Schema.Struct({
 	job: Schema.String,
-	model: Schema.String,
+	/** With `by: model`. */
+	model: Schema.optionalKey(Schema.String),
+	/** With `by: world`: the world, `none` for images made in none. */
+	world: Schema.optionalKey(Schema.String),
 	attempts: Schema.Int,
 	kept: Schema.Int,
 	spentUsd: Schema.Finite,
@@ -354,16 +380,21 @@ const ModelRow = Schema.Struct({
 export const attemptReport = defineOperation({
 	name: "attempt_report",
 	description:
-		"Per job and model: how many attempts were made, how many the user kept (picked, or in a draft they approved), what was spent and what each kept one cost. Across every post, or the posts and experiment given.",
+		"Per job and model, or per world for images: how many attempts were made, how many the user kept (picked, or in a draft they approved), what was spent and what each kept one cost. Across every post, or the posts and experiment given.",
 	params: {
-		by: p.optional(p.literals(["model"], "What to group attempts by (only model for now)")),
+		by: p.optional(
+			p.literals(
+				["model", "world"],
+				"What to group attempts by: model (default), or world for images",
+			),
+		),
 		post: p.optional(p.string("Only these posts, comma-separated slugs")),
 		experiment: p.optional(p.string("Only the attempts tagged with this experiment")),
 	},
 	output: Schema.Struct({
-		by: Schema.Literal("model"),
+		by: Schema.Literals(["model", "world"]),
 		experiment: Schema.optionalKey(Schema.String),
-		rows: Schema.Array(ModelRow),
+		rows: Schema.Array(RecordRow),
 		/** Posts whose post.json or history.jsonl can't be read, left out of the counts. */
 		unreadable: Schema.Array(
 			Schema.Struct({ slug: Schema.String, message: Schema.String, fix: Schema.String }),
@@ -390,13 +421,14 @@ export const attemptReport = defineOperation({
 		const missing = [...(onlySlugs ?? [])].find((slug) => !known.has(slug));
 		// A post asked for by name that isn't there fails as any command on it does, naming the one meant.
 		if (missing !== undefined) yield* readPost(ctx, missing);
-		const rows = recordsByModel(histories, input.experiment).map((record) => ({
+		const by = input.by ?? "model";
+		const rows = recordsBy(by, histories, input.experiment).map((record) => ({
 			...record,
 			spentUsd: roundUsd(record.spentUsd),
 			...(record.kept === 0 ? {} : { usdPerKept: roundUsd(record.spentUsd / record.kept) }),
 		}));
 		return {
-			by: "model" as const,
+			by,
 			...(input.experiment === undefined ? {} : { experiment: input.experiment }),
 			rows,
 			unreadable: [...unreadable, ...broken]
@@ -406,10 +438,10 @@ export const attemptReport = defineOperation({
 	}),
 	render: (o) => {
 		const head =
-			o.experiment === undefined ? "Attempts by model" : `Experiment ${o.experiment}, by model`;
+			o.experiment === undefined ? `Attempts by ${o.by}` : `Experiment ${o.experiment}, by ${o.by}`;
 		const rows = o.rows.map((row) =>
 			[
-				`  ${row.job} ${row.model}: ${row.attempts} made, ${row.kept} kept, ${usd(row.spentUsd)} spent`,
+				`  ${row.job} ${row.model ?? `world ${row.world ?? "none"}`}: ${row.attempts} made, ${row.kept} kept, ${usd(row.spentUsd)} spent`,
 				row.usdPerKept === undefined ? "" : `, ${usd(row.usdPerKept)} per kept`,
 				row.unknownCost === 0 ? "" : ` (${row.unknownCost} of unknown cost)`,
 			].join(""),

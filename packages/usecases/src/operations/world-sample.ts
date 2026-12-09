@@ -1,0 +1,559 @@
+// `world sample`: each world's test scenes drawn in it, to compare worlds before a post uses one.
+// It spends like `image generate`: a dry run first, each image reserved under the ledger's caps
+// (as `worlds/<name>`), and each request saved the moment it's sent, in the world's
+// `samples/pending.json`, so a run cut short or retried fetches it instead of paying again.
+
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
+import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
+import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import type { NextStep } from "@shorts-studio/domain/next-step";
+import type { WorldName } from "@shorts-studio/domain/world";
+import { Effect, Option, Schema } from "effect";
+import type { Context } from "../context.ts";
+import {
+	appendText,
+	ensureDir,
+	fileStep,
+	hashOf,
+	readJsonFile,
+	writeFileAtomic,
+} from "../files.ts";
+import { imageTextOf, type SentWorld, sentWorldOf } from "../image-look.ts";
+import { requireKey } from "../inputs.ts";
+import {
+	Budget,
+	budgetFor,
+	budgetLine,
+	release,
+	releaseIfNothingBilled,
+	reserve,
+	settingsRefusal,
+	settle,
+} from "../ledger.ts";
+import { lockBusy, withLock } from "../lock.ts";
+import { chooseModel, type NamedModel } from "../models.ts";
+import { roundUsd, usd } from "../money.ts";
+import { defineOperation, p, type RunMode } from "../operation.ts";
+import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
+import { ImageMaker } from "../ports.ts";
+import { withRequestSlot } from "../slots.ts";
+import { agentStep } from "../steps.ts";
+import { worldPicturesFolder, worldsFolder } from "../world-files.ts";
+import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
+import { requestCost } from "./image-requests.ts";
+import { NextFields, nextAfterDryRun, nextFields } from "./post.ts";
+
+type Maker = ImageMaker["Service"];
+
+/** A sample request sent and not fetched yet: enough to fetch it, settle it and record it. */
+const PendingSample = Schema.Struct({
+	scene: Schema.Int,
+	model: Schema.String,
+	seed: Schema.Int,
+	inputHash: Schema.String,
+	usd: Schema.Finite,
+	ledgerId: Schema.String,
+	requestId: Schema.String,
+	statusUrl: Schema.String,
+	responseUrl: Schema.String,
+});
+type PendingSample = typeof PendingSample.Type;
+const PendingFile = Schema.Struct({ requests: Schema.Array(PendingSample) });
+
+/** One kept sample: a line of `samples.jsonl`. */
+const SampleLine = Schema.Struct({
+	at: Schema.String,
+	scene: Schema.Int,
+	model: Schema.String,
+	seed: Schema.Int,
+	inputHash: Schema.String,
+	usd: Schema.Finite,
+	file: Schema.String,
+	/** The provider's safety checker flagged it. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
+});
+type SampleLine = typeof SampleLine.Type;
+const decodeSampleLine = Schema.decodeUnknownOption(Schema.fromJsonString(SampleLine));
+
+const samplesFolder = (ctx: Context, name: string) =>
+	join(worldPicturesFolder(ctx, name), "samples");
+const pendingFile = (ctx: Context, name: string) => join(samplesFolder(ctx, name), "pending.json");
+const samplesLog = (ctx: Context, name: string) => join(samplesFolder(ctx, name), "samples.jsonl");
+
+/** What the ledger counts a world's samples under, beside the posts' slugs. */
+export const sampleLabel = (name: string): string => `worlds/${name}`;
+
+const readPending = (ctx: Context, name: string) =>
+	existsSync(pendingFile(ctx, name))
+		? Effect.map(
+				readJsonFile(
+					pendingFile(ctx, name),
+					PendingFile,
+					"Fix it by hand: it lists sample requests already paid for, which the next run fetches.",
+				),
+				(file) => file.requests,
+			)
+		: Effect.succeed<ReadonlyArray<PendingSample>>([]);
+
+const writePending = (ctx: Context, name: string, requests: ReadonlyArray<PendingSample>) =>
+	writeFileAtomic(pendingFile(ctx, name), `${JSON.stringify({ requests }, null, "\t")}\n`);
+
+/** The samples kept so far; a line that can't be read, such as one cut off, is left out. */
+const readSamples = (ctx: Context, name: string) =>
+	fileStep(
+		() =>
+			existsSync(samplesLog(ctx, name))
+				? readFileSync(samplesLog(ctx, name), "utf8")
+						.split("\n")
+						.flatMap((line) => Option.toArray(decodeSampleLine(line)))
+				: [],
+		`Check that ${samplesLog(ctx, name)} is readable.`,
+	);
+
+/** One image a run plans for a world: a scene, the model and seed, and what the run does. */
+interface Planned {
+	readonly world: UsableWorld;
+	readonly scene: number;
+	readonly model: NamedModel;
+	readonly seed: number;
+	readonly inputHash: string;
+	readonly action: "generate" | "resume" | "skip";
+}
+
+// 2^31 - 1, as for the beats' seeds (freshness.ts): seeds stay within a signed 32-bit integer.
+const SEED_LIMIT = 2_147_483_647;
+
+/**
+ * A scene's seed: fixed, so sampling again draws the same image. `--reroll` moves it on by how
+ * many samples the scene has, so each reroll draws one it hasn't.
+ */
+const seedOf = (name: string, scene: number, rerolls: number): number =>
+	(Number.parseInt(hashOf("world sample", name, scene).slice(0, 8), 16) + rerolls) % SEED_LIMIT;
+
+/** Everything a sample is made from: a sample with the same is the same image. */
+const inputHashOf = (
+	ctx: Context,
+	sent: SentWorld,
+	prompt: string,
+	model: NamedModel,
+	seed: number,
+	pictures: ReadonlyArray<string>,
+) => {
+	const text = imageTextOf(ctx, prompt, sent, model);
+	return hashOf(text.prompt, text.negativePrompt ?? "", model.name, seed, IMAGE_SIZE, pictures);
+};
+
+/**
+ * One world's plan: fetch what's pending, skip a scene already drawn with the same inputs, else
+ * draw it. With `reroll`, each scene gets a seed none of its samples used.
+ */
+const planWorld = (
+	ctx: Context,
+	world: UsableWorld,
+	model: NamedModel,
+	pending: ReadonlyArray<PendingSample>,
+	samples: ReadonlyArray<SampleLine>,
+	reroll: boolean,
+): ReadonlyArray<Planned> => {
+	const sent = sentWorldOf(world);
+	const pictures = world.pictures.map((picture) => picture.hash);
+	return (world.world.scenes ?? []).map((prompt, scene) => {
+		const timesDrawn = samples.filter((sample) => sample.scene === scene).length;
+		const seed = seedOf(world.name, scene, reroll ? timesDrawn : 0);
+		const inputHash = inputHashOf(ctx, sent, prompt, model, seed, pictures);
+		const action = pending.some((request) => request.inputHash === inputHash)
+			? "resume"
+			: samples.some((sample) => sample.inputHash === inputHash)
+				? "skip"
+				: "generate";
+		return { world, scene, model, seed, inputHash, action };
+	});
+};
+
+/** What a step costs: only a scene drawn now is paid for; fetching a sent request is free. */
+const stepUsd = (step: Planned): number =>
+	step.action === "generate" ? requestCost(step.model, step.world.pictures.length).usd : 0;
+
+const estimateOf = (plan: ReadonlyArray<Planned>): number =>
+	plan.reduce((sum, step) => sum + stepUsd(step), 0);
+
+/** Refuses, before anything is reserved, pictures a model can't take. */
+const checkPictures = (world: UsableWorld, model: NamedModel) =>
+	Effect.gen(function* () {
+		if (world.pictures.length === 0) return;
+		const reference = model.reference;
+		const refuse = (why: string, fix: string) =>
+			Effect.fail(fail("usage", `${why}, so nothing was spent.`, fix));
+		if (reference === undefined) {
+			return yield* refuse(
+				`The world ${world.name} has reference pictures, and ${model.name} takes none`,
+				`Sample it with a model that takes them: world sample --name ${world.name} --model <model> (models list shows them).`,
+			);
+		}
+		// The same limits as a beat's request (`fitPictures`): checked here, before anything is
+		// reserved, rather than refused by the provider after.
+		if (world.pictures.length > reference.maxPictures) {
+			return yield* refuse(
+				`The world ${world.name} has ${world.pictures.length} reference pictures, and ${model.name} takes at most ${reference.maxPictures}`,
+				`Sample it with a model that takes more (models list), or keep fewer pictures (world show --name ${world.name} lists them).`,
+			);
+		}
+		const bytes = yield* fileStep(
+			() => world.pictures.reduce((sum, picture) => sum + statSync(picture.file).size, 0),
+			`Check that the world ${world.name}'s pictures are readable.`,
+		);
+		if (bytes > MAX_REFERENCE_BYTES) {
+			return yield* refuse(
+				`The world ${world.name}'s reference pictures come to ${(bytes / 1024 / 1024).toFixed(1)} MB, more than the ${MAX_REFERENCE_BYTES / 1024 / 1024} MB one request carries`,
+				`Keep fewer or smaller pictures (world show --name ${world.name} lists them).`,
+			);
+		}
+	});
+
+/** Refuses a world with no test scenes, naming the field to set. */
+const checkScenes = (world: UsableWorld): Effect.Effect<void, ShortsError> =>
+	(world.world.scenes ?? []).length === 0
+		? Effect.fail(
+				fail(
+					"usage",
+					`The world ${world.name} has no test scenes, so there's nothing to sample.`,
+					`Give it one to three: world add --name ${world.name} --scenes '["a quiet street at dawn"]'`,
+				),
+			)
+		: Effect.void;
+
+/** Fetches one sent request, keeps its image and records it, then settles its reservation. */
+const fetchSample = (ctx: Context, maker: Maker, world: UsableWorld, request: PendingSample) =>
+	Effect.gen(function* () {
+		// Drops it from `pending.json`, once there's nothing left to fetch.
+		const forgetRequest = Effect.flatMap(readPending(ctx, world.name), (requests) =>
+			writePending(
+				ctx,
+				world.name,
+				requests.filter((other) => other.ledgerId !== request.ledgerId),
+			),
+		);
+		const collected = yield* maker.result(request).pipe(
+			Effect.flatMap((media) =>
+				Effect.map(maker.download(media), (bytes) => ({ bytes, flagged: media.flagged })),
+			),
+			Effect.tapError((error) => {
+				switch (error.reason._tag) {
+					// Ended without billing: it will never finish, so free its reservation.
+					case "RequestEnded":
+						return Effect.ignore(Effect.andThen(release(ctx, request.ledgerId), forgetRequest));
+					// Over and maybe billed: keep its cost counted, and stop asking for it.
+					case "RequestGone":
+						return Effect.ignore(
+							Effect.andThen(settle(ctx, request.ledgerId, request.requestId), forgetRequest),
+						);
+					default:
+						return Effect.void;
+				}
+			}),
+		);
+		const file = join(samplesFolder(ctx, world.name), `${request.ledgerId.slice(0, 12)}.jpg`);
+		yield* writeFileAtomic(file, collected.bytes);
+		const line: SampleLine = {
+			at: ctx.now().toISOString(),
+			scene: request.scene,
+			model: request.model,
+			seed: request.seed,
+			inputHash: request.inputHash,
+			usd: request.usd,
+			file,
+			...(collected.flagged ? { flagged: true as const } : {}),
+		};
+		// A run stopped after logging it and before forgetting it fetches it again: log it once.
+		const logged = (yield* readSamples(ctx, world.name)).some((sample) => sample.file === file);
+		if (!logged) yield* appendText(samplesLog(ctx, world.name), `${JSON.stringify(line)}\n`);
+		yield* forgetRequest;
+		yield* Effect.ignore(settle(ctx, request.ledgerId, request.requestId));
+		return line;
+	});
+
+/** Sends one scene's request and saves it as pending in the same step, then fetches it. */
+const drawSample = (ctx: Context, maker: Maker, step: Planned) =>
+	Effect.gen(function* () {
+		const { world, scene, model, seed, inputHash } = step;
+		const prompt = world.world.scenes?.[scene] ?? "";
+		const pictures = yield* Effect.forEach(world.pictures, (picture) =>
+			fileStep(
+				() => new Uint8Array(readFileSync(picture.file)),
+				`Check that ${picture.file} is readable.`,
+			),
+		);
+		const cost = requestCost(model, pictures.length);
+		const again = `world sample --name ${world.name}`;
+		const request = yield* sendUninterrupted(
+			ctx,
+			`${world.name} scene ${scene}`,
+			Effect.gen(function* () {
+				const ledgerId = yield* reserve(ctx, {
+					...cost,
+					post: sampleLabel(world.name),
+					note: `scene ${scene}`,
+				});
+				const submitted = yield* withSubmitDeadline(
+					maker.submit(model, {
+						...imageTextOf(ctx, prompt, sentWorldOf(world), model),
+						seed,
+						pictures,
+					}),
+					{ what: `${world.name}'s scene ${scene}`, again },
+				).pipe(Effect.tapError((error) => releaseIfNothingBilled(ctx, ledgerId, error)));
+				const saved: PendingSample = {
+					scene,
+					model: model.name,
+					seed,
+					inputHash,
+					usd: cost.usd,
+					ledgerId,
+					...submitted,
+				};
+				yield* writePending(ctx, world.name, [...(yield* readPending(ctx, world.name)), saved]);
+				return saved;
+			}),
+		);
+		return yield* fetchSample(ctx, maker, world, request);
+	});
+
+/** The real run's checks: settings and keys before anything is sent, and the confirmation. */
+const checkCanSpend = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: Maker,
+	plan: ReadonlyArray<Planned>,
+	mode: RunMode,
+) {
+	const pays = plan.some((step) => step.action === "generate");
+	if (pays) {
+		const refusal = settingsRefusal(ctx);
+		if (refusal !== undefined) return yield* refusal;
+	}
+	if (plan.some((step) => step.action !== "skip")) {
+		yield* Effect.forEach(maker.keys, (key) => requireKey(ctx, key), { discard: true });
+	}
+	if (pays && !mode.confirmed) {
+		return yield* fail(
+			"needs-confirmation",
+			"Sampling costs money, and this run wasn't confirmed; nothing was spent.",
+			"Run it with --dry-run to see the estimate; if it fits, run it with --yes.",
+		);
+	}
+});
+
+/**
+ * A dry run's budget across worlds. Each world is its own name in the ledger, so earlier worlds'
+ * estimates count toward the day's and month's caps of the later ones.
+ */
+const dryRunBudget = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: Maker,
+	names: ReadonlyArray<WorldName>,
+	plans: ReadonlyArray<ReadonlyArray<Planned>>,
+	alreadyPlannedUsd: number,
+) {
+	let plannedUsd = alreadyPlannedUsd;
+	let budget: Budget | undefined;
+	for (const [i, plan] of plans.entries()) {
+		const name = names[i] ?? "";
+		const worldUsd = estimateOf(plan);
+		const callsMaker = plan.some((step) => step.action !== "skip");
+		const worldBudget = yield* budgetFor(
+			ctx,
+			{ post: sampleLabel(name), usd: worldUsd },
+			{ plannedUsd, keys: callsMaker ? maker.keys : [] },
+		);
+		// The first world that can't go ahead says why; else the last one's totals stand.
+		if (budget === undefined || budget.fits) budget = worldBudget;
+		plannedUsd += worldUsd;
+	}
+	return budget;
+});
+
+const PlannedRow = Schema.Struct({
+	world: Schema.String,
+	scene: Schema.Int,
+	model: Schema.String,
+	action: Schema.Literals(["generate", "resume", "skip"]),
+	estimateUsd: Schema.Finite,
+});
+
+export const worldSample = defineOperation({
+	name: "world_sample",
+	description:
+		"Draw each world's test scenes in it, to compare worlds before a post uses one. A scene already drawn with the same style, avoid list, pictures, model and seed is skipped (reroll draws it again with the next seed); a request sent and not fetched is fetched first, at no cost. Images go to the data folder's worlds/<name>/samples/. Spends money under the ledger's caps, counted as worlds/<name>: try dryRun first.",
+	params: {
+		name: p.string("The worlds to sample, comma-separated (world list)"),
+		model: p.optional(
+			p.string(
+				"Image model for every world; default: each world's own, else image.model in config.json",
+			),
+		),
+		reroll: p.boolean("Draw every scene again, with a seed none of its samples used"),
+	},
+	output: Schema.Struct({
+		planned: Schema.Array(PlannedRow),
+		estimateUsd: Schema.Finite,
+		dryRun: Schema.Boolean,
+		budget: Schema.optionalKey(Budget),
+		samples: Schema.Array(
+			Schema.Struct({ world: Schema.String, scene: Schema.Int, file: Schema.String }),
+		),
+		...NextFields,
+	}),
+	surface: "cli-and-mcp",
+	spends: true,
+	// With reroll, calling it twice pays twice.
+	hints: { readonly: false, destructive: false, idempotent: false, openWorld: true },
+	run: Effect.fn("world_sample")(function* (input, ctx, mode: RunMode) {
+		const maker = yield* ImageMaker;
+		const names = [
+			...new Set(
+				input.name
+					.split(",")
+					.map((name) => name.trim())
+					.filter((name) => name !== ""),
+			),
+		];
+		// An empty --name still goes through knownWorld, which refuses it and lists the worlds.
+		const asked = names.length === 0 ? [""] : names;
+		const known = yield* Effect.forEach(asked, (name) =>
+			knownWorld(ctx, name, (near) => agentStep("world_sample", { name: near, dryRun: true })),
+		);
+		const fallbackModel = yield* chooseModel(ctx, maker, "image", input.model);
+
+		/** One world's plan, after checking it can be sampled at all. */
+		const planOf = (name: WorldName) =>
+			Effect.gen(function* () {
+				const world = yield* usableWorld(ctx, name);
+				yield* checkScenes(world);
+				const model =
+					input.model === undefined && world.world.model !== undefined
+						? yield* chooseModel(ctx, maker, "image", world.world.model)
+						: fallbackModel;
+				yield* checkPictures(world, model);
+				return planWorld(
+					ctx,
+					world,
+					model,
+					yield* readPending(ctx, name),
+					yield* readSamples(ctx, name),
+					input.reroll,
+				);
+			});
+
+		if (mode.dryRun) {
+			const plans = yield* Effect.forEach(known, planOf);
+			const budget = yield* dryRunBudget(ctx, maker, known, plans, mode.plannedUsd ?? 0);
+			const plan = plans.flat();
+			const total = roundUsd(estimateOf(plan));
+			return {
+				planned: plan.map(rowOf),
+				estimateUsd: total,
+				dryRun: true,
+				...(budget === undefined ? {} : { budget }),
+				samples: [],
+				...(plan.every((step) => step.action === "skip")
+					? nextFields([
+							agentStep(
+								"world_sample",
+								{ name: known.join(","), reroll: true, dryRun: true },
+								{ note: "every scene is drawn already; this draws them again" },
+							),
+						])
+					: dryRunNext(
+							budget,
+							agentStep(
+								"world_sample",
+								{
+									name: known.join(","),
+									...(input.model === undefined ? {} : { model: input.model }),
+									...(input.reroll ? { reroll: true } : {}),
+								},
+								total > 0
+									? { yes: true, note: "once the user has seen the estimate" }
+									: { note: "it only fetches what's paid for" },
+							),
+						)),
+			};
+		}
+
+		// Every world is checked before any is paid for: a broken one later in the list stops the
+		// run before the first world spends.
+		yield* Effect.forEach(known, planOf, { discard: true });
+		const planned: Array<Planned> = [];
+		const samples: Array<{ world: string; scene: number; file: string }> = [];
+		for (const name of known) {
+			yield* ensureDir(samplesFolder(ctx, name));
+			// Planning to fetching under the world's lock: two runs at once never send one scene twice.
+			const made = yield* withLock(
+				join(worldsFolder(ctx), `${name}.lock`),
+				"world sample",
+				lockBusy(`The world ${name}`),
+				Effect.gen(function* () {
+					const plan = yield* planOf(name);
+					yield* checkCanSpend(ctx, maker, plan, mode);
+					planned.push(...plan);
+					const inSlot = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+						withRequestSlot(ctx, maker.provider, "world sample", sampleLabel(name), effect);
+					// Each step carries the world planOf read, and checkScenes leaves at least one step.
+					const world = plan[0]?.world;
+					const fetched =
+						world === undefined
+							? []
+							: yield* Effect.forEach(yield* readPending(ctx, name), (request) =>
+									inSlot(fetchSample(ctx, maker, world, request)),
+								);
+					const drawn = yield* Effect.forEach(
+						plan.filter((step) => step.action === "generate"),
+						(step) => inSlot(drawSample(ctx, maker, step)),
+					);
+					return [...fetched, ...drawn];
+				}),
+				{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
+			);
+			samples.push(...made.map(({ scene, file }) => ({ world: name, scene, file })));
+		}
+		return {
+			planned: planned.map(rowOf),
+			estimateUsd: roundUsd(estimateOf(planned)),
+			dryRun: false,
+			samples,
+			...nextFields([
+				agentStep(
+					"post_create",
+					{ post: "<slug>", world: "<world>" },
+					{ note: "once the user has looked at the samples and chosen a world" },
+				),
+			]),
+		};
+	}),
+	render: (o) => {
+		const counts = { generate: 0, resume: 0, skip: 0 };
+		for (const row of o.planned) counts[row.action]++;
+		const head = o.dryRun
+			? `Would draw ${counts.generate} sample${counts.generate === 1 ? "" : "s"} (~${usd(o.estimateUsd)}), fetch ${counts.resume}, skip ${counts.skip} drawn already.`
+			: `Drew ${counts.generate}, fetched ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)}).`;
+		return [
+			head,
+			...o.samples.map((sample) => `  ${sample.world} scene ${sample.scene}: ${sample.file}`),
+			...(o.budget === undefined ? [] : [budgetLine(o.budget)]),
+			`Next: ${o.next}`,
+		].join("\n");
+	},
+});
+
+/** After a dry run: the real run when it fits the caps, else what clears the way. */
+const dryRunNext = (budget: Budget | undefined, realRun: NextStep) =>
+	budget === undefined ? nextFields([realRun]) : nextAfterDryRun(budget, realRun);
+
+const rowOf = (step: Planned): typeof PlannedRow.Type => ({
+	world: step.world.name,
+	scene: step.scene,
+	model: step.model.name,
+	action: step.action,
+	estimateUsd: roundUsd(stepUsd(step)),
+});

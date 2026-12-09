@@ -115,6 +115,19 @@ When you make posts for more than one brand, keep them in one data folder, with 
 
 Create a post for one with `post create --post <slug> --brand north`. The post records it in `post.json`, and every later command on that post draws, prompts and speaks with north, whatever `SHORTS_BRAND_*` variables your shell has set: those change `brand.json` only. A post made without `--brand` uses `brand.json`, as posts did before profiles, and a post never changes brand. `brand list` shows the brands, their fonts and colours and how many posts each has; `voice add --brand north` saves a voice in north's library; `budget show --by brand` splits today's and this month's spending by brand; `doctor` checks every profile's file and look. A profile is read on every command, so a running MCP server sees a change to one without a restart. If a profile's file goes missing, `post show` still shows its posts, and every other command on them stops until you put the file back.
 
+### Worlds
+
+A world is a named look for a post's pictures, apart from its brand: `worlds/<name>.json` in the data folder, which any brand can use ([world schema](../schemas/world.schema.json)). It holds a style line, added to every prompt before the brand's own style; an avoid list, sent as the model's negative prompt where its models-list entry names one (`negativePrompt`, [providers](providers.md)), else added as "no …"; a preferred image model; up to 4 reference pictures in `worlds/<name>/`; and 1 to 3 test scenes.
+
+```text
+<data>/worlds/dusk.json        {"style": "warm dusk light, film grain", "avoid": ["text", "logos"]}
+<data>/worlds/dusk/            its reference pictures
+```
+
+Make one with `world add --name dusk --style "…"` (every field is a flag; `--from-example soft-daylight`, `dusk-film` or `still-dream` starts from one the CLI ships), from an image you kept with `world from --post <slug> --beat N --name dusk`, or several from a Markdown table with `world import --file notes.md`. `world list`, `world show` and `world check` read them, and `doctor` names a broken one. `world sample --name dusk,dream --dry-run`, then without `--dry-run`, draws each world's test scenes into `worlds/<name>/samples/`, counted in the ledger as `worlds/<name>`, under the same caps as a post.
+
+A post takes its world when it's created: `post create --world dusk`, else the brand's `defaultWorld`, so a later default never changes it. `beat set --beat 5 --world dream` gives one beat its own. The script approval covers each beat's world and its world's pictures: moving a beat to another world, or adding, changing or removing a world's picture, needs the user's `script approve` again. Editing a world's style, avoid list or model doesn't, and never makes the images already paid for again: `post show` names the beats made with the older text, and `image generate --beat N --reroll` makes them in the new one. `image generate --try --world dusk,dream` makes one image per world beside a beat's current one, `attempt report --by world` counts which get kept, and `post report --world dusk` lists the posts that use one.
+
 Two settings decide how much runs at once on this machine, across every terminal and agent session. `render.slots` is how many drafts, CapCut exports and clip conversions run at once: by default as many as the machine's memory and cores allow, at least one; `doctor` shows the number and which limit set it, and the [config schema](../schemas/config.schema.json) the rule. `providers.<id>.parallel` is how many requests one provider gets at once, 3 by default ([providers](providers.md#requests-at-once)). Both are set in `config.json`, and `providers` only there:
 
 ```json

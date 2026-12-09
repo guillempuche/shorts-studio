@@ -226,6 +226,10 @@
             "additionalProperties": true,
             "description": "For a music model: how long a track it makes."
           },
+          "negativePrompt": {
+            "type": "string",
+            "description": "For an image model that takes a negative prompt: the request field it goes in, e.g. \"negative_prompt\". A world's avoid list is sent there; without it, the list is added to the prompt as \"no …\"."
+          },
           "reference": {
             "type": "object",
             "properties": {

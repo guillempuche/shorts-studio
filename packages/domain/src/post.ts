@@ -25,6 +25,7 @@ import { Origin } from "./origin.ts";
 import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
 import { BeatFlag } from "./safety-flag.ts";
 import { Reading } from "./stats.ts";
+import { ApprovedWorldPictures, WorldName, worldNameOf, worldReferencesOf } from "./world.ts";
 
 export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =
@@ -112,8 +113,15 @@ export const Pending = Schema.Struct({
 	prompt: Schema.optionalKey(Schema.String),
 	/** What was reserved for it, for its attempt's record. Older requests don't have it. */
 	usd: Schema.optionalKey(Schema.Finite),
-	/** The brand's style it was sent with, for its attempt's record. Older requests don't have it. */
+	/**
+	 * The styles it was sent with, its world's then the brand's, for its attempt's record. Older
+	 * requests don't have it.
+	 */
 	style: Schema.optionalKey(Schema.String),
+	/** The world it was made in, if any. */
+	world: Schema.optionalKey(WorldName),
+	/** What its world asked it to leave out, as sent. */
+	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** Sent by `image generate --try`: once fetched, it's an attempt beside the current image. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
 	/** The experiment its attempt is tagged with (`--experiment`). */
@@ -179,6 +187,8 @@ export const BeatImage = Schema.Struct({
 	model: Schema.String,
 	seed: Schema.Int,
 	source: Schema.Literals(["generated", "imported"]),
+	/** The world it was made in; none for an image made in none, or before worlds. */
+	world: Schema.optionalKey(Schema.String),
 	/** The beat's prompt it was made from, without the brand's style. Older images don't have it. */
 	prompt: Schema.optionalKey(Schema.String),
 	/** Its line in the post's history.jsonl. Images made before history was kept don't have one. */
@@ -201,6 +211,8 @@ export const Beat = Schema.Struct({
 	prompt: Schema.optionalKey(Schema.String),
 	/** The characters it shows, whose approved reference pictures go with its image request. */
 	characters: Schema.optionalKey(Schema.Array(CharacterName)),
+	/** Its own world, in place of the post's: its style, avoid list, model and pictures. */
+	world: Schema.optionalKey(WorldName),
 	/** Changed by `image generate --reroll`, so the same prompt gives a new image. */
 	seed: Schema.optionalKey(Schema.Int),
 	image: Schema.optionalKey(BeatImage),
@@ -225,6 +237,11 @@ export const Post = Schema.Struct({
 	revision: Schema.Int,
 	/** The brand profile every command on the post draws, prompts and speaks with. Unset: brand.json. */
 	brand: Schema.optionalKey(BrandName),
+	/**
+	 * The world its beats use unless one names another: `post create --world`, else the brand's
+	 * default when the post was created, so a later default never changes it.
+	 */
+	world: Schema.optionalKey(WorldName),
 	brief: Schema.optionalKey(
 		Schema.Struct({
 			title: Schema.optionalKey(Schema.String),
@@ -248,6 +265,13 @@ export const Post = Schema.Struct({
 			approvedCharacters: Schema.optionalKey(Schema.Array(Schema.Array(CharacterName))),
 			/** The pictures of each character the beats name, as approved: exactly what's sent. */
 			approvedPictures: Schema.optionalKey(ApprovedPictures),
+			/**
+			 * Each beat's world as approved, in order ("" for none). Absent when no beat had one, as
+			 * for scripts approved before worlds existed.
+			 */
+			approvedWorlds: Schema.optionalKey(Schema.Array(Schema.String)),
+			/** The pictures of each world the beats use, as approved: exactly what's sent. */
+			approvedWorldPictures: Schema.optionalKey(ApprovedWorldPictures),
 			approvedAt: Schema.optionalKey(Schema.String),
 			/**
 			 * Each voice the script names, as `provider:voiceId`, when it was approved: a voice that
@@ -436,29 +460,54 @@ const charactersOf = (post: Post): ReadonlyArray<ReadonlyArray<string>> | undefi
 		: undefined;
 };
 
+/** Each beat's world, in order ("" for none); none at all when no beat has one. */
+const worldsOf = (post: Post): ReadonlyArray<string> | undefined => {
+	const worlds = (post.beats?.items ?? []).map((b) => worldNameOf(post, b) ?? "");
+	return worlds.some((world) => world !== "") ? worlds : undefined;
+};
+
+/** Every world the beats use, once each, sorted. */
+export const worldsInUse = (post: Post): ReadonlyArray<WorldName> =>
+	[...new Set((post.beats?.items ?? []).flatMap((b) => worldNameOf(post, b) ?? []))].sort();
+
 /** Every character the beats name, once each, sorted. */
 export const namedCharacters = (post: Post): ReadonlyArray<string> =>
 	[...new Set((post.beats?.items ?? []).flatMap((b) => b.characters ?? []))].sort();
 
 /**
- * What `script approve` records: the script, the audio, every beat's image prompt and characters,
- * so images are made only from what the user read. Kept as values, not one hash, so the domain
- * needs no hashing and `post.json` shows what was approved. The pictures' hashes need reading
- * files, so the caller adds them (`approvedPictures`).
+ * What `script approve` records: the script, the audio, and every beat's image prompt, characters
+ * and world, so images are made only from what the user read. Kept as values, not one hash, so
+ * the domain needs no hashing and `post.json` shows what was approved. The pictures' hashes need
+ * reading files, so the caller adds them (`approvedPictures`, `approvedWorldPictures`).
  */
 export const approvalOf = (post: Post) => {
 	const characters = charactersOf(post);
+	const worlds = worldsOf(post);
 	return {
 		approvedHash: post.script?.hash ?? "",
 		...(post.audio === undefined ? {} : { approvedAudio: post.audio.hash }),
 		approvedPrompts: promptsOf(post),
 		...(characters === undefined ? {} : { approvedCharacters: characters }),
+		...(worlds === undefined ? {} : { approvedWorlds: worlds }),
 	};
 };
 
-/** The reference pictures `beat` sends: its characters' pictures, as the user approved them. */
+/**
+ * The reference pictures `beat` sends, as the user approved them: its characters', then its
+ * world's. A beat with neither sends none, so its references read as before worlds.
+ */
 export const approvedReferences = (post: Post, beat: Beat): ReadonlyArray<ReferenceType> =>
-	referencesOf(beat.characters, post.script?.approvedPictures);
+	referencesIn(post, beat, worldNameOf(post, beat));
+
+/** The approved pictures `beat` sends when made in `world`: its characters', then the world's. */
+export const referencesIn = (
+	post: Post,
+	beat: Beat,
+	world: WorldName | undefined,
+): ReadonlyArray<ReferenceType> => [
+	...referencesOf(beat.characters, post.script?.approvedPictures),
+	...worldReferencesOf(world, post.script?.approvedWorldPictures),
+];
 
 /** What changed since the script was approved, in words for `next`; empty while it holds. */
 export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
@@ -486,6 +535,14 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 					: `the prompts of beats ${reprompted.join(", ")}`,
 			);
 		}
+		const moved = movedBeats(post, script.approvedWorlds);
+		if (moved.length > 0) {
+			changes.push(
+				moved.length === 1
+					? `the world of beat ${moved[0]}`
+					: `the worlds of beats ${moved.join(", ")}`,
+			);
+		}
 		const recast = recastBeats(post, script.approvedCharacters);
 		if (recast.length > 0) {
 			changes.push(
@@ -497,6 +554,15 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 	}
 	return changes;
 };
+
+/** The beats whose world differs from the approved one; none approved counts as none. */
+const movedBeats = (
+	post: Post,
+	approved: ReadonlyArray<string> | undefined,
+): ReadonlyArray<number> =>
+	(post.beats?.items ?? []).flatMap((b, i) =>
+		(worldNameOf(post, b) ?? "") === (approved?.[i] ?? "") ? [] : [b.index],
+	);
 
 /** The beats whose characters differ from the approved ones; none approved counts as none named. */
 const recastBeats = (

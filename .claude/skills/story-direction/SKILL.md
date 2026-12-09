@@ -51,6 +51,8 @@ Each moment brings a motion; set `motion` on a beat only when the image asks for
 - Captions sit in the lower middle of the frame and the hook title near the top: avoid key details there.
 - A person, mascot or product that recurs: name it on each beat that shows it (`"characters": ["maria"]` in `beat set`; `character list` shows who has pictures). Its pictures then go with the request, so it stays recognisable. Name only who's in the picture, and describe them in the prompt by role and place ("the woman from the reference, at the door"), not their face: the pictures carry the likeness. A beat with characters needs a model that takes pictures (`models list`), so tell the user which one and its price before `image generate`. Changing a beat's characters needs the user's approval again.
 
+- A beat in another look, such as a dream or a memory: give it its own world (`"world": "dream"` in `beat set`; `world list` shows them, `""` goes back to the post's). Its style, model and pictures then go with that beat only. Keep the prompt about the scene: the world adds its look and its avoid list, so "no text" and style words don't belong in every prompt. Changing a beat's world needs the user's approval again.
+
 ## When a draft feels wrong
 
 - **Monotonous:** too few moments, or every beat the same length. Mark the stretches more boldly and re-cut.

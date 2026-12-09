@@ -2,6 +2,8 @@
 // reference pictures in the data folder's `characters/<name>/`; a beat names the characters it
 // shows, and an image model that takes references gets their pictures with the beat's request.
 //
+// Worlds keep reference pictures the same way (world.ts), so a reference names either.
+//
 // What a post sends is what the user approved: `script approve` records each named character's
 // picture hashes, and a run sends exactly those, so a picture added later changes nothing until
 // the user approves again.
@@ -27,9 +29,21 @@ export const MAX_REFERENCE_BYTES = 8 * 1024 * 1024;
 export const ApprovedPictures = Schema.Record(CharacterName, Schema.Array(Schema.String));
 export type ApprovedPictures = typeof ApprovedPictures.Type;
 
-/** One reference picture an image was, or will be, made from. */
-export const Reference = Schema.Struct({ character: CharacterName, hash: Schema.String });
+/** A character's reference picture an image was, or will be, made from. */
+export const CharacterReference = Schema.Struct({ character: CharacterName, hash: Schema.String });
+export type CharacterReference = typeof CharacterReference.Type;
+
+/** A world's reference picture: worlds use the same folder layout (world.ts). */
+export const WorldReference = Schema.Struct({ world: Schema.String, hash: Schema.String });
+export type WorldReference = typeof WorldReference.Type;
+
+/** One reference picture an image was, or will be, made from: a character's or a world's. */
+export const Reference = Schema.Union([CharacterReference, WorldReference]);
 export type Reference = typeof Reference.Type;
+
+/** Whose picture a reference is: the character's or the world's name, tagged so they never clash. */
+export const ownerOf = (reference: Reference): string =>
+	"character" in reference ? `character:${reference.character}` : `world:${reference.world}`;
 
 /**
  * `character`'s approved picture hashes, or undefined when the approval doesn't have it. Read as
@@ -49,7 +63,7 @@ export const approvedPicturesOf = (
 export const referencesOf = (
 	characters: ReadonlyArray<string> | undefined,
 	approved: ApprovedPictures | undefined,
-): ReadonlyArray<Reference> =>
+): ReadonlyArray<CharacterReference> =>
 	[...new Set(characters ?? [])]
 		.sort()
 		.flatMap((character) =>
@@ -67,7 +81,10 @@ export const sameReferences = (
 	const right = b ?? [];
 	return (
 		left.length === right.length &&
-		left.every((ref, i) => ref.character === right[i]?.character && ref.hash === right[i]?.hash)
+		left.every((ref, i) => {
+			const other = right[i];
+			return other !== undefined && ownerOf(ref) === ownerOf(other) && ref.hash === other.hash;
+		})
 	);
 };
 

@@ -30,6 +30,8 @@ const ALLOWED = new Set([
 	"carousel_check",
 	"cover_render",
 	"post_stats",
+	// Reads a kept image to make a world; the post doesn't change.
+	"world_from",
 ]);
 
 /** Five text-only slides: a carousel `carousel set` would take on an open post. */
@@ -140,6 +142,7 @@ describe("an archived post", () => {
 					reroll: false,
 					model: undefined,
 					try: false,
+					world: undefined,
 					experiment: undefined,
 				},
 				ctx,

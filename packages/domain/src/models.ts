@@ -143,6 +143,12 @@ const ModelFields = Schema.Struct({
 	music: Schema.optionalKey(
 		MusicLimits.annotate({ description: "For a music model: how long a track it makes." }),
 	),
+	negativePrompt: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				'For an image model that takes a negative prompt: the request field it goes in, e.g. "negative_prompt". A world\'s avoid list is sent there; without it, the list is added to the prompt as "no …".',
+		}),
+	),
 	reference: Schema.optionalKey(
 		ReferenceShape.annotate({
 			description: "For an image model that takes reference pictures: how it takes them.",
@@ -186,6 +192,11 @@ export const Model = ModelFields.check(
 		model.reference === undefined || model.job === "image"
 			? undefined
 			: { path: ["reference"], issue: "only an image model takes reference pictures" },
+	),
+	Schema.makeFilter((model) =>
+		model.negativePrompt === undefined || model.job === "image"
+			? undefined
+			: { path: ["negativePrompt"], issue: "only an image model takes a negative prompt" },
 	),
 );
 export type Model = typeof Model.Type;

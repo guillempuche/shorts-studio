@@ -1,11 +1,12 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
+import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { readLedger } from "../ledger.ts";
-import { postDir, readPost } from "../post-store.ts";
+import { postDir, readPost, updatePost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { historyOf } from "../test/history.ts";
@@ -182,8 +183,16 @@ describe("image generate, when the safety checker flags an image", () => {
 		maker.flag.add(1);
 		maker.refuse.add(2);
 
-		// WHEN beat 0 is generated with fake-fine, so its saved request no longer fits
-		await runFailure(generate(ctx, { beat: "0", model: "fake-fine" }), ports);
+		// WHEN beat 0 gets a new prompt, approved, so its saved request no longer fits, and runs
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					mapBeats(post, (b) => (b.index === 0 ? { ...b, prompt: "a green door" } : b)),
+				),
+			),
+		);
+		await approveAsIs(ctx, SLUG);
+		await runFailure(generate(ctx, { beat: "0" }), ports);
 
 		// THEN the saved image is kept as a flagged attempt
 		expect(attempts(ctx)[0]).toMatchObject({ model: "fake-fast", flagged: true });

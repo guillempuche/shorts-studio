@@ -15,11 +15,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvedReferences, type Beat, type Post } from "@shorts-studio/domain/post";
-import { Effect, Schema } from "effect";
+import { approvedReferences, type Beat, type Post, worldsInUse } from "@shorts-studio/domain/post";
+import { type WorldName, worldNameOf } from "@shorts-studio/domain/world";
+import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
 import { readHistory } from "../history.ts";
+import { avoidRouteOf, fitsBeat, type SentWorld, sentWorldOf } from "../image-look.ts";
 import { beatsOfPost } from "../inputs.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
 import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
@@ -28,6 +30,7 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import { clipRequestHeld } from "./clip.ts";
 import {
 	beatsNamed,
@@ -38,12 +41,13 @@ import {
 	fetchSavedFix,
 	fitPictures,
 	freeFetchSteps,
+	imageFits,
 	requestCost,
 	runPlan,
 	type Step,
 	withImagesLock,
 } from "./image-requests.ts";
-import { checkTryable, planTries } from "./image-try.ts";
+import { checkTryable, planTries, type TryOf } from "./image-try.ts";
 import { keptOff, NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 const Planned = Schema.Struct({
@@ -52,8 +56,9 @@ const Planned = Schema.Struct({
 	action: Schema.Literals(["generate", "resume", "skip"]),
 	estimateUsd: Schema.Finite,
 	/**
-	 * The beat's saved request was sent for an earlier prompt, seed, model or style. It's paid
-	 * for, so it's fetched first, at no cost; `action` says what the beat needs after that.
+	 * The beat's saved request was sent for an earlier prompt, seed, pictures or world (a try's for
+	 * another model or world). It's paid for, so it's fetched first, at no cost; `action` says what
+	 * the beat needs after that.
 	 */
 	fetchesSaved: Schema.optionalKey(Schema.Literal(true)),
 	/** Made by `--try`, beside the beat's image. */
@@ -62,6 +67,10 @@ const Planned = Schema.Struct({
 	pictures: Schema.optionalKey(Schema.Int),
 	/** Skipped: this very request came back flagged by the provider's safety checker. */
 	flagged: Schema.optionalKey(Schema.Literal(true)),
+	/** The world it's made in. */
+	world: Schema.optionalKey(Schema.String),
+	/** How its world's avoid list goes: in the model's negative prompt, or folded into the prompt. */
+	avoid: Schema.optionalKey(Schema.Literals(["prompt", "negative"])),
 });
 
 /**
@@ -124,15 +133,17 @@ const checkRerollable = (
  */
 const planOf = (
 	ctx: Context,
-	model: NamedModel,
+	{ modelOf, worldOf }: BeatSetup,
 	post: Post,
 	chosen: ReadonlyArray<Beat>,
 	reroll: boolean,
 ): ReadonlyArray<Step> =>
 	chosen.map((beat) => {
+		const model = modelOf(beat);
+		const world = worldOf(beat);
 		const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
 		const references = approvedReferences(post, beat);
-		const inputHash = imageInputHash(ctx, model.name, beat, seed, references);
+		const inputHash = imageInputHash(ctx, model, beat, seed, references, world);
 		// An image the user brought (Midjourney, a photo) or chose (`attempt pick`) stays unless
 		// the beat is rerolled or its prompt or pictures change. A beat without a prompt (allowed
 		// only with an imported image) is never sent, rerolled or not.
@@ -142,12 +153,26 @@ const planOf = (
 			beat.image.prompt === beat.prompt &&
 			sameReferences(beat.image.references, references) &&
 			!reroll;
-		const resumes = beat.pending?.inputHash === inputHash;
+		// A saved try resumes only as the request it was; the beat's own request resumes while it
+		// still fits the beat, whatever model, style or world sent it.
+		const saved = beat.pending;
+		const resumes =
+			saved !== undefined &&
+			(saved.tried === true
+				? saved.inputHash === inputHash
+				: fitsBeat(
+						saved,
+						beat,
+						seed,
+						references,
+						worldNameOf(post, beat),
+						() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
+					));
 		// A generated image whose file is gone is made again, with the same seed.
 		const fileThere =
 			beat.image === undefined || existsSync(join(postDir(ctx, post.slug), beat.image.file));
 		const upToDate =
-			keepsImported || (fileThere && (keepsPicked || beat.image?.inputHash === inputHash));
+			keepsImported || (fileThere && (keepsPicked || imageFits(ctx, post, beat, seed)));
 		const action =
 			beat.prompt === undefined
 				? "skip"
@@ -165,8 +190,93 @@ const planOf = (
 			action,
 			fetchesSaved: beat.pending !== undefined && !resumes,
 			tried: false,
+			world,
 		};
 	});
+
+/** How each beat is made: its model and its world, as the run resolved them, and what a try makes. */
+export interface BeatSetup {
+	readonly modelOf: (beat: Beat) => NamedModel;
+	readonly worldOf: (beat: Beat) => SentWorld | undefined;
+	readonly triesOf: (beat: Beat) => ReadonlyArray<TryOf>;
+	/**
+	 * Stops, before anything is reserved, steps that would send a request in a world that can't be
+	 * used now, or whose pictures changed since the user approved them.
+	 */
+	readonly refuse: (steps: ReadonlyArray<Step>) => Effect.Effect<void, ShortsError>;
+}
+
+/**
+ * Each beat's world, read once for the run, and its model: `--model` when given, else its world's
+ * preferred model, else the configured one. A try makes one image per model asked, or per world
+ * in `tryWorlds`, each with its own model unless `--model` names some.
+ */
+const setupOf = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: ImageMaker["Service"],
+	post: Post,
+	models: ReadonlyArray<NamedModel>,
+	modelGiven: boolean,
+	tryWorlds: ReadonlyArray<WorldName>,
+) {
+	// The first --model, else the configured one: `modelsAsked` always gives at least one.
+	const runModel = models[0] as NamedModel;
+	// A world of the post's that can't be used stops only the requests that would be sent in it
+	// (`refuse`): a request already paid for is still fetched, before the provider drops it.
+	const worlds = new Map<WorldName, UsableWorld>();
+	const unusable = new Map<WorldName, ShortsError>();
+	for (const worldName of worldsInUse(post)) {
+		const read = yield* Effect.result(usableWorld(ctx, worldName));
+		if (Result.isSuccess(read)) worlds.set(worldName, read.success);
+		else unusable.set(worldName, read.failure);
+	}
+	// A world a try names is asked for by name, so one that can't be used stops the run.
+	for (const worldName of tryWorlds) {
+		if (!worlds.has(worldName)) worlds.set(worldName, yield* usableWorld(ctx, worldName));
+	}
+	const preferredModels = new Map<string, NamedModel>();
+	for (const [worldName, { world }] of worlds) {
+		const modelName = world.model;
+		if (modelName === undefined || modelGiven || preferredModels.has(modelName)) continue;
+		const chosen = yield* Effect.result(chooseModel(ctx, maker, "image", modelName));
+		if (Result.isSuccess(chosen)) preferredModels.set(modelName, chosen.success);
+		else unusable.set(worldName, chosen.failure);
+	}
+	const sentOf = (worldName: WorldName | undefined) => {
+		const world = worldName === undefined ? undefined : worlds.get(worldName);
+		return world === undefined ? undefined : sentWorldOf(world);
+	};
+	const modelIn = (worldName: WorldName | undefined) => {
+		const modelName = worldName === undefined ? undefined : worlds.get(worldName)?.world.model;
+		return (modelName === undefined ? undefined : preferredModels.get(modelName)) ?? runModel;
+	};
+	const modelsIn = (worldName: WorldName | undefined) =>
+		modelGiven ? models : [modelIn(worldName)];
+	return {
+		modelOf: (beat) => modelIn(worldNameOf(post, beat)),
+		worldOf: (beat) => sentOf(worldNameOf(post, beat)),
+		triesOf: (beat) =>
+			(tryWorlds.length === 0 ? [worldNameOf(post, beat)] : tryWorlds).flatMap((worldName) =>
+				modelsIn(worldName).map((model) => ({ model, world: sentOf(worldName) })),
+			),
+		refuse: (steps) =>
+			Effect.gen(function* () {
+				const sending = [
+					...new Set(
+						steps
+							.filter((step) => step.action === "generate")
+							.flatMap((step) => step.world?.name ?? worldNameOf(post, step.beat) ?? []),
+					),
+				];
+				for (const worldName of sending) {
+					const problem = unusable.get(worldName);
+					if (problem !== undefined) return yield* Effect.fail(problem);
+				}
+				// Pictures go only as the user approved them: a world a try names included.
+				yield* checkWorldPictures(post, worlds, sending);
+			}),
+	} satisfies BeatSetup;
+});
 
 /**
  * Whether a plain run's fetched request becomes the beat's image: the one it resumes, and an older
@@ -214,13 +324,65 @@ const modelsAsked = (model: string | undefined, tries: boolean) => {
 	return Effect.succeed(names.length === 0 ? [undefined] : [...new Set(names)]);
 };
 
+/** `--world a,b` as known worlds; only with `--try`, since a beat shows one image at a time. */
+const worldsAsked = (ctx: Context, input: Asked) =>
+	Effect.gen(function* () {
+		if (input.world === undefined) return [];
+		const names = [
+			...new Set(
+				input.world
+					.split(",")
+					.map((name) => name.trim())
+					.filter((name) => name !== ""),
+			),
+		];
+		if (!input.try) {
+			return yield* fail(
+				"usage",
+				"--world compares worlds, and a beat shows one image at a time.",
+				"Add --try to make one image per world beside each beat's current one, then the user picks one with attempt pick. To move a beat to a world: beat set --world.",
+			);
+		}
+		// A misspelt world is offered back as a dry run of the same list with the closest name:
+		// a try costs money, so the user sees its estimate first.
+		return yield* Effect.forEach(names, (name) =>
+			knownWorld(ctx, name, (near) =>
+				dryRunOf(input.post, {
+					...input,
+					world: names.map((other) => (other === name ? near : other)).join(","),
+				}),
+			),
+		);
+	});
+
 interface Asked {
+	readonly post: string;
+	readonly world?: string | undefined;
 	readonly beat?: string | undefined;
 	readonly reroll: boolean;
 	readonly model?: string | undefined;
 	readonly try: boolean;
 	readonly experiment?: string | undefined;
 }
+
+/** The same call as a dry run: it plans and estimates, and spends nothing. */
+const dryRunOf = (slug: string, input: Asked) =>
+	agentStep(
+		"image_generate",
+		{ ...argsOf(slug, input), dryRun: true },
+		{ note: "it spends nothing" },
+	);
+
+/** The call's own arguments, as a next step repeats them. */
+const argsOf = (slug: string, input: Asked) => ({
+	post: slug,
+	...(input.beat === undefined ? {} : { beat: input.beat }),
+	...(input.reroll ? { reroll: true } : {}),
+	...(input.model === undefined ? {} : { model: input.model }),
+	...(input.try ? { try: true } : {}),
+	...(input.world === undefined ? {} : { world: input.world }),
+	...(input.experiment === undefined ? {} : { experiment: input.experiment }),
+});
 
 /**
  * The real run of what a dry run planned: the same call without `dryRun`. On the CLI it takes
@@ -229,14 +391,7 @@ interface Asked {
 const realRunOf = (slug: string, input: Asked, pays: boolean) =>
 	agentStep(
 		"image_generate",
-		{
-			post: slug,
-			...(input.beat === undefined ? {} : { beat: input.beat }),
-			...(input.reroll ? { reroll: true } : {}),
-			...(input.model === undefined ? {} : { model: input.model }),
-			...(input.try ? { try: true } : {}),
-			...(input.experiment === undefined ? {} : { experiment: input.experiment }),
-		},
+		argsOf(slug, input),
 		pays
 			? { yes: true, note: "once the user has seen the estimate" }
 			: { note: "it spends nothing" },
@@ -268,6 +423,11 @@ export const imageGenerate = defineOperation({
 		try: p.boolean(
 			"Make each model's image beside each chosen beat's current one, which stays as it is",
 		),
+		world: p.optional(
+			p.string(
+				"With try: worlds to try, comma-separated (world list), one image each, with each world's model unless model is given",
+			),
+		),
 		experiment: p.optional(
 			p.string("Tag the images this run makes, to compare them later with attempt report"),
 		),
@@ -292,11 +452,20 @@ export const imageGenerate = defineOperation({
 	run: Effect.fn("image_generate")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* ImageMaker;
 		const asked = yield* modelsAsked(input.model, input.try);
+		const tryWorlds = yield* worldsAsked(ctx, input);
 		const models = yield* Effect.forEach(asked, (name) => chooseModel(ctx, maker, "image", name));
 
 		/** Checks the post can have images made now, then plans each chosen beat (and model). */
 		const planFor = Effect.fnUntraced(function* (current: Post) {
 			yield* checkReady(ctx, current, input.post);
+			const setup = yield* setupOf(
+				ctx,
+				maker,
+				current,
+				models,
+				input.model !== undefined,
+				tryWorlds,
+			);
 			const items = current.beats?.items ?? [];
 			// Again on this read: under the lock the plan may have changed since the first check.
 			const only =
@@ -320,11 +489,12 @@ export const imageGenerate = defineOperation({
 			yield* checkFetchable(ctx, chosen, maker, current);
 			// Without --try, `modelsAsked` gave exactly one model.
 			const steps = input.try
-				? planTries(ctx, models, current, chosen, {
+				? planTries(ctx, setup.triesOf, current, chosen, {
 						reroll: input.reroll,
 						history: yield* readHistory(ctx, input.post),
 					})
-				: planOf(ctx, models[0] as NamedModel, current, chosen, input.reroll);
+				: planOf(ctx, setup, current, chosen, input.reroll);
+			yield* setup.refuse(steps);
 			// A clip paid for is made from the image the beat shows now: replacing it would waste it.
 			const animating = steps.find(
 				(step) => step.action === "generate" && !step.tried && step.beat.clipRequest !== undefined,
@@ -366,7 +536,7 @@ export const imageGenerate = defineOperation({
 					}),
 				);
 		const planned = plan.map(
-			({ beat, model, action, fetchesSaved, tried, inputHash, references }) => ({
+			({ beat, model, action, fetchesSaved, tried, inputHash, references, world }) => ({
 				beat: beat.index,
 				// A resumed request is fetched as it was sent: a beat only fetched for its pictures
 				// may have been sent with another model than the run's.
@@ -381,6 +551,8 @@ export const imageGenerate = defineOperation({
 				...(action === "skip" && !tried && flaggedBefore(beat, inputHash)
 					? { flagged: true as const }
 					: {}),
+				...(world === undefined ? {} : { world: world.name }),
+				...(world === undefined || world.avoid.length === 0 ? {} : { avoid: avoidRouteOf(model) }),
 			}),
 		);
 		const total = roundUsd(planned.reduce((sum, item) => sum + item.estimateUsd, 0));
@@ -394,7 +566,10 @@ export const imageGenerate = defineOperation({
 					{ plannedUsd: mode.plannedUsd, keys: callsMaker ? maker.keys : [] },
 				)
 			: undefined;
-		const modelNames = models.map((model) => model.name);
+		// Each beat may use its world's model: the run names every model it plans with.
+		const modelNames = [
+			...new Set(plan.length === 0 ? models.map((m) => m.name) : planned.map((p) => p.model)),
+		];
 		return {
 			model: modelNames[0] ?? "",
 			models: modelNames,

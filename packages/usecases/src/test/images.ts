@@ -13,6 +13,7 @@ export interface ImageFlags {
 	readonly model?: string;
 	readonly try?: boolean;
 	readonly experiment?: string;
+	readonly world?: string;
 }
 
 /** `image generate` on `post` with `flags`, confirmed as the CLI's `--yes` confirms it. */
@@ -29,6 +30,7 @@ export const generateImages = (
 			reroll: flags.reroll ?? false,
 			model: flags.model,
 			try: flags.try ?? false,
+			world: flags.world,
 			experiment: flags.experiment,
 		},
 		ctx,

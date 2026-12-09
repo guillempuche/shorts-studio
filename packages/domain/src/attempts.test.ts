@@ -5,7 +5,7 @@ import {
 	attemptsOf,
 	HistoryLine,
 	keptIds,
-	recordsByModel,
+	recordsBy,
 	type VerdictLine,
 } from "./attempts.ts";
 import type { Post } from "./post.ts";
@@ -141,7 +141,7 @@ describe("keptIds", () => {
 	});
 });
 
-describe("recordsByModel", () => {
+describe("recordsBy", () => {
 	it("should count attempts, kept attempts and known costs per model", () => {
 		// GIVEN a post with two schnell attempts and a dev attempt the user picked, and an older
 		// image whose cost isn't known
@@ -154,7 +154,7 @@ describe("recordsByModel", () => {
 		];
 
 		// WHEN the report reads it
-		const records = recordsByModel([{ post: post("cccccccccccc"), lines }]);
+		const records = recordsBy("model", [{ post: post("cccccccccccc"), lines }]);
 
 		// THEN each model has its own counts
 		expect(records).toEqual([
@@ -178,7 +178,7 @@ describe("recordsByModel", () => {
 		];
 
 		// WHEN the report is asked for that experiment
-		const records = recordsByModel([{ post: post(undefined), lines }], "doors");
+		const records = recordsBy("model", [{ post: post(undefined), lines }], "doors");
 
 		// THEN only the tagged attempt counts
 		expect(records.map((r) => [r.model, r.attempts])).toEqual([["flux-schnell", 1]]);
