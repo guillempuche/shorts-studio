@@ -7,12 +7,31 @@ Notable changes, newest first. The release workflow publishes each version's sec
 ### Fixed
 
 - FAL and ElevenLabs failures are read the way their docs describe them. A FAL request whose model failed on FAL's side (FAL reports it `COMPLETED` with an error) is removed from the post and its reservation freed, where it used to be held and resumed forever; one FAL rejected (422), cancelled (499) or no longer keeps (its result lasts an hour) is removed and stays counted. Where a result's image or video is gets saved in `post.json` once it's read, so a download cut short is fetched again from there, even after FAL's queue forgot the result. Waiting for one FAL request stops after 15 minutes for an image and 30 for a clip, resumable, and the log shows its place in FAL's queue. Error messages give the provider's own words (and ElevenLabs' request id), never an echoed prompt or picture, and each fix follows the provider's error code: a key scoped without an endpoint names the permission to allow, missing credits, each kind of rate limit and a refused music prompt (with ElevenLabs' suggestion) get their own fix, and steps only the user can take come as `nextSteps` by `user`. A voice or music reply that isn't audio is never saved as an MP3. `voice search` and `voice add` failures no longer speak of cost, and voice search accepts library voices with empty fields. Upgrade every machine that shares the posts folder: an older release finds `media` on a saved request an unknown key and refuses to change the post.
+- The Intel macOS binary shipped with a broken signature; the macOS binary is now signed (ad hoc) on a Mac.
+- The installers no longer call GitHub's API, whose hourly limit made installs from a shared network fail with a bare 403.
+- Windows PowerShell 5.1 now downloads over TLS 1.2, without the progress bar that made it crawl, and the PATH it writes keeps entries such as `%USERPROFILE%\bin` as they were.
+
 ### Changed
 
 - Without `SHORTS_DATA_DIR`, your settings, ledger, fonts, characters and posts now live in `shorts-studio` in your home folder on every OS (`~/shorts-studio`, `%USERPROFILE%\shorts-studio` on Windows), where Finder and Explorer show them, instead of a hidden application-data folder. Nothing is moved for you: if you used the old place, quit any agent running `shorts-studio mcp serve` and move it, on macOS `mv ~/Library/Application\ Support/shorts-studio ~/shorts-studio`, on Linux `mv ~/.local/share/shorts-studio ~/shorts-studio`, on Windows `Move-Item $env:APPDATA\shorts-studio $HOME\shorts-studio`. An empty folder variable no longer gives a relative folder.
 - **Breaking for MCP clients:** a spending tool (`image_generate`, `audio_voice`, `audio_music`, `clip_animate`) now needs `yes: true`, as the CLI needs `--yes`. Called without it, it runs its dry run and fails with `needs-confirmation`, naming the estimate and the call that confirms it; nothing is spent. Transcription still runs without it. In Claude Code with this repo's settings, which ask before each paid tool, that's one more prompt per spend.
 - A value that belongs to one post (a script, a file, a URL, a beat, word or slide number, a platform's numbers, a note) can no longer go to several posts at once: `script set --day today --text …` is refused with `usage`, naming the flag. Commands without such a value still run by `--day`, `--in-stage` and `--post a,b`, as do `image generate --beat` and `post review --decision`.
 - `script approve`, `post review`, `carousel review`, `attempt pick` and `attempt reject` now ask you to confirm: a system dialog on a Mac at its screen, else a typed `yes` (over SSH too). A batch asks once. They also refuse in Codex's sandboxed shells (`CODEX_SANDBOX`).
+- Every release binary is built and smoke-tested on a machine of its own kind (Linux x64 and arm64, Alpine, Apple Silicon, Windows), on every pull request and again for the release, which publishes only those files and stays a draft until all of them are uploaded. Bun is pinned to 1.4.5.
+- The installers check this computer before downloading (OS version, processor, C library) and say what to do when something is missing, check that the new binary starts before it replaces the old one, say whether they install, upgrade or downgrade, and end with the binary's absolute path and the command that connects it to Claude Code.
+- The installers ask before adding the folder to PATH, and change nothing without a terminal. Scripted Windows installs that relied on install.ps1 editing PATH unasked now need `SHORTS_MODIFY_PATH=yes` (or `-ModifyPath`). In GitHub Actions they add it to the job's PATH.
+- Upgrading while an agent runs `shorts-studio mcp serve` works on every OS; restart the agent afterwards.
+- The uninstallers remove the PATH line the installer added and the cache, then ask before deleting your posts, settings and ledger, which go to the Trash or Recycle Bin; agents can't delete them.
+
+### Added
+
+- Builds for Alpine and other musl Linux systems (`shorts-studio-linux-x64-musl`, `-linux-arm64-musl`), which install.sh picks by itself. Alpine needs `apk add libstdc++ libgcc` first; the installer says so.
+- A build attestation for every release file: `gh attestation verify <file> -R guillempuche/shorts-studio`.
+- Flags for install.sh (`--version`, `--dir`, `--modify-path`, `--no-modify-path`, `--force`) and install.ps1 (`-Version`, `-Dir`, `-ModifyPath`, `-NoModifyPath`, `-Force`), next to the environment variables, and one exit code per kind of failure, listed in each script's header.
+
+### Removed
+
+- **Breaking:** the Intel macOS build. On an Intel Mac, install.sh says that shorts-studio needs Apple Silicon. Earlier releases keep their Intel file.
 
 ## [2026.12.8-1] - 2026-12-08
 

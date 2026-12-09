@@ -8,7 +8,7 @@
 // stay out of the binary. The shipped fonts (packages/providers/fonts/) are embedded the same way,
 // and a global names where each one is, for packages/providers/src/shipped-fonts.ts. Cross-compiling
 // needs the target's package installed:
-// `pnpm install --frozen-lockfile --os <os> --cpu <cpu> --libc glibc`.
+// `pnpm install --frozen-lockfile --os <os> --cpu <cpu> --libc <glibc or musl>`.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -16,12 +16,14 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** Each Bun target's Takumi package; the binaries are glibc builds on Linux. */
+/** Each Bun target's Takumi package. Linux has a glibc and a musl (Alpine) build per CPU. */
 const TAKUMI_PACKAGES: Readonly<Record<string, string>> = {
 	"bun-darwin-arm64": "darwin-arm64",
 	"bun-darwin-x64": "darwin-x64",
 	"bun-linux-x64": "linux-x64-gnu",
 	"bun-linux-arm64": "linux-arm64-gnu",
+	"bun-linux-x64-musl": "linux-x64-musl",
+	"bun-linux-arm64-musl": "linux-arm64-musl",
 	"bun-windows-x64": "win32-x64-msvc",
 };
 
@@ -44,7 +46,7 @@ const nativeFile = (() => {
 		return createRequire(takumiEntry).resolve(`@takumi-rs/core-${platform}/core.${platform}.node`);
 	} catch {
 		console.error(
-			`@takumi-rs/core-${platform} isn't installed. Install it for this target first: pnpm install --frozen-lockfile with --os, --cpu and --libc glibc.`,
+			`@takumi-rs/core-${platform} isn't installed. Install it for this target first: pnpm install --frozen-lockfile with --os, --cpu and --libc (glibc, or musl for a -musl target).`,
 		);
 		process.exit(1);
 	}

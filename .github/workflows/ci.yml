@@ -50,40 +50,92 @@ jobs:
       # Unit tests use fakes: no API keys, no ffmpeg, no network.
       - run: pnpm test
   # The tests run on Node, but the release binaries are compiled by Bun, a different engine.
-  # This builds each runner's binary the way release.yml does and runs it through
-  # scripts/smoke-binary.ts, so a gap between the two shows up here instead of in a release.
+  # binaries.yml builds every release binary on its own kind of machine and smoke-tests it,
+  # exactly as release.yml does, so a gap shows up here instead of in a release.
   binary:
-    name: Release binary (${{ matrix.os }})
+    uses: ./.github/workflows/binaries.yml
+    with:
+      retention-days: 3
+  # The installers, run as a user or an agent runs them, with this pull request's own binaries
+  # (scripts/installer-check.sh and .ps1 hold what's checked). One step per OS family also
+  # installs the latest published release over the network, to prove the real download path.
+  installer-unix:
+    name: install.sh (${{ matrix.image }}, ${{ matrix.runner }})
+    needs: binary
     strategy:
       fail-fast: false
       matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        image: ["ubuntu:24.04", "debian:12", "alpine:3.22", "busybox:musl"]
         include:
-          - os: ubuntu-latest
-            target: bun-linux-x64
-            file: dist-bin/shorts-studio
-          - os: macos-latest
-            target: bun-darwin-arm64
-            file: dist-bin/shorts-studio
-          - os: windows-latest
-            target: bun-windows-x64
-            file: dist-bin/shorts-studio.exe
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+          - { image: "ubuntu:24.04", expect: glibc }
+          - { image: "debian:12", expect: glibc }
+          - { image: "alpine:3.22", expect: musl }
+          - { image: "busybox:musl", expect: none }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: "26"
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      # With ffmpeg, the smoke test also covers child processes (source import).
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      # Embeds this platform's Takumi native file, which Bun's binary can't find by package name.
-      - run: node scripts/build-binary.ts ${{ matrix.target }} ${{ matrix.file }}
-      - run: node scripts/smoke-binary.ts ${{ matrix.file }}
+          pattern: bin-shorts-studio-linux-*
+          merge-multiple: true
+          path: release
+      - name: A release folder, as GitHub serves one
+        run: |
+          rm release/*.sha256
+          cd release && sha256sum shorts-studio-* > checksums.txt && cat checksums.txt
+      - name: Install, reinstall, uninstall
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/release:/release:ro" \
+            -e SHORTS_DOWNLOAD_URL=/release -e "SHORTS_VERSION=v$(jq -r .version apps/cli/package.json)" \
+            "${{ matrix.image }}" sh /src/scripts/installer-check.sh ${{ matrix.expect }}
+      - name: The latest published release, over the network
+        if: matrix.image == 'ubuntu:24.04'
+        run: |
+          docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 sh -c \
+            'apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null && sh /src/install.sh && $HOME/.local/bin/shorts-studio --version'
+      - name: shellcheck, and parsing by dash and busybox
+        if: matrix.image == 'ubuntu:24.04' && matrix.runner == 'ubuntu-latest'
+        run: |
+          shellcheck -s sh install.sh uninstall.sh scripts/installer-check.sh scripts/check-release-assets.sh
+          for file in install.sh uninstall.sh; do dash -n "$file"; docker run --rm -v "$PWD:/src:ro" busybox:musl sh -n "/src/$file"; done
+  installer-windows:
+    name: install.ps1 (${{ matrix.shell }})
+    needs: binary
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bin-shorts-studio-windows-x64.exe
+          path: release
+      - name: A release folder, as GitHub serves one
+        run: |
+          Remove-Item release\*.sha256
+          $hash = (Get-FileHash release\shorts-studio-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content release\checksums.txt "$hash  shorts-studio-windows-x64.exe"
+      - name: Install, upgrade while running, uninstall
+        run: |
+          $env:SHORTS_DOWNLOAD_URL = (Resolve-Path release).Path
+          $env:SHORTS_VERSION = "v" + (Get-Content apps\cli\package.json -Raw | ConvertFrom-Json).version
+          & .\scripts\installer-check.ps1
+      - name: The latest published release, over the network
+        if: matrix.shell == 'pwsh'
+        run: |
+          $env:SHORTS_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "published"
+          $env:SHORTS_MODIFY_PATH = "no"
+          pwsh -NoProfile -Command "Get-Content -Raw install.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $env:SHORTS_INSTALL_DIR "shorts-studio.exe") --version
   # Builds the flake package. If pnpm-lock.yaml changes without the matching hash in
   # flake.nix, this job fails (nix build prints the hash to use).
   nix:

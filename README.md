@@ -28,10 +28,16 @@ Every step is both a command and an MCP tool. [docs/architecture.md](docs/archit
 
 | How                              | Command                                                                                         |
 | -------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Nix (brings the FFmpeg it needs) | `nix run github:guillempuche/shorts-studio -- doctor`                                           |
 | macOS, Linux                     | `curl -fsSL https://raw.githubusercontent.com/guillempuche/shorts-studio/main/install.sh \| sh` |
-| Windows                          | `irm https://raw.githubusercontent.com/guillempuche/shorts-studio/main/install.ps1 \| iex`      |
+| Windows (PowerShell)             | `irm https://raw.githubusercontent.com/guillempuche/shorts-studio/main/install.ps1 \| iex`      |
+| Nix (brings the FFmpeg it needs) | `nix run github:guillempuche/shorts-studio -- doctor`                                           |
 | From source                      | see [docs/getting-started.md](docs/getting-started.md)                                          |
+
+Works on macOS 13 or newer on Apple Silicon (not Intel Macs); 64-bit Windows 10 1809 or newer, and Windows 11 on ARM through its x64 emulation; and Linux on x64 or arm64 with glibc 2.17 or newer, or musl (Alpine, after `apk add libstdc++ libgcc`). An x64 processor needs SSE4.2 (most since 2009). The installer checks all of this before it downloads anything, and says what to do when something is missing.
+
+The one command checks the download's SHA-256 and that it starts, then asks before adding the folder to your PATH (never without a terminal, so agents and CI can run it too: the header of [install.sh](install.sh) lists its flags and exit codes). Run it again to upgrade. Restart any agent running `shorts-studio mcp serve` afterwards. A macOS binary downloaded from the Releases page in a browser is quarantined and won't open, so use the command. To check a file was built by this repository's release workflow: `gh attestation verify <file> -R guillempuche/shorts-studio`.
+
+To uninstall, run [uninstall.sh](uninstall.sh) (`curl -fsSL …/uninstall.sh | sh`) or [uninstall.ps1](uninstall.ps1) the same way. It removes the program, the PATH line and the cache, then asks before deleting your posts and settings, which go to the Trash or Recycle Bin.
 
 `shorts-studio doctor` checks FFmpeg, your keys and your folders. If anything is missing, it tells you the fix. To set up keys, Claude Code and Codex, see [docs/getting-started.md](docs/getting-started.md).
 
