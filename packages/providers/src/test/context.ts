@@ -11,19 +11,30 @@ import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "../env.ts";
 import type { ProviderContext } from "../node.ts";
 import { runProcess, startPiped } from "../process.ts";
+import type { Host } from "../tools.ts";
+
+/** A macOS machine running the installed binary, with nothing named in `tools`. */
+export const TEST_HOST: Host = {
+	platform: "darwin",
+	inClone: false,
+	searchPath: ["/usr/bin", "/bin"],
+	pathExt: [],
+};
 
 export const providerContext = (
 	overrides: Partial<ProviderContext> & {
 		readonly secrets?: Readonly<Record<string, string>>;
 	} = {},
 ): ProviderContext => {
-	const { endpoints, run, startPiped: piped, secrets, ...rest } = overrides;
+	const { endpoints, run, startPiped: piped, secrets, tool, host, ...rest } = overrides;
 	const ctx: Context = testContext({ ...rest, ...(secrets !== undefined ? { secrets } : {}) });
 	return {
 		...ctx,
 		endpoints: endpoints ?? { fal: "http://127.0.0.1:1", together: "http://127.0.0.1:1" },
 		run: run ?? runProcess,
 		startPiped: piped ?? startPiped,
+		tool: tool ?? ((name) => ({ path: name, from: "PATH" })),
+		host: host ?? TEST_HOST,
 	};
 };
 

@@ -342,3 +342,113 @@ describe("ffmpeg renderer", () => {
 		expect(piped.runs[0]?.args.join(" ")).toContain("-profile:v 4444");
 	});
 });
+
+describe("doctor's ffmpeg and ffprobe rows", () => {
+	/** ffmpeg 9 as Homebrew builds it: it runs, with no subtitles filter. */
+	const homebrewFfmpeg: ProviderContext["run"] = async (_file, args) => ({
+		code: 0,
+		stdout: args.includes("-filters") ? " ... overlay  VV->V  Overlay\n" : "ffmpeg version 9.0.2\n",
+		stderr: "",
+	});
+
+	const rowsWith = async (overrides: Parameters<typeof providerContext>[0]) => {
+		const tools = await providerOf(MediaTools, ffmpegLayer, providerContext(overrides));
+		return Effect.runPromise(tools.checks);
+	};
+
+	it("should block an ffmpeg without libass while ASS draws the captions", async () => {
+		// GIVEN Homebrew's ffmpeg and the default render.text
+		// WHEN doctor checks it
+		const rows = await rowsWith({ run: homebrewFfmpeg });
+
+		// THEN the ffmpeg row fails, offering ffmpeg-full or Takumi
+		const ffmpeg = rows.find((row) => row.name === "ffmpeg");
+		expect(ffmpeg?.status).toBe("fail");
+		expect(ffmpeg?.fix).toContain("brew install ffmpeg-full");
+		expect(ffmpeg?.fix).toContain('render.text to "takumi"');
+	});
+
+	it("should only warn about an ffmpeg without libass while Takumi draws the captions", async () => {
+		// GIVEN Homebrew's ffmpeg and render.text takumi
+		// WHEN doctor checks it
+		const rows = await rowsWith({ run: homebrewFfmpeg, config: { render: { text: "takumi" } } });
+
+		// THEN the ffmpeg row warns, saying it's fine for now
+		expect(rows.find((row) => row.name === "ffmpeg")).toMatchObject({
+			status: "warn",
+			detail: expect.stringContaining("fine while Takumi draws the text"),
+		});
+	});
+
+	it("should fail a tools.ffmpeg that isn't an absolute path without running it", async () => {
+		// GIVEN tools.ffmpeg set to a bare name, which PATH would still find
+		const ran: Array<string> = [];
+		const run: ProviderContext["run"] = async (file, args) => {
+			ran.push(`${file} ${args.join(" ")}`);
+			return { code: 0, stdout: "ffmpeg version 9\n", stderr: "" };
+		};
+		const tool = (name: "ffmpeg" | "ffprobe" | "ffplay") =>
+			name === "ffmpeg"
+				? {
+						path: "ffmpeg",
+						from: "tools.ffmpeg" as const,
+						problem: '"ffmpeg" isn\'t an absolute path',
+					}
+				: { path: name, from: "PATH" as const };
+
+		// WHEN doctor checks it
+		const rows = await rowsWith({ run, tool });
+
+		// THEN the ffmpeg row fails naming the setting, and ffmpeg's version was never asked
+		expect(rows.find((row) => row.name === "ffmpeg")).toMatchObject({
+			status: "fail",
+			detail: '"ffmpeg" isn\'t an absolute path (set by tools.ffmpeg)',
+		});
+		expect(ran.some((line) => line.startsWith("ffmpeg -hide_banner -version"))).toBe(false);
+	});
+
+	it("should call an ffmpeg that starts and fails broken, not missing", async () => {
+		// GIVEN an ffmpeg on PATH that an upgrade left without a library
+		const run: ProviderContext["run"] = async () => ({
+			code: 134,
+			stdout: "",
+			stderr: "dyld[1]: Library not loaded: libx264.164.dylib\n",
+		});
+
+		// WHEN doctor checks it
+		const rows = await rowsWith({ run });
+
+		// THEN the row says it's there but failed, with its own words, and asks to reinstall it
+		const ffmpeg = rows.find((row) => row.name === "ffmpeg");
+		expect(ffmpeg?.status).toBe("fail");
+		expect(ffmpeg?.detail).toBe(
+			"on PATH is there but exited 134: dyld[1]: Library not loaded: libx264.164.dylib",
+		);
+		expect(ffmpeg?.fix).toMatch(/^Reinstall it/);
+	});
+
+	it("should name the program it ran and the setting it came from", async () => {
+		// GIVEN tools.ffmpeg naming Homebrew's keg, with ffprobe beside it
+		const keg = "/opt/homebrew/opt/ffmpeg-full/bin";
+		const tool = (name: "ffmpeg" | "ffprobe" | "ffplay") =>
+			name === "ffmpeg"
+				? { path: `${keg}/ffmpeg`, from: "tools.ffmpeg" as const }
+				: { path: `${keg}/${name}`, from: "beside tools.ffmpeg" as const };
+		const withLibass: ProviderContext["run"] = async (_file, args) => ({
+			code: 0,
+			stdout: args.includes("-filters") ? " .. subtitles  V->V  Render\n" : "ffmpeg version 9\n",
+			stderr: "",
+		});
+
+		// WHEN doctor checks it
+		const rows = await rowsWith({ run: withLibass, tool });
+
+		// THEN each row names its path and where it came from
+		expect(rows.find((row) => row.name === "ffmpeg")?.detail).toBe(
+			`ffmpeg version 9 (${keg}/ffmpeg, from tools.ffmpeg)`,
+		);
+		expect(rows.find((row) => row.name === "ffprobe")?.detail).toBe(
+			`ffmpeg version 9 (${keg}/ffprobe, from beside tools.ffmpeg)`,
+		);
+	});
+});

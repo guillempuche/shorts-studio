@@ -53,7 +53,7 @@ const checkCollection = (name: string): Effect.Effect<string, ShortsError> =>
 			);
 
 const downloadFix =
-	"Common causes: not logged in to the platform in the browser named in download.cookiesFromBrowser, a private or deleted post, a photo post with no audio, a rate limit (wait, then run it again), or an old yt-dlp (pip install -U yt-dlp).";
+	"Common causes: not logged in to the platform in the browser named in download.cookiesFromBrowser, a private or deleted post, a photo post with no audio, a rate limit (wait, then run it again), or an old yt-dlp (doctor says how to update it).";
 
 // No downloaded.txt yet means nothing downloaded yet.
 const countDownloaded = (dir: string): Effect.Effect<number, ShortsError> =>

@@ -114,6 +114,19 @@ export const Config = Schema.Struct({
 		}),
 		"Rendering drafts.",
 	),
+	tools: setting(
+		Schema.Struct({
+			ffmpeg: setting(
+				Schema.String,
+				"Absolute path of the ffmpeg to run, e.g. /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg. The ffprobe and ffplay beside it are used too. Unset: the one on PATH.",
+			),
+			ffprobe: setting(
+				Schema.String,
+				"Absolute path of the ffprobe to run. Unset: the one beside tools.ffmpeg, else the one on PATH.",
+			),
+		}),
+		"The programs to run, for an ffmpeg that isn't on PATH (a keg-only Homebrew one, or an MCP server started by an app).",
+	),
 	providers: setting(
 		Schema.Record(
 			Schema.String,
@@ -292,7 +305,10 @@ export interface BrandProfileRef {
 /** The file a run's brand comes from, as messages name it: brand.json, or the post's profile. */
 export const brandFileOf = (ctx: Context): string => ctx.brandProfile?.file ?? "brand.json";
 
-/** Where an API key is looked up: an environment variable, then a macOS Keychain entry. */
+/**
+ * Where an API key is looked up: an environment variable, then the OS's key store under the
+ * `keychain` name (a macOS Keychain service, a Windows Credential Manager generic target).
+ */
 export interface KeySpec {
 	readonly env: string;
 	readonly keychain: string;

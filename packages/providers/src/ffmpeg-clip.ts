@@ -21,6 +21,7 @@ import { ProviderEnv } from "./env.ts";
 import { runFfmpeg, runTool } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
 import { tryRun } from "./process.ts";
+import { noZscaleFix } from "./tool-fixes.ts";
 
 /** Bump when working copies come out differently: it's in their names, so old ones aren't reused. */
 export const CLIP_CONVERT_VERSION = 1;
@@ -230,9 +231,6 @@ export const convertArgs = (clip: ProbedClip, job: ClipConversion): ReadonlyArra
 
 const decodeProbe = Schema.decodeUnknownResult(Schema.fromJsonString(FfprobeOutput));
 
-const GET_ZSCALE =
-	"Use the Nix shell's ffmpeg-full (nix develop), or an ffmpeg built with libzimg (--enable-libzimg).";
-
 /** Whether this ffmpeg has `zscale`, which HDR clips need. */
 const hasZscale = (ctx: ProviderContext) =>
 	runTool(ctx, "ffmpeg", ["-hide_banner", "-filters"]).pipe(
@@ -251,7 +249,7 @@ const zscaleCheck = async (ctx: ProviderContext): Promise<ReadonlyArray<Check>> 
 					status: "warn",
 					detail:
 						"this ffmpeg has no zscale filter, so HDR clips (most iPhone video) can't be imported",
-					fix: GET_ZSCALE,
+					fix: noZscaleFix(ctx.host),
 					code: "missing-tool",
 				},
 			];
@@ -363,7 +361,7 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 			return yield* fail(
 				"missing-tool",
 				`${job.input} is HDR video, and this ffmpeg has no zscale filter to convert it to SDR.`,
-				GET_ZSCALE,
+				`${noZscaleFix(ctx.host)} Or export it as SDR first (on an iPhone: share it with Most Compatible).`,
 			);
 		}
 		yield* runFfmpeg(

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
+import { keyFix } from "../inputs.ts";
 import { readLedger, spent } from "../ledger.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
@@ -293,9 +294,8 @@ describe("audio transcribe", () => {
 
 	it("should say which key to set before reserving anything", async () => {
 		// GIVEN a provider that needs a key that isn't set
-		const transcriber = fakeTranscriber(undefined, {
-			keys: [{ env: "FAKE_EARS_KEY", keychain: "fake-ears" }],
-		});
+		const key = { env: "FAKE_EARS_KEY", keychain: "fake-ears" };
+		const transcriber = fakeTranscriber(undefined, { keys: [key] });
 		const { ctx, ports } = await ready(testContext(), transcriber);
 
 		// WHEN its audio is transcribed
@@ -306,7 +306,7 @@ describe("audio transcribe", () => {
 		expect(error.message).toContain("FAKE_EARS_KEY");
 		// AND the fix says to ask the user, and when a running MCP server sees the key
 		expect(error.fix).toMatch(/^Ask the user to set FAKE_EARS_KEY/);
-		expect(error.fix).toContain("security add-generic-password");
+		expect(error.fix).toContain(keyFix(process.platform, process.env["SHELL"], key));
 		expect(error.fix).toContain("restart");
 		// AND the first step is the user's, with no tool
 		expect(error.nextSteps[0]?.by).toBe("user");

@@ -57,6 +57,8 @@ const fontsFolder = join(root, "packages/providers/fonts");
 const fontFiles = readdirSync(fontsFolder).sort();
 /** Must match SHIPPED_FONTS_GLOBAL in packages/providers/src/shipped-fonts.ts. */
 const SHIPPED_FONTS_GLOBAL = "__shortsStudioShippedFonts";
+/** Must match BINARY_GLOBAL in packages/providers/src/node.ts: the binary is never a clone. */
+const BINARY_GLOBAL = "__shortsStudioBinary";
 
 const scratch = mkdtempSync(join(tmpdir(), "shorts-binary-"));
 // The embedded files and where they are, in a module of their own that the entry imports first:
@@ -72,6 +74,7 @@ writeFileSync(
 		),
 		// Read when Takumi first loads, which is only when text is drawn or doctor checks it.
 		"process.env.TAKUMI_CORE_TARGET = takumiNative;",
+		`(globalThis as Record<string, unknown>)[${JSON.stringify(BINARY_GLOBAL)}] = true;`,
 		`(globalThis as Record<string, unknown>)[${JSON.stringify(SHIPPED_FONTS_GLOBAL)}] = {`,
 		...fontFiles.map((file, i) => `\t${JSON.stringify(file)}: font${i},`),
 		"};",

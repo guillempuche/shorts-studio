@@ -5,6 +5,7 @@ import { DateTime, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { daysNow } from "./days.ts";
 import { takeLock } from "./files.ts";
+import { keyFix } from "./inputs.ts";
 import {
 	budgetFor,
 	type PaidCall,
@@ -353,7 +354,7 @@ describe("budgetFor, with the keys the real run would use", () => {
 		// THEN it can't go ahead, stopped by the missing key, with the key's own fix
 		expect(budget).toMatchObject({ fits: false, stoppedBy: "missing-key" });
 		expect(budget.why).toContain("FAKE_IMAGES_KEY");
-		expect(budget.fix).toContain("Keychain");
+		expect(budget.fix).toContain(keyFix(process.platform, process.env["SHELL"], KEY));
 	});
 
 	it("should need the key even for a call of $0, since fetching what's paid for uses it", async () => {
