@@ -5,18 +5,19 @@
 import { imageAmount, Model, price } from "@shorts-studio/domain/models";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { ImageMaker } from "../ports.ts";
+import type { ImageMaker, ImageRequest } from "../ports.ts";
 import { defaultModelOf } from "./models.ts";
 
 export interface ImageMakerHarness {
 	/**
 	 * The provider, with its service answering every request with an image, with an image its
-	 * safety checker flagged, by giving up on it, by refusing it with an HTTP 4xx, or without
+	 * safety checker flagged, by giving up on it without billing it, by losing it after it may
+	 * have billed it (its result expired), by refusing it with an HTTP 4xx, or without
 	 * saying whether it took it on (a 5xx, or a dropped connection), or out of reach (a local port
 	 * that was just closed), and with or without its API key set.
 	 */
 	readonly make: (setup: {
-		readonly answer: "image" | "flagged" | "ended" | "refused" | "unknown" | "unreachable";
+		readonly answer: "image" | "flagged" | "ended" | "gone" | "refused" | "unknown" | "unreachable";
 		readonly withKey: boolean;
 	}) => Promise<ImageMaker["Service"]>;
 }
@@ -27,6 +28,16 @@ const PICTURES = [Uint8Array.of(0xff, 0xd8, 0xff, 1), Uint8Array.of(0xff, 0xd8, 
 /** One of the provider's models that takes reference pictures, or one that takes none. */
 const modelWhere = (maker: ImageMaker["Service"], takesPictures: boolean): Model | undefined =>
 	Object.values(maker.models).find((model) => (model.reference !== undefined) === takesPictures);
+
+/** A request's image, as a use case fetches it: where it is, then its bytes. */
+const collect = (maker: ImageMaker["Service"], request: ImageRequest) =>
+	maker
+		.result(request)
+		.pipe(
+			Effect.flatMap((media) =>
+				maker.download(media).pipe(Effect.map((bytes) => ({ bytes, flagged: media.flagged }))),
+			),
+		);
 
 export const imageMakerContract = (name: string, harness: ImageMakerHarness): void => {
 	describe(`${name}, as an image provider`, () => {
@@ -53,7 +64,7 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			const image = await Effect.runPromise(
 				maker
 					.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
-					.pipe(Effect.flatMap((request) => maker.collect(request))),
+					.pipe(Effect.flatMap((request) => collect(maker, request))),
 			);
 
 			// THEN it comes back as bytes, not flagged
@@ -69,7 +80,7 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			const image = await Effect.runPromise(
 				maker
 					.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
-					.pipe(Effect.flatMap((request) => maker.collect(request))),
+					.pipe(Effect.flatMap((request) => collect(maker, request))),
 			);
 
 			// THEN the image still comes back, since it's paid for, flagged
@@ -87,7 +98,7 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 			const image = await Effect.runPromise(
 				maker
 					.submit(model as Model, { prompt: "the woman in image 1", seed: 7, pictures: PICTURES })
-					.pipe(Effect.flatMap((request) => maker.collect(request))),
+					.pipe(Effect.flatMap((request) => collect(maker, request))),
 			);
 
 			// THEN it comes back as bytes
@@ -120,12 +131,30 @@ export const imageMakerContract = (name: string, harness: ImageMakerHarness): vo
 				Effect.flip(
 					maker
 						.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
-						.pipe(Effect.flatMap((request) => maker.collect(request))),
+						.pipe(Effect.flatMap((request) => collect(maker, request))),
 				),
 			);
 
 			// THEN it fails with reason RequestEnded, a provider failure
 			expect(error.reason._tag).toBe("RequestEnded");
+			expect(error.code).toBe("provider");
+		});
+
+		it("should report a request the service no longer has as RequestGone, which may have billed", async () => {
+			// GIVEN a provider whose service no longer has any request's result
+			const maker = await harness.make({ answer: "gone", withKey: true });
+
+			// WHEN an image is submitted, then collected
+			const error = await Effect.runPromise(
+				Effect.flip(
+					maker
+						.submit(defaultModelOf(maker), { prompt: "a red door", seed: 7, pictures: [] })
+						.pipe(Effect.flatMap((request) => collect(maker, request))),
+				),
+			);
+
+			// THEN it fails with reason RequestGone, so its reservation stays counted
+			expect(error.reason._tag).toBe("RequestGone");
 			expect(error.code).toBe("provider");
 		});
 

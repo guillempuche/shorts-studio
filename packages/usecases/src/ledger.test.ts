@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail, failBecause, NotSent } from "@shorts-studio/domain/errors";
+import { fail, failBecause, NotSent, RequestGone } from "@shorts-studio/domain/errors";
 import { DateTime, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { daysNow } from "./days.ts";
@@ -789,6 +789,22 @@ describe("paidCall", () => {
 
 		// THEN its cost stays counted today
 		const entries = await Effect.runPromise(readLedger(ctx));
+		expect(spent(entries, { since: daysNow(ctx).startOfToday })).toBeCloseTo(0.1);
+	});
+
+	it("should keep counting a request the provider no longer has, which it may have billed", async () => {
+		// GIVEN a paid call whose request is gone: its result expired, or the model rejected it
+		const ctx = testContext();
+		const gone = Effect.fail(
+			failBecause(new RequestGone({ message: "result expired", fix: "A new request pays again." })),
+		);
+
+		// WHEN it runs
+		await Effect.runPromise(Effect.flip(paidCall(ctx, call("a", 0.1), gone)));
+
+		// THEN its reservation is never released, so its cost stays counted
+		const entries = await Effect.runPromise(readLedger(ctx));
+		expect(entries.map((entry) => entry.type)).toEqual(["reserve"]);
 		expect(spent(entries, { since: daysNow(ctx).startOfToday })).toBeCloseTo(0.1);
 	});
 

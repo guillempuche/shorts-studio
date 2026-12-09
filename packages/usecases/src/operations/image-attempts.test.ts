@@ -326,9 +326,10 @@ describe("image generate --try", () => {
 			ports,
 		);
 
-		// THEN the fix sends that try again, and nothing that would make beat 1's image
+		// THEN the fix keeps the provider's words, then sends that try again, and nothing that
+		// would make beat 1's image
 		expect(error.fix).toBe(
-			`Run image generate --post ${SLUG} --beat 0 --model fake-fine --try --yes to send a new request.`,
+			`Submit a new request. Run image generate --post ${SLUG} --beat 0 --model fake-fine --try --yes to send a new request.`,
 		);
 	});
 

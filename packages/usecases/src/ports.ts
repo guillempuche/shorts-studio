@@ -67,11 +67,19 @@ export interface QueuedRequest {
 
 export type ImageRequest = QueuedRequest;
 
-/** A fetched image, and whether the provider's safety checker flagged it. */
-export interface CollectedImage {
-	readonly bytes: Uint8Array;
+/**
+ * Where a finished image is, and whether the provider's safety checker flagged it. It's saved with
+ * the request before the download: the provider keeps a result for less time than its media.
+ */
+export interface ImageMedia {
+	readonly url: string;
 	/** False when the provider reports no flag. */
 	readonly flagged: boolean;
+}
+
+/** Where a finished clip is, saved with its request before the download as an image's is. */
+export interface ClipMedia {
+	readonly url: string;
 }
 
 /** What an image model is asked for: the full prompt, the seed, and any reference pictures. */
@@ -94,8 +102,14 @@ export class ImageMaker extends Context.Service<
 			 * pictures for a model that takes none fail with reason `NotSent`, sending nothing.
 			 */
 			submit(model: Model, ask: ImageAsk): Effect.Effect<ImageRequest, ShortsError>;
-			/** Waits for the image. Fails with reason `RequestEnded` when the provider gave up on it. */
-			collect(request: ImageRequest): Effect.Effect<CollectedImage, ShortsError>;
+			/**
+			 * Waits for the request, then says where its image is. Fails with reason `RequestEnded`
+			 * when the provider gave up on it without billing it, and `RequestGone` when it's over
+			 * and may have been billed: its result expired, or the model rejected the input.
+			 */
+			result(request: ImageRequest): Effect.Effect<ImageMedia, ShortsError>;
+			/** The image's bytes. Fails with reason `RequestGone` once the provider no longer has it. */
+			download(media: ImageMedia): Effect.Effect<Uint8Array, ShortsError>;
 		}
 >()("shorts-studio/ImageMaker") {}
 
@@ -114,10 +128,15 @@ export class ClipMaker extends Context.Service<
 		OwnModels & {
 			submit(model: Model, ask: ClipAsk): Effect.Effect<QueuedRequest, ShortsError>;
 			/**
-			 * Waits for the video and streams it to `output` (absolute). Fails with reason
-			 * `RequestEnded` when the provider gave up on it.
+			 * Waits for the request, then says where its video is. Fails with reason `RequestEnded`
+			 * or `RequestGone`, as an image's does.
 			 */
-			collect(request: QueuedRequest, output: string): Effect.Effect<void, ShortsError>;
+			result(request: QueuedRequest): Effect.Effect<ClipMedia, ShortsError>;
+			/**
+			 * Streams the video to `output` (absolute). Fails with reason `RequestGone` once the
+			 * provider no longer has it.
+			 */
+			download(media: ClipMedia, output: string): Effect.Effect<void, ShortsError>;
 		}
 >()("shorts-studio/ClipMaker") {}
 

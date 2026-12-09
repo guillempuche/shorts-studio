@@ -139,9 +139,27 @@ The cost of every paid call, transcription included, is reserved before the call
 
 Days and months follow the machine's time zone, so a call at 00:30 counts toward the new day. `TZ` sets the zone in any of its forms: `Europe/Madrid`, `:Europe/Madrid`, or `:/etc/localtime` for the machine's own. A `TZ` that names no zone falls back to UTC, and `doctor` warns.
 
-A reservation is freed only when nothing was billed: the provider refused the request (an HTTP 4xx) or reported the job failed, or the call stopped before anything was sent. When the outcome is unknown, such as after a 5xx, a dropped connection or a run stopped mid-call, it stays counted.
+A reservation is freed only when nothing was billed: the provider refused the request (an HTTP 4xx other than 408 and 499), reported the job failed on its side, or the call stopped before anything was sent. When the outcome is unknown, such as after a 5xx, a dropped connection or a run stopped mid-call, it stays counted. [When a call fails](#when-a-call-fails) says what each provider's answers mean.
 
 Costs are estimates from the prices in `models list`, because providers don't report what each call actually cost.
+
+## When a call fails
+
+Every failure's fix starts by saying whether its cost was counted, then what to change, chosen from the provider's own error code. The message gives the provider's own words and, for ElevenLabs, its request id; a step only the user can take, such as a key's permissions or the account's credits, is also a `nextSteps` step `by: user`. `voice search` and `voice add` cost nothing, so their failures never speak of cost.
+
+**FAL** reports a request that failed or was cancelled as `COMPLETED`, then answers its result with the model's error ([queue status](https://fal.ai/docs/api-reference/inference-api/queue/status), [model errors](https://fal.ai/docs/documentation/model-apis/errors)). Pricing says FAL bills only successful outputs and never a server error; its FAQ says a rejected input may still be billed.
+
+| FAL answers a saved request's result with                                    | The request                          | Its cost      |
+| ---------------------------------------------------------------------------- | ------------------------------------ | ------------- |
+| the model's own 5xx (its status had an `error`, or the body an `error_type`) | removed from `post.json`             | freed         |
+| 422, such as `content_policy_violation`                                      | removed; the fix says what to change | stays counted |
+| 499 (cancelled), or 200 without media                                        | removed                              | stays counted |
+| its own 404: the result expired                                              | removed                              | stays counted |
+| 5xx from the queue itself, 401, 403, or a 404 that isn't FAL's               | kept: run it again within the hour   | stays counted |
+
+FAL keeps a result 1 hour (6 minutes once it's 10 KB or more), and its media for days. So once a result is read, where its media is gets saved with the request in `post.json`, and a run that finds it downloads from there without asking the queue. A run waits at most 15 minutes for an image and 30 for a clip, queued or running, then stops with the request saved: run it again within the hour. While a request waits in FAL's queue, the log gives its place. A new FAL account runs 2 requests at once and queues the rest, free. On sending, a 403 means the account is locked (its credits fell below FAL's threshold), past a spending limit, or the key isn't allowed the model.
+
+**ElevenLabs** errors carry a `code` ([errors](https://elevenlabs.io/docs/eleven-api/resources/errors)), and the fix follows it: a key scoped without the endpoint (`insufficient_permissions`, `missing_permissions`) names what to allow on it: Text to Speech for `audio voice`, Music for `audio music`, Voices for `voice search` and `voice add`. `insufficient_credits` asks for credits, each 429 (`rate_limit_exceeded`, `concurrent_limit_exceeded`, `system_busy`, `daily_generation_limit_reached`) has its own wait, `voice_not_found` points to `voice search`, and a music prompt refused as `bad_prompt` comes back with ElevenLabs' suggestion: rewrite it without artist, band or song names. The Music API needs a paid plan, and most plans run 2 music requests at once. A voice or music reply that's empty, JSON or text is never saved as audio, and its cost stays counted.
 
 ## Requests at once
 

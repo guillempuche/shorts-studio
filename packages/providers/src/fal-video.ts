@@ -7,10 +7,15 @@
 import { readFile } from "node:fs/promises";
 import { fail } from "@shorts-studio/domain/errors";
 import type { ClipRequestShape, Model } from "@shorts-studio/domain/models";
-import { type ClipAsk, ClipMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
+import {
+	type ClipAsk,
+	ClipMaker,
+	type ClipMedia,
+	type QueuedRequest,
+} from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";
-import { ended, FAL, FAL_KEY, falQueue, jpegDataUri } from "./fal-queue.ts";
+import { FAL, FAL_KEY, falQueue, jpegDataUri, type WaitLimit, withoutMedia } from "./fal-queue.ts";
 
 /** Every whole second from `from` to `to`, for models that make any length in a range. */
 const everySecond = (from: number, to: number): [number, ...Array<number>] => [
@@ -107,6 +112,9 @@ const dataUri = (file: string) =>
 
 const Result = Schema.Struct({ video: Schema.Struct({ url: Schema.String }) });
 
+/** How long a run waits for one clip, queued or running: video models take minutes each. */
+const CLIP_WAIT: WaitLimit = "30 minutes";
+
 export const falVideoLayer = Layer.effect(
 	ClipMaker,
 	Effect.gen(function* () {
@@ -130,15 +138,12 @@ export const falVideoLayer = Layer.effect(
 			});
 		});
 
-		const collect = Effect.fn("falVideo.collect")(function* (
-			request: QueuedRequest,
-			output: string,
-		) {
-			const result = yield* queue.result(request, Result);
-			if (result.video.url === "") {
-				return yield* ended(`FAL request ${request.requestId} returned no video`);
+		const result = Effect.fn("falVideo.result")(function* (request: QueuedRequest) {
+			const answer = yield* queue.result(request, Result, CLIP_WAIT);
+			if (answer.video.url === "") {
+				return yield* withoutMedia(`FAL request ${request.requestId} returned no video`);
 			}
-			yield* queue.downloadTo(result.video.url, output);
+			return { url: answer.video.url } satisfies ClipMedia;
 		});
 
 		return ClipMaker.of({
@@ -148,7 +153,8 @@ export const falVideoLayer = Layer.effect(
 			models: FAL_VIDEO_MODELS,
 			defaultModel: "kling-v3-standard",
 			submit,
-			collect,
+			result,
+			download: (media: ClipMedia, output: string) => queue.downloadTo(media.url, output),
 		});
 	}),
 );

@@ -12,13 +12,21 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type AiClip, aiClipFit, type BeatClip, lengthFor } from "@shorts-studio/domain/clip";
 import { CENTRE, FRAME, framesOf } from "@shorts-studio/domain/direction";
-import { fail, failBecause, RequestEnded, type ShortsError } from "@shorts-studio/domain/errors";
+import {
+	fail,
+	failBecause,
+	ProviderFailed,
+	RequestEnded,
+	RequestGone,
+	type ShortsError,
+} from "@shorts-studio/domain/errors";
 import {
 	type Beat,
 	type ClipRequest,
 	isMarked,
 	mapBeats,
 	type Post,
+	savedMediaOf,
 } from "@shorts-studio/domain/post";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
@@ -39,12 +47,12 @@ import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import { ClipMaker, ClipTools } from "../ports.ts";
+import { ClipMaker, type ClipMedia, ClipTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type InRenderSlot, withRender, withRequestSlot } from "../slots.ts";
 import { agentStep, cliOf, userStep } from "../steps.ts";
 import { beatOf, CLIPS_DIR, ensureWorkingCopy, fetchClipCommand, workingCopyOf } from "./clip.ts";
-import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix, withCommand, withImagesLock } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 type Maker = ClipMaker["Service"];
@@ -286,7 +294,8 @@ const withoutClipRequest = (beat: Beat): Beat => Struct.omit(beat, ["clipRequest
 
 /**
  * Fetches a saved request's video into a file of its own, records it as an attempt and marks the
- * request fetched, in one write, then settles it. Only converting is left after that.
+ * request fetched, in one write, then settles it. Only converting is left after that. Where the
+ * video is gets saved with the request first, so a download cut short is fetched from there.
  */
 const fetchClip = Effect.fnUntraced(function* (
 	ctx: Context,
@@ -296,44 +305,72 @@ const fetchClip = Effect.fnUntraced(function* (
 	request: ClipRequest,
 ) {
 	const again = fetchClipCommand(slug, index);
-	const forgetRequest = release(ctx, request.ledgerId).pipe(
-		Effect.andThen(
-			updatePost(ctx, slug, "clip animate", (post) =>
-				Effect.succeed(mapBeats(post, (b) => (b.index === index ? withoutClipRequest(b) : b))),
-			),
-		),
-		Effect.ignore,
+	const sendAgain = cliOf("clip_animate", {
+		post: slug,
+		beat: index,
+		model: request.model,
+		prompt: request.prompt,
+	});
+	const withoutRequest = updatePost(ctx, slug, "clip animate", (post) =>
+		Effect.succeed(mapBeats(post, (b) => (b.index === index ? withoutClipRequest(b) : b))),
 	);
+	const saveMedia = (media: ClipMedia) =>
+		updatePost(ctx, slug, "clip animate", (post) =>
+			Effect.succeed(
+				mapBeats(post, (b) =>
+					b.index === index && b.clipRequest?.requestId === request.requestId
+						? { ...b, clipRequest: { ...b.clipRequest, media: savedMediaOf(media) } }
+						: b,
+				),
+			),
+		);
 	const id = attemptIdOf(request.ledgerId);
 	const file = clipAttemptFile(index, id);
 	const target = join(postDir(ctx, slug), file);
 	const downloading = `${target}.downloading`;
 	ctx.log(`beat ${index}: fetching clip request ${request.requestId}`);
-	yield* maker.collect(request, downloading).pipe(
+	const findMedia =
+		request.media === undefined
+			? maker.result(request).pipe(Effect.tap(saveMedia))
+			: Effect.succeed({ url: request.media.url });
+	yield* findMedia.pipe(
+		Effect.flatMap((found) => maker.download(found, downloading)),
 		Effect.tap(() =>
 			fileStep(() => renameSync(downloading, target), `Check that ${dirname(target)} is writable.`),
 		),
 		Effect.ensuring(Effect.sync(() => rmSync(downloading, { force: true }))),
 		Effect.catchReasons("ShortsError", {
-			// The provider ended it without a video, so it will never finish: forget it and free
+			// The provider ended it without billing it, so it will never finish: forget it and free
 			// its reservation.
 			RequestEnded: (reason) =>
-				forgetRequest.pipe(
+				release(ctx, request.ledgerId).pipe(
+					Effect.andThen(withoutRequest),
+					Effect.ignore,
 					Effect.andThen(
 						failBecause(
-							new RequestEnded({
-								message: reason.message,
-								fix: `Run ${cliOf("clip_animate", { post: slug, beat: index, model: request.model, prompt: request.prompt })} to send a new request.`,
-							}),
+							new RequestEnded(withCommand(reason, `Run ${sendAgain} to send a new request.`)),
+						),
+					),
+				),
+			// It's over and may have been billed: forget it, and keep its cost counted.
+			RequestGone: (reason) =>
+				settle(ctx, request.ledgerId, request.requestId).pipe(
+					Effect.andThen(withoutRequest),
+					Effect.ignore,
+					Effect.andThen(
+						failBecause(
+							new RequestGone(
+								withCommand(reason, `Then run ${sendAgain} to send a new request: it pays again.`),
+							),
 						),
 					),
 				),
 			ProviderFailed: (reason) =>
 				Effect.fail(
-					fail(
-						"provider",
-						reason.message,
-						`Run ${again}: it fetches this request without paying again.`,
+					failBecause(
+						new ProviderFailed(
+							withCommand(reason, `Run ${again}: it fetches this request without paying again.`),
+						),
 					),
 				),
 		}),

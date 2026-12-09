@@ -1,6 +1,7 @@
 // Voices and music on ElevenLabs (elevenlabs.io/docs/api-reference): text to speech, the shared
 // voice library, and the music API. Both are synchronous: the audio comes back in the reply, and
 // no request id lets a dropped answer be fetched again, so each call is paid once per send.
+// Searching the library and adding a voice cost nothing, so their failures never speak of cost.
 
 import type { Model } from "@shorts-studio/domain/models";
 import type { KeySpec } from "@shorts-studio/usecases/context";
@@ -15,12 +16,14 @@ import {
 } from "@shorts-studio/usecases/ports";
 import { type Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { elevenLabsErrors } from "./elevenlabs-errors.ts";
 import {
 	addressChecks,
+	audioOf,
+	audioReplyOf,
+	failureOf,
 	type PaidService,
 	ProviderEnv,
-	providerFailure,
-	readFailure,
 } from "./env.ts";
 
 // Each on one line: the worktree sandbox finds paid services and keys by reading these lines.
@@ -101,14 +104,14 @@ const SharedVoices = Schema.Struct({
 			name: Schema.String,
 			language: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			verified_languages: Schema.optionalKey(
-				Schema.Array(Schema.Struct({ language: Schema.String })),
+				Schema.NullOr(Schema.Array(Schema.Struct({ language: Schema.String }))),
 			),
 			accent: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			age: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			descriptive: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			use_case: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			preview_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
-			is_added_by_user: Schema.optionalKey(Schema.Boolean),
+			is_added_by_user: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 		}),
 	),
 });
@@ -143,20 +146,24 @@ const elevenLabsApi = Effect.gen(function* () {
 	const signed = (key: Redacted.Redacted<string>) =>
 		HttpClientRequest.setHeader("xi-api-key", Redacted.value(key));
 
-	/** A paid call that answers with audio. Its outcome decides whether its cost stays counted. */
-	const audioFrom = (path: string, body: object, timeout: Duration.Input) =>
+	/**
+	 * A paid call that answers with audio, needing `permission` on the key. Its outcome decides
+	 * whether its cost stays counted; a reply that isn't audio is never returned as audio.
+	 */
+	const audioFrom = (path: string, body: object, timeout: Duration.Input, permission: string) =>
 		Effect.gen(function* () {
 			const key = yield* requireKey(env, KEY);
-			const bytes = yield* HttpClientRequest.post(`${base}${path}`).pipe(
+			const errors = elevenLabsErrors(permission);
+			const reply = yield* HttpClientRequest.post(`${base}${path}`).pipe(
 				signed(key),
 				HttpClientRequest.setUrlParam("output_format", "mp3_44100_128"),
 				HttpClientRequest.bodyJsonUnsafe(body),
 				http.execute,
-				Effect.flatMap((response) => response.arrayBuffer),
+				Effect.flatMap(audioReplyOf),
 				Effect.timeout(timeout),
-				Effect.catch(providerFailure(ELEVENLABS)),
+				Effect.catch(failureOf(ELEVENLABS, "send", errors)),
 			);
-			return new Uint8Array(bytes);
+			return yield* audioOf(ELEVENLABS, errors)(reply);
 		});
 
 	return { env, http, base, signed, audioFrom };
@@ -179,7 +186,7 @@ export const elevenLabsVoiceLayer = Layer.effect(
 				api.http.execute,
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(SharedVoices)),
 				Effect.timeout(FREE_CALL_TIMEOUT),
-				Effect.catch(readFailure(ELEVENLABS)),
+				Effect.catch(failureOf(ELEVENLABS, "free", elevenLabsErrors("Voices (read)"))),
 			);
 			return reply.voices.slice(0, query.limit).map(foundVoiceOf);
 		});
@@ -198,7 +205,7 @@ export const elevenLabsVoiceLayer = Layer.effect(
 				api.http.execute,
 				Effect.flatMap(HttpClientResponse.schemaBodyJson(Added)),
 				Effect.timeout(FREE_CALL_TIMEOUT),
-				Effect.catch(providerFailure(ELEVENLABS)),
+				Effect.catch(failureOf(ELEVENLABS, "free", elevenLabsErrors("Voices (write)"))),
 			);
 			return added.voice_id;
 		});
@@ -214,6 +221,7 @@ export const elevenLabsVoiceLayer = Layer.effect(
 					voice_settings: { speed: job.speed },
 				},
 				SPEAK_TIMEOUT,
+				"Text to Speech",
 			);
 
 		return VoiceMaker.of({
@@ -247,6 +255,7 @@ export const elevenLabsMusicLayer = Layer.effect(
 					force_instrumental: true,
 				},
 				COMPOSE_TIMEOUT,
+				"Music",
 			);
 
 		return MusicMaker.of({

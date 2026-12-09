@@ -77,6 +77,26 @@ export const Transcript = Schema.Struct({
 });
 export type Transcript = typeof Transcript.Type;
 
+/**
+ * Where a paid request's media is, saved from its result before the download: the provider keeps
+ * a result for less time than its media, so a download cut short is fetched again from here.
+ */
+export const SavedMedia = Schema.Struct({
+	url: Schema.String,
+	/** The provider's safety checker flagged the image. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
+});
+export type SavedMedia = typeof SavedMedia.Type;
+
+/** Where a request's media is, as `post.json` keeps it: the flag only when it's set. */
+export const savedMediaOf = (media: {
+	readonly url: string;
+	readonly flagged?: boolean | undefined;
+}): SavedMedia => ({
+	url: media.url,
+	...(media.flagged === true ? { flagged: true as const } : {}),
+});
+
 /** A paid request that was submitted but whose result isn't saved yet. */
 export const Pending = Schema.Struct({
 	provider: Schema.String,
@@ -100,6 +120,8 @@ export const Pending = Schema.Struct({
 	experiment: Schema.optionalKey(Schema.String),
 	/** The reference pictures it was sent with; none when absent. */
 	references: Schema.optionalKey(Schema.Array(Reference)),
+	/** Where its image is, once its result was read. */
+	media: Schema.optionalKey(SavedMedia),
 });
 
 export type Pending = typeof Pending.Type;
@@ -124,6 +146,8 @@ export const ClipRequest = Schema.Struct({
 	askedSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 	/** As `AiClip.inputHash`: what the clip on the beat will be matched by. */
 	inputHash: Schema.String,
+	/** Where its video is, once its result was read. */
+	media: Schema.optionalKey(SavedMedia),
 	/** Set once the video is downloaded and recorded: only converting it is left. */
 	attempt: Schema.optionalKey(Schema.String),
 });

@@ -2,13 +2,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { imageAmount, type Model, price } from "@shorts-studio/domain/models";
-import { ImageMaker } from "@shorts-studio/usecases/ports";
+import { ImageMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
 import { imageMakerContract } from "@shorts-studio/usecases/test/image-maker.contract";
-import { Effect } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { ProviderEnv } from "./env.ts";
 import { FAL_MODELS, falLayer } from "./fal.ts";
+import { makeFalQueue } from "./fal-queue.ts";
 import { closedUrl, providerContext, providerOf } from "./test/context.ts";
-import { type FakeFalOptions, startFakeFal } from "./test/fal-server.ts";
+import { type FakeFalOptions, type FalOutcome, startFakeFal } from "./test/fal-server.ts";
 
 /** FAL's provider talking to `url`, with FAL_KEY set unless `secrets` says otherwise. */
 const falAt = (url: string, secrets: Readonly<Record<string, string>> = { FAL_KEY: "test-key" }) =>
@@ -34,14 +37,31 @@ imageMakerContract("FAL", {
 
 /** How the fake FAL is set up for each of the contract's answers it can give. */
 const fakeAnswering: Readonly<
-	Record<"image" | "flagged" | "ended" | "refused" | "unknown", FakeFalOptions>
+	Record<"image" | "flagged" | "ended" | "gone" | "refused" | "unknown", FakeFalOptions>
 > = {
 	image: {},
 	flagged: { nsfw: () => [true] },
-	ended: { finalStatus: "FAILED" },
-	refused: { submitStatus: 422 },
+	ended: { outcome: () => "ended" },
+	gone: { outcome: () => "expired" },
+	refused: { submitStatus: 403 },
 	unknown: { submitStatus: 502 },
 };
+
+/** A request's image as a use case fetches it: where it is, then its bytes. */
+const collect = (fal: ImageMaker["Service"], request: QueuedRequest) =>
+	fal
+		.result(request)
+		.pipe(
+			Effect.flatMap((media) =>
+				fal.download(media).pipe(Effect.map((bytes) => ({ bytes, flagged: media.flagged }))),
+			),
+		);
+
+/** Submits an image with `prompt` to `fal`, then collects it. */
+const submitAndCollect = (fal: ImageMaker["Service"], prompt = "a red door") =>
+	fal
+		.submit(schnell, { prompt, seed: 7, pictures: [] })
+		.pipe(Effect.flatMap((request) => collect(fal, request)));
 
 const schnell = FAL_MODELS["flux-schnell"];
 
@@ -290,7 +310,8 @@ describe("FAL submit", () => {
 describe("FAL's fixes", () => {
 	it.each([
 		[401, "FAL refused the request, so nothing was counted.", "FAL_KEY"],
-		[429, "FAL refused the request, so nothing was counted.", "wait a minute"],
+		[403, "FAL refused the request, so nothing was counted.", "spending limit"],
+		[429, "FAL refused the request, so nothing was counted.", "queue for this model is full"],
 		[502, "The outcome is unknown, so its cost stays counted.", "pays for a new request"],
 	])(
 		"should say whether an HTTP %i was counted, and what to do next",
@@ -326,6 +347,156 @@ describe("FAL's fixes", () => {
 	});
 });
 
+describe("FAL's outcomes", () => {
+	/** FAL ending every request the way `outcome` says. */
+	const endingAs = (outcome: FalOutcome) => withFakeFal({ outcome: () => outcome });
+
+	it("should end a request FAL's model failed on, which FAL never bills", async () => {
+		// GIVEN a request COMPLETED with an error, whose result answers 500 with an error_type
+		const { fal } = await endingAs("ended");
+
+		// WHEN its image is collected
+		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+
+		// THEN it ended without being billed, naming FAL's own reason
+		expect(error.reason._tag).toBe("RequestEnded");
+		expect(error.message).toContain("Runner disconnected (runner_disconnected)");
+		expect(error.fix).toContain("nothing was counted");
+	});
+
+	it("should drop a request the model rejected, keeping it counted, without echoing the prompt", async () => {
+		// GIVEN a request whose result answers 422 content_policy_violation, echoing the prompt
+		const { fal } = await endingAs("rejected");
+
+		// WHEN its image is collected
+		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal, "a secret prompt")));
+
+		// THEN it's gone and may have been billed
+		expect(error.reason._tag).toBe("RequestGone");
+		expect(error.fix).toMatch(/^Its cost stays counted\. FAL may bill a rejected request\./);
+		expect(error.fix).toContain("rewrite the prompt");
+		// AND the message gives the model's words and the field, not the prompt it echoed
+		expect(error.message).toContain("prompt: The content could not be processed");
+		expect(error.message).toContain("(content_policy_violation)");
+		expect(error.message).not.toContain("a secret prompt");
+	});
+
+	it.each([
+		["cancelled", "was cancelled"],
+		["expired", "no longer has request"],
+		["no-media", "returned no image"],
+	] as const)("should drop a request that's %s and keep it counted", async (outcome, words) => {
+		// GIVEN a request FAL ends that way
+		const { fal } = await endingAs(outcome);
+
+		// WHEN its image is collected
+		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+
+		// THEN it's gone, and may have been billed
+		expect(error.reason._tag).toBe("RequestGone");
+		expect(error.message).toContain(words);
+		expect(error.fix).toMatch(/^Its cost stays counted/);
+	});
+
+	it("should keep a request whose result answers 503 after a clean finish, to check again within the hour", async () => {
+		// GIVEN a request COMPLETED without an error, whose result FAL's queue answers 503
+		const { fal } = await endingAs("hiccup");
+
+		// WHEN its image is collected
+		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+
+		// THEN it stays resumable and counted, to be checked on again soon
+		expect(error.reason._tag).toBe("ProviderFailed");
+		expect(error.fix).toContain("its cost stays counted");
+		expect(error.fix).toContain("within the hour");
+	});
+
+	it("should keep a request whose result answers 503 from the queue, even after a failed status", async () => {
+		// GIVEN a request COMPLETED with an error, whose result read meets the queue's own 503
+		const { fal } = await endingAs("failed-hiccup");
+
+		// WHEN its image is collected
+		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+
+		// THEN it isn't freed: only the model's own answer says FAL billed nothing
+		expect(error.reason._tag).toBe("ProviderFailed");
+		expect(error.fix).toContain("within the hour");
+	});
+
+	it.each(["media-gone", "media-forbidden"] as const)(
+		"should drop media FAL no longer serves (%s), and keep it counted",
+		async (outcome) => {
+			// GIVEN a request whose result points at media that answers 404, or 403 without a key sent
+			const { fal } = await endingAs(outcome);
+			const request = await Effect.runPromise(
+				fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+			);
+			const media = await Effect.runPromise(fal.result(request));
+
+			// WHEN its image is downloaded
+			const error = await Effect.runPromise(Effect.flip(fal.download(media)));
+
+			// THEN it's gone, and may have been billed
+			expect(error.reason._tag).toBe("RequestGone");
+			expect(error.message).toContain(media.url);
+		},
+	);
+
+	it("should keep media that fails to download for now, without naming the key it never sends", async () => {
+		// GIVEN a request whose media answers 503
+		const { fal } = await endingAs("media-busy");
+		const request = await Effect.runPromise(
+			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
+		);
+		const media = await Effect.runPromise(fal.result(request));
+
+		// WHEN its image is downloaded
+		const error = await Effect.runPromise(Effect.flip(fal.download(media)));
+
+		// THEN it stays resumable and counted, and the fix points at the connection, not FAL_KEY
+		expect(error.reason._tag).toBe("ProviderFailed");
+		expect(error.fix).toContain("downloads the same media without paying again");
+		expect(error.fix).not.toContain("FAL_KEY");
+	});
+
+	it("should stop waiting on a queued request after its limit, resumable, naming its place", async () => {
+		// GIVEN a request that stays IN_QUEUE, and a queue checked every 10 ms for at most 100 ms
+		const fake = await startFakeFal({ outcome: () => "queued" });
+		onTestFinished(() => fake.close());
+		const logs: Array<string> = [];
+		const ctx = providerContext({
+			endpoints: { fal: fake.url },
+			secrets: { FAL_KEY: "test-key" },
+			log: (line) => logs.push(line),
+		});
+		const queue = makeFalQueue({ checkEvery: "10 millis" }).pipe(
+			Effect.provide([Layer.succeed(ProviderEnv, ctx), FetchHttpClient.layer]),
+		);
+
+		// WHEN its result is waited for
+		const error = await Effect.runPromise(
+			Effect.flip(
+				Effect.gen(function* () {
+					const fal = yield* queue;
+					const request = yield* fal.submit("fal-ai/flux/schnell", { prompt: "a red door" });
+					return yield* fal.result(request, Schema.Unknown, "100 millis");
+				}),
+			),
+		);
+
+		// THEN it fails as resumable, still counted, naming the last place in the queue
+		expect(error.reason._tag).toBe("ProviderFailed");
+		expect(error.message).toContain("still IN_QUEUE after 100 millis (place 1 in the queue)");
+		expect(error.fix).toContain("Check on it within the hour");
+		// AND each change of place was logged once
+		expect(logs).toEqual([
+			"FAL request req-1: place 3 in FAL's queue",
+			"FAL request req-1: place 2 in FAL's queue",
+			"FAL request req-1: place 1 in FAL's queue",
+		]);
+	});
+});
+
 describe("FAL collect", () => {
 	it("should wait until the request is done and return the image's bytes", async () => {
 		// GIVEN a request FAL finishes after one more check
@@ -336,7 +507,7 @@ describe("FAL collect", () => {
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(fal.collect(request));
+		const collected = await Effect.runPromise(collect(fal, request));
 
 		// THEN the image's bytes come back, not flagged
 		expect(collected).toEqual({ bytes: image, flagged: false });
@@ -351,7 +522,7 @@ describe("FAL collect", () => {
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(fal.collect(request));
+		const collected = await Effect.runPromise(collect(fal, request));
 
 		// THEN the image still comes back, since it's paid for, flagged
 		expect(collected).toEqual({ bytes: black, flagged: true });
@@ -372,36 +543,21 @@ describe("FAL collect", () => {
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(fal.collect(request));
+		const collected = await Effect.runPromise(collect(fal, request));
 
 		// THEN it comes back, not flagged, rather than failing after it was paid for
 		expect(collected.flagged).toBe(false);
 		expect(collected.bytes.length).toBeGreaterThan(0);
 	});
 
-	it("should end the request with reason RequestEnded when FAL reports it failed", async () => {
-		// GIVEN a request FAL marks as failed
-		const { fal } = await withFakeFal({ finalStatus: "FAILED" });
-		const request = await Effect.runPromise(
-			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
-		);
-
-		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(fal.collect(request)));
-
-		// THEN the reason tells the use case that waiting again won't help
-		expect(error.reason._tag).toBe("RequestEnded");
-		expect(error.code).toBe("provider");
-		expect(error.message).toContain("FAILED");
-	});
-
-	it("should leave a 4xx while checking on a request as an unknown outcome, with the HTTP status", async () => {
-		// GIVEN a request FAL took on, whose status address FAL no longer knows
+	it("should leave a 404 that isn't FAL's own as an unknown outcome, with the HTTP status", async () => {
+		// GIVEN a request whose status address answers a 404 that isn't FAL's NOT_FOUND, as a
+		// proxy or another host would
 		const { fake, fal } = await withFakeFal();
 		const request = { requestId: "req-9", statusUrl: `${fake.url}/nope`, responseUrl: fake.url };
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(fal.collect(request)));
+		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
 
 		// THEN it is a provider failure but not a refusal: FAL took the job on, so it may have
 		// billed it, and the reservation must stay counted
@@ -422,7 +578,7 @@ describe("FAL collect", () => {
 		};
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(fal.collect(request)));
+		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
 
 		// THEN it fails as a usage error naming the address
 		expect(error.code).toBe("usage");
@@ -441,7 +597,7 @@ describe("FAL collect", () => {
 		};
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(fal.collect(request)));
+		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
 
 		// THEN it says FAL_KEY isn't set
 		expect(error.code).toBe("missing-key");
