@@ -7,7 +7,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -46,7 +46,9 @@ const tiktokDir = (ctx: Context) => join(postDir(ctx, SLUG), "carousel", "tiktok
 
 /** The files in `dir` and below, sorted. */
 const filesIn = (dir: string): ReadonlyArray<string> =>
-	(readdirSync(dir, { recursive: true }) as Array<string>).sort();
+	(readdirSync(dir, { recursive: true }) as Array<string>)
+		.map((name) => name.split(sep).join("/"))
+		.sort();
 
 /** Records the user's decision on the platform's current render, as `carousel review` does. */
 const decide = (

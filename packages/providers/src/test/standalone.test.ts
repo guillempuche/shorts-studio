@@ -26,7 +26,8 @@ const startFake = async (extra: ReadonlyArray<string> = []) => {
 	return { child, urlFile, url, token, exited };
 };
 
-describe("a fake run on its own", () => {
+// The verify skill's fakes, which fake-services.sh starts on macOS and Linux only.
+describe.skipIf(process.platform === "win32")("a fake run on its own", () => {
 	it("should write its address and a token once it listens, and answer that token", async () => {
 		// GIVEN the Together fake started on its own with an address file
 		const fake = await startFake();

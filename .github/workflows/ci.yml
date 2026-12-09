@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -43,12 +43,18 @@ jobs:
           cache: "pnpm"
       # Fails on an out-of-date lockfile and applies the supply-chain rules in pnpm-workspace.yaml.
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm check-types
-      - run: node scripts/skills-sync.ts --check
-      - run: node scripts/check-links.ts
-      # Unit tests use fakes: no API keys, no ffmpeg, no network.
-      - run: pnpm test
+      # Formatting, types, skills and links come out the same on every OS: two runners are enough.
+      - if: runner.os != 'Windows'
+        run: pnpm check
+      - if: runner.os != 'Windows'
+        run: pnpm check-types
+      - if: runner.os != 'Windows'
+        run: node scripts/skills-sync.ts --check
+      - if: runner.os != 'Windows'
+        run: node scripts/check-links.ts
+      # Unit tests use fakes: no API keys, no ffmpeg, no network. --continue runs every package's
+      # tests even after one fails, so a run shows all of its failures at once.
+      - run: pnpm test --continue
   # The tests run on Node, but the release binaries are compiled by Bun, a different engine.
   # binaries.yml builds every release binary on its own kind of machine and smoke-tests it,
   # exactly as release.yml does, so a gap shows up here instead of in a release.

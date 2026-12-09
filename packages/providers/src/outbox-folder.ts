@@ -5,7 +5,7 @@
 // conflict copies, stay.
 
 import { rmdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, normalize } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { hiddenTempOf } from "@shorts-studio/usecases/files";
@@ -18,9 +18,18 @@ export const MANIFEST = ".shorts-outbox.json";
 const Manifest = Schema.Struct({ files: Schema.Record(Schema.String, Schema.String) });
 const ManifestJson = Schema.fromJsonString(Manifest);
 
-/** A relative name that stays inside its folder: no `..`, nothing absolute, nothing to normalize. */
+/**
+ * A relative name that stays inside its folder: no `..`, nothing absolute, nothing to normalize.
+ * Names use `/` on every OS, since a manifest may come from another machine; a `\\` or a drive
+ * letter could step out of the folder on Windows, so they're refused.
+ */
 const staysInside = (name: string): boolean =>
-	name !== "" && !isAbsolute(name) && normalize(name) === name && !name.split("/").includes("..");
+	name !== "" &&
+	!/[\\:]/.test(name) &&
+	!posix.isAbsolute(name) &&
+	!win32.isAbsolute(name) &&
+	posix.normalize(name) === name &&
+	!name.split("/").includes("..");
 
 const makeOutbox = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;

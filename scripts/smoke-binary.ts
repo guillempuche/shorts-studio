@@ -1,14 +1,25 @@
 // Runs a built shorts-studio through the commands that lean on its runtime: the CLI, the MCP
-// server over stdio, Ctrl-C, time zones and, when ffmpeg is installed, child processes. The tests
-// run on Node, but the release binaries are compiled by Bun, so this is where a gap between the
-// two shows up, before a release instead of in someone's install. It needs no keys and spends
-// nothing: paid services point at a closed port, and nothing is approved.
+// server over stdio, Ctrl-C, time zones and, when ffmpeg is installed, child processes and a real
+// draft render. The tests run on Node, but the release binaries are compiled by Bun, so this is
+// where a gap between the two shows up, before a release instead of in someone's install. It needs
+// no keys and spends nothing: paid services point at a closed port, nothing is approved, and the
+// draft is drawn from an imported card over a tone, as scripts/offline-render.sh does.
+// Every folder it uses has a space and an é in its path, as a Windows user's often does.
 //   node scripts/smoke-binary.ts <the binary, or bin/shorts-studio>
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const binaryArg = process.argv[2];
 if (binaryArg === undefined) {
@@ -18,8 +29,13 @@ if (binaryArg === undefined) {
 const binary = resolve(binaryArg);
 
 const ZONE = "Europe/Madrid";
-const root = mkdtempSync(join(tmpdir(), "shorts-smoke-"));
+const scratch = mkdtempSync(join(tmpdir(), "shorts-smoke-"));
+const root = join(scratch, "shorts smoke é");
 const data = join(root, "data");
+const cache = join(root, "cache");
+// Temporary files go under the root too, so the checks after Ctrl-C see any left behind.
+const temp = join(root, "tmp");
+mkdirSync(temp, { recursive: true });
 
 // The caller's environment without its keys or shorts-studio settings. Paid services point at a
 // port where nothing answers, so a key still found in the macOS Keychain can't spend anything.
@@ -28,8 +44,12 @@ const env: NodeJS.ProcessEnv = {
 		Object.entries(process.env).filter(([name]) => !/KEY$|^SHORTS_/.test(name)),
 	),
 	TZ: ZONE,
+	TMPDIR: temp,
+	TMP: temp,
+	TEMP: temp,
 	SHORTS_DATA_DIR: data,
 	SHORTS_POSTS_DIR: join(root, "posts"),
+	SHORTS_CACHE_DIR: cache,
 	SHORTS_FAL_URL: "http://127.0.0.1:1",
 	SHORTS_TOGETHER_URL: "http://127.0.0.1:1",
 };
@@ -40,11 +60,15 @@ interface Run {
 	readonly stderr: string;
 }
 
-const run = (args: ReadonlyArray<string>, extraEnv: NodeJS.ProcessEnv = {}): Run => {
+const run = (
+	args: ReadonlyArray<string>,
+	extraEnv: NodeJS.ProcessEnv = {},
+	timeout = 60_000,
+): Run => {
 	const result = spawnSync(binary, args, {
 		env: { ...env, ...extraEnv },
 		encoding: "utf8",
-		timeout: 60_000,
+		timeout,
 	});
 	return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 };
@@ -151,6 +175,29 @@ check(
 		(doctor.status === 1 && (doctorCode === "missing-key" || doctorCode === "missing-tool")),
 	doctor,
 );
+
+// On Windows a key missing from the environment is read from Credential Manager, through a
+// PowerShell that calls CredReadW. A fake key is saved, read, then removed, whatever happens.
+if (process.platform === "win32") {
+	const cmdkey = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "cmdkey.exe");
+	const saved = spawnSync(cmdkey, ["/generic:fal-key", "/user:shorts-studio", "/pass:fake-key"], {
+		encoding: "utf8",
+	});
+	try {
+		// config show lists every row, even while another key is missing.
+		const keyed = run(["config", "show", "--json"]);
+		const falRow = (
+			(field(jsonOf(keyed), ["result", "checks"]) ?? []) as Array<{ name?: string }>
+		).find((row) => row.name === "FAL_KEY");
+		check(
+			`doctor reads FAL_KEY from Credential Manager (${JSON.stringify(falRow)})`,
+			saved.status === 0 && field(falRow, ["status"]) === "ok",
+			keyed,
+		);
+	} finally {
+		spawnSync(cmdkey, ["/delete:fal-key"]);
+	}
+}
 
 // Bun can't load Takumi's native file the way Node does, so the binary embeds it
 // (scripts/build-binary.ts). Drawing text through it, with no ffmpeg needed, proves it loads.
@@ -307,6 +354,236 @@ if (process.platform === "win32") {
 	check(`Ctrl-C stops mcp serve with exit 130 (got ${code})`, code === 130);
 }
 
+// --- A real draft render: captions through libass and Takumi, a render over the draft, Ctrl-C ---
+
+/** The darkest and brightest luma of the frame at 0.5 s, where the hook shows over a flat card. */
+const lumaRange = (video: string): number => {
+	const probe = spawnSync(
+		"ffmpeg",
+		["-hide_banner", "-ss", "0.5", "-i", video, "-frames:v", "1"].concat([
+			"-vf",
+			"signalstats,metadata=print",
+			"-f",
+			"null",
+			"-",
+		]),
+		{ env, encoding: "utf8" },
+	);
+	const of = (name: string) =>
+		Number(new RegExp(`lavfi\\.signalstats\\.${name}=(\\d+)`).exec(probe.stderr)?.[1]);
+	return of("YMAX") - of("YMIN");
+};
+
+/** The files under `dir`, relative to it, folders included. */
+const filesUnder = (dir: string): Array<string> =>
+	existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }) : [];
+
+/** What a stopped render must not leave: temporary files, its output in progress, and locks. */
+const LEFTOVER = /\.tmp\b|\.rendering\.|\.lock$/;
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Waits until `file` exists and has bytes in it, so ffmpeg is in the middle of writing it. */
+const waitForBytes = async (file: string, ms: number): Promise<boolean> => {
+	const until = Date.now() + ms;
+	while (Date.now() < until) {
+		if (existsSync(file) && statSync(file).size > 0) return true;
+		await sleep(100);
+	}
+	return false;
+};
+
+/** Windows PowerShell by its full path, as shorts-studio starts it: a runner's PATH may lack it. */
+const powershell = join(
+	process.env["SystemRoot"] ?? "C:\\Windows",
+	"System32",
+	"WindowsPowerShell",
+	"v1.0",
+	"powershell.exe",
+);
+const POWERSHELL = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
+const helper = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+
+/**
+ * Starts `args` and presses Ctrl-C once `waitFor` has bytes, the way a person at the terminal
+ * does: every process the command started gets it, ffmpeg included. Returns the exit code.
+ */
+const ctrlC = async (args: ReadonlyArray<string>, waitFor: string): Promise<string> => {
+	if (process.platform === "win32") {
+		// Windows has no signals: smoke-ctrl-c.ps1 starts it on a console of its own and sends that
+		// console the CTRL_C_EVENT a key press would.
+		const pressed = spawnSync(
+			powershell,
+			[...POWERSHELL, helper("smoke-ctrl-c.ps1"), "-Exe", binary, "-WaitFor", waitFor],
+			{ env: { ...env, SMOKE_ARGS: JSON.stringify(args) }, encoding: "utf8", timeout: 300_000 },
+		);
+		return `${pressed.stdout.trim()}${pressed.status === 0 ? "" : ` (helper exit ${pressed.status}: ${pressed.stderr.trim().slice(0, 400)})`}`;
+	}
+	// Its own process group, so the signal reaches it and its ffmpeg, as a terminal's does, and
+	// not this script.
+	const child = spawn(binary, [...args], {
+		env,
+		detached: true,
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	let stderr = "";
+	child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+		stderr += chunk;
+	});
+	const exited = exitOf(child, 180_000);
+	if (!(await waitForBytes(waitFor, 120_000))) {
+		process.kill(-(child.pid ?? 0), "SIGKILL");
+		return `never started writing ${waitFor}`;
+	}
+	process.kill(-(child.pid ?? 0), "SIGINT");
+	const code = String(await exited);
+	return code === "130" ? code : `${code}: ${stderr.trim().slice(-600)}`;
+};
+
+/**
+ * Holds `file` open the way a video player does on Windows: others may read it, but not replace
+ * or delete it. Returns a function that lets go of it.
+ */
+const holdOpen = async (file: string): Promise<() => Promise<void>> => {
+	const holder = spawn(powershell, [...POWERSHELL, helper("smoke-hold-file.ps1"), "-Path", file], {
+		env,
+		stdio: ["pipe", "pipe", "inherit"],
+	});
+	// It prints a line once the file is open.
+	await new Promise((done) => {
+		holder.stdout?.once("data", done);
+		setTimeout(done, 20_000);
+	});
+	return async () => {
+		holder.stdin?.end("\n");
+		await exitOf(holder, 10_000);
+	};
+};
+
+async function renderChecks(): Promise<void> {
+	const media = join(root, "media");
+	mkdirSync(media, { recursive: true });
+	const music = join(media, "tone.wav");
+	const card = join(media, "card.png");
+	const make = (args: ReadonlyArray<string>) =>
+		spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { env });
+	// Long enough that a render is still running when Ctrl-C comes, even on a fast machine.
+	make(["-f", "lavfi", "-i", "sine=frequency=440:duration=30", music]);
+	make(["-f", "lavfi", "-i", "color=c=gray:size=1080x1920", "-frames:v", "1", card]);
+
+	const post = String(
+		field(jsonOf(run(["post", "create", "--post", "render", "--json"])), ["result", "slug"]),
+	);
+	const dir = join(root, "posts", "mine", post);
+	const draft = join(dir, "draft.mp4");
+	const drafted = (path: ReadonlyArray<string>) => {
+		try {
+			return field(JSON.parse(readFileSync(join(dir, "post.json"), "utf8")), ["draft", ...path]);
+		} catch {
+			return undefined;
+		}
+	};
+	const draftHash = () => drafted(["hash"]);
+	run(["source", "import", "--post", post, "--file", music, "--origin", "mine", "--kind", "music"]);
+	run([
+		"script",
+		"set",
+		"--post",
+		post,
+		"--text",
+		"A tone over a grey card.",
+		"--hook",
+		"Drawn from a folder with é",
+	]);
+	const planned = run(["beat", "plan", "--post", post, "--json"]);
+	const beats = (field(jsonOf(planned), ["result", "beats"]) ?? []) as Array<{ index: number }>;
+	const imported = beats.map((beat) =>
+		run(["image", "import", "--post", post, "--beat", String(beat.index), "--file", card]),
+	);
+	check(
+		`a post is made ready to render: ${beats.length} beats with imported cards`,
+		beats.length > 0 && imported.every((result) => result.status === 0),
+		planned,
+	);
+
+	const RENDER_MS = 240_000;
+	const first = run(["draft", "render", "--post", post, "--json"], {}, RENDER_MS);
+	const firstHash = draftHash();
+	check(
+		"draft render draws the hook with libass from a folder with a space and é",
+		first.status === 0 && existsSync(draft) && lumaRange(draft) >= 100,
+		first,
+	);
+
+	// The same inputs give the same bytes, so the hook changes to prove the draft was replaced.
+	run([
+		"script",
+		"set",
+		"--post",
+		post,
+		"--text",
+		"A tone over a grey card.",
+		"--hook",
+		"Drawn again over the first",
+	]);
+	const again = run(["draft", "render", "--post", post, "--force", "--json"], {}, RENDER_MS);
+	check(
+		"draft render replaces an existing draft.mp4",
+		again.status === 0 && firstHash !== undefined && draftHash() !== firstHash,
+		again,
+	);
+
+	const takumi = run(
+		["draft", "render", "--post", post, "--force", "--json"],
+		{ SHORTS_RENDER_TEXT: "takumi" },
+		RENDER_MS,
+	);
+	check(
+		"draft render draws the hook with Takumi",
+		takumi.status === 0 && lumaRange(draft) >= 100 && drafted(["look", "text"]) === "takumi",
+		takumi,
+	);
+
+	if (process.platform === "win32") {
+		const letGo = await holdOpen(draft);
+		const held = run(["draft", "render", "--post", post, "--force", "--json"], {}, RENDER_MS);
+		await letGo();
+		check(
+			"draft render over a draft.mp4 a player holds open asks to close that program",
+			held.status === 1 && held.stdout.includes("Close the program that has"),
+			held,
+		);
+	}
+
+	for (const attempt of [1, 2, 3]) {
+		const code = await ctrlC(
+			["draft", "render", "--post", post, "--force", "--json"],
+			join(dir, "draft.rendering.mp4"),
+		);
+		// An ffmpeg that outlived the command would write its file again after the cleanup.
+		await sleep(2_000);
+		const left = [
+			...filesUnder(dir).filter((name) => LEFTOVER.test(name)),
+			...filesUnder(join(cache, "slots")).map((name) => `slots/${name}`),
+			// Bun unpacks the binary's native files (Takumi's) here once and reuses them: not a leftover.
+			...filesUnder(temp)
+				.filter((name) => !name.startsWith(".bun-"))
+				.map((name) => `tmp/${name}`),
+		];
+		check(`Ctrl-C mid-render exits 130 (try ${attempt}: ${code})`, code === "130");
+		check(
+			`Ctrl-C mid-render leaves no temporary file or lock (try ${attempt}: ${left.join(", ") || "none"})`,
+			left.length === 0,
+		);
+	}
+	const after = run(["draft", "render", "--post", post, "--force", "--json"], {}, RENDER_MS);
+	check(
+		"draft render runs at once after Ctrl-C, with nothing left busy",
+		after.status === 0,
+		after,
+	);
+}
+
 // --- Child processes: ffmpeg ----------------------------------------------------------------------
 
 const ffmpeg = spawnSync("ffmpeg", ["-version"], { env });
@@ -343,10 +620,12 @@ if (ffmpeg.status !== 0) {
 
 	// ffmpeg can't read a font inside the binary: libass must find the copies in the cache.
 	const assShow = run(["config", "show", "--json"]);
+	const assRow = (
+		(field(jsonOf(assShow), ["result", "checks"]) ?? []) as Array<{ name?: string }>
+	).find((row) => row.name === "ass fonts");
 	check(
-		"libass draws captions from the shipped Inter, not a system font",
-		assShow.stdout.includes('"name":"ass fonts","status":"ok"'),
-		assShow,
+		`libass draws captions from the shipped Inter, not a system font (${JSON.stringify(assRow)})`,
+		field(assRow, ["status"]) === "ok",
 	);
 
 	const estimate = run(["audio", "transcribe", "--post", String(slug), "--dry-run", "--json"]);
@@ -357,9 +636,11 @@ if (ffmpeg.status !== 0) {
 			!existsSync(join(data, "ledger.jsonl")),
 		estimate,
 	);
+
+	await renderChecks();
 }
 
-rmSync(root, { recursive: true, force: true });
+rmSync(scratch, { recursive: true, force: true });
 if (failures.length > 0) {
 	console.log(`\n${failures.length} check${failures.length === 1 ? "" : "s"} failed.`);
 	process.exit(1);

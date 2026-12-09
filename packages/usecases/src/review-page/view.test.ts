@@ -18,7 +18,7 @@ describe("readPostView", () => {
 		);
 
 		// THEN its next step is restoring north's file, as post show says
-		expect(view.next).toContain("brands/north/brand.json");
+		expect(view.next).toMatch(/brands[\\/]north[\\/]brand\.json/);
 	});
 
 	it("should leave a post without a brand on brand.json", async () => {

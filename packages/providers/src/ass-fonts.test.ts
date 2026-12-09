@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { shippedTextFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect } from "effect";
@@ -19,7 +19,7 @@ describe("assFontsFolder", () => {
 		// THEN it's the same folder, holding only Inter's two files, and no temporary folder is left
 		expect(second).toBe(first);
 		expect(readdirSync(first)).toHaveLength(2);
-		expect(readdirSync(join(cache, "fonts"))).toEqual([first.split("/").pop()]);
+		expect(readdirSync(join(cache, "fonts"))).toEqual([basename(first)]);
 	});
 
 	it("should make the folder again when a file in it is cut short or gone", async () => {

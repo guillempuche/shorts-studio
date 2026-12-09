@@ -140,7 +140,7 @@ describe("clip animate", () => {
 		expect(maker.submits).toEqual([
 			expect.objectContaining({ prompt: "slow push in", seconds: 5 }),
 		]);
-		expect(maker.submits[0]?.image).toMatch(/clips\/still-beat-0\.jpg$/);
+		expect(maker.submits[0]?.image).toMatch(/clips[\\/]still-beat-0\.jpg$/);
 		// AND the video was converted like an imported clip, from its start
 		expect(tools.conversions).toEqual([expect.objectContaining({ from: 0 })]);
 		// AND the beat shows it, muted, made by AI from its image, holding nothing

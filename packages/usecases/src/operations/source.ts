@@ -7,7 +7,7 @@
 // was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
 
 import { renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Kind, Origin } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
@@ -23,7 +23,7 @@ import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
-const AUDIO_FILE = join("audio", "audio.m4a");
+const AUDIO_FILE = posix.join("audio", "audio.m4a");
 
 /**
  * Audio whose loudest point is at or below this, in dBFS, counts as silent. Speech and music

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { DateTime, Redacted } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -847,8 +847,10 @@ describe("makeContext's tools", () => {
 	it("should run the ffmpeg SHORTS_TOOLS_FFMPEG names, and the ffprobe beside it", () => {
 		// GIVEN an ffmpeg and ffprobe in a folder off PATH, named by the variable
 		const bin = tempDir();
+		// Windows looks for the ffprobe beside it as ffprobe.exe.
+		const exe = process.platform === "win32" ? ".exe" : "";
 		writeFileSync(join(bin, "ffmpeg"), "");
-		writeFileSync(join(bin, "ffprobe"), "");
+		writeFileSync(join(bin, `ffprobe${exe}`), "");
 
 		// WHEN the context is made
 		const ctx = makeContext({
@@ -859,7 +861,7 @@ describe("makeContext's tools", () => {
 		// THEN both come from that folder, with no settings issue
 		expect(ctx.tool("ffmpeg")).toEqual({ path: join(bin, "ffmpeg"), from: "tools.ffmpeg" });
 		expect(ctx.tool("ffprobe")).toEqual({
-			path: join(bin, "ffprobe"),
+			path: join(bin, `ffprobe${exe}`),
 			from: "beside tools.ffmpeg",
 		});
 		expect(ctx.settingsIssues).toEqual([]);
@@ -868,7 +870,10 @@ describe("makeContext's tools", () => {
 	it("should know it runs from a clone, and the PATH it was given", () => {
 		// GIVEN this test, which runs from the repository's source
 		// WHEN the context is made with a short PATH
-		const ctx = makeContext({ SHORTS_DATA_DIR: tempDir(), PATH: "/usr/bin:/bin" });
+		const ctx = makeContext({
+			SHORTS_DATA_DIR: tempDir(),
+			PATH: ["/usr/bin", "/bin"].join(delimiter),
+		});
 
 		// THEN it's in a clone, and searches that PATH
 		expect(ctx.host.inClone).toBe(true);

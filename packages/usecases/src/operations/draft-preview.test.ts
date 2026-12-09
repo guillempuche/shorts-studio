@@ -108,7 +108,7 @@ describe("draft preview --at", () => {
 
 		// THEN it's 1080 wide, a PNG, and not attached
 		expect(renderer.stills[0]?.width).toBe(1080);
-		expect(result.files[0]).toMatch(/previews\/frame\.png$/);
+		expect(result.files[0]).toMatch(/previews[\\/]frame\.png$/);
 		expect(draftPreview.pictures?.(result)).toEqual([]);
 	});
 

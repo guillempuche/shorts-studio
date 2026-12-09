@@ -6,7 +6,7 @@
 // date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
 // alone changed, since rendering again would need a new review.
 
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { toSrt } from "@shorts-studio/domain/captions";
 import { fail } from "@shorts-studio/domain/errors";
@@ -18,7 +18,7 @@ import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { cheapProblems, checkedBeats } from "../draft-problems.ts";
-import { fileHash, fileStep, writeFileAtomic } from "../files.ts";
+import { fileHash, renameIntoPlace, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import {
 	captionStyle,
@@ -250,8 +250,9 @@ const runDraftRender = Effect.fnUntraced(function* (
 				text,
 				output: tmp,
 			});
-			yield* fileStep(
-				() => renameSync(join(dir, tmp), join(dir, DRAFT_FILE)),
+			yield* renameIntoPlace(
+				join(dir, tmp),
+				join(dir, DRAFT_FILE),
 				`Check that ${dir} is writable, then run it again.`,
 			);
 			return yield* media.duration(join(dir, DRAFT_FILE));

@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { resolveLook } from "@shorts-studio/domain/look";
 import { describe, expect, it } from "vitest";
 import { fontLibrary, fontsFolder, loadTextFonts, lookFontsHash } from "./fonts.ts";
@@ -33,10 +33,7 @@ describe("fontLibrary", () => {
 		// THEN Inter is the brand's single file, the shipped Inter is gone, and the rest are skipped
 		const inter = library.files.filter((font) => font.face.family === "Inter");
 		expect(inter.map((font) => font.source)).toEqual(["brand"]);
-		expect(library.skipped.map((s) => s.file.split("/").pop())).toEqual([
-			"b-inter-bold.ttf",
-			"notes.ttf",
-		]);
+		expect(library.skipped.map((s) => basename(s.file))).toEqual(["b-inter-bold.ttf", "notes.ttf"]);
 		expect(library.skipped[0]?.why).toContain("a-inter-bold.ttf");
 	});
 });

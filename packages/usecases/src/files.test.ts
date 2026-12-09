@@ -4,9 +4,17 @@ import { join } from "node:path";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
-import { type Lock, LockBusy, type LockHolder, readText, takeLock } from "./files.ts";
+import {
+	type Lock,
+	LockBusy,
+	type LockHolder,
+	readText,
+	renameIntoPlace,
+	takeLock,
+} from "./files.ts";
 import { withLock } from "./lock.ts";
 import { tempDir } from "./test/context.ts";
+import { failurePastLockWait, runPastWaits } from "./test/lock.ts";
 
 const take = (lockFile: string, command: string): Promise<Lock> =>
 	Effect.runPromise(takeLock(lockFile, command));
@@ -251,5 +259,69 @@ describe("readText", () => {
 		// AND the folder one says to check the path, since making it again won't help
 		expect(folder.code).toBe("failed");
 		expect(folder.fix).toContain(dir);
+	});
+});
+
+describe("renameIntoPlace", () => {
+	/** A rename that fails with `code` for its first `failures` calls, then succeeds. */
+	const renameFailing = (code: string, failures: number) => {
+		const calls = { count: 0 };
+		const rename = () => {
+			calls.count += 1;
+			if (calls.count <= failures) {
+				throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+			}
+		};
+		return { calls, rename };
+	};
+
+	it("should replace a file on Windows once the program holding it lets go", async () => {
+		// GIVEN a draft.mp4 a video player holds for the first two tries
+		const { calls, rename } = renameFailing("EBUSY", 2);
+
+		// WHEN the render renames its new file over it
+		await runPastWaits(
+			renameIntoPlace("draft.rendering.mp4", "draft.mp4", "Check the folder.", {
+				platform: "win32",
+				rename,
+			}),
+		);
+
+		// THEN it tried again until the rename went through
+		expect(calls.count).toBe(3);
+	});
+
+	it("should ask to close the program when a file on Windows stays held", async () => {
+		// GIVEN a draft.mp4 a video player never lets go of
+		const { rename } = renameFailing("EPERM", Number.POSITIVE_INFINITY);
+
+		// WHEN the render renames its new file over it
+		const error = await failurePastLockWait(
+			renameIntoPlace("draft.rendering.mp4", "draft.mp4", "Check the folder.", {
+				platform: "win32",
+				rename,
+			}),
+		);
+
+		// THEN it fails with a fix that names the file and the way out
+		expect(error.reason._tag).toBe("Failed");
+		expect(error.reason.fix).toContain("Close the program that has draft.mp4 open");
+	});
+
+	it("should fail at once with the caller's fix when a rename is refused outside Windows", async () => {
+		// GIVEN a folder that refuses the rename on Linux, where an open file never blocks one
+		const { calls, rename } = renameFailing("EACCES", Number.POSITIVE_INFINITY);
+
+		// WHEN a file is renamed into place there
+		const error = await failurePastLockWait(
+			renameIntoPlace("post.json.1.tmp", "post.json", "Check the folder.", {
+				platform: "linux",
+				rename,
+			}),
+		);
+
+		// THEN it doesn't wait for a program to let go, and keeps the permission fix
+		expect(calls.count).toBe(1);
+		expect(error.reason.fix).toBe("Check the folder.");
 	});
 });

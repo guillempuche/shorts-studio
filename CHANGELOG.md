@@ -9,11 +9,17 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - `tools.ffmpeg` and `tools.ffprobe` in `config.json` (or `SHORTS_TOOLS_FFMPEG`, `SHORTS_TOOLS_FFPROBE`) name the FFmpeg to run, for Homebrew's keg-only `ffmpeg-full` or an MCP server started by an app with a short PATH. The ffprobe and ffplay beside a named FFmpeg come with it. `doctor` names the program it ran and where it came from, or the PATH it searched.
 - On Windows, a key that isn't in the environment is read from Credential Manager (`cmdkey /generic:fal-key /user:shorts-studio /pass`), as the Keychain is on macOS.
 - `doctor` warns when the posts or data folder is inside iCloud Drive, Dropbox, OneDrive or Google Drive.
+- Windows setup in the [getting-started guide](docs/getting-started.md#windows): FFmpeg, keys, the Claude Desktop and Claude Code entries with the `.exe`'s full path, `--from` files instead of inline JSON on PowerShell 5.1, and which terminals can approve.
 
 ### Changed
 
 - `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).
 - With `render.text: "takumi"`, an FFmpeg without libass is a warning, not a blocking problem: Takumi draws the text itself.
+
+### Fixed
+
+- On Windows, rendering over a `draft.mp4` (or writing any post file) that another program has open, such as a video player or an antivirus scan, tries again for a few seconds, then fails with a fix that says to close that program, instead of a bare permission error.
+- On Windows, `post.json` saved image, clip and audio paths with `\`, which a Mac or Linux machine sharing the posts folder couldn't read; they now use `/` everywhere. The outbox also removes stale copies there now, and `doctor`'s `ass fonts` row no longer fails on every Windows machine.
 
 ## [2026.12.11-0] - 2026-12-11
 

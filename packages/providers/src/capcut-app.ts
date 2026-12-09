@@ -8,7 +8,7 @@
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { CapcutApp } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
@@ -32,7 +32,8 @@ const PROJECTS_SUBPATH = ["CapCut", "User Data", "Projects", "com.lveditor.draft
 
 /** Where CapCut keeps its projects; undefined where CapCut desktop doesn't run. */
 export const projectsDirOf = (system: System): string | undefined => {
-	if (system.platform === "darwin") return join(system.home, "Movies", ...PROJECTS_SUBPATH);
+	// macOS paths, built the same way whatever OS runs the code (a test may stand in for a Mac).
+	if (system.platform === "darwin") return posix.join(system.home, "Movies", ...PROJECTS_SUBPATH);
 	if (system.platform === "win32") {
 		const localAppData = system.env["LOCALAPPDATA"] ?? join(system.home, "AppData", "Local");
 		return join(localAppData, ...PROJECTS_SUBPATH);
@@ -81,7 +82,7 @@ const findApp = async (
 	const spotlight = found === undefined ? undefined : installedCopy(found, system.appFolders);
 	if (spotlight !== undefined) return spotlight;
 	return system.appFolders
-		.map((folder) => join(folder, "CapCut.app"))
+		.map((folder) => posix.join(folder, "CapCut.app"))
 		.find((app) => existsSync(app));
 };
 
@@ -90,7 +91,7 @@ const versionOf = async (
 	app: string,
 	signal: AbortSignal,
 ): Promise<string | undefined> => {
-	const plist = join(app, "Contents", "Info.plist");
+	const plist = posix.join(app, "Contents", "Info.plist");
 	// plutil reads the binary plists some apps ship, not only XML ones.
 	const output = await outputOf(
 		ctx,

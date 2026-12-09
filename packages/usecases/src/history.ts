@@ -4,7 +4,7 @@
 // post's lock.
 
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { posix } from "node:path";
 import type { AttemptLine, HistoryLine } from "@shorts-studio/domain/attempts";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { withoutFlag } from "@shorts-studio/domain/safety-flag";
@@ -23,13 +23,16 @@ export const attemptIdOf = (ledgerId: string): string => ledgerId.replaceAll("-"
 
 export const newAttemptId = (): string => attemptIdOf(randomUUID());
 
-/** Where an attempt's image is kept, relative to the post's folder: `images/beat-03-<id>.jpg`. */
+/**
+ * Where an attempt's image is kept, relative to the post's folder: `images/beat-03-<id>.jpg`. Paths
+ * saved in post.json use `/` on every OS, so a posts folder shared with a Mac or Linux still reads.
+ */
 export const attemptFile = (beat: number, id: string, extension: string): string =>
-	join("images", `beat-${String(beat).padStart(2, "0")}-${id}${extension}`);
+	posix.join("images", `beat-${String(beat).padStart(2, "0")}-${id}${extension}`);
 
 /** Where an AI clip's video is kept as it came, relative to the post's folder: `clips/ai-beat-03-<id>.mp4`. */
 export const clipAttemptFile = (beat: number, id: string): string =>
-	join("clips", `ai-beat-${String(beat).padStart(2, "0")}-${id}.mp4`);
+	posix.join("clips", `ai-beat-${String(beat).padStart(2, "0")}-${id}.mp4`);
 
 /**
  * The line for a beat's image made before history was kept, so replacing it doesn't lose the way
@@ -142,4 +145,4 @@ export const recordPostAttempt = (
 
 /** Where an AI voice-over or music track is kept, relative to the post's folder. */
 export const audioAttemptFile = (kind: "voice" | "music", id: string): string =>
-	join("audio", `${kind}-${id}.m4a`);
+	posix.join("audio", `${kind}-${id}.m4a`);

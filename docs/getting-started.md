@@ -41,6 +41,29 @@ An FFmpeg without libass still works when Takumi draws the text (`render.text: "
 
 The `shorts-studio` folder is yours, like a photo library: it shows in Finder and Explorer, and one git repository can keep all of it ([below](#keeping-your-data-in-git)). The cache can be deleted at any time; shorts-studio makes it again.
 
+## Windows
+
+The install line in the [README](../README.md#install) puts `shorts-studio.exe` in `%LOCALAPPDATA%\Programs\shorts-studio` and on your user PATH. Open a new terminal afterwards: a terminal only sees PATH changes made before it opened.
+
+- **FFmpeg:** install it as [FFmpeg](#ffmpeg) says; `scoop install ffmpeg` gets the same Gyan build. Open a new terminal again, then run `shorts-studio doctor`. The first render with captions can take a minute while ffmpeg builds its font cache.
+- **Keys:** in Credential Manager or an environment variable, as [Keys and folders](#keys-and-folders) shows. A variable set with `[Environment]::SetEnvironmentVariable` reaches only programs started afterwards, so restart Claude Desktop too; a key in Credential Manager needs no restart.
+- **Claude Desktop:** add the server to `%APPDATA%\Claude\claude_desktop_config.json` with the full path to the `.exe`, since an app started from the Start menu may not have your PATH. [Other tools](#other-tools) shows the rest of the entry.
+
+  ```json
+  {
+    "mcpServers": {
+      "shorts-studio": {
+        "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\shorts-studio\\shorts-studio.exe",
+        "args": ["mcp", "serve"]
+      }
+    }
+  }
+  ```
+
+- **Claude Code:** `claude mcp add shorts-studio -- "$env:LOCALAPPDATA\Programs\shorts-studio\shorts-studio.exe" mcp serve` in PowerShell.
+- **JSON on the command line:** Windows PowerShell 5.1 drops the double quotes inside an argument, so `copy set --copy '{"instagram":…}'` arrives broken there. Write the JSON to a file and pass `--from copy.json` (`beat set` and `carousel set` take `--from` too), or use PowerShell 7.3 or later.
+- **Approving:** `script approve` and `post review` run only where shorts-studio sees a terminal. Windows Terminal, PowerShell, Command Prompt and the VS Code terminal count. Git Bash's default window (mintty) doesn't, so there the command refuses as if an agent ran it: use one of the others, or start it with `winpty shorts-studio …`.
+
 ## Keeping your data in git
 
 Each post keeps a record of every image it was given (`history.jsonl`), and the data folder keeps what was spent (`ledger.jsonl`). Both are only ever added to, so a private git repository keeps them, your settings and each post's text files safe and the same on every machine you work from. Images, audio and video are too large for git: back them up to object storage instead.
