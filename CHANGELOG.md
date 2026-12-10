@@ -4,6 +4,8 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ## [Unreleased]
 
+## [2026.12.11-0] - 2026-12-11
+
 ### Fixed
 
 - FAL and ElevenLabs failures are read the way their docs describe them. A FAL request whose model failed on FAL's side (FAL reports it `COMPLETED` with an error) is removed from the post and its reservation freed, where it used to be held and resumed forever; one FAL rejected (422), cancelled (499) or no longer keeps (its result lasts an hour) is removed and stays counted. Where a result's image or video is gets saved in `post.json` once it's read, so a download cut short is fetched again from there, even after FAL's queue forgot the result. Waiting for one FAL request stops after 15 minutes for an image and 30 for a clip, resumable, and the log shows its place in FAL's queue. Error messages give the provider's own words (and ElevenLabs' request id), never an echoed prompt or picture, and each fix follows the provider's error code: a key scoped without an endpoint names the permission to allow, missing credits, each kind of rate limit and a refused music prompt (with ElevenLabs' suggestion) get their own fix, and steps only the user can take come as `nextSteps` by `user`. A voice or music reply that isn't audio is never saved as an MP3. `voice search` and `voice add` failures no longer speak of cost, and voice search accepts library voices with empty fields. Upgrade every machine that shares the posts folder: an older release finds `media` on a saved request an unknown key and refuses to change the post.
