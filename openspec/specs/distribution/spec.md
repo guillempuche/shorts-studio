@@ -1,0 +1,272 @@
+# distribution Specification
+
+## Purpose
+
+How shorts-studio's binaries are built, checked and published for each platform, and how the install scripts choose, verify and install the right one, so that anyone can install a binary that starts.
+
+## Requirements
+
+### Requirement: Each published binary ran on its own kind of machine
+
+A release SHALL publish only binaries that were built for their platform and passed the binary smoke test on a machine of that OS and CPU (musl builds on a musl system). Published files SHALL be byte-identical to the tested ones. If any platform's build or test fails, the release SHALL publish nothing. Pull requests SHALL run the same builds and tests.
+
+#### Scenario: One platform fails its smoke test
+
+- **WHEN** the Linux arm64 musl binary fails the smoke test in a release run
+- **THEN** no GitHub Release is created, and `releases/latest` still points at the previous release
+
+#### Scenario: A file changes after its test
+
+- **WHEN** a binary's bytes at publishing differ from the checksum recorded after its smoke test
+- **THEN** the release stops before publishing
+
+#### Scenario: A pull request touches the build
+
+- **WHEN** CI runs on a pull request
+- **THEN** every platform's binary is built and smoke-tested as a release would do it
+
+### Requirement: Release platforms
+
+Each release SHALL publish binaries for macOS on Apple Silicon (arm64), for Linux x64 and arm64 for glibc and for musl, and for Windows x64, together with `checksums.txt` holding each binary's SHA-256.
+
+#### Scenario: Assets of a release
+
+- **WHEN** a release is published
+- **THEN** it holds `shorts-studio-macos-arm64`, `-linux-x64`, `-linux-arm64`, `-linux-x64-musl`, `-linux-arm64-musl`, `-windows-x64.exe` and `checksums.txt`
+
+### Requirement: macOS binaries are validly signed
+
+Every published macOS binary SHALL carry a code signature that `codesign -v` accepts.
+
+#### Scenario: Checking a released macOS binary
+
+- **WHEN** `codesign -v` runs on a published macOS binary
+- **THEN** it reports the signature valid
+
+### Requirement: The installer picks the build for the system's C library
+
+On Linux, install.sh SHALL install the glibc build when glibc's loader for the CPU is present, else the musl build when musl's is. When neither is present, it SHALL stop before downloading anything, exit non-zero, and name Nix as the way to run shorts-studio there.
+
+#### Scenario: Alpine
+
+- **WHEN** install.sh runs on Alpine Linux
+- **THEN** it installs the `-musl` build for the CPU
+
+#### Scenario: Both loaders present
+
+- **WHEN** a glibc system also has musl's loader installed
+- **THEN** it installs the glibc build
+
+#### Scenario: No loader
+
+- **WHEN** install.sh runs where neither loader exists
+- **THEN** it exits 1 before any download, saying the system has neither and how to use Nix
+
+### Requirement: Installing without the GitHub API
+
+The installers SHALL find the latest release from GitHub's `releases/latest` redirect, not from the GitHub API, and SHALL download that one tag's binary and `checksums.txt`. `SHORTS_VERSION` SHALL select a tag instead.
+
+#### Scenario: Many installs from one network
+
+- **WHEN** installs from one address exceed the GitHub API's unauthenticated limit
+- **THEN** the installers still find and download the latest release
+
+### Requirement: Checked before it's installed
+
+The installers SHALL install a binary only when its SHA-256 matches `checksums.txt`. After installing, they SHALL run it with `--version` and SHALL exit non-zero, showing its output, when it doesn't start.
+
+#### Scenario: Corrupt download
+
+- **WHEN** the downloaded binary's checksum doesn't match
+- **THEN** nothing is installed and the installer exits 1
+
+#### Scenario: A binary that won't start
+
+- **WHEN** the installed binary fails `--version`
+- **THEN** the installer prints its output and where the supported systems are listed, and exits 1
+
+### Requirement: The installer asks before editing PATH
+
+When the install folder isn't on PATH, the installers SHALL ask whether to add it, with yes as the default answer. `SHORTS_MODIFY_PATH=yes` or `no` SHALL answer without asking. With no one to ask, they SHALL change nothing and say what to add. install.sh SHALL write to the profile of the user's shell and SHALL not add the same line twice.
+
+#### Scenario: zsh on macOS, answered yes
+
+- **WHEN** a zsh user on macOS answers yes
+- **THEN** `~/.zprofile` gains one line putting the folder on PATH, and the installer says to open a new terminal
+
+#### Scenario: No terminal
+
+- **WHEN** an installer runs with no terminal and without `SHORTS_MODIFY_PATH`
+- **THEN** PATH and profiles are unchanged, and it prints the line to add
+
+#### Scenario: Installing twice
+
+- **WHEN** the line is already in the profile
+- **THEN** it isn't added again
+
+### Requirement: Windows PATH entries are kept as they are
+
+When install.ps1 or uninstall.ps1 edits the user's PATH, every other entry SHALL keep its exact text, `%VARIABLE%` references included. An entry SHALL count as the install folder only when it names that same folder, compared case-insensitively and ignoring a trailing backslash.
+
+#### Scenario: An entry with a variable
+
+- **WHEN** the user's PATH holds `%USERPROFILE%\tools` and install.ps1 adds its folder
+- **THEN** that entry still reads `%USERPROFILE%\tools`, and the install folder appears once
+
+#### Scenario: A folder whose name contains the install folder's
+
+- **WHEN** PATH holds only a longer folder whose name starts with the install folder's
+- **THEN** install.ps1 still adds the install folder
+
+### Requirement: Upgrading while shorts-studio runs
+
+Installing over a binary that is running, such as an agent's MCP server, SHALL succeed on every OS without stopping it. The installers SHALL end by saying to restart any agent running `shorts-studio mcp serve`, then to run `shorts-studio doctor`.
+
+#### Scenario: Windows upgrade with the MCP server running
+
+- **WHEN** install.ps1 runs while `shorts-studio.exe mcp serve` is running
+- **THEN** the new version is installed, and the running server keeps running until restarted
+
+### Requirement: Windows PowerShell and systems the build can't run on
+
+install.ps1 SHALL work in Windows PowerShell 5.1 and PowerShell 7. It SHALL stop on 32-bit Windows, and on ARM64 Windows SHALL say that it installs the x64 build, which runs under Windows' emulation.
+
+#### Scenario: Windows PowerShell 5.1
+
+- **WHEN** install.ps1 runs in Windows PowerShell 5.1
+- **THEN** it downloads from GitHub over TLS 1.2 and installs
+
+#### Scenario: 32-bit Windows
+
+- **WHEN** install.ps1 runs on 32-bit Windows
+- **THEN** it exits with an error before downloading
+
+### Requirement: Intel Macs are refused
+
+install.sh SHALL stop before downloading on a Mac with an Intel processor, exit 1, and say that shorts-studio needs Apple Silicon. A shell running under Rosetta on Apple Silicon SHALL get the Apple Silicon build.
+
+#### Scenario: Intel Mac
+
+- **WHEN** install.sh runs on an Intel Mac
+- **THEN** it exits 1 before any download, saying a Mac with Apple Silicon is needed
+
+#### Scenario: Rosetta shell on Apple Silicon
+
+- **WHEN** install.sh runs in a shell translated by Rosetta on an Apple Silicon Mac
+- **THEN** it installs `shorts-studio-macos-arm64`
+
+### Requirement: Failures say what happened and what to do
+
+Every way an installer stops SHALL print, on stderr, one sentence on what happened and one on what to do next, and exit with the code for that kind of failure: 1 unsupported computer, 2 bad option, 3 network or download, 4 checksum mismatch, 5 installed but won't start, 6 install folder not writable. Checks that need no download SHALL run before downloading.
+
+#### Scenario: Unwritable folder
+
+- **WHEN** the install folder can't be written
+- **THEN** the installer exits 6 before downloading, naming the folder and how to choose another
+
+#### Scenario: Download fails
+
+- **WHEN** GitHub can't be reached
+- **THEN** the installer exits 3, saying which file couldn't be downloaded and to check the connection or proxy
+
+### Requirement: Installers run unattended
+
+With no terminal attached, the installers SHALL never wait for input, SHALL print no colour or progress bar, and on success SHALL end with a line naming the installed version and the binary's absolute path. They SHALL also print no colour when `NO_COLOR` is set. The version, install folder and PATH choice SHALL each be settable by a flag or an environment variable, the flag winning.
+
+#### Scenario: An agent runs the installer
+
+- **WHEN** an agent runs `curl -fsSL …/install.sh | sh` with no terminal
+- **THEN** it finishes without waiting, leaves PATH and profiles alone, and its last line is `shorts-studio <version> installed at <absolute path>`
+
+#### Scenario: Unknown flag
+
+- **WHEN** install.sh gets a flag it doesn't know
+- **THEN** it exits 2 and lists the flags it takes
+
+### Requirement: A release appears only when complete
+
+A release SHALL become visible, and `releases/latest` SHALL move to it, only after every asset is uploaded and their names match the expected list. A failed or interrupted run SHALL leave the previous release as the latest.
+
+#### Scenario: Upload interrupted
+
+- **WHEN** a release run stops after uploading some assets
+- **THEN** no new release is public and `releases/latest` still points at the previous one
+
+### Requirement: Build provenance
+
+Each release SHALL carry a GitHub build-provenance attestation for every binary and for `checksums.txt`, verifiable with `gh attestation verify`.
+
+#### Scenario: Verifying a download
+
+- **WHEN** someone runs `gh attestation verify` on a downloaded binary against the repository
+- **THEN** it confirms the file was built by the release workflow from the tagged commit
+
+### Requirement: Checks before downloading
+
+Before downloading, the installers SHALL refuse with the floor named: macOS before 13, Windows before build 17763, and on Linux x64 a CPU without SSE4.2. On a musl system missing the C++ runtime libraries, install.sh SHALL say the exact command that adds them.
+
+#### Scenario: Alpine without the C++ runtime
+
+- **WHEN** install.sh runs on Alpine without `libstdc++` and `libgcc`
+- **THEN** it exits 1 before downloading and prints `apk add libstdc++ libgcc`
+
+#### Scenario: macOS 12
+
+- **WHEN** install.sh runs on macOS 12
+- **THEN** it exits 1 before downloading, saying macOS 13 or newer is needed
+
+### Requirement: Reinstalling, upgrading and downgrading
+
+The installers SHALL read the installed version first. When it equals the target, they SHALL download nothing and exit 0 unless forced. Otherwise they SHALL say whether they upgrade or downgrade, from which version to which. After installing, they SHALL warn when another `shorts-studio` comes first on PATH.
+
+#### Scenario: Same version
+
+- **WHEN** the target version is already installed
+- **THEN** the installer says so, downloads nothing, and exits 0
+
+#### Scenario: Shadowed by another install
+
+- **WHEN** another `shorts-studio` comes earlier on PATH than the install folder
+- **THEN** the installer warns that the shell will still run that one, naming its path
+
+### Requirement: Uninstall removes what install added
+
+install.sh SHALL mark every profile line it adds. The uninstallers SHALL remove the binary, those marked lines and shorts-studio's cache, and SHALL exit 0 when nothing is installed.
+
+#### Scenario: Uninstall after a PATH edit
+
+- **WHEN** uninstall.sh runs after install.sh added a line to `~/.zprofile`
+- **THEN** that line, the binary and the cache are gone, and every other line of `~/.zprofile` is unchanged
+
+### Requirement: Uninstall asks before deleting data
+
+The uninstallers SHALL ask, defaulting to no, before deleting the data and posts folders, listing each folder with what it holds. They SHALL move them to the Trash or Recycle Bin when there is one. Without a person at a terminal they SHALL keep the data, and SHALL refuse a request to delete it. They SHALL never delete a folder that isn't named `shorts-studio`, the outbox or notes folders, or anything outside the home folder.
+
+#### Scenario: Default answer
+
+- **WHEN** the user presses Enter at the data question
+- **THEN** posts, settings and the ledger stay, and the uninstaller says where they are
+
+#### Scenario: Yes on macOS
+
+- **WHEN** the user answers yes on macOS
+- **THEN** the data and posts folders are in the Trash
+
+#### Scenario: An agent asks to delete data
+
+- **WHEN** an uninstaller runs with `--purge` and no terminal
+- **THEN** it exits 2 without deleting anything, saying deleting data is the user's decision in their own terminal
+
+#### Scenario: Posts in a folder the user chose
+
+- **WHEN** `SHORTS_POSTS_DIR` points at `~/Videos` and the user answers yes
+- **THEN** `~/Videos` is not deleted, and the uninstaller lists it for the user to handle
+
+### Requirement: Hand-off to agents and CI
+
+On success, the installers SHALL print the command that registers the MCP server with the binary's absolute path. When `GITHUB_PATH` is set, they SHALL add the install folder to it unless told not to modify PATH.
+
+#### Scenario: GitHub Actions
+
+- **WHEN** install.sh runs in a GitHub Actions step
+- **THEN** later steps of that job find `shorts-studio` on PATH
