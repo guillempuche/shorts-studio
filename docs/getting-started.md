@@ -134,7 +134,7 @@ Create a post for one with `post create --post <slug> --brand north`. The post r
 
 ### Worlds
 
-A world is a named look for a post's pictures, apart from its brand: `worlds/<name>.json` in the data folder, which any brand can use ([world schema](../schemas/world.schema.json)). It holds a style line, added to every prompt before the brand's own style; an avoid list, sent as the model's negative prompt where its models-list entry names one (`negativePrompt`, [providers](providers.md)), else added as "no …"; a preferred image model; up to 4 reference pictures in `worlds/<name>/`; and 1 to 3 test scenes.
+A world is a named look for a post's pictures, apart from its brand: `worlds/<name>.json` in the data folder, which any brand can use ([world schema](../schemas/world.schema.json)). It holds a style line, added to every prompt before the brand's own style; an avoid list, sent as the model's negative prompt where its models-list entry names one (`negativePrompt`, [providers](providers.md)), as a "Leave out: …" sentence where the model reads exclusions, and otherwise not at all, since most models draw what a prompt names (write what the images show in the style instead); a preferred image model; up to 4 reference pictures in `worlds/<name>/`; and 1 to 3 test scenes.
 
 ```text
 <data>/worlds/dusk.json        {"style": "warm dusk light, film grain", "avoid": ["text", "logos"]}

@@ -12,6 +12,7 @@ import {
 	CharacterName,
 	characterNameOf,
 	MAX_PICTURES_PER_CHARACTER,
+	MAX_TRAITS_CHARS,
 	REFERENCE_LONG_SIDE,
 } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
@@ -22,6 +23,9 @@ import {
 	pictureFileName,
 	picturesIn,
 	readCharacters,
+	removeTraits,
+	traitsOf,
+	writeTraits,
 } from "../characters.ts";
 import { ensureDir, fileStep, hashBytes } from "../files.ts";
 import { headOf, imageFormatOf } from "../image-format.ts";
@@ -119,26 +123,45 @@ const AddedPicture = Schema.Struct({
 
 export const characterAdd = defineOperation({
 	name: "character_add",
-	description: `Add reference pictures of a person, mascot or product, so the beats that name it (beat set characters) show the same one. Each is kept upright as a JPEG of at most ${REFERENCE_LONG_SIDE} px, without metadata, in the data folder's characters/<name>/; at most ${MAX_PICTURES_PER_CHARACTER} per character. A post sends only the pictures the user approved for it.`,
+	description: `Add reference pictures of a person, mascot or product, so the beats that name it (beat set characters) show the same one, and set its traits: what never changes about it (age, hair, build, usual clothes), which every prompt that names it repeats, as image models' makers advise. Each picture is kept upright as a JPEG of at most ${REFERENCE_LONG_SIDE} px, without metadata, in the data folder's characters/<name>/; at most ${MAX_PICTURES_PER_CHARACTER} per character. Pass pictures, traits or both. A post sends only the pictures the user approved for it; new traits keep the approval and the images already made.`,
 	params: {
 		name: p.string("The character's name: lowercase letters, digits and dashes, e.g. maria"),
-		file: p.string(`Pictures, comma-separated: JPEG, PNG or WebP; ${RELATIVE_PATH}`),
+		file: p.optional(p.string(`Pictures, comma-separated: JPEG, PNG or WebP; ${RELATIVE_PATH}`)),
+		traits: p.optional(
+			p.string(
+				`What never changes about it, in English, at most ${MAX_TRAITS_CHARS} characters, e.g. "woman in her 60s, short grey hair, green raincoat". Replaces the traits it had; "" removes them.`,
+			),
+		),
 	},
 	output: Schema.Struct({
 		name: Schema.String,
 		pictures: Schema.Array(AddedPicture),
 		/** How many pictures the character has now. */
 		total: Schema.Int,
+		/** Its traits now, when it has some. */
+		traits: Schema.optionalKey(Schema.String),
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
-	// Adding the same pictures again changes nothing.
+	// Adding the same pictures or traits again changes nothing.
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("character_add")(function* (input, ctx) {
 		const name = yield* checkName(input.name);
-		const sources = yield* picturesAsked(input.file);
-		if (sources.length === 0) {
-			return yield* fail("usage", "No picture given.", "Pass --file <picture>[,<picture>…].");
+		const sources = input.file === undefined ? [] : yield* picturesAsked(input.file);
+		const traits = input.traits?.trim();
+		if (traits !== undefined && traits.length > MAX_TRAITS_CHARS) {
+			return yield* fail(
+				"usage",
+				`${name}'s traits are ${traits.length} characters; at most ${MAX_TRAITS_CHARS}, so nothing was saved.`,
+				"Keep what never changes: age, hair, build, usual clothes.",
+			);
+		}
+		if (sources.length === 0 && traits === undefined) {
+			return yield* fail(
+				"usage",
+				"No picture or traits given.",
+				'Pass --file <picture>[,<picture>…], --traits "…", or both.',
+			);
 		}
 		const folder = characterFolder(ctx, name);
 		yield* ensureDir(folder);
@@ -146,7 +169,21 @@ export const characterAdd = defineOperation({
 			join(charactersFolder(ctx), `${name}.lock`),
 			"character add",
 			lockBusy(`The character ${name}`),
-			keepPictures(folder, sources, { name, kind: "character", max: MAX_PICTURES_PER_CHARACTER }),
+			Effect.gen(function* () {
+				const kept =
+					sources.length === 0
+						? { name, pictures: [], total: (yield* picturesIn(folder)).length }
+						: yield* keepPictures(folder, sources, {
+								name,
+								kind: "character",
+								max: MAX_PICTURES_PER_CHARACTER,
+							});
+				if (traits === "") yield* removeTraits(ctx, name);
+				else if (traits !== undefined) yield* writeTraits(ctx, name, traits);
+				// Read back, so traits given earlier show when only pictures were added.
+				const savedTraits = yield* traitsOf(ctx, name);
+				return { ...kept, ...(savedTraits === undefined ? {} : { traits: savedTraits }) };
+			}),
 			{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
 		);
 	}),
@@ -157,7 +194,10 @@ export const characterAdd = defineOperation({
 					? `${picture.from}: ${o.name} has it already (${picture.file})`
 					: `Added ${picture.from} as ${picture.file}`,
 			),
-			`${o.name} has ${o.total} picture${o.total === 1 ? "" : "s"}. A post that names ${o.name} sends them once the user approves it.`,
+			...(o.traits === undefined ? [] : [`Traits: ${o.traits}`]),
+			o.total === 0
+				? `${o.name} has no pictures yet: add some with character add --name ${o.name} --file <picture> before a beat names it.`
+				: `${o.name} has ${o.total} picture${o.total === 1 ? "" : "s"}. A post that names ${o.name} sends them once the user approves it.`,
 		].join("\n"),
 });
 
@@ -211,12 +251,16 @@ export const keepPictures = (
 const ListedCharacter = Schema.Struct({
 	name: Schema.String,
 	pictures: Schema.Array(Schema.Struct({ file: Schema.String, hash: Schema.String })),
+	/** What every prompt that names it repeats. */
+	traits: Schema.optionalKey(Schema.String),
+	/** Why its character.json couldn't be read: its traits aren't sent until it's fixed. */
+	problem: Schema.optionalKey(Schema.String),
 });
 
 export const characterList = defineOperation({
 	name: "character_list",
 	description:
-		"List the characters (people, mascots, products) with reference pictures in the data folder, each with its picture files.",
+		"List the characters (people, mascots, products) in the data folder, each with its picture files, its traits, and what's wrong with a hand-edited character.json. A beat can name only a character with pictures.",
 	params: {},
 	output: Schema.Struct({ characters: Schema.Array(ListedCharacter) }),
 	surface: "cli-and-mcp",
@@ -225,9 +269,11 @@ export const characterList = defineOperation({
 	run: Effect.fn("character_list")(function* (_input, ctx) {
 		const characters = yield* readCharacters(ctx);
 		return {
-			characters: characters.map(({ name, pictures }) => ({
+			characters: characters.map(({ name, pictures, traits, problem }) => ({
 				name,
 				pictures: pictures.map(({ file, hash }) => ({ file, hash })),
+				...(traits === undefined ? {} : { traits }),
+				...(problem === undefined ? {} : { problem }),
 			})),
 		};
 	}),
@@ -235,9 +281,13 @@ export const characterList = defineOperation({
 		o.characters.length === 0
 			? "No characters yet. Add one with character add --name <name> --file <picture>."
 			: o.characters
-					.map(
-						({ name, pictures }) =>
-							`${name} (${pictures.length} picture${pictures.length === 1 ? "" : "s"})\n${pictures.map((picture) => `  ${picture.file}`).join("\n")}`,
+					.map(({ name, pictures, traits, problem }) =>
+						[
+							`${name} (${pictures.length} picture${pictures.length === 1 ? "" : "s"})`,
+							...(traits === undefined ? [] : [`  traits: ${traits}`]),
+							...(problem === undefined ? [] : [`  problem: ${problem}`]),
+							...pictures.map((picture) => `  ${picture.file}`),
+						].join("\n"),
 					)
 					.join("\n"),
 });

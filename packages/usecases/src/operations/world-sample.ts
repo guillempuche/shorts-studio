@@ -20,7 +20,7 @@ import {
 	readJsonFile,
 	writeFileAtomic,
 } from "../files.ts";
-import { imageTextOf, type SentWorld, sentWorldOf } from "../image-look.ts";
+import { imageTextOf, legacyImageText, type SentWorld, sentWorldOf } from "../image-look.ts";
 import { requireKey } from "../inputs.ts";
 import {
 	Budget,
@@ -141,7 +141,8 @@ const inputHashOf = (
 	seed: number,
 	pictures: ReadonlyArray<string>,
 ) => {
-	const text = imageTextOf(ctx, prompt, sent, model);
+	// The wording before prompts became sentences: a new wording must not draw a sample again.
+	const text = legacyImageText(ctx, prompt, sent, model);
 	return hashOf(text.prompt, text.negativePrompt ?? "", model.name, seed, IMAGE_SIZE, pictures);
 };
 
@@ -298,7 +299,10 @@ const drawSample = (ctx: Context, maker: Maker, step: Planned) =>
 				});
 				const submitted = yield* withSubmitDeadline(
 					maker.submit(model, {
-						...imageTextOf(ctx, prompt, sentWorldOf(world), model),
+						...imageTextOf(ctx, prompt, sentWorldOf(world), model, {
+							references: world.pictures.map(({ hash }) => ({ world: world.name, hash })),
+							traits: new Map(),
+						}),
 						seed,
 						pictures,
 					}),

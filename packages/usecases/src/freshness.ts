@@ -28,7 +28,7 @@ import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts"
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
-import { imageTextOf, type SentWorld } from "./image-look.ts";
+import { legacyImageText, type SentWorld } from "./image-look.ts";
 import { captionLayoutOf } from "./layouts.ts";
 import type { NamedModel } from "./models.ts";
 import { Renderer, type TextRenderer } from "./ports.ts";
@@ -67,7 +67,7 @@ export const imageInputHash = (
 	world?: SentWorld,
 ) => {
 	const named = typeof model === "string" ? { name: model } : model;
-	const text = imageTextOf(ctx, beat.prompt ?? "", world, named);
+	const text = legacyImageText(ctx, beat.prompt ?? "", world, named);
 	return hashOf(
 		text.prompt,
 		named.name,

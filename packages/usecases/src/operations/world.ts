@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Problem, problemLines } from "@shorts-studio/domain/problems";
+import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import {
 	decodeWorld,
 	MAX_PICTURES_PER_WORLD,
@@ -16,9 +17,10 @@ import {
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileStep, writeFileAtomic } from "../files.ts";
+import { avoidRouteOf } from "../image-look.ts";
 import { RELATIVE_PATH } from "../inputs.ts";
 import { lockBusy, withLock } from "../lock.ts";
-import { modelsFor } from "../models.ts";
+import { modelNameFor, modelsFor } from "../models.ts";
 import { defineOperation, p } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
 import { WORLD_EXAMPLE_NAMES, WORLD_EXAMPLES, type WorldExample } from "../world-examples.ts";
@@ -62,6 +64,31 @@ const modelProblems = (ctx: Context, name: string, world: World | undefined) =>
 					} satisfies Problem,
 				];
 	});
+
+/**
+ * What to change in a usable world, without refusing it: wording in its style that image models'
+ * makers warn against, and an avoid list its model won't be sent. Its model is its own, else the
+ * image model in use.
+ */
+const worldWarnings = (ctx: Context, name: string, world: World | undefined) =>
+	Effect.gen(function* () {
+		if (world === undefined) return [];
+		const styleWarnings = promptWarnings(world.style).map(
+			(warning) => `${name}'s style: ${warning}`,
+		);
+		if (world.avoid === undefined || world.avoid.length === 0) return styleWarnings;
+		const maker = yield* ImageMaker;
+		const modelName = world.model ?? modelNameFor(ctx, maker, "image");
+		const model = (yield* modelsFor(ctx, maker, "image"))[modelName];
+		if (model === undefined || avoidRouteOf(model) !== "omitted") return styleWarnings;
+		return [
+			...styleWarnings,
+			`${name}'s avoid list (${world.avoid.join(", ")}) isn't sent to ${modelName}, which draws what a prompt names, even to forbid it: say what the image shows instead in its style, e.g. "clean, unmarked surfaces" for "text".`,
+		];
+	}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+
+const warningLines = (warnings: ReadonlyArray<string>): string =>
+	warnings.map((warning) => `\nWarning: ${warning}`).join("");
 
 /**
  * Everything wrong with a world: its file, then its model. For doctor, `modelsRequired: false`
@@ -122,7 +149,7 @@ const describe = (world: ShownWorld): string =>
 
 export const worldAdd = defineOperation({
 	name: "world_add",
-	description: `Add a world, or change one: a named look for a post's pictures, kept in the data folder's worlds/<name>.json. Its style goes into every prompt in the world, before the brand's own; its avoid list is sent as the negative prompt where the model takes one, else as "no …" words; its model is used when a run names none; its pictures (at most ${MAX_PICTURES_PER_WORLD}) go to models that take references, once the user approves them for a post. A flag left out keeps the world's value. Spends nothing.`,
+	description: `Add a world, or change one: a named look for a post's pictures, kept in the data folder's worlds/<name>.json. Its style goes into every prompt in the world as a sentence, before the brand's own: describe the look concretely, in English (light, lens, film, palette), and say what the images show rather than what they don't. Its avoid list goes as the negative prompt where the model takes one, as a "Leave out:" sentence where it reads exclusions, and not at all to models that would draw what it names (warned about); its model is used when a run names none; its pictures (at most ${MAX_PICTURES_PER_WORLD}) go to models that take references, once the user approves them for a post. A flag left out keeps the world's value. Spends nothing.`,
 	params: {
 		name: p.string("The world's name: lowercase letters, digits and dashes, e.g. soft-daylight"),
 		style: p.optional(
@@ -153,6 +180,8 @@ export const worldAdd = defineOperation({
 		world: ShownWorld,
 		/** The world didn't exist before. */
 		created: Schema.Boolean,
+		/** What to change in it, though it's saved. */
+		warnings: Schema.Array(Schema.String),
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -190,13 +219,17 @@ export const worldAdd = defineOperation({
 					);
 				}
 				yield* writeFileAtomic(worldFile(ctx, name), `${JSON.stringify(world, null, "\t")}\n`);
-				return { world: shown(yield* readWorld(ctx, name)), created: before === undefined };
+				return {
+					world: shown(yield* readWorld(ctx, name)),
+					created: before === undefined,
+					warnings: yield* worldWarnings(ctx, name, world),
+				};
 			}),
 			{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
 		);
 	}),
 	render: (o) =>
-		`${o.created ? "Added" : "Changed"} the world ${o.world.name} (${o.world.file}).\n${describe(o.world)}`,
+		`${o.created ? "Added" : "Changed"} the world ${o.world.name} (${o.world.file}).\n${describe(o.world)}${warningLines(o.warnings)}`,
 });
 
 /** Removes `folder` when it's empty; anything in it, or an error, leaves it. */
@@ -306,9 +339,13 @@ export const worldShow = defineOperation({
 export const worldCheck = defineOperation({
 	name: "world_check",
 	description:
-		"Check every world's file, or one: a key no field takes, an empty style, too many scenes, a model the provider doesn't offer. Fails naming each problem.",
+		"Check every world's file, or one: a key no field takes, an empty style, too many scenes, a model the provider doesn't offer. Fails naming each problem. Also warns, without failing, about style wording image models handle badly (quality tags, \"no …\" phrases) and an avoid list its model won't be sent.",
 	params: { name: p.optional(p.string("Only this world")) },
-	output: Schema.Struct({ worlds: Schema.Array(Schema.String) }),
+	output: Schema.Struct({
+		worlds: Schema.Array(Schema.String),
+		/** What to change in them, though they can be used. */
+		warnings: Schema.Array(Schema.String),
+	}),
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
@@ -325,10 +362,15 @@ export const worldCheck = defineOperation({
 				problems,
 			);
 		}
-		return { worlds: entries.map((entry) => entry.name) };
+		const warnings = yield* Effect.forEach(entries, (entry) =>
+			worldWarnings(ctx, entry.name, entry.world),
+		);
+		return { worlds: entries.map((entry) => entry.name), warnings: warnings.flat() };
 	}),
 	render: (o) =>
-		o.worlds.length === 0 ? "No worlds to check." : `Every world is fine: ${o.worlds.join(", ")}.`,
+		o.worlds.length === 0
+			? "No worlds to check."
+			: `Every world can be used: ${o.worlds.join(", ")}.${warningLines(o.warnings)}`,
 });
 
 /** Every world's problems, for doctor: never fails, so doctor still shows the rest. */

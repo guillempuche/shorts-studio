@@ -146,7 +146,19 @@ const ModelFields = Schema.Struct({
 	negativePrompt: Schema.optionalKey(
 		Schema.String.annotate({
 			description:
-				'For an image model that takes a negative prompt: the request field it goes in, e.g. "negative_prompt". A world\'s avoid list is sent there; without it, the list is added to the prompt as "no …".',
+				'For an image model that takes a negative prompt: the request field it goes in, e.g. "negative_prompt". A world\'s avoid list is sent there.',
+		}),
+	),
+	avoid: Schema.optionalKey(
+		Schema.Literal("exclude").annotate({
+			description:
+				"For an image model without a negative prompt that reads exclusions, such as GPT Image: a world's avoid list is added to the prompt as \"Leave out: …\". Without it or negativePrompt, the list isn't sent: most models draw what a prompt says to leave out.",
+		}),
+	),
+	promptWords: Schema.optionalKey(
+		Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+			description:
+				"For an image model whose maker advises a prompt length: the most words a beat's prompt should have. Longer ones are saved with a warning.",
 		}),
 	),
 	reference: Schema.optionalKey(
@@ -198,6 +210,14 @@ export const Model = ModelFields.check(
 			? undefined
 			: { path: ["negativePrompt"], issue: "only an image model takes a negative prompt" },
 	),
+	Schema.makeFilter((model) => {
+		for (const key of ["avoid", "promptWords"] as const) {
+			if (model[key] !== undefined && model.job !== "image") {
+				return { path: [key], issue: `only an image model takes ${key}` };
+			}
+		}
+		return undefined;
+	}),
 );
 export type Model = typeof Model.Type;
 

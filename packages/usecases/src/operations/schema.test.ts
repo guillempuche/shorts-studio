@@ -33,18 +33,19 @@ describe("fileSchema", () => {
 });
 
 describe("schema show", () => {
-	it("should list the five files and every command's name when no name is given", async () => {
+	it("should list the six files and every command's name when no name is given", async () => {
 		// GIVEN the registry
 		// WHEN schema show runs without a name
 		const result = await run(schemaShow.run({ name: undefined }, testContext(), MODE));
 
-		// THEN it lists post, config, brand, layout and world, then each operation
+		// THEN it lists post, config, brand, layout, world and character, then each operation
 		expect(result.names).toEqual([
 			"post",
 			"config",
 			"brand",
 			"layout",
 			"world",
+			"character",
 			...operations.map((op) => op.name),
 		]);
 	});

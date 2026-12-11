@@ -1,6 +1,6 @@
-// What a beat's image request says besides its own prompt: its world's style, the brand's style
-// and what to avoid. One place builds both what is sent and what is recorded, so the attempt's
-// record is exactly the request.
+// What a beat's image request says besides its own prompt: the role of each picture sent with it,
+// its world's style, the brand's style and what to avoid. One place builds both what is sent and
+// what is recorded, so the attempt's record is exactly the request.
 //
 // Whether an image or a saved request still fits its beat is decided by the beat's own inputs:
 // its prompt, its seed and its approved pictures. A new style, world text or model never makes a
@@ -26,11 +26,19 @@ export const sentWorldOf = ({ name, world }: UsableWorld): SentWorld => ({
 	avoid: world.avoid ?? [],
 });
 
-/** How a world's avoid list reaches a model: in its negative-prompt field, or as "no …" words. */
-export type AvoidRoute = "prompt" | "negative";
+/**
+ * How a world's avoid list reaches a model: in its negative-prompt field, as a "Leave out:"
+ * sentence for a model that reads exclusions, or not at all. Most models draw what a prompt names,
+ * even to forbid it (docs/research/image-prompting.md), so a list they'd misread isn't sent.
+ */
+export type AvoidRoute = "negative" | "exclude" | "omitted";
 
-export const avoidRouteOf = (model: Pick<Model, "negativePrompt">): AvoidRoute =>
-	model.negativePrompt === undefined ? "prompt" : "negative";
+export const avoidRouteOf = (model: Pick<Model, "negativePrompt" | "avoid">): AvoidRoute =>
+	model.negativePrompt !== undefined
+		? "negative"
+		: model.avoid === "exclude"
+			? "exclude"
+			: "omitted";
 
 /** The text of one image request. */
 export interface ImageText {
@@ -38,22 +46,110 @@ export interface ImageText {
 	readonly negativePrompt?: string | undefined;
 }
 
+/** The pictures a request is sent with, in the order sent, and the traits of their characters. */
+export interface SentPictures {
+	readonly references: ReadonlyArray<Reference>;
+	/** Each character's traits, by name, for those that have some. */
+	readonly traits: ReadonlyMap<string, string>;
+}
+
+const NO_PICTURES: SentPictures = { references: [], traits: new Map() };
+
 const brandStyle = (ctx: Context): string | undefined =>
 	ctx.brand.imagePrompt?.suffix?.trim() || undefined;
 
+/** "Image 3" or "Images 1–2", counting from 1 in the order the pictures are sent. */
+const imagesLabel = (first: number, count: number): string =>
+	count === 1 ? `Image ${first}` : `Images ${first}–${first + count - 1}`;
+
+/** Whose a picture is: a character's name, or the world's. */
+const ownerOf = (reference: Reference): string =>
+	"character" in reference ? `character:${reference.character}` : `world:${reference.world}`;
+
 /**
- * The beat's prompt, then its world's style, then the brand's, then what to avoid when the model
- * has no field for it. The brand's style stays last among the positive phrases: it's the brand's
- * own rules, kept whatever world a post is in. With no world, exactly what was sent before worlds.
+ * One line per character, then one for the world's pictures, giving each run of pictures its
+ * role. Every image model's maker asks for this: unnamed, a style picture gets copied as content.
+ */
+const pictureLines = ({ references, traits }: SentPictures): ReadonlyArray<string> => {
+	const lines: Array<string> = [];
+	let index = 0;
+	while (index < references.length) {
+		const first = references[index] as Reference;
+		let count = 1;
+		while (
+			index + count < references.length &&
+			ownerOf(references[index + count] as Reference) === ownerOf(first)
+		) {
+			count += 1;
+		}
+		const label = imagesLabel(index + 1, count);
+		if ("character" in first) {
+			const characterTraits = traits.get(first.character);
+			const who =
+				characterTraits === undefined ? first.character : `${first.character} (${characterTraits})`;
+			lines.push(
+				`${label} ${count === 1 ? "shows" : "show"} ${who}: keep how they look, do not redesign them`,
+			);
+		} else {
+			lines.push(
+				`${label} ${count === 1 ? "sets" : "set"} the look only: take the light, colour and texture, not what ${count === 1 ? "it shows" : "they show"}`,
+			);
+		}
+		index += count;
+	}
+	return lines;
+};
+
+/** A part as a sentence: trimmed, with a full stop unless it already ends a sentence. */
+const sentence = (part: string): string => {
+	// A prompt written as a list often ends in a comma: "a red door," must not become "a red door,."
+	const trimmed = part.trim().replace(/[\s,;:]+$/u, "");
+	return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+};
+
+/**
+ * The beat's prompt, then a line giving each picture its role, then its world's style and the
+ * brand's, each its own sentence, and what to avoid where the model reads exclusions. Model makers
+ * ask for a described scene with the subject first, not a list of keywords. The brand's style
+ * stays last among the looks: it's the brand's own rules, kept whatever world a post is in. With
+ * nothing to add, the beat's prompt is sent exactly as written.
  */
 export const imageTextOf = (
+	ctx: Context,
+	prompt: string,
+	world: SentWorld | undefined,
+	model: Pick<Model, "negativePrompt" | "avoid">,
+	pictures: SentPictures = NO_PICTURES,
+): ImageText => {
+	const avoid = world === undefined || world.avoid.length === 0 ? undefined : world.avoid;
+	const route = avoid === undefined ? undefined : avoidRouteOf(model);
+	const worldStyle = world?.style === undefined || world.style === "" ? undefined : world.style;
+	const brand = brandStyle(ctx);
+	const extras = [
+		...pictureLines(pictures),
+		...(worldStyle === undefined ? [] : [`Style: ${worldStyle}`]),
+		...(brand === undefined ? [] : [brand]),
+		...(route === "exclude" && avoid !== undefined ? [`Leave out: ${avoid.join(", ")}`] : []),
+	];
+	return {
+		prompt: extras.length === 0 ? prompt : [prompt, ...extras].map(sentence).join(" "),
+		...(route === "negative" && avoid !== undefined ? { negativePrompt: avoid.join(", ") } : {}),
+	};
+};
+
+/**
+ * The text as built before prompts became sentences, kept only for the hashes that name a request
+ * (`imageInputHash`, a world sample's): a new wording must not make paid images or tries look new
+ * and be bought again.
+ */
+export const legacyImageText = (
 	ctx: Context,
 	prompt: string,
 	world: SentWorld | undefined,
 	model: Pick<Model, "negativePrompt">,
 ): ImageText => {
 	const avoid = world === undefined || world.avoid.length === 0 ? undefined : world.avoid;
-	const avoidInPrompt = avoid !== undefined && avoidRouteOf(model) === "prompt";
+	const avoidInPrompt = avoid !== undefined && model.negativePrompt === undefined;
 	const phrases = [
 		prompt,
 		world?.style,

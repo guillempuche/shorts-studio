@@ -16,7 +16,9 @@ import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags } from "../test/images.ts";
 import { seedPost, seedUpToDate } from "../test/posts.ts";
+import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
+import { characterAdd } from "./character.ts";
 import { postShow } from "./post.ts";
 import { scriptApprove } from "./script.ts";
 
@@ -128,6 +130,40 @@ describe("image generate with characters", () => {
 		expect(reserved).toHaveLength(1);
 		expect(reserved[0]?.usd).toBeCloseTo(0.03);
 		expect(reserved[0]?.usdPerPicture).toBe(0.005);
+	});
+
+	it("should give each picture its role in the prompt, with the character's traits", async () => {
+		// GIVEN maria with two pictures and traits, in a post set in dusk, which has one picture,
+		// approved by the user
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front", "side");
+		await run(
+			characterAdd.run(
+				{ name: "maria", file: undefined, traits: "woman in her 60s, grey hair" },
+				ctx,
+				MODE,
+			),
+		);
+		seedWorld(ctx, "dusk", { style: "warm low sun" });
+		seedWorldPictures(ctx, "dusk", "sky");
+		await seedPost(ctx, SLUG, { ...castPost(), world: "dusk" });
+		const maker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker: maker });
+		await run(scriptApprove.run({ post: SLUG }, ctx, MODE), ports);
+
+		// WHEN the images are made with fake-cast
+		await run(generate(ctx, { model: "fake-cast" }), ports);
+
+		// THEN beat 1's prompt numbers maria's pictures with her traits, then dusk's as the look only
+		const sent = maker.submits.find((s) => s.prompt.startsWith("the woman"));
+		expect(sent?.pictures).toHaveLength(3);
+		expect(sent?.prompt).toBe(
+			"the woman in image 1 at the door. Images 1–2 show maria (woman in her 60s, grey hair): keep how they look, do not redesign them. Image 3 sets the look only: take the light, colour and texture, not what it shows. Style: warm low sun.",
+		);
+		// AND beat 0, with dusk's picture alone, says only that
+		expect(maker.submits.find((s) => s.prompt.startsWith("a red door"))?.prompt).toBe(
+			"a red door. Image 1 sets the look only: take the light, colour and texture, not what it shows. Style: warm low sun.",
+		);
 	});
 
 	it("should record the pictures on the image, so the next run finds it up to date", async () => {

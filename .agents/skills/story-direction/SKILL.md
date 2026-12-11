@@ -45,11 +45,18 @@ Each moment brings a motion; set `motion` on a beat only when the image asks for
 
 ## Prompts that suit the direction
 
+Image models' makers agree on how to write a prompt ([image prompting](https://github.com/guillempuche/shorts-studio/blob/main/docs/research/image-prompting.md)):
+
+- One scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Not a list of keywords, and in English whatever language the post is in.
+- Say what the image shows, never "no …": "an empty street", not "no people". Models draw what a prompt names.
+- Name light, lens, film and palette concretely ("low winter sun, 35mm film"). Leave out quality tags such as "masterpiece" or "8k": `beat set` warns about them.
+- Leave the look to the world and the likeness to the characters: the request adds the world's style and gives each picture its role.
+
 - Leave room for motion: subjects centred with space around them; pans need a wide scene.
 - Fast stretches: keep the same subject or palette across consecutive prompts.
 - The twist: change scale, palette or composition sharply from the beat before.
 - Captions sit in the lower middle of the frame and the hook title near the top: avoid key details there.
-- A person, mascot or product that recurs: name it on each beat that shows it (`"characters": ["maria"]` in `beat set`; `character list` shows who has pictures). Its pictures then go with the request, so it stays recognisable. Name only who's in the picture, and describe them in the prompt by role and place ("the woman from the reference, at the door"), not their face: the pictures carry the likeness. A beat with characters needs a model that takes pictures (`models list`), so tell the user which one and its price before `image generate`. Changing a beat's characters needs the user's approval again.
+- A person, mascot or product that recurs: name it on each beat that shows it (`"characters": ["maria"]` in `beat set`; `character list` shows who has pictures). Its pictures then go with the request, so it stays recognisable. Name only who's in the picture, and describe them in the prompt by role and place ("maria at the door"), not their face: the pictures carry the likeness, and the request says which pictures show whom. Give each character its traits once, what never changes about it (`character add --name maria --traits "woman in her 60s, short grey hair, green raincoat"`): every beat that names it repeats them, which keeps it the same across images better than pictures alone. New traits keep the approval and the images already made. A beat with characters needs a model that takes pictures (`models list`), so tell the user which one and its price before `image generate`. Changing a beat's characters needs the user's approval again.
 
 - A beat in another look, such as a dream or a memory: give it its own world (`"world": "dream"` in `beat set`; `world list` shows them, `""` goes back to the post's). Its style, model and pictures then go with that beat only. Keep the prompt about the scene: the world adds its look and its avoid list, so "no text" and style words don't belong in every prompt. Changing a beat's world needs the user's approval again.
 

@@ -119,6 +119,28 @@ describe("FAL submit", () => {
 		expect(sent?.extra).toMatchObject({ aspect_ratio: "9:16", resolution: "2k" });
 	});
 
+	it("should make Nano Banana 3 the default, sending 9:16 at 2K to its own endpoint for each", async () => {
+		// GIVEN FAL's provider and one JPEG picture
+		const { fake, fal } = await withFakeFal();
+		const model = FAL_MODELS[fal.defaultModel as keyof typeof FAL_MODELS];
+		const picture = Uint8Array.of(0xff, 0xd8, 1);
+
+		// WHEN the default model makes an image without pictures, then one with the picture
+		await Effect.runPromise(fal.submit(model, { prompt: "a red door", seed: 7, pictures: [] }));
+		await Effect.runPromise(fal.submit(model, { prompt: "image 1", seed: 7, pictures: [picture] }));
+
+		// THEN it is nano-banana-3: text alone goes to google/nano-banana-3, pictures to its edit
+		// endpoint, both asking for a 9:16 image at 2K
+		expect(fal.defaultModel).toBe("nano-banana-3");
+		expect(fake.submits.map((sent) => sent.endpoint)).toEqual([
+			"google/nano-banana-3",
+			"google/nano-banana-3/edit",
+		]);
+		for (const sent of fake.submits) {
+			expect(sent.extra).toMatchObject({ aspect_ratio: "9:16", resolution: "2K" });
+		}
+	});
+
 	it("should let a check list what the fake was sent, pictures cut to their type and length", async () => {
 		// GIVEN a request sent with one picture to the fake FAL
 		const { fake, fal } = await withFakeFal();

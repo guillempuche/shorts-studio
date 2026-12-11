@@ -125,6 +125,28 @@ describe("imageInputHash", () => {
 		expect(plain).toBe(hashOf("a red door", "fake-fast", 7, { width: 1344, height: 2400 }));
 		expect(cast).not.toBe(plain);
 	});
+
+	it("should hash a brand style and a world as before prompts became sentences, so no paid image looks new", () => {
+		// GIVEN a brand style, and a beat in a world with a style and an avoid list
+		const ctx = testContext({ brand: { imagePrompt: { suffix: "film grain" } } });
+		const beat: Beat = { index: 0, start: 0, end: 2, text: "", prompt: "a red door" };
+		const world = { name: "dusk", style: "warm light", avoid: ["text"] };
+
+		// WHEN its image's input hash is taken
+		const hash = imageInputHash(ctx, "fake-fast", beat, 7, [], world);
+
+		// THEN it's made from the comma-joined text, with "no" phrases, as images were made with
+		expect(hash).toBe(
+			hashOf(
+				"a red door, warm light, film grain, no text",
+				"fake-fast",
+				7,
+				{ width: 1344, height: 2400 },
+				"dusk",
+				"",
+			),
+		);
+	});
 });
 
 describe("freshnessOf", () => {
