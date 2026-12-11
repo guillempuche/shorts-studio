@@ -16,6 +16,7 @@ import {
 	readFileSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -50,6 +51,8 @@ const env: NodeJS.ProcessEnv = {
 	SHORTS_DATA_DIR: data,
 	SHORTS_POSTS_DIR: join(root, "posts"),
 	SHORTS_CACHE_DIR: cache,
+	// Off for every check but the update check's own, which turns it on.
+	SHORTS_NO_UPDATE_CHECK: "1",
 	SHORTS_FAL_URL: "http://127.0.0.1:1",
 	SHORTS_TOGETHER_URL: "http://127.0.0.1:1",
 };
@@ -638,6 +641,67 @@ if (ffmpeg.status !== 0) {
 	);
 
 	await renderChecks();
+}
+
+// --- The update check ----------------------------------------------------------------------------
+
+// The installed binary starts a detached copy of itself to ask GitHub, and never waits for it.
+// Only the compiled binary checks, so a script such as bin/shorts-studio (`#!`) skips this.
+if (readFileSync(binary).subarray(0, 2).toString() === "#!") {
+	console.log("- not the compiled binary: skipped the update check");
+} else {
+	const updateFile = join(cache, "update-check.json");
+	const cached = (): { checkedAt?: number; latest?: string } => {
+		try {
+			return JSON.parse(readFileSync(updateFile, "utf8"));
+		} catch {
+			return {};
+		}
+	};
+	// A check at the epoch makes the cached answer stale, so the run starts the detached check.
+	mkdirSync(cache, { recursive: true });
+	writeFileSync(updateFile, JSON.stringify({ checkedAt: 0 }));
+	// CI turns the check off, and this script may run in CI.
+	const { CI: _ci, ...withoutCi } = env;
+	const started = Date.now();
+	const staleRun = spawnSync(binary, ["--version"], {
+		env: { ...withoutCi, SHORTS_NO_UPDATE_CHECK: "" },
+		encoding: "utf8",
+		timeout: 60_000,
+	});
+	const tookMs = Date.now() - started;
+	// The run, or the detached copy if it finished first, has dated the check since it started.
+	check(
+		`a stale update check doesn't hold up the run (${tookMs} ms)`,
+		staleRun.status === 0 && (cached().checkedAt ?? 0) >= started,
+		{ status: staleRun.status, stdout: staleRun.stdout, stderr: staleRun.stderr },
+	);
+	// Only the detached copy writes `latest`, and only from GitHub's answer: this proves the
+	// compiled runtime follows the redirect as the tests on Node do. It needs the network.
+	const deadline = Date.now() + 20_000;
+	while (cached().latest === undefined && Date.now() < deadline) {
+		await new Promise((done) => setTimeout(done, 200));
+	}
+	const latest = cached().latest;
+	check(
+		`the detached update check reads the latest release from GitHub (${latest ?? "none"}; needs the network)`,
+		latest !== undefined && /^\d+\.\d+\.\d+-\d+$/.test(latest),
+	);
+
+	// With checks on, mcp serve runs its hourly re-check; it must still stop when its client
+	// closes stdin, as it does with them off.
+	const checkingServer = spawn(binary, ["mcp", "serve"], {
+		env: { ...withoutCi, SHORTS_NO_UPDATE_CHECK: "" },
+		stdio: ["pipe", "ignore", "ignore"],
+	});
+	const stopped = exitOf(checkingServer, 15_000);
+	checkingServer.stdin.end();
+	const code = await stopped;
+	if (code === undefined) checkingServer.kill();
+	check(
+		`mcp serve with update checks on stops when stdin closes (got ${code})`,
+		code !== undefined,
+	);
 }
 
 rmSync(scratch, { recursive: true, force: true });

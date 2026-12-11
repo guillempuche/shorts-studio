@@ -6,6 +6,10 @@ How to set up a machine to run shorts-studio, and how to connect Claude Code or 
 
 Pick one option from the [README's install table](../README.md#install). Nix is the easiest on macOS and Linux: it brings every tool below. With the binary, install FFmpeg yourself, then run `shorts-studio doctor`: each fix it prints is for your operating system.
 
+### Updates
+
+The installed binary checks for a new release once a day, in the background, so no command waits for it, and keeps the answer in the [cache folder](#keys-and-folders). When one is out, a command that succeeds in your terminal ends with two lines naming it and the install command that updates it; you see them at most once a day. `doctor` reports it too, so an agent learns of it there. Nothing is shown with `--json`, in a pipe, under `mcp serve` or in CI, and Nix and source runs never check. To turn it off, set `SHORTS_NO_UPDATE_CHECK=1`.
+
 ### FFmpeg
 
 shorts-studio renders with FFmpeg. Captions drawn with ASS (`render.text: "ass"`, the default) need an FFmpeg built with libass (`ffmpeg -filters` lists `subtitles`), and importing HDR video (most iPhone footage) needs `zscale`. Many builds lack both, Homebrew's plain `ffmpeg` included.

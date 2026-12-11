@@ -26,6 +26,7 @@ console.log(JSON.stringify({
 	cache: env.SHORTS_CACHE_DIR ?? null,
 	notes: env.SHORTS_NOTES_DIR ?? null,
 	outbox: env.SHORTS_OUTBOX_DIR ?? null,
+	noUpdateCheck: env.SHORTS_NO_UPDATE_CHECK ?? null,
 	user: env.USER ?? null,
 	urls: Object.fromEntries(Object.entries(env).filter(([name]) => /^SHORTS_.*_URL$/.test(name))),
 	keys: { alpha: env.ALPHA_KEY ?? null, beta: env.BETA_API_KEY ?? null, tests: env.TEST_ONLY_KEY ?? null },
@@ -136,6 +137,8 @@ describe("bin/shorts-studio in a worktree", () => {
 		]);
 		// AND the CLI's own arguments pass through unchanged
 		expect(run.seen().args).toEqual(["post", "list", "--json"]);
+		// AND branch code never asks GitHub for releases
+		expect(run.seen().noUpdateCheck).toBe("1");
 	});
 
 	it("should replace the folders the user's environment sets", () => {

@@ -8,6 +8,7 @@ import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { handEdit, seedPost } from "../test/posts.ts";
+import { mergeUpdateState, updateFile } from "../update-check.ts";
 import { configCheck, configShow, syncServiceOf } from "./config.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -47,6 +48,36 @@ describe("config check (doctor)", () => {
 		expect(error.fix).not.toContain("above");
 		// AND its step is the agent's config_show
 		expect(error.nextSteps[0]).toMatchObject({ by: "agent", tool: "config_show" });
+	});
+
+	it("should warn without failing when a newer release is out", async () => {
+		// GIVEN the installed binary, whose last background check found a newer release
+		const ctx = testContext({ release: { current: "2026.12.11-0" } });
+		mergeUpdateState(updateFile(ctx.paths.cache), { checkedAt: 0, latest: "2026.12.20-0" });
+
+		// WHEN the check runs
+		const result = await run(configCheck.run({}, ctx, MODE), fakePorts());
+
+		// THEN it passes, with a warning naming the release and the install command as its fix
+		const row = result.checks.find((check) => check.name === "update");
+		expect(row).toMatchObject({ status: "warn", detail: expect.stringContaining("2026.12.20-0") });
+		expect(row?.fix).toMatch(/install\.(sh|ps1)/);
+	});
+
+	it("should say the release is current, and say nothing on a source run", async () => {
+		// GIVEN the installed binary with nothing newer cached, and a run from source
+		const installed = testContext({ release: { current: "2026.12.11-0" } });
+		const source = testContext();
+
+		// WHEN the check runs on each
+		const onBinary = await run(configCheck.run({}, installed, MODE), fakePorts());
+		const onSource = await run(configCheck.run({}, source, MODE), fakePorts());
+
+		// THEN the binary's row is ok, and the source run has none
+		expect(onBinary.checks).toContainEqual(
+			expect.objectContaining({ name: "update", status: "ok" }),
+		);
+		expect(onSource.checks.some((check) => check.name === "update")).toBe(false);
 	});
 
 	it("should warn without failing when HDR clips can't be converted", async () => {
