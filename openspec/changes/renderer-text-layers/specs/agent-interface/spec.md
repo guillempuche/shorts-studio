@@ -34,6 +34,11 @@
 - **THEN** `doctor` exits 0
 - **AND** it warns that slides, covers and previews can't be drawn
 
+#### Scenario: Takumi without libass
+
+- **WHEN** ffmpeg has no libass and `render.text` is `takumi`
+- **THEN** `doctor` warns about ffmpeg and ends with `Ready.`
+
 ### Requirement: Providers SHALL be chosen in settings
 
 Each job (transcribe, make an image, speak, make music, animate a clip, draw a draft's text) SHALL be done by the provider named in the settings. Adding a provider SHALL need no change to the use cases or the domain. A draft's text SHALL be drawn with ASS unless `render.text` says otherwise.
