@@ -68,8 +68,8 @@ describe("world sample", () => {
 
 		// THEN each scene was drawn in daylight's style and kept, and the second run would skip both
 		expect(maker.submits.map((s) => s.prompt)).toEqual([
-			"a kitchen, soft daylight",
-			"a street, soft daylight",
+			"a kitchen. Style: soft daylight.",
+			"a street. Style: soft daylight.",
 		]);
 		expect(first.samples.every((s) => existsSync(s.file))).toBe(true);
 		expect(again.planned.map((row) => row.action)).toEqual(["skip", "skip"]);

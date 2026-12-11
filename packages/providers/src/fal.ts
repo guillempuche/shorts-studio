@@ -33,6 +33,7 @@ export const FAL_MODELS = {
 		roundUp: true,
 		priceChecked: "2026-11-07",
 		options: { num_inference_steps: 4 },
+		promptWords: 80,
 	},
 	"flux-dev": {
 		provider: "fal",
@@ -43,6 +44,7 @@ export const FAL_MODELS = {
 		roundUp: true,
 		priceChecked: "2026-11-07",
 		options: { num_inference_steps: 28 },
+		promptWords: 80,
 	},
 	// Billed by tokens: priced a little above fal's figure for a 1344×2400 image at `quality: high`,
 	// so the reservation covers the bill. A higher quality costs several times more.
@@ -54,6 +56,8 @@ export const FAL_MODELS = {
 		usdPerUnit: 0.08,
 		priceChecked: "2026-12-06",
 		options: { quality: "high" },
+		// OpenAI's own prompts end with exclusions ("no extra text, no watermarks").
+		avoid: "exclude",
 		reference: {
 			endpoint: "openai/gpt-image-2.6/sunburst/edit",
 			imageField: "image_urls",
@@ -70,6 +74,7 @@ export const FAL_MODELS = {
 		usdPerUnit: 0.06,
 		priceChecked: "2026-12-06",
 		options: { aspect_ratio: "9:16", resolution: "2k" },
+		promptWords: 80,
 		reference: {
 			endpoint: "blackforestlabs/flux-3.1/edit-image",
 			imageField: "image_urls",
@@ -88,6 +93,23 @@ export const FAL_MODELS = {
 		options: { aspect_ratio: "9:16", resolution: "2K" },
 		reference: {
 			endpoint: "google/nano-banana-2.1/edit",
+			imageField: "image_urls",
+			maxPictures: 14,
+			usdPerPicture: 0.005,
+		},
+	},
+	// The default: Google counts a 2K image as 1,680 output tokens, $0.059 on fal, so $0.075 covers
+	// medium thinking and the prompt too (docs/research/image-prompting.md). Same fields as 2.1.
+	"nano-banana-3": {
+		provider: "fal",
+		job: "image",
+		endpoint: "google/nano-banana-3",
+		billedBy: "image",
+		usdPerUnit: 0.075,
+		priceChecked: "2026-12-11",
+		options: { aspect_ratio: "9:16", resolution: "2K" },
+		reference: {
+			endpoint: "google/nano-banana-3/edit",
 			imageField: "image_urls",
 			maxPictures: 14,
 			usdPerPicture: 0.005,
@@ -178,7 +200,7 @@ export const falLayer = Layer.effect(
 			keys: [FAL_KEY],
 			checks: Effect.succeed(addressChecks(queue.env, FAL.id)),
 			models: FAL_MODELS,
-			defaultModel: "flux-schnell",
+			defaultModel: "nano-banana-3",
 			submit,
 			result,
 			download: (media: ImageMedia) => queue.download(media.url),

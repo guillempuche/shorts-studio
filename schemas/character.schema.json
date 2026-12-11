@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Where the JSON Schema for this file is, so an editor can complete and check it."
+    },
+    "traits": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "What never changes about the character, repeated in every prompt that names it, e.g. \"woman in her 60s, short grey hair, green raincoat\"."
+    }
+  },
+  "required": ["traits"],
+  "additionalProperties": true,
+  "description": "A character's traits, beside its reference pictures."
+}

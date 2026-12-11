@@ -32,12 +32,12 @@ import {
 } from "@shorts-studio/domain/post";
 import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
-import { approvedPictureBytes } from "../characters.ts";
+import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { imageInputHash, seedOf } from "../freshness.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
-import { fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
+import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { busyPost, withLock } from "../lock.ts";
@@ -260,9 +260,13 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 ) {
 	// Read and checked before anything is reserved: once it's paid for, nothing is read from disk.
 	const pictures = yield* approvedPictureBytes(ctx, slug, references);
+	const traits = yield* traitsByName(
+		ctx,
+		references.flatMap((reference) => ("character" in reference ? [reference.character] : [])),
+	);
 	const cost = requestCost(model, pictures.length);
 	const style = styleOf(ctx, world);
-	const text = imageTextOf(ctx, beat.prompt ?? "", world, model);
+	const text = imageTextOf(ctx, beat.prompt ?? "", world, model, { references, traits });
 	const again = againOf(slug, beat, { tried, model: model.name, seed });
 	return yield* sendUninterrupted(
 		ctx,
@@ -294,7 +298,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 							...(beat.prompt === undefined ? {} : { prompt: beat.prompt }),
 							usd: cost.usd,
 							...(style === undefined ? {} : { style }),
-							...worldRecord(world),
+							...worldRecord(world, model),
 							...(tried ? { tried: true as const } : {}),
 							...(experiment === undefined ? {} : { experiment }),
 							...(references.length === 0 ? {} : { references }),
@@ -308,11 +312,23 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	);
 });
 
-/** The world a request or attempt records: its name, and its avoid list when it had one. */
-const worldRecord = (world: SentWorld | undefined) =>
+/**
+ * The world a request or attempt records: its name, and its avoid list when the model got it. A
+ * list left out for a model that would draw it isn't recorded, so the record says what was sent.
+ */
+const worldRecord = (world: SentWorld | undefined, model: NamedModel) =>
 	world === undefined
 		? {}
-		: { world: world.name, ...(world.avoid.length === 0 ? {} : { avoid: world.avoid }) };
+		: {
+				world: world.name,
+				...(sentAvoid(world, model) === undefined ? {} : { avoid: world.avoid }),
+			};
+
+/** The world's avoid list when it reaches `model`, else undefined. */
+const sentAvoid = (world: SentWorld | undefined, model: NamedModel) =>
+	world === undefined || world.avoid.length === 0 || avoidRouteOf(model) === "omitted"
+		? undefined
+		: world.avoid;
 
 /** What an image was made from, as its attempt records it. */
 export interface MadeWith {
@@ -891,8 +907,7 @@ const generateOne = Effect.fn("generateOne")(function* (
 			usd: requestCost(step.model, step.references.length).usd,
 			style: styleOf(ctx, step.world),
 			world: step.world?.name,
-			avoid:
-				step.world === undefined || step.world.avoid.length === 0 ? undefined : step.world.avoid,
+			avoid: sentAvoid(step.world, step.model),
 			experiment,
 			tried: step.tried,
 			references: step.references,

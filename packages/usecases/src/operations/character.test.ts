@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { characterFolder } from "../characters.ts";
+import { characterFile, characterFolder } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { fakeJpeg, seedCharacter } from "../test/characters.ts";
 import { testContext } from "../test/context.ts";
@@ -28,8 +28,8 @@ const ownPictures = (
 /** The files in a character's folder, temporary ones included. */
 const filesOf = (ctx: Context, name: string) => readdirSync(characterFolder(ctx, name)).sort();
 
-const add = (ctx: Context, name: string, file: string) =>
-	characterAdd.run({ name, file }, ctx, MODE);
+const add = (ctx: Context, name: string, file?: string, traits?: string) =>
+	characterAdd.run({ name, file, traits }, ctx, MODE);
 
 describe("character add", () => {
 	it("should keep each picture in the character's folder, named by its hash", async () => {
@@ -159,5 +159,118 @@ describe("character list", () => {
 			["leo", 1],
 			["maria", 2],
 		]);
+	});
+
+	it("should list a character's traits beside its pictures", async () => {
+		// GIVEN maria with a picture and traits
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		await run(add(ctx, "maria", undefined, "woman in her 60s, short grey hair"));
+
+		// WHEN the characters are listed
+		const result = await run(characterList.run({}, ctx, MODE));
+
+		// THEN maria comes with her traits, and her picture still counts once
+		expect(result.characters).toMatchObject([
+			{ name: "maria", traits: "woman in her 60s, short grey hair" },
+		]);
+		expect(result.characters[0]?.pictures).toHaveLength(1);
+	});
+});
+
+describe("character add --traits", () => {
+	it("should save traits without pictures, keeping the pictures already there", async () => {
+		// GIVEN maria with one picture
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+
+		// WHEN only her traits are added
+		const result = await run(add(ctx, "maria", undefined, "  green raincoat  "));
+
+		// THEN they're saved trimmed in her character.json, and she still has her one picture
+		expect(result).toMatchObject({ total: 1, traits: "green raincoat", pictures: [] });
+		expect(filesOf(ctx, "maria")).toContain("character.json");
+	});
+
+	it("should replace the traits a character had", async () => {
+		// GIVEN maria whose traits say a green raincoat
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		await run(add(ctx, "maria", undefined, "green raincoat"));
+
+		// WHEN new traits are added
+		const result = await run(add(ctx, "maria", undefined, "red scarf"));
+
+		// THEN only the new ones remain
+		expect(result.traits).toBe("red scarf");
+	});
+
+	it("should refuse traits longer than 300 characters, saving nothing", async () => {
+		// GIVEN traits of 301 characters
+		const ctx = testContext();
+
+		// WHEN they're added
+		const error = await runFailure(add(ctx, "maria", undefined, "a".repeat(301)));
+
+		// THEN it fails with usage, and no file is written
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("at most 300");
+	});
+
+	it("should refuse a call with neither pictures nor traits", async () => {
+		// GIVEN nothing to add
+		const ctx = testContext();
+
+		// WHEN character add runs with a name alone
+		const error = await runFailure(add(ctx, "maria"));
+
+		// THEN it fails with usage, naming both flags
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain("--traits");
+	});
+
+	it("should name a character.json edited into something else, and still list everyone", async () => {
+		// GIVEN maria whose character.json has a misspelt key, and leo, who is fine
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		seedCharacter(ctx, "leo", "front");
+		writeFileSync(characterFile(ctx, "maria"), '{"trait": "grey hair"}');
+
+		// WHEN the characters are listed
+		const result = await run(characterList.run({}, ctx, MODE));
+
+		// THEN both are listed, and maria carries the problem, naming her file
+		expect(result.characters.map((c) => c.name)).toEqual(["leo", "maria"]);
+		expect(result.characters[1]?.problem).toContain("character.json");
+		expect(result.characters[0]).not.toHaveProperty("problem");
+	});
+
+	it("should list a character that has traits and no pictures yet", async () => {
+		// GIVEN leo with traits only
+		const ctx = testContext();
+		await run(add(ctx, "leo", undefined, "boy of ten, red cap"));
+
+		// WHEN the characters are listed
+		const result = await run(characterList.run({}, ctx, MODE));
+
+		// THEN leo shows with his traits and no pictures
+		expect(result.characters).toEqual([
+			{ name: "leo", pictures: [], traits: "boy of ten, red cap" },
+		]);
+	});
+
+	it("should remove a character's traits when given empty ones", async () => {
+		// GIVEN maria with a picture and traits
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		await run(add(ctx, "maria", undefined, "green raincoat"));
+
+		// WHEN her traits are set to ""
+		const result = await run(add(ctx, "maria", undefined, ""));
+
+		// THEN she has none, and her picture stays
+		expect(result).not.toHaveProperty("traits");
+		expect(result.total).toBe(1);
+		expect(filesOf(ctx, "maria")).not.toContain("character.json");
 	});
 });

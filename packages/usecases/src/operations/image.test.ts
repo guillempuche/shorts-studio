@@ -1102,8 +1102,8 @@ describe("image generate", () => {
 		// WHEN beat 0's image is generated
 		await run(generate(ctx, { beat: "0" }), ports);
 
-		// THEN the prompt sent ends with the style
-		expect(maker.submits.map((s) => s.prompt)).toEqual(["a red door, film grain"]);
+		// THEN the prompt sent ends with the style, as a sentence of its own
+		expect(maker.submits.map((s) => s.prompt)).toEqual(["a red door. film grain."]);
 	});
 
 	it("should keep the seeds when a reroll is refused for a setting that can't be used", async () => {

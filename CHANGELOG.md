@@ -14,6 +14,15 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 - `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).
 - With `render.text: "takumi"`, an FFmpeg without libass is a warning, not a blocking problem: Takumi draws the text itself.
+- Google's Nano Banana 3 (`nano-banana-3`, on FAL): 9:16 images at 2K, up to 14 reference pictures, about $0.075 an image.
+- `character add --traits "…"` saves what never changes about a character (age, hair, build, usual clothes); every beat that names it repeats them in its prompt. New traits keep the approval and the images already made, and `character list` shows them.
+- `beat set`, `world add` and `world check` warn, and still save, about quality tags ("masterpiece", "8k"), "no …" phrases and prompts longer than the image model in use reads best.
+
+### Changed
+
+- `nano-banana-3` is the default image model when `config.json` names none, in place of `flux-schnell`: about $0.075 an image instead of $0.012. The dry run shows the price before anything is spent; set `image.model` to `flux-schnell` to keep the old one.
+- Image prompts are now sentences, as image models' makers ask: the beat's prompt, then which pictures show whom (each character's, with its traits) and which only set the world's look, then the world's style and the brand's. A beat with nothing to add sends its prompt as written. Images already made stay current: nothing is bought again for the new wording.
+- **Breaking for worlds with an avoid list:** it no longer reaches every model as "no …" words, which most models draw. GPT Image gets "Leave out: …", a model with a negative-prompt field gets it there, and the others (FLUX, Nano Banana) get nothing; the dry run and `world check` say so. Say what the images show in the world's style instead, e.g. "clean, unmarked surfaces".
 
 ## [2026.12.11-0] - 2026-12-11
 

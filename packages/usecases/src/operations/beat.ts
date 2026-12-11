@@ -12,6 +12,7 @@ import { closest } from "@shorts-studio/domain/closest";
 import { Moment, MotionType } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
+import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { Effect, Schema, Struct } from "effect";
 import { readCharacters } from "../characters.ts";
@@ -19,8 +20,9 @@ import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
 import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { modelNameFor, modelsFor } from "../models.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
-import { RhythmFinder } from "../ports.ts";
+import { ImageMaker, RhythmFinder } from "../ports.ts";
 import { postDir, readPost, refuseArchived, unknownKeysOf, updatePost } from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { knownWorld } from "../worlds.ts";
@@ -470,7 +472,10 @@ const checkCharacters = Effect.fn("checkCharacters")(function* (
 ) {
 	const named = [...new Set(patches.flatMap((patch) => patch.characters ?? []))];
 	if (named.length === 0) return;
-	const known = (yield* readCharacters(ctx)).map((character) => character.name);
+	// Traits alone give a model nothing to keep: a beat names only characters with pictures.
+	const known = (yield* readCharacters(ctx))
+		.filter((character) => character.pictures.length > 0)
+		.map((character) => character.name);
 	const unknown = named.filter((name) => !known.includes(name));
 	const firstUnknown = unknown[0];
 	if (firstUnknown === undefined) return;
@@ -513,9 +518,29 @@ const withCharacters = (beat: Beat, characters: ReadonlyArray<string>): Beat =>
 		? Struct.omit(beat, ["characters"])
 		: { ...beat, characters: [...new Set(characters)] };
 
+/**
+ * What image models' makers warn against in the prompts given, per beat, against the length the
+ * image model in use reads best. Saved all the same: the user may know better.
+ */
+const promptWarningsOf = (
+	ctx: Context,
+	patches: ReadonlyArray<{ readonly beat: number; readonly prompt?: string | undefined }>,
+) =>
+	Effect.gen(function* () {
+		const maker = yield* ImageMaker;
+		const model = (yield* modelsFor(ctx, maker, "image"))[modelNameFor(ctx, maker, "image")];
+		return patches.flatMap(({ beat, prompt }) =>
+			prompt === undefined
+				? []
+				: promptWarnings(prompt, { maxWords: model?.promptWords }).map(
+						(warning) => `Beat ${beat}: ${warning}`,
+					),
+		);
+	}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+
 export const beatSet = defineOperation({
 	name: "beat_set",
-	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion.`,
+	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion. Write each prompt as one scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Say what the image shows, never "no …" (models draw what they name); leave style to the world and likeness to the characters' pictures and traits. Quality tags and over-long prompts are saved with a warning.`,
 	params: {
 		post: p.string("Post slug"),
 		beats: p.optional(
@@ -542,6 +567,8 @@ export const beatSet = defineOperation({
 	output: Schema.Struct({
 		updated: Schema.Int,
 		missing: Schema.Array(Schema.Int),
+		/** What to change in the prompts given, though they're saved: "Beat 3: …". */
+		warnings: Schema.Array(Schema.String),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -610,8 +637,9 @@ export const beatSet = defineOperation({
 		const missing = (post.beats?.items ?? [])
 			.filter((b) => b.prompt === undefined)
 			.map((b) => b.index);
-		return { updated: patches.length, missing, ...(yield* nextOf(ctx, post)) };
+		const warnings = yield* promptWarningsOf(ctx, patches);
+		return { updated: patches.length, missing, warnings, ...(yield* nextOf(ctx, post)) };
 	}),
 	render: (o) =>
-		`Updated ${o.updated} beat${o.updated === 1 ? "" : "s"}.${o.missing.length > 0 ? ` Still without a prompt: ${o.missing.join(", ")}.` : ""}\nNext: ${o.next}`,
+		`Updated ${o.updated} beat${o.updated === 1 ? "" : "s"}.${o.missing.length > 0 ? ` Still without a prompt: ${o.missing.join(", ")}.` : ""}${o.warnings.map((warning) => `\nWarning: ${warning}`).join("")}\nNext: ${o.next}`,
 });

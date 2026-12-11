@@ -3,18 +3,20 @@
 // an approved picture by its hash. A picture's hash is always read from its bytes, never trusted
 // from its name, so a file edited by hand doesn't pass for the one the user approved.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
 	approvedPicturesOf,
+	CharacterFile,
 	CharacterName,
+	decodeCharacterFile,
 	type Reference,
 } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { namedCharacters, type Post } from "@shorts-studio/domain/post";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
-import { fileStep, hashBytes } from "./files.ts";
+import { fileStep, hashBytes, writeJsonFile } from "./files.ts";
 import { userStep } from "./steps.ts";
 import { worldPicturesFolder } from "./world-files.ts";
 
@@ -37,7 +39,63 @@ export interface Character {
 	readonly name: string;
 	/** In file name order. */
 	readonly pictures: ReadonlyArray<CharacterPicture>;
+	/** What never changes about it, from its `character.json`; none when it has no file. */
+	readonly traits?: string | undefined;
+	/** Why its `character.json` couldn't be read, when it couldn't. */
+	readonly problem?: string | undefined;
 }
+
+/** `characters/<name>/character.json`, which holds the character's traits. */
+export const characterFile = (ctx: Context, name: string): string =>
+	join(characterFolder(ctx, name), "character.json");
+
+/**
+ * The character's traits, or undefined when it has no `character.json`. A file that isn't one
+ * fails with `usage`, naming it, rather than sending a prompt without what the user wrote.
+ */
+export const traitsOf = Effect.fn("characters.traits")(function* (ctx: Context, name: string) {
+	const file = characterFile(ctx, name);
+	const text = yield* fileStep(() => {
+		try {
+			return readFileSync(file, "utf8");
+		} catch (error) {
+			if (isMissing(error)) return undefined;
+			throw error;
+		}
+	}, READ_FIX(file));
+	if (text === undefined) return undefined;
+	const read = decodeCharacterFile(text);
+	if (Result.isSuccess(read)) return read.success.traits;
+	return yield* fail(
+		"usage",
+		`${file} isn't a character file: ${read.failure.message}`,
+		`Fix it by hand, or set the traits again with character add --name ${name} --traits "…".`,
+	);
+});
+
+/** Saves the character's traits in its `character.json`. The caller holds the character's lock. */
+export const writeTraits = (ctx: Context, name: string, traits: string) =>
+	writeJsonFile(characterFile(ctx, name), CharacterFile, { traits });
+
+/** Removes the character's traits. The caller holds the character's lock. */
+export const removeTraits = (ctx: Context, name: string) =>
+	fileStep(
+		() => rmSync(characterFile(ctx, name), { force: true }),
+		`Check that ${characterFolder(ctx, name)} can be written, then run it again.`,
+	);
+
+/** Each named character's traits, for the characters that have some. */
+export const traitsByName = Effect.fn("characters.traitsByName")(function* (
+	ctx: Context,
+	names: ReadonlyArray<string>,
+) {
+	const byName = new Map<string, string>();
+	for (const name of new Set(names)) {
+		const traits = yield* traitsOf(ctx, name);
+		if (traits !== undefined) byName.set(name, traits);
+	}
+	return byName as ReadonlyMap<string, string>;
+});
 
 const isCharacterName = Schema.is(CharacterName);
 
@@ -94,14 +152,33 @@ export const picturesIn = Effect.fn("pictures.in")(function* (folder: string) {
 	return pictures.filter(({ file, hash }) => basename(file) === pictureFileName(hash));
 });
 
-/** Every character with at least one picture, by name. Folders that aren't a name are left out. */
+/**
+ * Every character with pictures or traits, by name. Folders that aren't a name are left out. A
+ * broken `character.json` is named on its character, not failed on, so one file edited by hand
+ * doesn't stop every other character from being listed or named.
+ */
 export const readCharacters = Effect.fn("characters.read")(function* (ctx: Context) {
 	const folder = charactersFolder(ctx);
 	const names = yield* entriesOf(folder, (path) => statSync(path).isDirectory());
 	const characters = yield* Effect.forEach(names.filter(isCharacterName), (name) =>
-		Effect.map(picturesOf(ctx, name), (pictures): Character => ({ name, pictures })),
+		Effect.gen(function* () {
+			const pictures = yield* picturesOf(ctx, name);
+			const fromFile = yield* traitsOf(ctx, name).pipe(
+				Effect.match({
+					onFailure: (error) => ({ problem: error.message }),
+					onSuccess: (traits) => (traits === undefined ? {} : { traits }),
+				}),
+			);
+			const character: Character = { name, pictures, ...fromFile };
+			return character;
+		}),
 	);
-	return characters.filter((character) => character.pictures.length > 0);
+	return characters.filter(
+		(character) =>
+			character.pictures.length > 0 ||
+			character.traits !== undefined ||
+			character.problem !== undefined,
+	);
 });
 
 /**

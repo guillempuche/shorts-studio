@@ -2,6 +2,7 @@
 // without MCP and for editors. post.json, config.json, brand.json and layout files each point at
 // theirs in schemas/, so an editor completes and checks them.
 
+import { CharacterFile } from "@shorts-studio/domain/characters";
 import { fail } from "@shorts-studio/domain/errors";
 import { Layout } from "@shorts-studio/domain/layouts";
 import { Post } from "@shorts-studio/domain/post";
@@ -36,6 +37,7 @@ export const FILE_SCHEMAS = {
 	brand: Brand,
 	layout: Layout,
 	world: World,
+	character: CharacterFile,
 } as const;
 export type FileSchemaName = keyof typeof FILE_SCHEMAS;
 
@@ -49,10 +51,12 @@ export const makeSchemaShow = (operations: () => ReadonlyArray<Operation>) =>
 	defineOperation({
 		name: "schema_show",
 		description:
-			'Show the JSON Schema of post.json, config.json, brand.json or a layout file in layouts/ (names "post", "config", "brand", "layout"), or of one command\'s input and output (e.g. "image_generate" or "image generate"). Without a name, list the names, and which commands are CLI only.',
+			'Show the JSON Schema of post.json, config.json, brand.json, a layout file in layouts/, a world file in worlds/ or a character.json (names "post", "config", "brand", "layout", "world", "character"), or of one command\'s input and output (e.g. "image_generate" or "image generate"). Without a name, list the names, and which commands are CLI only.',
 		params: {
 			name: p.optional(
-				p.string('"post", "config", "brand", "layout" or a command name such as image_generate'),
+				p.string(
+					'"post", "config", "brand", "layout", "world", "character" or a command name such as image_generate',
+				),
 			),
 		},
 		output: Schema.Struct({

@@ -182,6 +182,32 @@ describe("Model", () => {
 		}
 	});
 
+	it("should read an image model's avoid route and prompt length, and refuse them on any other job", () => {
+		// GIVEN an image model that reads exclusions and advises 80 words, and a music model given the same
+		const music = {
+			provider: "elevenlabs",
+			job: "music",
+			endpoint: "music_v2",
+			billedBy: "minute",
+			usdPerUnit: 0.5,
+			priceChecked: "2026-12-05",
+			music: { minSec: 10, maxSec: 300 },
+		};
+
+		// WHEN each is read, and an image model with a length of 0
+		const image = decode({ ...flux, avoid: "exclude", promptWords: 80 });
+		const notImage = decode({ ...music, avoid: "exclude" });
+		const noWords = decode({ ...flux, promptWords: 0 });
+
+		// THEN only the image model with a positive length reads
+		expect(Result.isSuccess(image)).toBe(true);
+		expect(Result.isFailure(notImage)).toBe(true);
+		if (Result.isFailure(notImage)) {
+			expect(notImage.failure.message).toContain("only an image model takes avoid");
+		}
+		expect(Result.isFailure(noWords)).toBe(true);
+	});
+
 	it("should refuse reference settings without a picture price, so pictures are never free by omission", () => {
 		// GIVEN reference settings with no usdPerPicture, and with no picture limit
 		const { usdPerPicture: _price, ...unpriced } = editing;

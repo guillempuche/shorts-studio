@@ -1,7 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { characterFile, characterFolder } from "../characters.ts";
 import { planInputHash, recutInputHash } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { seedCharacter } from "../test/characters.ts";
@@ -387,6 +388,32 @@ describe("beat set", () => {
 		expect(second?.prompt).toBe("a blue sky");
 	});
 
+	it("should save a prompt with a quality tag, a negative phrase or too many words, warning per beat", async () => {
+		// GIVEN a post with two beats, and an image model in use that reads 6 words best
+		const ctx = testContext({ config: { models: { "fake-fast": { promptWords: 6 } } } });
+		await seedPost(ctx, SLUG, withOldPlan());
+
+		// WHEN beat 0 gets a quality tag, and beat 1 a long prompt that forbids people
+		const result = await run(
+			set(ctx, {
+				beats: [
+					{ beat: 0, prompt: "masterpiece, a green door" },
+					{ beat: 1, prompt: "a wide empty beach at dawn, no people, soft light" },
+				],
+			}),
+		);
+
+		// THEN both prompts are saved, and each warning names its beat
+		const [first, second] = (await postOf(ctx)).beats?.items ?? [];
+		expect(first?.prompt).toBe("masterpiece, a green door");
+		expect(second?.prompt).toContain("no people");
+		expect(result.warnings).toEqual([
+			'Beat 0: "masterpiece" adds nothing: name the light, lens or film instead.',
+			expect.stringMatching(/^Beat 1: "no people" may draw what it names/u),
+			expect.stringMatching(/^Beat 1: 10 words, over the 6/u),
+		]);
+	});
+
 	it("should refuse motion on a beat with a clip, in any form, changing nothing", async () => {
 		// GIVEN beat 1 with a clip
 		const ctx = testContext();
@@ -607,6 +634,25 @@ describe("beat set, with characters", () => {
 		expect(error.code).toBe("usage");
 		expect(error.fix).toContain('"maria"');
 		expect((await postOf(ctx)).beats?.items[1]?.characters).toBeUndefined();
+	});
+
+	it("should refuse a character with traits and no pictures, or with a broken character.json elsewhere", async () => {
+		// GIVEN maria with a picture, leo with traits only, and ana whose character.json is broken
+		const ctx = testContext();
+		seedCharacter(ctx, "maria", "front");
+		seedCharacter(ctx, "ana", "front");
+		mkdirSync(characterFolder(ctx, "leo"), { recursive: true });
+		writeFileSync(characterFile(ctx, "leo"), '{"traits": "boy of ten"}');
+		writeFileSync(characterFile(ctx, "ana"), "not json");
+		await seedPost(ctx, SLUG, withOldPlan());
+
+		// WHEN beat 1 is given leo, then maria
+		const error = await runFailure(setCharacters(ctx, 1, "leo"));
+		await run(setCharacters(ctx, 1, "maria"));
+
+		// THEN leo is refused, having nothing for a model to keep, and maria is saved despite ana's file
+		expect(error.code).toBe("usage");
+		expect((await postOf(ctx)).beats?.items[1]?.characters).toEqual(["maria"]);
 	});
 
 	it("should name each character once, and clear them with an empty list", async () => {

@@ -69,9 +69,32 @@ const Planned = Schema.Struct({
 	flagged: Schema.optionalKey(Schema.Literal(true)),
 	/** The world it's made in. */
 	world: Schema.optionalKey(Schema.String),
-	/** How its world's avoid list goes: in the model's negative prompt, or folded into the prompt. */
-	avoid: Schema.optionalKey(Schema.Literals(["prompt", "negative"])),
+	/**
+	 * How its world's avoid list goes: in the model's negative prompt, as a "Leave out:" sentence,
+	 * or not at all, for a model that would draw what it names.
+	 */
+	avoid: Schema.optionalKey(Schema.Literals(["negative", "exclude", "omitted"])),
 });
+
+/**
+ * The worlds whose avoid list isn't sent because their beats' model would draw what it names, with
+ * the positive wording to use instead. Empty when every list goes, or there's none.
+ */
+const avoidLine = ({
+	planned,
+}: {
+	readonly planned: ReadonlyArray<{
+		readonly world?: string | undefined;
+		readonly avoid?: "negative" | "exclude" | "omitted" | undefined;
+		readonly model: string;
+	}>;
+}): string => {
+	const unsent = planned.filter((item) => item.avoid === "omitted" && item.world !== undefined);
+	if (unsent.length === 0) return "";
+	const worlds = [...new Set(unsent.map((item) => item.world))].join(", ");
+	const models = [...new Set(unsent.map((item) => item.model))].join(", ");
+	return `\nThe avoid list of ${worlds} isn't sent to ${models}: these models draw what a prompt names, even to forbid it. Say what the image shows instead in the world's style, e.g. "clean, unmarked surfaces" for "no text".`;
+};
 
 /**
  * The beats a safety checker flagged: those this run fetched, kept as attempts and not placed,
@@ -604,6 +627,6 @@ export const imageGenerate = defineOperation({
 			? `Would ${made} ${counts.generate} image${counts.generate === 1 ? "" : "s"} with ${models} (~${usd(o.estimateUsd)}), resume ${counts.resume}, skip ${counts.skip} ${tries ? "tried already" : "up to date"}.`
 			: `${tries ? "Tried" : "Generated"} ${counts.generate}, resumed ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)} with ${models}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}${flaggedLine(o)}${budget}\nNext: ${o.next}`;
+		return `${head}${flaggedLine(o)}${avoidLine(o)}${budget}\nNext: ${o.next}`;
 	},
 });

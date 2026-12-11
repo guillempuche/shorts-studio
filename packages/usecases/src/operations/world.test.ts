@@ -201,6 +201,23 @@ describe("world check", () => {
 		expect(result.worlds).toEqual(["daylight"]);
 	});
 
+	it("should pass a world with negative wording or an avoid list its model won't get, warning about each", async () => {
+		// GIVEN a world whose style forbids people and which avoids text, made with fake-fast,
+		// which reads neither a negative prompt nor exclusions
+		const ctx = testContext();
+		seedWorld(ctx, "dusk", { style: "warm light, no people", avoid: ["text"] });
+
+		// WHEN it's checked
+		const result = await run(worldCheck.run({ name: undefined }, ctx, MODE));
+
+		// THEN it can be used, with one warning about the wording and one about the avoid list
+		expect(result.worlds).toEqual(["dusk"]);
+		expect(result.warnings).toEqual([
+			expect.stringMatching(/^dusk's style: "no people" may draw what it names/u),
+			expect.stringMatching(/^dusk's avoid list \(text\) isn't sent to fake-fast/u),
+		]);
+	});
+
 	it("should show doctor the same problems, and a default world with no file", async () => {
 		// GIVEN a world with a typo, and a brand whose default world isn't there
 		const ctx = testContext({ brand: { defaultWorld: "dream" } });

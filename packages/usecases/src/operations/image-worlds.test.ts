@@ -21,7 +21,7 @@ import { worldFrom } from "./world-make.ts";
 const SLUG = "2026-11-04-worlds";
 const MODE = { dryRun: false, confirmed: true } as const;
 
-/** A model config.json adds that takes a negative prompt. */
+/** Models config.json adds: one that takes a negative prompt, one that reads exclusions. */
 const NEGATIVE_MODEL = {
 	"fake-negative": {
 		provider: "fake-images",
@@ -31,6 +31,15 @@ const NEGATIVE_MODEL = {
 		usdPerUnit: 0.03,
 		priceChecked: "2026-11-01",
 		negativePrompt: "negative_prompt",
+	},
+	"fake-exclude": {
+		provider: "fake-images",
+		job: "image",
+		endpoint: "fake/exclude",
+		billedBy: "image",
+		usdPerUnit: 0.03,
+		priceChecked: "2026-11-01",
+		avoid: "exclude",
 	},
 } as const;
 
@@ -80,18 +89,57 @@ const moveBeat = (ctx: Context, index: number, world: string) =>
 	);
 
 describe("image generate in a world", () => {
-	it("should send the beat's prompt, the world's style, the brand's, then what to avoid", async () => {
-		// GIVEN a post in daylight, which avoids text and logos, made with fake-fast
+	it("should send the beat's prompt, then the world's style and the brand's, each a sentence", async () => {
+		// GIVEN a post in daylight, which avoids text and logos, made with fake-fast, which reads
+		// neither a negative prompt nor exclusions
 		const { ctx, maker, ports } = await ready();
 
-		// WHEN its images are made
+		// WHEN its images are made, after a dry run
+		const dry = await dryRun(ctx, ports);
 		await generate(ctx, ports);
 
-		// THEN each prompt ends with daylight's style, the brand's and the "no" phrases
+		// THEN each prompt is sentences, naming neither text nor logos, and the dry run says the
+		// avoid list was left out
 		expect(maker.submits.map((s) => s.prompt)).toEqual([
-			"a red door, soft daylight, film grain, no text, no logos",
-			"a blue sky, soft daylight, film grain, no text, no logos",
+			"a red door. Style: soft daylight. film grain.",
+			"a blue sky. Style: soft daylight. film grain.",
 		]);
+		expect(dry.planned[0]).toMatchObject({ world: "daylight", avoid: "omitted" });
+	});
+
+	it("should record the avoid list on an image only when its model got it", async () => {
+		// GIVEN a post in daylight, which avoids text and logos
+		const { ctx, ports } = await ready();
+
+		// WHEN beat 0 is made with fake-fast, which gets no avoid list, and beat 1 with fake-exclude
+		await generate(ctx, ports, { beat: "0" });
+		await generate(ctx, ports, { beat: "1", model: "fake-exclude" });
+
+		// THEN beat 0's attempt records its world without the list, and beat 1's with it
+		const attempts = historyOf(postDir(ctx, SLUG)).flatMap((line) =>
+			line.type === "attempt" ? [line] : [],
+		);
+		const first = attempts.find((attempt) => attempt.beat === 0);
+		const second = attempts.find((attempt) => attempt.beat === 1);
+		expect(first).toMatchObject({ world: "daylight" });
+		expect(first).not.toHaveProperty("avoid");
+		expect(second).toMatchObject({ world: "daylight", avoid: ["text", "logos"] });
+	});
+
+	it("should end the prompt with what to leave out for a model that reads exclusions", async () => {
+		// GIVEN a post in daylight, which avoids text and logos
+		const { ctx, maker, ports } = await ready();
+
+		// WHEN its images are made with a model whose entry reads exclusions
+		const dry = await dryRun(ctx, ports, { model: "fake-exclude" });
+		await generate(ctx, ports, { model: "fake-exclude" });
+
+		// THEN the dry run says so, and the prompt ends with a "Leave out:" sentence
+		expect(dry.planned[0]).toMatchObject({ world: "daylight", avoid: "exclude" });
+		expect(maker.submits[0]?.prompt).toBe(
+			"a red door. Style: soft daylight. film grain. Leave out: text, logos.",
+		);
+		expect(maker.submits[0]).not.toHaveProperty("negativePrompt");
 	});
 
 	it("should send the avoid list as the negative prompt to a model that takes one", async () => {
@@ -105,7 +153,7 @@ describe("image generate in a world", () => {
 		// THEN the dry run says so, and the avoid list goes there, not in the prompt
 		expect(dry.planned[0]).toMatchObject({ world: "daylight", avoid: "negative" });
 		expect(maker.submits[0]).toMatchObject({
-			prompt: "a red door, soft daylight, film grain",
+			prompt: "a red door. Style: soft daylight. film grain.",
 			negativePrompt: "text, logos",
 		});
 	});
@@ -274,7 +322,7 @@ describe("image generate --try --world", () => {
 			["daylight", "fake-fast", "skip"],
 			["dream", "fake-fine", "generate"],
 		]);
-		expect(maker.submits.at(-1)?.prompt).toBe("a red door, pastel haze, film grain");
+		expect(maker.submits.at(-1)?.prompt).toBe("a red door. Style: pastel haze. film grain.");
 		expect((await postOf(ctx)).beats?.items[0]?.image).toEqual(before);
 
 		// AND attempt report counts the attempts per world
@@ -370,7 +418,7 @@ describe("a beat moved to another world", () => {
 			[0, "skip"],
 			[1, "generate"],
 		]);
-		expect(maker.submits.at(-1)?.prompt).toBe("a blue sky, pastel haze, film grain");
+		expect(maker.submits.at(-1)?.prompt).toBe("a blue sky. Style: pastel haze. film grain.");
 		expect((await postOf(ctx)).beats?.items[1]?.image?.world).toBe("dream");
 	});
 });

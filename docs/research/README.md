@@ -15,6 +15,7 @@ This is the evidence behind shorts-studio's story-direction defaults. Each note 
 | [covers.md](covers.md)                   | Cover size, and the part of it each profile grid shows                           |
 | [platform-length.md](platform-length.md) | How long a post can run on each platform before it stops being a short           |
 | [image-safety.md](image-safety.md)       | What FAL returns for an image its safety checker flags                           |
+| [image-prompting.md](image-prompting.md) | What image models' makers say about prompts, negatives and reference pictures    |
 
 **Evidence strength** is one of:
 
