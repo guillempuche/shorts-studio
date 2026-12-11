@@ -1,0 +1,52 @@
+# Tasks
+
+## 1. Modes and plain words
+
+- [ ] 1.1 Add the `Mode` literal and optional `mode` to `config.json` and `post.json` schemas (missing reads as `creator`), with `config check` and `doctor` naming the three on a bad value; verify with domain and config tests and `pnpm schemas`
+- [ ] 1.2 Record the mode at `post create` (`--mode`, else the person's) and report it in `post show` and its `--json`; verify with post tests covering "Playing for a day" and "The person changes mode later"
+- [ ] 1.3 Add `packages/domain/src/plain-words.ts` for every moment, motion and continuity, and use it for human-readable text in `post show` and `draft check` on storyteller posts; verify `--json` keeps the CLI's own values in a test
+- [ ] 1.4 Make `next-step.ts` suggest by mode (storyteller without a world → `world offer`); verify with a next-step test per mode
+- [ ] 1.5 Add the test that lists the mode's readers and fails on a fourth, plus a test running one gated command (`image generate` unapproved) in each mode with identical results
+- [ ] 1.6 Document choosing a mode in `docs/getting-started.md`; verify with `pnpm check-links`
+
+## 2. Continuity between beats
+
+- [ ] 2.1 Add `continues` to `Beat` and `beat set` (refused on beat 0), and `approvedContinues` to the approved script, absent when no beat continues; verify old approvals still hold in a test
+- [ ] 2.2 Add the previous beat's current image to a continuing beat's references after characters' and the world's, and leave it out with a warning when the model takes none, the limit is full, or the earlier beat shows an imported clip; verify with image tests for each case
+- [ ] 2.3 Expand a run's beats with their continuing beats, count and name them in `--dry-run`, and send chains one beat at a time, skipping and naming later beats when one fails; verify with the "Naming only the first beat", "Rerolling the start of a chain" and "The earlier beat fails" scenarios against a fake image port
+- [ ] 2.4 Drop a saved request for a chained beat whose earlier image changed, and resume it when it hasn't; verify with an interrupted-run test
+- [ ] 2.5 Turn continuity on for every beat after the first when `beat plan` plans a storyteller post; verify with a beat-plan test per mode
+- [ ] 2.6 Explain continuity, and its cost on rerolls, in the `make-shorts` and `story-direction` skills; run `pnpm skills:sync`
+
+## 3. Forks
+
+- [ ] 3.1 Add the `post fork` operation in `packages/usecases/src/operations/post-fork.ts` and its `index.ts`, copying the audio, transcript, script, beats, brand and mode, pinning each beat's seed to the source's, and recording `forkedFrom`; verify the parity test lists it on CLI and MCP
+- [ ] 3.2 Copy each source beat's current image as a 0-cost attempt from the source, and make sure no decision, draft, review, carousel, cover, copy, publish record or stat is carried; verify "Same story, same look" (dry run estimates 0 after approval) and "Forking an approved post"
+- [ ] 3.3 Add `--world` (set the post's world, clear each beat's) and refuse an unknown world or a taken slug; verify with fork tests, including an archived source
+
+## 4. Offering and picking a look
+
+- [ ] 4.1 Add `world offer` (2–3 worlds, beat 0, no approval needed, dry run, caps, resumable, skips repeats), recording each image as a beat-0 attempt tagged with its world; verify against a fake image port and the ledger, and that the parity test lists `world_offer`
+- [ ] 4.2 Add `world pick` as a CLI-only decision that sets the post's world, refused off a terminal or with an agent's marker, and absent from `tools/list`; verify with CLI and MCP tests
+- [ ] 4.3 Reuse the picked offer as beat 0's image once the script is approved with the same pictures; verify "The picked look is already paid for"
+
+## 5. The board on the review page
+
+- [ ] 5.1 Show each beat's words, moment, motion, world, reference pictures, continuity, attempts (current marked) and draft frame on signed-review's page, updating live; verify with review-page tests and a screenshot in the sandbox
+- [ ] 5.2 Use plain words and hide model, seed and cost on storyteller posts, and show them otherwise; verify "The same beat in two modes"
+- [ ] 5.3 List posts with offers as waiting for a look, show the offers side by side with world and cost, and record a pick only with a passkey signature; verify "Picking a look" and "Picking without a signature"
+
+## 6. The storyteller skill
+
+- [ ] 6.1 Write `.agents/skills/storyteller/SKILL.md`: offering looks, the reactions-to-settings table, saying chain costs before `--yes`, never using the CLI's words to the user; publish it over MCP like `make-shorts`, run `pnpm skills:sync`, and verify the MCP resource lists it
+- [ ] 6.2 Make `make-shorts` read the post's mode and hand storyteller posts to the new skill; run `pnpm skills:sync`
+
+## 7. Integration
+
+- [ ] 7.1 Walk a storyteller post end to end in the sandbox with the `verify` skill (create, offer, pick on the page, approve, generate a chain, fork in another world, board) and write the PR's `## Verification`
+- [ ] 7.2 Run `pnpm check && pnpm check-types && pnpm test && pnpm check-links` and `openspec validate --all --strict`
+
+## Workflow follow-up
+
+- Start only after signed-review is archived (the proposal's `Builds on`).
+- Archive the change once it ships, then add Creator's A/B variations and Explorer's sketches as their own changes.

@@ -1,0 +1,47 @@
+## ADDED Requirements
+
+### Requirement: A fork SHALL start from another post's story
+
+`post fork --from <slug> --post <new>` SHALL create a new post with the source's audio, transcript, script, beats (times, moments, motion, prompts, characters, worlds, continuity), brand and mode. It SHALL spend nothing, refuse a slug already taken, and record the source's slug in `post.json`. It SHALL accept an archived post as the source.
+
+#### Scenario: Forking a liked post
+
+- **WHEN** `post fork --from 2026-12-11-grandma --post grandma-night` runs
+- **THEN** a new post exists with the same audio, transcript and beats, and its `post.json` names `2026-12-11-grandma` as its source
+
+#### Scenario: A taken slug
+
+- **WHEN** the new slug already exists
+- **THEN** it fails with `usage` and changes nothing
+
+### Requirement: A fork SHALL carry no decisions
+
+A fork SHALL NOT carry the source's script approval, draft, draft review, notes, carousel, covers, copy, publish records or stats. Its script SHALL wait for the user's approval like any new post.
+
+#### Scenario: Forking an approved post
+
+- **WHEN** the source's script and draft were approved and it was published
+- **THEN** the fork's stage is `script-ready`, with no draft, review or platform records
+
+### Requirement: A fork SHALL reuse the images it can
+
+Each source beat's current image SHALL be copied into the fork as that beat's attempt, at no cost, marked as coming from the source. It SHALL be the fork's current image only while its prompt, seed, pictures, world and model still match the fork's beat; otherwise `image generate` SHALL treat the beat as out of date.
+
+#### Scenario: Same story, same look
+
+- **WHEN** a post is forked without `--world`, and its script is approved again
+- **THEN** `image generate --dry-run` estimates 0 images
+
+#### Scenario: A beat's prompt changed after the fork
+
+- **WHEN** the fork's beat 3 gets a new prompt
+- **THEN** beat 3 is out of date and the others still use the copied images
+
+### Requirement: A fork in another world SHALL change every beat's look
+
+`post fork --world <name>` SHALL set the fork's world to that world and clear every beat's own world, so each beat is drawn in it. A world that doesn't exist SHALL fail with `usage`, suggesting the closest name, and create nothing.
+
+#### Scenario: Same story, a dream look
+
+- **WHEN** `post fork --from grandma --post grandma-dream --world dream` runs and beat 2 had its own world
+- **THEN** every beat of the fork is in `dream`, and every image is out of date there
