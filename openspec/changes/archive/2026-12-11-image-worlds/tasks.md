@@ -33,7 +33,7 @@ Tests sit next to the module they test and follow the test-bdd skill: in-memory 
 
 ## 5. Integration
 
-- [ ] 5.1 Run the verify skill in the sandbox: add worlds, sample two with `--dry-run` and against the fake, create a post in a world, move a beat, generate against the fake, edit a world and see nothing re-bought, try two worlds; verify the PR's `## Verification` section records it
+- [x] 5.1 Run the verify skill in the sandbox: add worlds, sample two with `--dry-run` and against the fake, create a post in a world, move a beat, generate against the fake, edit a world and see nothing re-bought, try two worlds; verify the PR's `## Verification` section records it
 - [x] 5.2 Run every gate: `pnpm schemas`, `pnpm check`, `pnpm check-types`, `pnpm test`, `pnpm check-links`, `openspec validate --all --strict`
 
 ## Workflow follow-up
