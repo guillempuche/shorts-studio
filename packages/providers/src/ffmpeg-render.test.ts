@@ -246,6 +246,28 @@ describe("stillArgs", () => {
 	};
 	const filterOf = (args: ReadonlyArray<string>) => args[args.indexOf("-filter_complex") + 1] ?? "";
 
+	it("should draw a world's finish over the picture in yuv, as the draft does, and nothing without one", () => {
+		// GIVEN the same image without a finish, and faded with a soft glow
+		const plain = filterOf(stillArgs(image, { kind: "none" }, 0, 540, "/p/frame.jpg"));
+		const finished = filterOf(
+			stillArgs(
+				{ ...image, finish: { grade: "faded", glow: "soft" } },
+				{ kind: "none" },
+				0,
+				540,
+				"/p/frame.jpg",
+			),
+		);
+
+		// WHEN their filters are compared
+		// THEN the plain one has no look, and the finished one grades and glows in yuv before the text
+		expect(plain).not.toContain("lutyuv");
+		expect(finished).toContain("[unfinished]format=yuv420p[fyuv]");
+		expect(finished).toContain("lutyuv=y=val*0.84+22");
+		expect(finished).toContain("gblur=sigma=18");
+		expect(finished).toContain("[pic]settb=1/30");
+	});
+
 	it("should crop the image to the view zoompan takes, then time the frame for libass", () => {
 		// GIVEN an image at zoom 1.08, its view a quarter across, under ASS captions
 		// WHEN its still at frame 369 is asked for, 540 wide

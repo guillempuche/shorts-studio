@@ -17,6 +17,7 @@ import {
 import { Effect } from "effect";
 import { carouselOf } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
+import { NO_HINTS } from "../draft-hints.ts";
 import { ownInputsMatch } from "../freshness.ts";
 import { refuseArchived, updatePost } from "../post-store.ts";
 
@@ -28,7 +29,8 @@ export const draftBeatsShown = (ctx: Context, post: Post): ReadonlyArray<DraftBe
 	const draft = post.draft;
 	if (draft === undefined) return undefined;
 	if (draft.beats !== undefined) return draft.beats;
-	return ownInputsMatch(ctx, post, draft.rendererVersion)
+	// A draft that doesn't record its beats predates draft hints, so it was rendered without any.
+	return ownInputsMatch(ctx, post, draft.rendererVersion, NO_HINTS)
 		? draftBeatsOf(post.beats?.items ?? [])
 		: undefined;
 };

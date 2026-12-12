@@ -15,6 +15,7 @@ import {
 } from "@shorts-studio/domain/direction";
 import type { StillPicture } from "@shorts-studio/usecases/ports";
 import { filterPath } from "./ass-fonts.ts";
+import { extensionsOf, stillFinishStatements, worldLookStatements } from "./ffmpeg-looks.ts";
 import { fixed, imageInput, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
 
 /** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
@@ -65,26 +66,36 @@ const textFilter = (text: TextInput, layerIndex: number): string => {
 	);
 };
 
-/** How long an input is read: its beat's frames and a little more, so trim has them all. */
-const readFor = (beat: RenderBeat): string => (framesOf(beat) / FRAME.fps + 0.1).toFixed(3);
+/**
+ * How long an input is read: its beat's frames, any it's drawn on under a crossfade, and a little
+ * more, so trim has them all.
+ */
+const readFor = (beat: RenderBeat, extension: number): string =>
+	((framesOf(beat) + extension) / FRAME.fps + 0.1).toFixed(3);
 
 /** A clip's working copy starts at the clip's start. A held one is read to its end. */
-const clipInput = (beat: ClipBeat): ReadonlyArray<string> => [
-	...(beat.clip.hold ? [] : ["-t", readFor(beat)]),
+const clipInput = (beat: ClipBeat, extension: number): ReadonlyArray<string> => [
+	...(beat.clip.hold ? [] : ["-t", readFor(beat, extension)]),
 	"-i",
 	beat.clip.file,
 ];
 
 /**
  * The working copy (30 fps, at least 1080×1920) cut to exactly its beat's frames and cropped at
- * its focus, as `[v{i}]`. A held clip repeats its last frame for as long as the beat needs.
+ * its focus, as `[v{i}]`. A held clip repeats its last frame for as long as the beat needs. Under
+ * a crossfade out it plays on for `extension` frames, repeating its last if it ends first.
  */
-const clipPicture = (beat: ClipBeat, i: number): string => {
+const clipPicture = (beat: ClipBeat, i: number, extension: number): string => {
 	const { width, height } = FRAME;
 	const { focus, hold } = beat.clip;
+	const pad = hold
+		? "tpad=stop_mode=clone:stop=-1,"
+		: extension > 0
+			? `tpad=stop_mode=clone:stop=${extension},`
+			: "";
 	return (
-		`[${i}:v]${hold ? "tpad=stop_mode=clone:stop=-1," : ""}` +
-		`trim=end_frame=${framesOf(beat)},setpts=PTS-STARTPTS,` +
+		`[${i}:v]${pad}` +
+		`trim=end_frame=${framesOf(beat) + extension},setpts=PTS-STARTPTS,` +
 		`crop=${width}:${height}:(iw-${width})*${fixed(focus.x)}:(ih-${height})*${fixed(focus.y)},` +
 		"setsar=1" +
 		`[v${i}]`
@@ -167,12 +178,20 @@ export const renderArgs = (
 	output: string,
 	music?: string,
 ): ReadonlyArray<string> => {
-	const inputs = beats.flatMap((beat) => (isClipBeat(beat) ? clipInput(beat) : imageInput(beat)));
-	const clipPictures = beats.flatMap((beat, i) => (isClipBeat(beat) ? [clipPicture(beat, i)] : []));
+	// The frames each beat is drawn on past its end, under a crossfade into the next.
+	const extensions = extensionsOf(beats);
+	const inputs = beats.flatMap((beat, i) =>
+		isClipBeat(beat) ? clipInput(beat, extensions[i] ?? 0) : imageInput(beat),
+	);
+	const clipPictures = beats.flatMap((beat, i) =>
+		isClipBeat(beat) ? [clipPicture(beat, i, extensions[i] ?? 0)] : [],
+	);
 	const pieces = pieceLabels(beats);
+	// The worlds' finishes and cuts, between the joined beats and the text. None: as before.
+	const look = worldLookStatements(beats, "[vlong]", "[vcat]");
 	// concat puts each piece on a microsecond clock and rounds down, so after a cut a frame could
 	// come just before the text layer's frame of its number and get the one before: whole frames.
-	const concat = `${pieces.join("")}concat=n=${pieces.length}:v=1:a=0,settb=1/${FRAME.fps},setpts=N[vcat]`;
+	const concat = `${pieces.join("")}concat=n=${pieces.length}:v=1:a=0,settb=1/${FRAME.fps},setpts=N${look === undefined ? "[vcat]" : "[vlong]"}`;
 	// Inputs are numbered in order: one per beat (an image or a clip), then the audio, then the
 	// text layer, then the music last, so adding it moves no other input.
 	const audioIndex = beats.length;
@@ -197,9 +216,10 @@ export const renderArgs = (
 		...(music === undefined ? [] : ["-i", music]),
 		"-filter_complex",
 		[
-			...movingStills(beats),
+			...movingStills(beats, extensions),
 			...clipPictures,
 			concat,
+			...(look ?? []),
 			textFilter(text, layerIndex),
 			...(mix ?? []),
 		].join(";"),
@@ -287,6 +307,24 @@ const stillPicture = (
 	};
 };
 
+/**
+ * The still's input and filters, its world's finish drawn over it when it has one. Without one,
+ * as before finishes, so stills keep their arguments.
+ */
+const finishedStill = (
+	source: StillPicture,
+): { readonly input: ReadonlyArray<string>; readonly filter: string } => {
+	const picture = stillPicture(source);
+	if (source.kind === "none" || source.finish === undefined) return picture;
+	return {
+		input: picture.input,
+		filter: [
+			picture.filter.replace(/\[pic\]$/u, "[unfinished]"),
+			...stillFinishStatements(source.finish, "[unfinished]", "[pic]"),
+		].join(";"),
+	};
+};
+
 /** The text over a still: libass at the frame's own time, or the one band picture held over it. */
 const stillText = (text: TextInput, frame: number): string => {
 	// libass gets the time ffmpeg gives each frame of the draft: the frame's number at 1/30 s.
@@ -317,7 +355,7 @@ export const stillArgs = (
 	width: number,
 	output: string,
 ): ReadonlyArray<string> => {
-	const picture = stillPicture(source);
+	const picture = finishedStill(source);
 	return [
 		"-hide_banner",
 		"-loglevel",

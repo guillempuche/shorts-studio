@@ -14,11 +14,13 @@ import { resolveLook } from "@shorts-studio/domain/look";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";
+import { hintOf, knownHintsOf } from "./draft-hints.ts";
 import { fileHash, hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
 import { layoutNamed } from "./layouts.ts";
 import { LayoutDrawer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { finishOf } from "./render-beats.ts";
 
 /** How a cover in `layout` is drawn now: the drawer, the look and its font files. */
 export const coverLookOf = (ctx: Context, layout: Layout) =>
@@ -51,6 +53,7 @@ export const coverStates = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const covers: Covers = post.covers ?? {};
 		const look = resolveLook(ctx.brand.look);
+		const hints = yield* knownHintsOf(ctx, post);
 		const states: { [Platform in CoverPlatform]?: CoverState } = {};
 		for (const [platform, cover] of Object.entries(covers) as ReadonlyArray<
 			[CoverPlatform, NonNullable<Covers[CoverPlatform]>]
@@ -66,7 +69,16 @@ export const coverStates = (ctx: Context, post: Post) =>
 			states[platform] = {
 				file,
 				hook: cover.hook,
-				stale: coverStaleness(post, platform, cover, lookNow, hashNow),
+				stale: coverStaleness(
+					post,
+					platform,
+					cover,
+					lookNow,
+					hashNow,
+					hints === "unknown"
+						? "unknown"
+						: finishOf(hintOf(post, hints, { index: cover.picture.beat })),
+				),
 			};
 		}
 		return states;

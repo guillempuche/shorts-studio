@@ -14,9 +14,9 @@ import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
-import { FRAME, framesOf, MUSIC, type RenderBeat } from "@shorts-studio/domain/direction";
+import { cutsOf, FRAME, framesOf, MUSIC, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Beat, Post } from "@shorts-studio/domain/post";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";
 import {
@@ -27,6 +27,7 @@ import {
 } from "../capcut-project.ts";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
+import { beatHintsOf } from "../draft-hints.ts";
 import { fileStep, writeFileAtomic } from "../files.ts";
 import { freshnessOf, ownInputsMatch } from "../freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
@@ -54,6 +55,39 @@ const othersNote = (beats: ReadonlyArray<number>): ReadonlyArray<string> =>
 				`Someone else's video: ${beats.length === 1 ? "beat" : "beats"} ${beats.join(", ")}. Publishing it is your responsibility; check you may use it, or replace it.`,
 				"",
 			];
+
+/**
+ * What the clips carry of their worlds' looks, for the README: the finish is baked in, so a
+ * CapCut filter on top would grade twice, and each cut other than a hard one is listed by beat,
+ * since each clip stands alone and can't hold the crossfade or dip into the next.
+ */
+const worldLookNote = (
+	beats: ReadonlyArray<Beat>,
+	renderBeats: ReadonlyArray<RenderBeat>,
+): ReadonlyArray<string> => {
+	const finished = renderBeats.some((beat) => beat.finish !== undefined);
+	const cuts = cutsOf(renderBeats).flatMap((cut, i) => {
+		const into = beats[i];
+		const from = beats[i - 1];
+		if (cut === undefined || into === undefined || from === undefined) return [];
+		const how = cut === "crossfade" ? "a 0.3 s crossfade" : "a dip to white";
+		return [`- beat ${into.index}: ${how} from beat ${from.index}`];
+	});
+	return [
+		...(finished
+			? [
+					"The clips already have their worlds' grade, grain and glow: add no CapCut filter on top, or they're graded twice.",
+				]
+			: []),
+		...(cuts.length === 0
+			? []
+			: [
+					"The clips cut hard. The draft cuts into these beats another way, so draft-clean.mp4 differs from the clips there; add a CapCut transition to match it:",
+					...cuts,
+				]),
+		...(finished || cuts.length > 0 ? [""] : []),
+	];
+};
 
 /** The music under the voice-over, as its own track. */
 const MUSIC_FILE = "music.m4a";
@@ -89,12 +123,14 @@ const instructions = (
 	fromOthers: ReadonlyArray<number>,
 	music: boolean,
 	project: CapcutProject | undefined,
+	worldLook: ReadonlyArray<string>,
 ): string =>
 	[
 		"Rebuilding this draft in CapCut desktop",
 		"",
 		...othersNote(fromOthers),
 		...projectNote(project),
+		...worldLook,
 		`1. New project, 9:16. Import the ${clips} files in clips/ and drag them onto the timeline in name order.`,
 		muted
 			? "2. The audio isn't included: it's someone else's. Publish with the platform's in-app sound."
@@ -199,11 +235,13 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	const renderer = yield* Renderer;
 	// The clips are rebuilt from the beats as they are now, so they must still be the ones
 	// the approved draft was rendered from, with every image and clip file there.
-	// A new caption look doesn't count: the export has no burned-in text.
-	if (!ownInputsMatch(ctx, post, renderer.videoVersion)) {
+	// A new caption look doesn't count: the export has no burned-in text. The hints do: they're
+	// baked into the clips, so a world can't be fixed or changed without a new review.
+	const hints = yield* beatHintsOf(ctx, post);
+	if (!ownInputsMatch(ctx, post, renderer.videoVersion, hints)) {
 		return yield* fail(
 			"stale",
-			`${input.post}'s audio, transcript, beats, images, clips or hook changed after the draft was approved, so the export wouldn't match it.`,
+			`${input.post}'s audio, transcript, beats, images, clips, hook or its worlds' draft hints changed after the draft was approved, so the export wouldn't match it.`,
 			yield* nextStep(ctx, post),
 		);
 	}
@@ -239,7 +277,9 @@ const runCapcutExport = Effect.fnUntraced(function* (
 	}, `Check that ${dir} is writable, then run it again.`);
 
 	// Only --mute silences the clips: the post's audio being someone else's says nothing of them.
-	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b) => renderBeatOf(b, input.mute));
+	const renderBeats: ReadonlyArray<RenderBeat> = beats.map((b, i) =>
+		renderBeatOf(b, input.mute, hints[i]),
+	);
 	ctx.log(`Exporting ${beats.length} clips…`);
 	// Each clip starts at 0 with exactly the frames its beat has in the draft, so the clips
 	// laid end to end match the draft frame for frame.
@@ -327,6 +367,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			fromOthers,
 			music !== undefined,
 			project !== undefined && "dir" in project ? project : undefined,
+			worldLookNote(beats, renderBeats),
 		),
 	);
 	return {

@@ -15,6 +15,7 @@ import { fakeLayoutDrawer } from "../test/fonts.ts";
 import { withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
+import { seedWorld } from "../test/worlds.ts";
 import { coverRender } from "./cover.ts";
 import { postShow } from "./post.ts";
 
@@ -404,6 +405,30 @@ describe("cover render", () => {
 		const result = await run(cover(ctx, { beat: 0 }), ports);
 		// THEN it's there
 		expect(existsSync(result.file)).toBe(true);
+	});
+});
+
+describe("cover render in a world with a finish", () => {
+	it("should grade a graded beat's cover, and call it out of date when the grade changes", async () => {
+		// GIVEN beat 0 in a faded world with grain
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded", grain: "fine" } });
+		const { renderer, ports } = await seeded(ctx, { world: "dream" });
+
+		// WHEN its cover is drawn
+		const drawn = await run(cover(ctx, { beat: 0 }), ports);
+
+		// THEN the picture is drawn and recorded with the world's finish
+		const finish = { grade: "faded", grain: "fine" };
+		expect(renderer.stills[0]?.picture).toMatchObject({ kind: "image", finish });
+		expect(drawn.picture).toEqual({ beat: 0, kind: "image", sourceHash: "i0", finish });
+
+		// WHEN the world turns mono
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE), ports);
+
+		// THEN the cover's picture is out of date
+		expect(shown.covers?.instagram?.stale).toEqual(["picture"]);
 	});
 });
 

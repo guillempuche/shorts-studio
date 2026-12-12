@@ -26,6 +26,13 @@ import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts";
 import type { Context } from "./context.ts";
+import {
+	type BeatHints,
+	hasHints,
+	type KnownHints,
+	knownHintsOf,
+	NO_HINTS,
+} from "./draft-hints.ts";
 import { hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
 import { legacyImageText, type SentWorld } from "./image-look.ts";
@@ -106,16 +113,17 @@ export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.
 const appliedEdits = (post: Post) => editsFor(post.captionEdits, post.transcript?.hash ?? "");
 
 /**
- * The post's own inputs to its draft: audio, transcript, beats, images, clips, hook and music bed,
- * plus the video renderer's version. Hashed as named fields, so a later input (a clip, a caption
- * fix) that an older post doesn't have leaves its hash as it was. What `capcut export` checks.
+ * The post's own inputs to its draft: audio, transcript, beats, images, clips, each beat's world
+ * draft hints, hook and music bed, plus the video renderer's version. Hashed as named fields, so a
+ * later input (a clip, a caption fix, a hint) that an older post doesn't have leaves its hash as it
+ * was. What `capcut export` checks.
  */
-export const draftInputHash = (post: Post, videoVersion: number): string =>
+export const draftInputHash = (post: Post, videoVersion: number, hints: BeatHints): string =>
 	hashOf({
 		audio: post.audio?.hash,
 		audioKind: post.audio?.kind,
 		transcript: post.transcript?.hash,
-		beats: (post.beats?.items ?? []).map((b) => ({
+		beats: (post.beats?.items ?? []).map((b, i) => ({
 			start: b.start,
 			end: b.end,
 			image: b.image?.hash,
@@ -130,6 +138,8 @@ export const draftInputHash = (post: Post, videoVersion: number): string =>
 				hold: b.clip.hold,
 				origin: b.clip.origin,
 			},
+			// Undefined, so left out of the JSON, for a beat without hints.
+			draft: hints[i],
 		})),
 		hook: post.script?.hook,
 		// With how it's mixed: a new level or ducking makes another draft.
@@ -162,17 +172,27 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 
 /**
  * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
- * the look split was rendered before clips and music beds existed, so either means it's out of
- * date: its older hash can't see them.
+ * the look split was rendered before clips, music beds and hints existed, so any means it's out of
+ * date: its older hash can't see them. While a world can't be read (`unknown`), a draft rendered
+ * without hints is judged without them: a world can only have changed one rendered with them.
  */
-export const ownInputsMatch = (ctx: Context, post: Post, videoVersion: number): boolean => {
+export const ownInputsMatch = (
+	ctx: Context,
+	post: Post,
+	videoVersion: number,
+	known: KnownHints,
+): boolean => {
 	const draft = post.draft;
 	if (draft === undefined) return false;
-	if (draft.look !== undefined) return draft.inputHash === draftInputHash(post, videoVersion);
-	// Its older hash can see neither clips, music beds nor caption edits, all of which came later.
+	if (known === "unknown" && draft.hinted === true) return false;
+	const hints = known === "unknown" ? NO_HINTS : known;
+	if (draft.look !== undefined)
+		return draft.inputHash === draftInputHash(post, videoVersion, hints);
+	// Its older hash can see neither clips, music beds, caption edits nor hints, all of which came later.
 	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
 	return (
 		!hasClips &&
+		!hasHints(hints) &&
 		post.music === undefined &&
 		appliedEdits(post) === undefined &&
 		draft.inputHash === legacyDraftInputHash(ctx, post)
@@ -374,6 +394,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
 		const look = yield* draftLook(ctx);
+		const hints = yield* knownHintsOf(ctx, post);
 		const beats = post.beats?.items ?? [];
 		const images = beats.flatMap((beat) => {
 			const why = beat.clip === undefined ? imageWhy(ctx, post, beat) : undefined;
@@ -387,7 +408,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			return why === undefined ? [] : [{ beat: beat.index, why }];
 		});
 		const draft = post.draft;
-		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion);
+		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion, hints);
 		const draftFreshness = (): Freshness["draft"] => {
 			if (draft === undefined) return "none";
 			if (!exportMatches || !existsSync(join(postDir(ctx, post.slug), draft.file))) return "stale";

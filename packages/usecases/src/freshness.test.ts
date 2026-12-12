@@ -1,9 +1,10 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
+import { type BeatHints, beatHintsOf, hasHints, NO_HINTS } from "./draft-hints.ts";
 import { hashOf } from "./files.ts";
 import {
 	draftInputHash,
@@ -24,6 +25,8 @@ import { run } from "./test/fakes.ts";
 import { sharedShippedFonts } from "./test/fonts.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
 import { fakeRenderer } from "./test/renderer.ts";
+import { seedWorld } from "./test/worlds.ts";
+import { worldFile } from "./world-files.ts";
 
 const SLUG = "2026-11-04-fresh";
 const RENDERER = fakeRenderer().videoVersion;
@@ -412,7 +415,7 @@ describe("freshnessOf", () => {
 				draft: {
 					file: fields.file ?? "draft.mp4",
 					hash: "d1",
-					inputHash: fields.inputHash ?? draftInputHash(p, RENDERER),
+					inputHash: fields.inputHash ?? draftInputHash(p, RENDERER, NO_HINTS),
 					rendererVersion: RENDERER,
 					durationSec: 4,
 					look: lookOf(ctx),
@@ -507,7 +510,7 @@ describe("freshnessOf", () => {
 			touch(ctx, beatClip().file);
 			const drafted = {
 				...withClip,
-				draft: { ...p.draft, inputHash: draftInputHash(withClip, RENDERER) },
+				draft: { ...p.draft, inputHash: draftInputHash(withClip, RENDERER, NO_HINTS) },
 			};
 
 			// WHEN the clip's start changes to 1 s
@@ -525,7 +528,7 @@ describe("freshnessOf", () => {
 
 			// WHEN its draft's input hash is worked out
 			// THEN it's the hash of the same fields as before clips existed
-			expect(draftInputHash(p, RENDERER)).toBe(
+			expect(draftInputHash(p, RENDERER, NO_HINTS)).toBe(
 				hashOf({
 					audio: p.audio?.hash,
 					audioKind: p.audio?.kind,
@@ -566,6 +569,95 @@ describe("freshnessOf", () => {
 
 			// THEN it doesn't match the export
 			expect(f).toMatchObject({ draft: "stale", exportMatches: false });
+		});
+	});
+
+	describe("draft hints", () => {
+		/** A post whose one beat is in dream, its image made there, with a draft rendered now. */
+		const renderedInDream = async (ctx: Context, draft?: Readonly<Record<string, unknown>>) => {
+			seedWorld(ctx, "dream", { style: "pastel haze", ...(draft === undefined ? {} : { draft }) });
+			const made = generated(ctx, beat(0, { world: "dream" }));
+			const p = planned([{ ...made, image: { ...made.image, world: "dream" } }]);
+			touch(ctx, "draft.mp4");
+			const hints: BeatHints = await run(beatHintsOf(ctx, p));
+			return {
+				...p,
+				draft: {
+					file: "draft.mp4",
+					hash: "d1",
+					inputHash: draftInputHash(p, RENDERER, hints),
+					rendererVersion: RENDERER,
+					durationSec: 4,
+					look: lookOf(ctx),
+					...(hasHints(hints) ? { hinted: true as const } : {}),
+				},
+			};
+		};
+
+		it("should keep the hash of a beat whose world has no hints", async () => {
+			// GIVEN a beat in a world without draft hints
+			const ctx = testContext();
+			const p = await renderedInDream(ctx);
+
+			// WHEN its draft's input hash is worked out from its hints
+			// THEN it's the hash a post had before hints existed
+			expect(p.draft.inputHash).toBe(draftInputHash(p, RENDERER, NO_HINTS));
+			expect(await freshness(ctx, p)).toMatchObject({ draft: "current", exportMatches: true });
+		});
+
+		it("should make the draft out of date, and not the images, when a grade changes", async () => {
+			// GIVEN a draft rendered while dream's grade was faded
+			const ctx = testContext();
+			const p = await renderedInDream(ctx, { grade: "faded" });
+			expect((await freshness(ctx, p)).draft).toBe("current");
+
+			// WHEN dream's grade becomes mono
+			seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+
+			// THEN the draft is stale and can't export, and the image still fits its beat
+			expect(await freshness(ctx, p)).toMatchObject({
+				draft: "stale",
+				exportMatches: false,
+				images: [],
+			});
+		});
+
+		it("should only count a draft rendered with hints as out of date while its world is gone", async () => {
+			// GIVEN one draft rendered in a world without hints and one in a world with a grade
+			const plainCtx = testContext();
+			const plain = await renderedInDream(plainCtx);
+			const gradedCtx = testContext();
+			const graded = await renderedInDream(gradedCtx, { grade: "faded" });
+
+			// WHEN each world's file is deleted
+			rmSync(worldFile(plainCtx, "dream"));
+			rmSync(worldFile(gradedCtx, "dream"));
+
+			// THEN the plain draft stays current, and the graded one can't be trusted
+			expect(await freshness(plainCtx, plain)).toMatchObject({
+				draft: "current",
+				exportMatches: true,
+			});
+			expect(await freshness(gradedCtx, graded)).toMatchObject({
+				draft: "stale",
+				exportMatches: false,
+			});
+		});
+
+		it("should not export a draft from before the look split once its world has hints", async () => {
+			// GIVEN a draft recorded before the look split, for a beat in dream
+			const ctx = testContext();
+			const inDream = await renderedInDream(ctx);
+			const { look: _, ...older } = inDream.draft;
+			const p = { ...inDream, draft: { ...older, rendererVersion: 2 } };
+			const legacy = { ...p, draft: { ...p.draft, inputHash: legacyDraftInputHash(ctx, p) } };
+			expect((await freshness(ctx, legacy)).exportMatches).toBe(true);
+
+			// WHEN dream gains a grade
+			seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+
+			// THEN its older hash can't see the grade, so it no longer exports
+			expect((await freshness(ctx, legacy)).exportMatches).toBe(false);
 		});
 	});
 });

@@ -369,6 +369,11 @@ export const Post = Schema.Struct({
 			 * that was on screen even after the beats are cut again. Older drafts don't have them.
 			 */
 			beats: Schema.optionalKey(Schema.Array(DraftBeat)),
+			/**
+			 * Some beat was rendered with its world's draft hints. While a world can't be read, only a
+			 * draft with hints counts as out of date: one without can't have been changed by it.
+			 */
+			hinted: Schema.optionalKey(Schema.Literal(true)),
 		}),
 	),
 	/** Notes taken on the draft or the slides that wait for the user's review to take them in. */

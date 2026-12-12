@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
+import { NO_HINTS } from "../draft-hints.ts";
 import { draftInputHash } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
@@ -50,20 +51,20 @@ describe("caption fix", () => {
 		// GIVEN a draft waiting for review
 		const ctx = testContext();
 		await seeded(ctx);
-		const before = draftInputHash(await post(ctx), 1);
+		const before = draftInputHash(await post(ctx), 1, NO_HINTS);
 
 		// WHEN a word is dropped
 		await run(fix(ctx, 7, { drop: true }));
 
 		// THEN the draft's input hash changes
-		expect(draftInputHash(await post(ctx), 1)).not.toBe(before);
+		expect(draftInputHash(await post(ctx), 1, NO_HINTS)).not.toBe(before);
 	});
 
 	it("should leave no edits, and the same hash, once a fix is set back", async () => {
 		// GIVEN a fix on word 2
 		const ctx = testContext();
 		await seeded(ctx);
-		const before = draftInputHash(await post(ctx), 1);
+		const before = draftInputHash(await post(ctx), 1, NO_HINTS);
 		await run(fix(ctx, 2, { text: "two" }));
 
 		// WHEN word 2 is set back to its own text
@@ -71,7 +72,7 @@ describe("caption fix", () => {
 
 		// THEN post.json holds no edits and the hash is as before
 		expect((await post(ctx)).captionEdits).toBeUndefined();
-		expect(draftInputHash(await post(ctx), 1)).toBe(before);
+		expect(draftInputHash(await post(ctx), 1, NO_HINTS)).toBe(before);
 	});
 
 	it("should refuse empty text, text captions can't show, and a word past the transcript", async () => {

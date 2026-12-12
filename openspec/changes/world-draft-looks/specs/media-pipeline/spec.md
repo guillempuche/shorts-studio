@@ -2,7 +2,7 @@
 
 ### Requirement: The draft SHALL follow each beat's world hints
 
-A beat's world MAY set a motion speed (0.5 to 2 times its moment's speed), a colour grade and grain or glow from fixed lists, and a cut into its beats (hard cut, crossfade, dip to white). The draft SHALL apply them to that beat only. A beat with no world, or a world without hints, SHALL render as before. A beat SHALL still never move past its image's edges.
+A beat's world MAY set a motion speed (0.5 to 2 times its moment's speed), a colour grade, grain and glow from fixed lists, and a cut into each of its beats (hard cut, crossfade, dip to white). The draft SHALL apply them to that beat only, and SHALL change no frame outside that beat's frames and its cut. A beat with no world, or a world without hints, SHALL render as before. A beat SHALL still never move past its image's edges.
 
 #### Scenario: A slower world
 
@@ -21,16 +21,16 @@ A beat's world MAY set a motion speed (0.5 to 2 times its moment's speed), a col
 
 ### Requirement: The CapCut export SHALL keep each beat's world look
 
-`capcut export` SHALL carry each beat's grade and cut as CapCut filters and transitions where CapCut has a match, and SHALL list in `capcut/README.txt` the beats whose look it couldn't carry.
+`capcut export` SHALL bake each beat's grade, grain and glow into that beat's clip, and SHALL list in `capcut/README.txt` each beat whose cut it couldn't carry.
 
-#### Scenario: A grade CapCut doesn't have
+#### Scenario: A crossfade in the export
 
-- **WHEN** a beat's world uses a grade with no CapCut match
-- **THEN** the export still succeeds and its README names that beat and grade
+- **WHEN** a beat's world cuts with a crossfade
+- **THEN** the export still succeeds, that beat's clip carries its grade, and the README names the beat and its cut
 
 ### Requirement: A world's draft hints SHALL be part of the draft's own inputs
 
-A world MAY hold a motion speed, a grade, grain, glow and a cut, and the World schema SHALL refuse other values. The hints each beat resolves to SHALL join the draft's own inputs, so a change to them makes the draft out of date, needs a new review, and stops exports until then, while its images stay current.
+A world MAY hold a motion speed, a grade, grain, glow and a cut, and the World schema SHALL refuse other values. A world that can't be read SHALL NOT make out of date a draft rendered without hints. The hints each beat resolves to SHALL join the draft's own inputs, so a change to them makes the draft out of date, needs a new review, and stops exports until then, while its images stay current.
 
 #### Scenario: A new grade after review
 

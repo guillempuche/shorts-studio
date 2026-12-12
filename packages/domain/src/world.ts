@@ -4,6 +4,7 @@
 
 import { Schema } from "effect";
 import type { WorldReference } from "./characters.ts";
+import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "./direction.ts";
 
 /** Lowercase letters, digits and dashes, so it is a safe file name on every file system. */
 export const WorldName = Schema.String.check(
@@ -27,6 +28,22 @@ const Phrase = Schema.String.check(Schema.isNonEmpty({ message: "can't be empty"
 
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
 	Schema.optionalKey(schema.annotate({ description }));
+
+/** How a world's beats look in the draft. Every hint is optional; none renders as before. */
+export const DraftHints = Schema.Struct({
+	motionSpeed: optional(
+		Schema.Finite.check(Schema.isBetween(MOTION_SPEED)),
+		`How fast its beats move, times their moment's speed: ${MOTION_SPEED.minimum} to ${MOTION_SPEED.maximum}, e.g. 0.6 for a dream.`,
+	),
+	grade: optional(Grade, "Its colour grade."),
+	grain: optional(Grain, "Film grain over its beats."),
+	glow: optional(Glow, "A soft glow over its beats' highlights."),
+	cut: optional(
+		Cut,
+		"How each of its beats is cut into from the beat before: hard, crossfade or dip-white.",
+	),
+}).annotate({ description: "How the world's beats move, look and cut in the draft." });
+export type DraftHints = typeof DraftHints.Type;
 
 /** `worlds/<name>.json`. The pictures aren't listed: they are the files in `worlds/<name>/`. */
 export const World = Schema.Struct({
@@ -54,6 +71,10 @@ export const World = Schema.Struct({
 			}),
 		),
 		`1 to ${MAX_SCENES_PER_WORLD} test scenes: the prompts world sample draws in this world.`,
+	),
+	draft: optional(
+		DraftHints,
+		"How its beats move, look and cut in the draft. Changing it makes drafts in this world out of date, never their images.",
 	),
 }).annotate({ description: "A world: a named look for a post's pictures." });
 export type World = typeof World.Type;
@@ -88,3 +109,7 @@ export const worldReferencesOf = (
 /** The phrases a world asks images to leave out, as words for a prompt: "no text, no logos". */
 export const avoidPhrase = (avoid: ReadonlyArray<string>): string =>
 	avoid.map((item) => `no ${item.trim()}`).join(", ");
+
+/** A world's draft hints, or undefined when it has none: an empty `draft` renders as none. */
+export const hintsOfWorld = (world: World): DraftHints | undefined =>
+	world.draft === undefined || Object.keys(world.draft).length === 0 ? undefined : world.draft;

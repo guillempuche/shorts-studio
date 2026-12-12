@@ -30,6 +30,25 @@ What it shows:
 
 Probes on the way, on a 60 s draft of 10 beats: with neither audio nor captions the joined graph peaked at 1.08 GB at 30 and at 60 s; ASS captions added nothing; `-shortest` added 0.95 GB, cutting the output with `-t` added none (cutting the audio input did too, but changed the mixed audio's sample rate on a real post). libass loads every file in its font folder, which cost 0.6 GB when a first version of the script pointed it at the media folder; drafts give it a folder of their own. Variants of the joined graph, without audio or captions, at 23 and 46 beats: normalising every image to 1344×2400 before one shared upscale took 1.33 and 1.81 GB (but resampled imported images twice, changing their frames); a joined chain per stretch of images between clips took 1.61 GB at 23 beats with 7 clips, against 1.58 for one chain split by range; `movie=` sources took 1.57 and 2.34 GB; one-thread decoders changed nothing.
 
+## Cuts between worlds
+
+`node scripts/measure-render.ts crossfades`: 90 s drafts of 40 and 100 image beats with the post's audio and ASS captions, cut hard, with every beat crossfading in, and with every beat crossfading and every other one finished (faded, fine grain, soft glow). Measured on 2026-12-11, on the same Mac, one run each.
+
+| Draft | Beats | Cuts                                            | Peak    | Time |
+| ----- | ----- | ----------------------------------------------- | ------- | ---- |
+| 90 s  | 40    | hard                                            | 2.06 GB | 74 s |
+| 90 s  | 40    | every beat crossfades                           | 2.15 GB | 77 s |
+| 90 s  | 40    | every beat crossfades, every other one finished | 2.20 GB | 77 s |
+| 90 s  | 100   | hard                                            | 3.64 GB | 64 s |
+| 90 s  | 100   | every beat crossfades                           | 3.71 GB | 78 s |
+| 90 s  | 100   | every beat crossfades, every other one finished | 3.78 GB | 84 s |
+
+What it shows:
+
+- **Cuts cost almost nothing, whatever their number.** One `maskedmerge` does every crossfade and another every dip. Each grade, grain and glow in use is one filter for the whole draft, switched on over its frames. The two streams the crossfades split into are never more than 9 frames apart.
+- **An `xfade` per crossfade would not have fit.** In a probe during planning, an `xfade` chain added about 22 MB per crossfade and held it to the end: 40 crossfading beats went from 1.73 to 2.62 GB. At 100 beats, that would have pushed a draft past the 4 GiB slot.
+- **No change to the slots.** The costliest draft here takes 3.78 GB, inside the 4 GiB a slot keeps for it, so neither the slot maths nor a cap on cuts changed.
+
 ## Jobs that hold a render slot
 
 `node scripts/measure-render.ts slots`: each job through its provider, in a process of its own, as the operations run it. The node process and its ffmpeg are measured apart; together is the most the job can hold at once.
