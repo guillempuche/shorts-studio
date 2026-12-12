@@ -5,6 +5,7 @@ import { mapBeats } from "@shorts-studio/domain/post";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
+import { NO_HINTS } from "../draft-hints.ts";
 import { legacyDraftInputHash, ownInputsMatch } from "../freshness.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
@@ -202,8 +203,8 @@ describe("a draft from before the look", () => {
 		const after = await Effect.runPromise(readPost(ctx, SLUG));
 
 		// THEN the draft matched before and no longer does
-		expect(ownInputsMatch(ctx, before, 1)).toBe(true);
-		expect(ownInputsMatch(ctx, after, 1)).toBe(false);
+		expect(ownInputsMatch(ctx, before, 1, NO_HINTS)).toBe(true);
+		expect(ownInputsMatch(ctx, after, 1, NO_HINTS)).toBe(false);
 	});
 });
 

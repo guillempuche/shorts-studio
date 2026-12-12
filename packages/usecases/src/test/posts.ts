@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
+import { hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { draftInputHash, draftLook, planInputHash } from "../freshness.ts";
 import { Renderer, ShippedFonts } from "../ports.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
@@ -173,15 +174,25 @@ export const seedUpToDate = async (
 			const draft = planned.draft;
 			if (draft === undefined) return Effect.succeed(planned);
 			placeFile(ctx, slug, draft.file);
-			const inputHash = draftInputHash(planned, renderer.videoVersion);
-			return draftLook(ctx).pipe(
-				Effect.provideService(Renderer, renderer),
-				Effect.provideService(ShippedFonts, sharedShippedFonts),
-				Effect.map((look) => ({
+			return Effect.gen(function* () {
+				const known = yield* knownHintsOf(ctx, planned);
+				const hints = known === "unknown" ? NO_HINTS : known;
+				const inputHash = draftInputHash(planned, renderer.videoVersion, hints);
+				const look = yield* draftLook(ctx).pipe(
+					Effect.provideService(Renderer, renderer),
+					Effect.provideService(ShippedFonts, sharedShippedFonts),
+				);
+				return {
 					...planned,
-					draft: { ...draft, inputHash, rendererVersion: renderer.videoVersion, look },
-				})),
-			);
+					draft: {
+						...draft,
+						inputHash,
+						rendererVersion: renderer.videoVersion,
+						look,
+						...(hasHints(hints) ? { hinted: true as const } : {}),
+					},
+				};
+			});
 		}),
 	);
 };

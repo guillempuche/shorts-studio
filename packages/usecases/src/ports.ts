@@ -5,7 +5,7 @@
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import type { BrandName } from "@shorts-studio/domain/brand-name";
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
-import type { Focus, RenderBeat } from "@shorts-studio/domain/direction";
+import type { Finish, Focus, RenderBeat } from "@shorts-studio/domain/direction";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
 import type { FontFace } from "@shorts-studio/domain/font-file";
 import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
@@ -372,16 +372,26 @@ export interface OverlayJob {
 	readonly output: string;
 }
 
-/** What a still shows under its text. Paths are absolute. */
+/**
+ * What a still shows under its text. Paths are absolute. An image or a clip carries its world's
+ * `finish`, drawn as the draft draws it.
+ */
 export type StillPicture =
 	/** An image at one moment of its motion: zoomed by `zoom`, its view at `x`, `y` (0–1) of the room left. */
 	| {
 			readonly kind: "image";
 			readonly file: string;
 			readonly view: { readonly zoom: number; readonly x: number; readonly y: number };
+			readonly finish?: Finish;
 	  }
 	/** A clip's working copy at `second`, cropped at its focus as the draft crops it. */
-	| { readonly kind: "clip"; readonly file: string; readonly second: number; readonly focus: Focus }
+	| {
+			readonly kind: "clip";
+			readonly file: string;
+			readonly second: number;
+			readonly focus: Focus;
+			readonly finish?: Finish;
+	  }
 	/** Nothing to show: a grey frame. */
 	| { readonly kind: "none" };
 

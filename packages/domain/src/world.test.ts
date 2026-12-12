@@ -1,7 +1,7 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { issueLine } from "./errors.ts";
-import { avoidPhrase, decodeWorld, WorldName, worldNameOf } from "./world.ts";
+import { avoidPhrase, decodeWorld, hintsOfWorld, WorldName, worldNameOf } from "./world.ts";
 
 const isWorldName = Schema.is(WorldName);
 
@@ -42,6 +42,45 @@ describe("World", () => {
 		expect(problemOf({ style: "dusk", avoid: [""] })).toContain("avoid");
 		expect(problemOf({ style: "dusk", scenes: ["a", "b", "c", "d"] })).toContain("scenes");
 		expect(problemOf({ style: "dusk", scenes: [] })).toContain("scenes");
+	});
+
+	it("should take draft hints from the fixed lists", () => {
+		// GIVEN a dream world that moves slower, looks faded, glows and crossfades in
+		const draft = {
+			motionSpeed: 0.6,
+			grade: "faded",
+			grain: "fine",
+			glow: "soft",
+			cut: "crossfade",
+		};
+
+		// WHEN it's read
+		// THEN nothing is wrong with it
+		expect(problemOf({ style: "pastel haze", draft })).toBeUndefined();
+	});
+
+	it("should refuse a hint outside its list, naming what it takes", () => {
+		// GIVEN hand-edited worlds with a grade, a speed and a key no hint has
+		// WHEN each is read
+		const badGrade = problemOf({ style: "dusk", draft: { grade: "sepia" } });
+		const tooFast = problemOf({ style: "dusk", draft: { motionSpeed: 3 } });
+		const misspelt = problemOf({ style: "dusk", draft: { crossfde: "crossfade" } });
+
+		// THEN each names what's wrong: the grades it takes, the speed's range, the key
+		expect(badGrade).toContain("warm-film");
+		expect(tooFast).toContain("2");
+		expect(misspelt).toContain("crossfde");
+	});
+});
+
+describe("hintsOfWorld", () => {
+	it("should read an empty draft as no hints", () => {
+		// GIVEN worlds with no draft, an empty one, and one with a grade
+		// WHEN their hints are taken
+		// THEN only the graded one has any
+		expect(hintsOfWorld({ style: "a" })).toBeUndefined();
+		expect(hintsOfWorld({ style: "a", draft: {} })).toBeUndefined();
+		expect(hintsOfWorld({ style: "a", draft: { grade: "mono" } })).toEqual({ grade: "mono" });
 	});
 });
 

@@ -78,12 +78,70 @@ export const frameOf = (seconds: number): number => Math.round(seconds * FRAME.f
 export const framesOf = (beat: { readonly start: number; readonly end: number }): number =>
 	Math.max(1, frameOf(beat.end) - frameOf(beat.start));
 
+// --- A world's look in the draft -----------------------------------------------------------
+
+/** How much faster or slower a world's beats move than their moments: 0.5 is half the speed. */
+export const MOTION_SPEED = { minimum: 0.5, maximum: 2 } as const;
+
+export const Grade = Schema.Literals(["neutral", "warm-film", "cool", "faded", "mono"]);
+export type Grade = typeof Grade.Type;
+export const Grain = Schema.Literals(["fine", "heavy"]);
+export type Grain = typeof Grain.Type;
+export const Glow = Schema.Literals(["soft", "strong"]);
+export type Glow = typeof Glow.Type;
+/** How a beat is cut into from the beat before it. */
+export const Cut = Schema.Literals(["hard", "crossfade", "dip-white"]);
+export type Cut = typeof Cut.Type;
+
+/**
+ * What a grade does: `eq`'s contrast and saturation, then `lutyuv`'s chroma offsets and a luma
+ * scale and lift. All in yuv, so ffmpeg never converts the frame to RGB and back.
+ */
+export interface GradeNumbers {
+	readonly contrast?: number;
+	readonly saturation?: number;
+	/** Added to the blue-difference chroma: below 0 warms, above cools. */
+	readonly u?: number;
+	/** Added to the red-difference chroma: above 0 warms, below cools. */
+	readonly v?: number;
+	readonly lumaScale?: number;
+	readonly lumaLift?: number;
+}
+
+/** The numbers behind each grade, grain, glow and cut, picked on sample frames. */
+export const DRAFT_LOOK: {
+	readonly grades: Readonly<Record<Grade, GradeNumbers>>;
+	/** Luma noise strength (0–100), and one fixed seed, so a draft renders the same twice. */
+	readonly grain: Readonly<Record<Grain, number>> & { readonly seed: number };
+	/** A blurred copy screened over the luma at `opacity`. */
+	readonly glow: Readonly<Record<Glow, { readonly sigma: number; readonly opacity: number }>>;
+	/** A crossfade's length: it starts on the incoming beat's first frame. */
+	readonly crossfadeFrames: number;
+	/** A dip's frames on each side: the outgoing beat's last, then the incoming beat's first. */
+	readonly dipFrames: number;
+} = {
+	grades: {
+		neutral: {},
+		"warm-film": { contrast: 1.04, saturation: 0.92, u: -5, v: 7 },
+		cool: { saturation: 0.9, u: 9, v: -5 },
+		/** Blacks lifted to 22 and whites pulled in, as an old print fades. */
+		faded: { saturation: 0.75, lumaScale: 0.84, lumaLift: 22 },
+		mono: { contrast: 1.06, saturation: 0 },
+	},
+	grain: { fine: 8, heavy: 14, seed: 7 },
+	glow: { soft: { sigma: 18, opacity: 0.25 }, strong: { sigma: 30, opacity: 0.45 } },
+	crossfadeFrames: 9,
+	dipFrames: 5,
+};
+
 // --- Motion (docs/research/motion.md) ------------------------------------------------------
 
 export const Motion = Schema.Struct({
 	type: MotionType,
 	/** Zoom or travel speed, percent of the frame per second (calm 1–2.5, neutral 3–4). */
 	ratePctPerSec: Schema.Finite,
+	/** A world's motion speed, times the rate and travel; absent for 1, so older drafts keep theirs. */
+	speed: Schema.optionalKey(Schema.Finite),
 });
 export type Motion = typeof Motion.Type;
 
@@ -100,12 +158,31 @@ export const MOTION_BY_MOMENT: Readonly<Record<Moment, Motion>> = {
 
 export const DEFAULT_MOTION: Motion = { type: "push-slow", ratePctPerSec: 2.5 };
 
+/**
+ * How a beat's frames are finished: its world's grade, grain and glow. Absent when there's none,
+ * and never `neutral`, which draws nothing.
+ */
+export const Finish = Schema.Struct({
+	grade: Schema.optionalKey(Grade),
+	grain: Schema.optionalKey(Grain),
+	glow: Schema.optionalKey(Glow),
+});
+export type Finish = typeof Finish.Type;
+
+/** What any beat of a video may carry from its world: its finish, and how it's cut into. */
+const WorldLook = {
+	finish: Schema.optionalKey(Finish),
+	/** Absent for a hard cut. */
+	cut: Schema.optionalKey(Cut),
+};
+
 /** One still in a video: when it shows, which image (relative to the post folder), how it moves. */
 export const ImageBeat = Schema.Struct({
 	start: Schema.Finite,
 	end: Schema.Finite,
 	image: Schema.String,
 	motion: Motion,
+	...WorldLook,
 });
 export type ImageBeat = typeof ImageBeat.Type;
 
@@ -139,13 +216,33 @@ const CENTRED: Travel = { from: 0.5, to: 0.5 };
 /** Where pans and drifts start and end: never quite at the edge. */
 const NEAR = { start: 0.15, end: 0.85 } as const;
 
-/** A beat's motion as numbers. Push and pull zoom further the longer the beat, up to `MAX_ZOOM`. */
+/**
+ * A pan or drift's travel at `speed`: around the centre, clamped to `NEAR`. At 1 or faster it goes
+ * from one `NEAR` edge to the other, as pans always did.
+ */
+const travelAt = (speed: number): Travel => {
+	// NEAR itself at 1 and faster: worked out, 0.5 − 0.35 is 0.15000000000000002 and would change
+	// every pan's ffmpeg arguments.
+	if (speed >= 1) return { from: NEAR.start, to: NEAR.end };
+	const half = ((NEAR.end - NEAR.start) / 2) * speed;
+	return { from: 0.5 - half, to: 0.5 + half };
+};
+
+/**
+ * A beat's motion as numbers. Push and pull zoom further the longer the beat, up to `MAX_ZOOM`.
+ * A world's speed scales the rate and the travel before either is clamped.
+ */
 export const motionCurve = (motion: Motion, frames: number): MotionCurve => {
-	const zoomTravel = Math.min(MAX_ZOOM, (motion.ratePctPerSec / 100) * (frames / FRAME.fps));
+	const speed = motion.speed ?? 1;
+	const zoomTravel = Math.min(
+		MAX_ZOOM,
+		((motion.ratePctPerSec * speed) / 100) * (frames / FRAME.fps),
+	);
 	const punchFrames = Math.max(1, Math.round(PUNCH.seconds * FRAME.fps));
 	const still = (zoom: number) => ({ from: zoom, to: zoom, ease: "none" as const });
-	const rightOrDown = { from: NEAR.start, to: NEAR.end };
-	const leftOrUp = { from: NEAR.end, to: NEAR.start };
+	const travel = travelAt(speed);
+	const rightOrDown = { from: travel.from, to: travel.to };
+	const leftOrUp = { from: travel.to, to: travel.from };
 	const curve = (zoom: MotionCurve["zoom"], x = CENTRED, y = CENTRED): MotionCurve => ({
 		zoom,
 		punchFrames,
@@ -202,14 +299,22 @@ export const motionAt = (
 /**
  * A beat's motion: its moment's, or the default without one. An override keeps that rate, except
  * a punch-in's 0 (its zoom is fixed), which would leave the new type still: it takes the default's.
+ * A world's `speed` is kept with it, except 1, which moves as no speed does.
  */
-export const motionOf = (moment: Moment | undefined, override: MotionType | undefined): Motion => {
+export const motionOf = (
+	moment: Moment | undefined,
+	override: MotionType | undefined,
+	speed: number | undefined = undefined,
+): Motion => {
 	const base = moment === undefined ? DEFAULT_MOTION : MOTION_BY_MOMENT[moment];
-	if (override === undefined) return base;
-	return {
-		type: override,
-		ratePctPerSec: base.ratePctPerSec > 0 ? base.ratePctPerSec : DEFAULT_MOTION.ratePctPerSec,
-	};
+	const motion =
+		override === undefined
+			? base
+			: {
+					type: override,
+					ratePctPerSec: base.ratePctPerSec > 0 ? base.ratePctPerSec : DEFAULT_MOTION.ratePctPerSec,
+				};
+	return speed === undefined || speed === 1 ? motion : { ...motion, speed };
 };
 
 // --- Captions (docs/research/captions.md) --------------------------------------------------
@@ -488,6 +593,7 @@ export const ClipBeat = Schema.Struct({
 		sound: ClipSound,
 		hold: Schema.Boolean,
 	}),
+	...WorldLook,
 });
 export type ClipBeat = typeof ClipBeat.Type;
 
@@ -496,3 +602,20 @@ export const RenderBeat = Schema.Union([ImageBeat, ClipBeat]);
 export type RenderBeat = typeof RenderBeat.Type;
 
 export const isClipBeat = (beat: RenderBeat): beat is ClipBeat => "clip" in beat;
+
+/**
+ * The cut into each beat that can be drawn: none into the first beat, and none into or out of a
+ * beat shorter than the cut's window, which would cover a beat before it.
+ */
+export const cutsOf = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<Cut | undefined> =>
+	beats.map((beat, i) => {
+		const before = beats[i - 1];
+		if (beat.cut === undefined || beat.cut === "hard" || before === undefined) return undefined;
+		// A crossfade draws the outgoing beat on past its end, so only the incoming beat needs the
+		// frames; a dip whitens the end of one and the start of the other.
+		if (beat.cut === "crossfade") {
+			return framesOf(beat) >= DRAFT_LOOK.crossfadeFrames ? beat.cut : undefined;
+		}
+		const fits = (b: RenderBeat) => framesOf(b) >= DRAFT_LOOK.dipFrames;
+		return fits(beat) && fits(before) ? beat.cut : undefined;
+	});

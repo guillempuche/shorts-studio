@@ -76,6 +76,63 @@ describe("world add", () => {
 		expect(savedWorld(ctx, "dusk")).toEqual({ style: "warm dusk light", model: "fake-fine" });
 	});
 
+	it("should set draft hints, keep them when a later call leaves them out, and clear one given empty", async () => {
+		// GIVEN dream with a style
+		const ctx = testContext();
+		await run(add(ctx, { name: "dream", style: "pastel haze" }));
+
+		// WHEN its hints are set, then only its style changes, then its glow is cleared
+		await run(
+			add(ctx, {
+				name: "dream",
+				motionSpeed: "0.6",
+				grade: "faded",
+				grain: "fine",
+				glow: "soft",
+				cut: "crossfade",
+			}),
+		);
+		await run(add(ctx, { name: "dream", style: "pastel haze, floating light" }));
+		const result = await run(add(ctx, { name: "dream", glow: "" }));
+
+		// THEN the other hints stayed through the style edit, and show says them
+		expect(savedWorld(ctx, "dream")).toEqual({
+			style: "pastel haze, floating light",
+			draft: { motionSpeed: 0.6, grade: "faded", grain: "fine", cut: "crossfade" },
+		});
+		expect(worldAdd.render?.(result)).toContain(
+			"draft: motion speed 0.6, grade faded, grain fine, cut crossfade",
+		);
+	});
+
+	it("should drop the draft hints when the last one is cleared", async () => {
+		// GIVEN dream with only a grade
+		const ctx = testContext();
+		await run(add(ctx, { name: "dream", style: "pastel haze", grade: "mono" }));
+
+		// WHEN the grade is cleared
+		await run(add(ctx, { name: "dream", grade: "" }));
+
+		// THEN the file has no draft object left
+		expect(savedWorld(ctx, "dream")).toEqual({ style: "pastel haze" });
+	});
+
+	it("should refuse a motion speed out of range or not a number, saving nothing", async () => {
+		// GIVEN dream with a style
+		const ctx = testContext();
+		await run(add(ctx, { name: "dream", style: "pastel haze" }));
+
+		// WHEN its speed is set too fast, then to a word
+		const tooFast = await runFailure(add(ctx, { name: "dream", motionSpeed: "3" }));
+		const word = await runFailure(add(ctx, { name: "dream", motionSpeed: "slow" }));
+
+		// THEN both fail naming the speed, and the file is as it was
+		expect(tooFast.code).toBe("usage");
+		expect(tooFast.message).toContain("motionSpeed");
+		expect(word.message).toContain("motionSpeed");
+		expect(savedWorld(ctx, "dream")).toEqual({ style: "pastel haze" });
+	});
+
 	it("should copy an example the CLI ships", async () => {
 		// GIVEN no worlds
 		const ctx = testContext();
@@ -176,16 +233,18 @@ describe("world check", () => {
 		seedWorld(ctx, "daylight", { style: "daylight" });
 		seedWorld(ctx, "dusk", { style: "dusk", avoyd: ["text"] });
 		seedWorld(ctx, "dream", { style: "dream", model: "nope" });
+		seedWorld(ctx, "sepia", { style: "old", draft: { grade: "sepia" } });
 
 		// WHEN every world is checked
 		const error = await runFailure(worldCheck.run({ name: undefined }, ctx, MODE));
 
-		// THEN dusk's key and dream's model are named, and daylight isn't
+		// THEN dusk's key, dream's model and sepia's grade (with the grades it takes) are named
 		const found = reportOf(error)
 			.problems?.map((problem) => problem.what)
 			.join("\n");
 		expect(found).toContain("avoyd");
 		expect(found).toContain("nope");
+		expect(found).toContain("warm-film");
 		expect(error.message).not.toContain("daylight");
 	});
 

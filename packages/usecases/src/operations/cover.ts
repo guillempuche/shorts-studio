@@ -28,6 +28,7 @@ import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { coverLookOf } from "../covers.ts";
+import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
 import { ensureDir, fileHash, fileStep, hashBytes, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { layoutNamed } from "../layouts.ts";
@@ -35,6 +36,7 @@ import { defineOperation, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { LayoutDrawer, Renderer, type StillPicture, type TextFonts } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
+import { finishOf } from "../render-beats.ts";
 import { pictureAt, previewable, scopedTempDir } from "../still-picture.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -99,22 +101,36 @@ const shotOf = (
 			...(atFrame ? { frame } : {}),
 			kind: picture.kind,
 			sourceHash: source?.hash ?? "",
+			...(picture.finish === undefined ? {} : { finish: picture.finish }),
 		},
 	});
 };
 
-/** The moment `frame` of the video, as the draft shows it there, zoom and all. */
-const shotAtFrame = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>, frame: number) => {
+/** The moment `frame` of the video, as the draft shows it there, zoom, grade and all. */
+const shotAtFrame = (
+	ctx: Context,
+	post: Post,
+	hints: BeatHints,
+	beats: ReadonlyArray<Beat>,
+	frame: number,
+) => {
 	// `previewable` made sure there are beats, and `beatAtFrame` falls back to the last one.
 	const beat = beatAtFrame(beats, frame) as Beat;
-	return shotOf(post, beat, frame, pictureAt(postDir(ctx, post.slug), beat, frame), true);
+	const picture = pictureAt(postDir(ctx, post.slug), beat, frame, hintOf(post, hints, beat));
+	return shotOf(post, beat, frame, picture, true);
 };
 
 /**
  * Beat `index`'s picture as it is: its image unzoomed, even when a clip shows instead (the still
- * the clip was made from), else the clip's middle frame.
+ * the clip was made from), else the clip's middle frame. Either finished as its world finishes it.
  */
-const shotOfBeat = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>, index: number) => {
+const shotOfBeat = (
+	ctx: Context,
+	post: Post,
+	hints: BeatHints,
+	beats: ReadonlyArray<Beat>,
+	index: number,
+) => {
 	const beat = beats.find((b) => b.index === index);
 	if (beat === undefined) {
 		return Effect.fail(
@@ -126,14 +142,17 @@ const shotOfBeat = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>, index:
 		);
 	}
 	const dir = postDir(ctx, post.slug);
+	const hint = hintOf(post, hints, beat);
 	if (beat.image === undefined) {
 		const middle = middleFrame(beat);
-		return shotOf(post, beat, middle, pictureAt(dir, beat, middle), false);
+		return shotOf(post, beat, middle, pictureAt(dir, beat, middle, hint), false);
 	}
+	const finish = finishOf(hint);
 	const picture: StillPicture = {
 		kind: "image",
 		file: join(dir, beat.image.file),
 		view: AS_IT_IS,
+		...(finish === undefined ? {} : { finish }),
 	};
 	return shotOf(post, beat, frameOf(beat.start), picture, false);
 };
@@ -142,6 +161,7 @@ const shotOfBeat = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>, index:
 const chooseShot = (
 	ctx: Context,
 	post: Post,
+	hints: BeatHints,
 	platform: CoverPlatform,
 	input: { readonly at: string | undefined; readonly beat: number | undefined },
 ) =>
@@ -152,9 +172,9 @@ const chooseShot = (
 			if ("refused" in asked) {
 				return yield* fail("usage", asked.refused, "Ask for a moment inside the video.");
 			}
-			return yield* shotAtFrame(ctx, post, beats, asked.frame);
+			return yield* shotAtFrame(ctx, post, hints, beats, asked.frame);
 		}
-		if (input.beat !== undefined) return yield* shotOfBeat(ctx, post, beats, input.beat);
+		if (input.beat !== undefined) return yield* shotOfBeat(ctx, post, hints, beats, input.beat);
 		const last = post.covers?.[platform]?.picture;
 		if (last === undefined) {
 			return yield* fail(
@@ -163,7 +183,7 @@ const chooseShot = (
 				`Pick it: --at <time> for a moment of the video (12.3, 0:12.3 or 370f), or --beat <n> for a beat's picture as it is.`,
 			);
 		}
-		if (last.frame === undefined) return yield* shotOfBeat(ctx, post, beats, last.beat);
+		if (last.frame === undefined) return yield* shotOfBeat(ctx, post, hints, beats, last.beat);
 		// The video may have got shorter since: that moment may no longer be in it.
 		const lastMoment = frameAt(`${last.frame}f`, audio.durationSec);
 		if ("refused" in lastMoment) {
@@ -173,7 +193,7 @@ const chooseShot = (
 				"Pick it again: --at <time> for a moment of the video, or --beat <n> for a beat's picture as it is.",
 			);
 		}
-		return yield* shotAtFrame(ctx, post, beats, lastMoment.frame);
+		return yield* shotAtFrame(ctx, post, hints, beats, lastMoment.frame);
 	});
 
 /** The shot drawn as the draft shows it, without its text: a 1080×1920 PNG's bytes. */
@@ -343,7 +363,8 @@ export const coverRender = defineOperation({
 				`Give one with --text "<hook>", or save it: copy set --post ${post.slug} --platform ${input.platform} --hook "<hook>", or script set --post ${post.slug} --hook "<hook>".`,
 			);
 		}
-		const shot = yield* chooseShot(ctx, post, input.platform, input);
+		const hints = yield* beatHintsOf(ctx, post);
+		const shot = yield* chooseShot(ctx, post, hints, input.platform, input);
 		const look = resolveLook(ctx.brand.look);
 		const layout = yield* layoutNamed(ctx, input.layout ?? look.coverLayout, "cover", look);
 		const fonts = yield* loadTextFonts(ctx, look);

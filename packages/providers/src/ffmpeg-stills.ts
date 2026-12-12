@@ -8,6 +8,7 @@ import {
 	framesOf,
 	type ImageBeat,
 	isClipBeat,
+	MAX_ZOOM,
 	type Motion,
 	motionCurve,
 	type RenderBeat,
@@ -22,11 +23,15 @@ export const fixed = (n: number): string => n.toFixed(6);
 /** A zoom written the way earlier versions did, so their drafts' commands stay the same. */
 const zoomLiteral = (zoom: number): string => (zoom === 1 ? "1" : fixed(zoom));
 
-/** One axis of the view: the room left by the zoom, times where the curve puts the view in it. */
-const position = (axis: "iw" | "ih", travel: Travel, t: string): string =>
-	travel.from === 0.5 && travel.to === 0.5
-		? `${axis}/2-(${axis}/zoom/2)`
-		: `(${axis}-${axis}/zoom)*(${travel.from}+${fixed(travel.to - travel.from)}*${t})`;
+/**
+ * One axis of the view: the room left by the zoom, times where the curve puts the view in it.
+ * `runsOn` keeps it within the image while the beat is drawn on past its end.
+ */
+const position = (axis: "iw" | "ih", travel: Travel, t: string, runsOn: boolean): string => {
+	if (travel.from === 0.5 && travel.to === 0.5) return `${axis}/2-(${axis}/zoom/2)`;
+	const along = `${travel.from}+${fixed(travel.to - travel.from)}*${t}`;
+	return `(${axis}-${axis}/zoom)*(${runsOn ? `clip(${along},0,1)` : along})`;
+};
 
 /** zoompan's expressions for moving one still. */
 export interface MotionExpressions {
@@ -39,25 +44,29 @@ export interface MotionExpressions {
  * zoompan expressions for one beat, from the same numbers as `motionAt`. zoompan's `on` counts
  * every frame it has made, so a beat whose still starts at output frame `firstFrame` counts its
  * own frames from `on-firstFrame`. x and y always stay within [0, size − size/zoom], so the view
- * never leaves the image.
+ * never leaves the image. A beat that `runsOn` under a crossfade keeps moving past its last
+ * frame, its zoom held between 1 and `1 + MAX_ZOOM` and its view within the image.
  */
 export const motionExpressions = (
 	motion: Motion,
 	frames: number,
 	firstFrame = 0,
+	runsOn = false,
 ): MotionExpressions => {
 	const curve = motionCurve(motion, frames);
 	const frame = firstFrame === 0 ? "on" : `(on-${firstFrame})`;
 	const t = `(${frame}/${Math.max(1, frames - 1)})`;
 	const { from, to, ease } = curve.zoom;
 	const change = to - from;
-	const z =
+	const zoom =
 		ease === "none"
 			? zoomLiteral(from)
 			: `${zoomLiteral(from)}${change < 0 ? "-" : "+"}${fixed(Math.abs(change))}*${
 					ease === "punch" ? `min(${frame}/${curve.punchFrames},1)` : t
 				}`;
-	return { z, x: position("iw", curve.x, t), y: position("ih", curve.y, t) };
+	// Only a linear zoom keeps changing past the beat's last frame: a punch stops at its own frames.
+	const z = runsOn && ease === "linear" ? `clip(${zoom},1,${fixed(1 + MAX_ZOOM)})` : zoom;
+	return { z, x: position("iw", curve.x, t, runsOn), y: position("ih", curve.y, t, runsOn) };
 };
 
 /**
@@ -92,14 +101,20 @@ interface Stretch {
 	readonly frames: number;
 }
 
-/** The stretches of image beats between clip beats, in order. */
-const stretchesOf = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<Stretch> => {
+/**
+ * The stretches of image beats between clip beats, in order. Each beat holds its frames and its
+ * `extensions`, the frames it's drawn on under a crossfade into the next beat.
+ */
+const stretchesOf = (
+	beats: ReadonlyArray<RenderBeat>,
+	extensions: ReadonlyArray<number>,
+): ReadonlyArray<Stretch> => {
 	// `next` is the beat right after a stretch: an image beat there extends it, a clip ends it.
 	const stretches: Array<Stretch & { next: number }> = [];
 	let from = 0;
 	beats.forEach((beat, i) => {
 		if (isClipBeat(beat)) return;
-		const frames = framesOf(beat);
+		const frames = framesOf(beat) + (extensions[i] ?? 0);
 		const last = stretches.at(-1);
 		if (last?.next === i) {
 			stretches[stretches.length - 1] = { ...last, frames: last.frames + frames, next: i + 1 };
@@ -111,14 +126,21 @@ const stretchesOf = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<Stretch> =
 	return stretches;
 };
 
-/** One zoompan moving each still `in` for its beat's frames, with that beat's motion. */
-const zoompanOf = (stills: ReadonlyArray<ImageBeat>): string => {
+/**
+ * One zoompan moving each still `in` for its beat's frames, with that beat's motion, and on for
+ * its extension, if any.
+ */
+const zoompanOf = (stills: ReadonlyArray<{ beat: ImageBeat; extension: number }>): string => {
 	let firstFrame = 0;
-	const moves = stills.map((beat) => {
+	const moves = stills.map(({ beat, extension }) => {
 		const frames = framesOf(beat);
+		const runsOn = extension > 0;
 		// zoompan's `d` is how many frames it makes from one input frame: here, the beat's.
-		const move = { ...motionExpressions(beat.motion, frames, firstFrame), d: String(frames) };
-		firstFrame += frames;
+		const move = {
+			...motionExpressions(beat.motion, frames, firstFrame, runsOn),
+			d: String(frames + extension),
+		};
+		firstFrame += frames + extension;
 		return move;
 	});
 	const pick = (key: "z" | "x" | "y" | "d") => byStill(moves.map((move) => move[key]));
@@ -131,15 +153,19 @@ const zoompanOf = (stills: ReadonlyArray<ImageBeat>): string => {
 /**
  * The filters for every image beat, ending in one `[v{i}]` per stretch, labelled by its first
  * beat. The stills are joined and moved once; between clips, `split` hands each stretch its own
- * frames by range. Empty when there are no image beats.
+ * frames by range. Empty when there are no image beats. `extensions` are the frames each beat is
+ * drawn on past its end.
  */
-export const movingStills = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<string> => {
+export const movingStills = (
+	beats: ReadonlyArray<RenderBeat>,
+	extensions: ReadonlyArray<number> = [],
+): ReadonlyArray<string> => {
 	const stills = beats.flatMap((beat, i) => (isClipBeat(beat) ? [] : [{ beat, i }]));
 	if (stills.length === 0) return [];
-	const stretches = stretchesOf(beats);
+	const stretches = stretchesOf(beats, extensions);
 	const joined =
 		`${stills.map(({ i }) => `[s${i}]`).join("")}concat=n=${stills.length}:v=1:a=0,` +
-		zoompanOf(stills.map(({ beat }) => beat));
+		zoompanOf(stills.map(({ beat, i }) => ({ beat, extension: extensions[i] ?? 0 })));
 	const [only] = stretches;
 	const moved =
 		stretches.length === 1 && only !== undefined
@@ -156,6 +182,6 @@ export const movingStills = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<st
 
 /** The labels a draft's beats are joined from, in order: each stretch of images, each clip. */
 export const pieceLabels = (beats: ReadonlyArray<RenderBeat>): ReadonlyArray<string> => {
-	const stretchStarts = new Set(stretchesOf(beats).map(({ beat }) => beat));
+	const stretchStarts = new Set(stretchesOf(beats, []).map(({ beat }) => beat));
 	return beats.flatMap((beat, i) => (isClipBeat(beat) || stretchStarts.has(i) ? [`[v${i}]`] : []));
 };

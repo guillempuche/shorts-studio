@@ -17,6 +17,7 @@ import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
+import { beatHintsOf, hasHints } from "../draft-hints.ts";
 import { cheapProblems, checkedBeats } from "../draft-problems.ts";
 import { fileHash, renameIntoPlace, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
@@ -207,14 +208,16 @@ const runDraftRender = Effect.fnUntraced(function* (
 	yield* checkUpToDate(ctx, post);
 	const renderer = yield* Renderer;
 	const media = yield* MediaTools;
-	const inputHash = draftInputHash(post, renderer.videoVersion);
+	// Read once, so the hash recorded and the frames rendered come from the same hints.
+	const hints = yield* beatHintsOf(ctx, post);
+	const inputHash = draftInputHash(post, renderer.videoVersion, hints);
 	const look = yield* draftLook(ctx);
 	const existing = post.draft;
 	if (
 		!input.force &&
 		existing !== undefined &&
 		existsSync(join(dir, existing.file)) &&
-		ownInputsMatch(ctx, post, renderer.videoVersion)
+		ownInputsMatch(ctx, post, renderer.videoVersion, hints)
 	) {
 		// Rendering again would clear the user's review, which a new look alone shouldn't do.
 		const lookChanged = existing.look?.hash !== look.hash;
@@ -244,7 +247,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		Effect.gen(function* () {
 			yield* renderer.render({
 				cwd: dir,
-				beats: beats.map((b) => renderBeatOf(b, false)),
+				beats: beats.map((b, i) => renderBeatOf(b, false, hints[i])),
 				audio: post.audio?.file,
 				music: post.music?.file,
 				text,
@@ -272,6 +275,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 				look: drawnLook,
 				// The beats this run rendered, not `current`'s: they may have been cut again meanwhile.
 				beats: draftBeatsOf(beats),
+				...(hasHints(hints) ? { hinted: true as const } : {}),
 			},
 		}),
 	);

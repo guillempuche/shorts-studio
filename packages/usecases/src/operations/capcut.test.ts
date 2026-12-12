@@ -14,6 +14,7 @@ import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont } from "../test/fonts.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { type FakeRenderer, fakeRenderer } from "../test/renderer.ts";
+import { seedWorld } from "../test/worlds.ts";
 import { capcutExport } from "./capcut.ts";
 import { postReview } from "./lifecycle.ts";
 
@@ -32,12 +33,22 @@ const reviewed = async (
 		readonly hook?: string;
 		/** A clip on beat 1. */
 		readonly clip?: BeatClip;
+		/** Beat 1's world, its image made there. */
+		readonly world?: string;
 	} = {},
 ) => {
-	const { origin = "mine", beatNotes, renderer, hook, clip } = options;
+	const { origin = "mine", beatNotes, renderer, hook, clip, world } = options;
 	const fields = withDraft();
 	const items = (fields.beats?.items ?? []).map((b) =>
-		b.index === 1 && clip !== undefined ? { ...b, clip } : b,
+		b.index !== 1
+			? b
+			: {
+					...b,
+					...(clip === undefined ? {} : { clip }),
+					...(world === undefined
+						? {}
+						: { world, ...(b.image === undefined ? {} : { image: { ...b.image, world } }) }),
+				},
 	);
 	// The draft was rendered from the beats as they are, as draft render records it.
 	await seedUpToDate(
@@ -250,6 +261,45 @@ describe("capcut export", () => {
 		const readme = readFileSync(join(dir, "capcut", "README.txt"), "utf8");
 		expect(readme).toContain("../copy.md");
 		expect(readme).toContain("copy set");
+	});
+
+	it("should bake a beat's world finish into its clip, and list the cut into it in the README", async () => {
+		// GIVEN an approved draft whose beat 1 is in a faded dream that crossfades in
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded", cut: "crossfade" } });
+		const dir = await reviewed(ctx, "approve", { world: "dream" });
+		const renderer = fakeRenderer();
+
+		// WHEN it is exported
+		await run(
+			capcutExport.run({ post: SLUG, mute: false, project: false }, ctx, MODE),
+			fakePorts({ renderer }),
+		);
+
+		// THEN beat 1's clip is rendered faded, on its own, with no cut
+		const clip = renderer.renders.find((job) => job.output.endsWith("02-beat-01.mp4"));
+		expect(clip?.beats).toEqual([expect.objectContaining({ finish: { grade: "faded" } })]);
+		// AND the README says not to grade again, and names the crossfade into beat 1
+		const readme = readFileSync(join(dir, "capcut", "README.txt"), "utf8");
+		expect(readme).toContain("add no CapCut filter on top");
+		expect(readme).toContain("- beat 1: a 0.3 s crossfade from beat 0");
+	});
+
+	it("should refuse a draft whose world's grade changed after it was approved", async () => {
+		// GIVEN an approved draft whose beat 1 is in a faded dream
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+		await reviewed(ctx, "approve", { world: "dream" });
+
+		// WHEN dream turns mono and the draft is exported
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+		const error = await runFailure(
+			capcutExport.run({ post: SLUG, mute: false, project: false }, ctx, MODE),
+		);
+
+		// THEN nothing is exported, naming the worlds' hints among what changed
+		expect(error.code).toBe("stale");
+		expect(error.message).toContain("draft hints");
 	});
 
 	it("should refuse a draft whose beats changed after it was approved", async () => {

@@ -1,5 +1,9 @@
 {
   "style": "warm dusk light, analogue film photograph, soft grain, muted warm tones",
   "avoid": ["text", "logos", "watermarks", "harsh flash"],
-  "scenes": ["an empty bus stop at sunset", "two hands holding mugs on a balcony at dusk"]
+  "scenes": ["an empty bus stop at sunset", "two hands holding mugs on a balcony at dusk"],
+  "draft": {
+    "grade": "warm-film",
+    "grain": "fine"
+  }
 }

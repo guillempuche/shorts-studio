@@ -5,6 +5,8 @@
 //                                                 30, 60 and 90 s with 10, 25 and 40 beats (~1 h)
 //   node scripts/measure-render.ts slots          each job that holds a render slot, and 1–4
 //                                                 drafts at once (~15 min)
+//   node scripts/measure-render.ts crossfades     90 s drafts of 40 and 100 beats, every beat
+//                                                 crossfading in, against none (~10 min)
 //   node scripts/measure-render.ts -- <command>   one command: its own peak and each ffmpeg's
 // The media is made in a temporary folder and removed afterwards. Run it on an idle machine.
 
@@ -180,6 +182,40 @@ const measureDrafts = async (dir: string, shim: string): Promise<void> => {
 	}
 };
 
+/**
+ * Drafts whose every beat crossfades in, with and without worlds' finishes on every other beat,
+ * against the same drafts cut hard: the research note's crossfade table.
+ */
+const measureCrossfades = async (dir: string, shim: string): Promise<void> => {
+	console.log("| Draft | Beats | Cuts | Peak | Time |\n| --- | --- | --- | --- | --- |");
+	for (const beats of [40, 100]) {
+		const hard = beatsOf(90, beats);
+		const crossfading = hard.map((beat) => ({ ...beat, cut: "crossfade" as const }));
+		const finished = crossfading.map((beat, k) =>
+			k % 2 === 0
+				? { ...beat, finish: { grade: "faded", grain: "fine", glow: "soft" } as const }
+				: beat,
+		);
+		const drafts = [
+			["hard", hard],
+			["every beat crossfades", crossfading],
+			["every beat crossfades, every other one finished", finished],
+		] as const;
+		for (const [cuts, post] of drafts) {
+			const run = await measure(
+				shim,
+				"ffmpeg",
+				renderArgs(post, "audio.m4a", CAPTIONS, "out.mp4"),
+				dir,
+			);
+			rmSync(join(dir, "out.mp4"));
+			console.log(
+				`| 90 s | ${beats} | ${cuts} | ${gb(run.ffmpegPeak)} GB | ${run.seconds.toFixed(0)} s |`,
+			);
+		}
+	}
+};
+
 /** A 10 s 4K HLG clip at 60 fps: the costliest kind `clip import` converts. */
 const makeHlgClip = (dir: string): void => {
 	const hlg = "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc";
@@ -252,7 +288,8 @@ if (mode === "job") {
 			makeMedia(dir);
 			if (mode === "drafts") await measureDrafts(dir, shim);
 			else if (mode === "slots") await measureSlots(dir, shim);
-			else throw new Error("Say drafts, slots, or -- <command>.");
+			else if (mode === "crossfades") await measureCrossfades(dir, shim);
+			else throw new Error("Say drafts, slots, crossfades, or -- <command>.");
 		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

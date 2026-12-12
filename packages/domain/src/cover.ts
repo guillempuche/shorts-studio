@@ -5,7 +5,7 @@
 
 import { Schema } from "effect";
 import { CopyPlatform, PLATFORM_NAMES } from "./copy.ts";
-import { COVER } from "./direction.ts";
+import { COVER, Finish } from "./direction.ts";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
@@ -27,6 +27,8 @@ export const CoverPicture = Schema.Struct({
 	kind: Schema.Literals(["image", "clip"]),
 	/** The image's or clip's hash when the cover was drawn. */
 	sourceHash: Schema.String,
+	/** Its world's grade, grain and glow when the cover was drawn; none, or a cover from before. */
+	finish: Schema.optionalKey(Finish),
 });
 export type CoverPicture = typeof CoverPicture.Type;
 
@@ -131,17 +133,30 @@ const currentSourceOf = (post: Post, picture: CoverPicture): string | undefined 
 	return picture.kind === "clip" ? beat?.clip?.hash : beat?.image?.hash;
 };
 
-/** Whether the beat the cover took its picture from still shows the same picture, at the same moment. */
-const samePicture = (post: Post, picture: CoverPicture): boolean => {
+/** Whether two finishes draw the same: the same grade, grain and glow, none counting as none. */
+const sameFinish = (a: Finish | undefined, b: Finish | undefined): boolean =>
+	a?.grade === b?.grade && a?.grain === b?.grain && a?.glow === b?.glow;
+
+/**
+ * Whether the beat the cover took its picture from still shows the same picture, at the same
+ * moment, finished the same. A finish that can't be worked out (`unknown`) never counts as changed.
+ */
+const samePicture = (
+	post: Post,
+	picture: CoverPicture,
+	finishNow: Finish | undefined | "unknown",
+): boolean => {
 	if (currentSourceOf(post, picture) !== picture.sourceHash) return false;
+	if (finishNow !== "unknown" && !sameFinish(picture.finish, finishNow)) return false;
 	if (picture.frame === undefined) return true;
 	return beatAtFrame(post.beats?.items ?? [], picture.frame)?.index === picture.beat;
 };
 
 /**
- * Why `cover` is out of date: the hook it would take now, the picture its beat shows, the look it
- * would be drawn in (`lookNow`, or `unavailable` when that can't be worked out), and whether its
- * file is still the one drawn (`fileHash`, undefined when it's gone). A `--text` hook stays.
+ * Why `cover` is out of date: the hook it would take now, the picture its beat shows and how its
+ * world finishes it (`finishNow`), the look it would be drawn in (`lookNow`, or `unavailable` when
+ * that can't be worked out), and whether its file is still the one drawn (`fileHash`, undefined
+ * when it's gone). A `--text` hook stays.
  */
 export const coverStaleness = (
 	post: Post,
@@ -149,11 +164,12 @@ export const coverStaleness = (
 	cover: Cover,
 	lookNow: string,
 	fileHash: string | undefined,
+	finishNow: Finish | undefined | "unknown",
 ): ReadonlyArray<CoverStale> => {
 	const hookNow = cover.hookFrom === "text" ? cover.hook : hookOf(post, platform, undefined)?.hook;
 	return [
 		...(hookNow === cover.hook ? [] : (["hook"] as const)),
-		...(samePicture(post, cover.picture) ? [] : (["picture"] as const)),
+		...(samePicture(post, cover.picture, finishNow) ? [] : (["picture"] as const)),
 		...(lookNow === "unavailable" || lookNow === cover.look ? [] : (["look"] as const)),
 		...(fileHash === cover.hash ? [] : (["file"] as const)),
 	];

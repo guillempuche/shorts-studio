@@ -4,10 +4,12 @@
 
 import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
+import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Problem, problemLines } from "@shorts-studio/domain/problems";
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import {
+	DraftHints,
 	decodeWorld,
 	MAX_PICTURES_PER_WORLD,
 	MAX_SCENES_PER_WORLD,
@@ -115,6 +117,7 @@ const ShownWorld = Schema.Struct({
 	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	model: Schema.optionalKey(Schema.String),
 	scenes: Schema.optionalKey(Schema.Array(Schema.String)),
+	draft: Schema.optionalKey(DraftHints),
 	pictures: Schema.Array(Schema.Struct({ file: Schema.String, hash: Schema.String })),
 	/** What's wrong with its file; it can't be used until fixed. */
 	problem: Schema.optionalKey(Schema.String),
@@ -132,10 +135,21 @@ const shown = (entry: WorldEntry): ShownWorld => ({
 				...(entry.world.avoid === undefined ? {} : { avoid: entry.world.avoid }),
 				...(entry.world.model === undefined ? {} : { model: entry.world.model }),
 				...(entry.world.scenes === undefined ? {} : { scenes: entry.world.scenes }),
+				...(entry.world.draft === undefined ? {} : { draft: entry.world.draft }),
 			}),
 	pictures: entry.pictures.map(({ file, hash }) => ({ file, hash })),
 	...(entry.problem === undefined ? {} : { problem: entry.problem }),
 });
+
+/** A world's draft hints in a line: "motion speed 0.6, grade faded, cut crossfade". */
+const hintsLine = (draft: DraftHints): string =>
+	[
+		...(draft.motionSpeed === undefined ? [] : [`motion speed ${draft.motionSpeed}`]),
+		...(draft.grade === undefined ? [] : [`grade ${draft.grade}`]),
+		...(draft.grain === undefined ? [] : [`grain ${draft.grain}`]),
+		...(draft.glow === undefined ? [] : [`glow ${draft.glow}`]),
+		...(draft.cut === undefined ? [] : [`cut ${draft.cut}`]),
+	].join(", ") || "none";
 
 const describe = (world: ShownWorld): string =>
 	[
@@ -144,12 +158,13 @@ const describe = (world: ShownWorld): string =>
 		...(world.avoid === undefined ? [] : [`  avoid: ${world.avoid.join(", ")}`]),
 		...(world.model === undefined ? [] : [`  model: ${world.model}`]),
 		...(world.scenes ?? []).map((scene) => `  scene: ${scene}`),
+		...(world.draft === undefined ? [] : [`  draft: ${hintsLine(world.draft)}`]),
 		...world.pictures.map((picture) => `  picture: ${picture.file}`),
 	].join("\n");
 
 export const worldAdd = defineOperation({
 	name: "world_add",
-	description: `Add a world, or change one: a named look for a post's pictures, kept in the data folder's worlds/<name>.json. Its style goes into every prompt in the world as a sentence, before the brand's own: describe the look concretely, in English (light, lens, film, palette), and say what the images show rather than what they don't. Its avoid list goes as the negative prompt where the model takes one, as a "Leave out:" sentence where it reads exclusions, and not at all to models that would draw what it names (warned about); its model is used when a run names none; its pictures (at most ${MAX_PICTURES_PER_WORLD}) go to models that take references, once the user approves them for a post. A flag left out keeps the world's value. Spends nothing.`,
+	description: `Add a world, or change one: a named look for a post's pictures, kept in the data folder's worlds/<name>.json. Its style goes into every prompt in the world as a sentence, before the brand's own: describe the look concretely, in English (light, lens, film, palette), and say what the images show rather than what they don't. Its avoid list goes as the negative prompt where the model takes one, as a "Leave out:" sentence where it reads exclusions, and not at all to models that would draw what it names (warned about); its model is used when a run names none; its pictures (at most ${MAX_PICTURES_PER_WORLD}) go to models that take references, once the user approves them for a post. Its draft hints (motion speed, grade, grain, glow, cut) shape how its beats move, look and cut in the draft: changing one makes drafts in it out of date, never their images. A flag left out keeps the world's value. Spends nothing.`,
 	params: {
 		name: p.string("The world's name: lowercase letters, digits and dashes, e.g. soft-daylight"),
 		style: p.optional(
@@ -174,6 +189,26 @@ export const worldAdd = defineOperation({
 		),
 		fromExample: p.optional(
 			p.literals(WORLD_EXAMPLE_NAMES, "Start from an example world the CLI ships"),
+		),
+		motionSpeed: p.optional(
+			p.string(
+				`How fast its beats move in the draft, times their moment's speed: ${MOTION_SPEED.minimum} to ${MOTION_SPEED.maximum}; empty clears it`,
+			),
+		),
+		grade: p.optional(
+			p.literals(["", ...Grade.literals], "Its colour grade in the draft; empty clears it"),
+		),
+		grain: p.optional(
+			p.literals(["", ...Grain.literals], "Film grain in the draft; empty clears it"),
+		),
+		glow: p.optional(
+			p.literals(["", ...Glow.literals], "A soft glow in the draft; empty clears it"),
+		),
+		cut: p.optional(
+			p.literals(
+				["", ...Cut.literals],
+				"How each of its beats is cut into in the draft; empty clears it",
+			),
 		),
 	},
 	output: Schema.Struct({
@@ -270,7 +305,38 @@ interface WorldFlags {
 	readonly model?: string | undefined;
 	readonly scenes?: ReadonlyArray<string> | undefined;
 	readonly fromExample?: WorldExample | undefined;
+	readonly motionSpeed?: string | undefined;
+	readonly grade?: string | undefined;
+	readonly grain?: string | undefined;
+	readonly glow?: string | undefined;
+	readonly cut?: string | undefined;
 }
+
+/**
+ * The world's draft hints after the flags, key by key: a flag left out keeps its hint, an empty
+ * one clears it. Undefined when none is left. A speed that isn't a number stays a string, so the
+ * World schema names it.
+ */
+const changedHints = (
+	before: Readonly<Record<string, unknown>> | undefined,
+	flags: WorldFlags,
+): Record<string, unknown> | undefined => {
+	const hints: Record<string, unknown> = { ...before };
+	const given = {
+		motionSpeed: flags.motionSpeed?.trim(),
+		grade: flags.grade,
+		grain: flags.grain,
+		glow: flags.glow,
+		cut: flags.cut,
+	};
+	for (const [key, value] of Object.entries(given)) {
+		if (value === undefined) continue;
+		if (value === "") delete hints[key];
+		else
+			hints[key] = key === "motionSpeed" && Number.isFinite(Number(value)) ? Number(value) : value;
+	}
+	return Object.keys(hints).length === 0 ? undefined : hints;
+};
 
 /** The world after the flags: a flag given beats the saved world, which beats the example. */
 const changedWorld = (name: string, before: World | undefined, flags: WorldFlags) =>
@@ -281,6 +347,9 @@ const changedWorld = (name: string, before: World | undefined, flags: WorldFlags
 		if (flags.avoid !== undefined) merged["avoid"] = avoidList(flags.avoid);
 		if (flags.model !== undefined) merged["model"] = flags.model.trim();
 		if (flags.scenes !== undefined) merged["scenes"] = flags.scenes;
+		const draft = changedHints(merged["draft"] as Record<string, unknown> | undefined, flags);
+		if (draft === undefined) delete merged["draft"];
+		else merged["draft"] = draft;
 		// An empty flag clears its field.
 		for (const key of ["avoid", "scenes"] as const) {
 			if (Array.isArray(merged[key]) && merged[key].length === 0) delete merged[key];

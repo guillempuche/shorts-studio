@@ -6,15 +6,27 @@ import { join } from "node:path";
 import { FRAME, frameOf, motionAt, motionOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import type { DraftHints } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { fileStep } from "./files.ts";
 import { nextStep } from "./operations/post.ts";
 import type { StillPicture } from "./ports.ts";
+import { finishOf } from "./render-beats.ts";
 
-/** What beat `beat` shows on frame `frame` of the draft, from its files. */
-export const pictureAt = (dir: string, beat: Beat, frame: number): StillPicture => {
+/**
+ * What beat `beat` shows on frame `frame` of the draft, from its files, moved and finished by its
+ * world's `hints`. Inside a cut's window it shows the beat alone.
+ */
+export const pictureAt = (
+	dir: string,
+	beat: Beat,
+	frame: number,
+	hints: DraftHints | undefined,
+): StillPicture => {
 	const intoBeat = frame - frameOf(beat.start);
+	const finish = finishOf(hints);
+	const finished = finish === undefined ? {} : { finish };
 	if (beat.clip !== undefined) {
 		// A held clip keeps its last frame for the rest of the beat; one the beat outgrew shows its
 		// last frame too, and the result says it's too short.
@@ -24,6 +36,7 @@ export const pictureAt = (dir: string, beat: Beat, frame: number): StillPicture 
 			file: join(dir, beat.clip.file),
 			second: clipFrame / FRAME.fps,
 			focus: beat.clip.focus,
+			...finished,
 		};
 	}
 	if (beat.image === undefined) return { kind: "none" };
@@ -31,7 +44,8 @@ export const pictureAt = (dir: string, beat: Beat, frame: number): StillPicture 
 	return {
 		kind: "image",
 		file: join(dir, beat.image.file),
-		view: motionAt(motionOf(beat.moment, beat.motion), intoBeat, beatFrames),
+		view: motionAt(motionOf(beat.moment, beat.motion, hints?.motionSpeed), intoBeat, beatFrames),
+		...finished,
 	};
 };
 

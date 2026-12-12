@@ -886,6 +886,10 @@
             "required": ["beat", "firstFrame", "lastFrame", "text"],
             "additionalProperties": true
           }
+        },
+        "hinted": {
+          "type": "boolean",
+          "enum": [true]
         }
       },
       "required": ["file", "hash", "inputHash", "rendererVersion", "durationSec"],
@@ -1592,6 +1596,24 @@
                 },
                 "sourceHash": {
                   "type": "string"
+                },
+                "finish": {
+                  "type": "object",
+                  "properties": {
+                    "grade": {
+                      "type": "string",
+                      "enum": ["neutral", "warm-film", "cool", "faded", "mono"]
+                    },
+                    "grain": {
+                      "type": "string",
+                      "enum": ["fine", "heavy"]
+                    },
+                    "glow": {
+                      "type": "string",
+                      "enum": ["soft", "strong"]
+                    }
+                  },
+                  "additionalProperties": true
                 }
               },
               "required": ["beat", "kind", "sourceHash"],
@@ -1645,6 +1667,24 @@
                 },
                 "sourceHash": {
                   "type": "string"
+                },
+                "finish": {
+                  "type": "object",
+                  "properties": {
+                    "grade": {
+                      "type": "string",
+                      "enum": ["neutral", "warm-film", "cool", "faded", "mono"]
+                    },
+                    "grain": {
+                      "type": "string",
+                      "enum": ["fine", "heavy"]
+                    },
+                    "glow": {
+                      "type": "string",
+                      "enum": ["soft", "strong"]
+                    }
+                  },
+                  "additionalProperties": true
                 }
               },
               "required": ["beat", "kind", "sourceHash"],
@@ -1698,6 +1738,24 @@
                 },
                 "sourceHash": {
                   "type": "string"
+                },
+                "finish": {
+                  "type": "object",
+                  "properties": {
+                    "grade": {
+                      "type": "string",
+                      "enum": ["neutral", "warm-film", "cool", "faded", "mono"]
+                    },
+                    "grain": {
+                      "type": "string",
+                      "enum": ["fine", "heavy"]
+                    },
+                    "glow": {
+                      "type": "string",
+                      "enum": ["soft", "strong"]
+                    }
+                  },
+                  "additionalProperties": true
                 }
               },
               "required": ["beat", "kind", "sourceHash"],

@@ -154,7 +154,7 @@ describe("coverStaleness", () => {
 		// GIVEN a cover drawn from the current hook, picture and look
 		// WHEN its staleness is asked for
 		// THEN there's none
-		expect(coverStaleness(current, "instagram", cover(), "look-1", "png")).toEqual([]);
+		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", undefined)).toEqual([]);
 	});
 
 	it("should name each thing that changed since", () => {
@@ -162,7 +162,7 @@ describe("coverStaleness", () => {
 		const changed = post({ copy: { instagram: { hook: "New words" } }, beats: beats("img-0b") });
 		// WHEN the cover's staleness is asked for
 		// THEN each is named
-		expect(coverStaleness(changed, "instagram", cover(), "look-2", "edited")).toEqual([
+		expect(coverStaleness(changed, "instagram", cover(), "look-2", "edited", undefined)).toEqual([
 			"hook",
 			"picture",
 			"look",
@@ -181,6 +181,7 @@ describe("coverStaleness", () => {
 				cover({ hook: "Typed", hookFrom: "text" }),
 				"unavailable",
 				"png",
+				undefined,
 			),
 		).toEqual([]);
 	});
@@ -213,14 +214,43 @@ describe("coverStaleness", () => {
 		});
 		// WHEN its staleness is asked for
 		// THEN its picture is out of date
-		expect(coverStaleness(recut, "instagram", atFrame40, "look-1", "png")).toEqual(["picture"]);
+		expect(coverStaleness(recut, "instagram", atFrame40, "look-1", "png", undefined)).toEqual([
+			"picture",
+		]);
 	});
 
 	it("should call a cover whose file is gone out of date", () => {
 		// GIVEN a recorded cover whose PNG isn't there
 		// WHEN its staleness is asked for
 		// THEN the file is named
-		expect(coverStaleness(current, "instagram", cover(), "look-1", undefined)).toEqual(["file"]);
+		expect(coverStaleness(current, "instagram", cover(), "look-1", undefined, undefined)).toEqual([
+			"file",
+		]);
+	});
+});
+
+describe("coverStaleness with a world's finish", () => {
+	const current = post({ copy: { instagram: { hook: "From the copy" } }, beats: beats() });
+
+	it("should keep a cover drawn before finishes current while its beat has none", () => {
+		// GIVEN a cover recorded with no finish, its beat in a world without one
+		// WHEN its staleness is asked for
+		// THEN there's none
+		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", undefined)).toEqual([]);
+	});
+
+	it("should call the picture out of date when its beat's world changes its grade", () => {
+		// GIVEN a cover drawn while its beat was faded
+		const faded = cover({
+			picture: { beat: 0, kind: "image", sourceHash: "img-0", finish: { grade: "faded" } },
+		});
+
+		// WHEN its beat's world is mono now, then when the world can't be read
+		// THEN the picture is out of date, and an unreadable world blames nothing
+		expect(coverStaleness(current, "instagram", faded, "look-1", "png", { grade: "mono" })).toEqual(
+			["picture"],
+		);
+		expect(coverStaleness(current, "instagram", faded, "look-1", "png", "unknown")).toEqual([]);
 	});
 });
 

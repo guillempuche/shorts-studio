@@ -4,6 +4,7 @@ import { stageOf } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
+import { NO_HINTS } from "../draft-hints.ts";
 import { draftInputHash } from "../freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { tempDir, testContext } from "../test/context.ts";
@@ -237,7 +238,7 @@ describe("script set, inline or from a file", () => {
 		await waitingForApproval(ctx);
 		await run(set(ctx, { text: "# A\n", hook: "Wake up before the sun" }));
 		await approveAsIs(ctx, SLUG);
-		const before = draftInputHash(await postOf(ctx), 1);
+		const before = draftInputHash(await postOf(ctx), 1, NO_HINTS);
 
 		// WHEN only the hook changes
 		const result = await run(set(ctx, { text: "# A\n", hook: "The sun waits for nobody" }));
@@ -245,7 +246,7 @@ describe("script set, inline or from a file", () => {
 		// THEN the script stays approved
 		expect(result.approved).toBe(true);
 		// AND the draft's inputs changed, so the next render makes it again
-		expect(draftInputHash(await postOf(ctx), 1)).not.toBe(before);
+		expect(draftInputHash(await postOf(ctx), 1, NO_HINTS)).not.toBe(before);
 	});
 });
 

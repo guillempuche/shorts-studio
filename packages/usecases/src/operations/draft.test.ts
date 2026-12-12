@@ -13,6 +13,7 @@ import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont } from "../test/fonts.ts";
 import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
+import { seedWorld } from "../test/worlds.ts";
 import { draftRender } from "./draft.ts";
 import { postReview } from "./lifecycle.ts";
 
@@ -411,6 +412,90 @@ describe("draft render", () => {
 			expect(error.fix).toContain("beat plan");
 			expect(renderer.renders).toHaveLength(0);
 		});
+	});
+});
+
+describe("draft render in worlds with draft hints", () => {
+	/** Beat 1 moved to dream, with its image made there, as image generate leaves it. */
+	const intoDream = (ctx: Context) =>
+		changeBeat(ctx, 1, (b) => ({
+			...b,
+			world: "dream",
+			...(b.image === undefined ? {} : { image: { ...b.image, world: "dream" } }),
+		}));
+
+	it("should move, finish and cut a beat as its world says, and record that it did", async () => {
+		// GIVEN beat 1 in dream, which moves at half speed, looks faded and crossfades in
+		const ctx = testContext();
+		seedWorld(ctx, "dream", {
+			style: "pastel haze",
+			draft: { motionSpeed: 0.5, grade: "faded", cut: "crossfade" },
+		});
+		const { renderer, ports } = await ready(ctx);
+		await intoDream(ctx);
+
+		// WHEN its draft is rendered
+		await run(render(ctx), ports);
+
+		// THEN beat 1 reaches the renderer with its speed, finish and cut, and beat 0 without any
+		const [zero, one] = renderer.renders[0]?.beats ?? [];
+		expect(one).toMatchObject({
+			motion: { speed: 0.5 },
+			finish: { grade: "faded" },
+			cut: "crossfade",
+		});
+		expect(zero).not.toHaveProperty("finish");
+		expect(zero).not.toHaveProperty("cut");
+		// AND the draft records that it was rendered with hints
+		const saved = JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"));
+		expect(saved.draft.hinted).toBe(true);
+	});
+
+	it("should render an approved draft again when its world's grade changes", async () => {
+		// GIVEN an approved draft whose beat 1 is in a faded dream
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+		const { renderer, ports } = await ready(ctx);
+		await intoDream(ctx);
+		await run(render(ctx), ports);
+		await run(
+			postReview.run(
+				{
+					post: SLUG,
+					decision: "approve",
+					note: undefined,
+					beatNotes: undefined,
+					animate: undefined,
+					noteAt: undefined,
+				},
+				ctx,
+				MODE,
+			),
+		);
+
+		// WHEN dream turns mono and draft render runs
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+		const result = await run(render(ctx), ports);
+
+		// THEN the approval doesn't keep it: the draft is rendered again, in mono
+		expect(result.skipped).toBe(false);
+		expect(renderer.renders.at(-1)?.beats[1]).toMatchObject({ finish: { grade: "mono" } });
+	});
+
+	it("should stop with the world's fix when its file is broken", async () => {
+		// GIVEN beat 1 in a world whose grade was mistyped by hand
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "sepia" } });
+		const { ports } = await ready(ctx);
+		await intoDream(ctx);
+
+		// WHEN its draft is rendered
+		const error = await runFailure(render(ctx), ports);
+
+		// THEN nothing renders, and the error says to fix the world
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("dream");
+		expect(error.fix).toContain("world check");
 	});
 });
 

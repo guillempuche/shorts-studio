@@ -32,6 +32,39 @@
       "minItems": 1,
       "maxItems": 3,
       "description": "1 to 3 test scenes: the prompts world sample draws in this world."
+    },
+    "draft": {
+      "type": "object",
+      "properties": {
+        "motionSpeed": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "How fast its beats move, times their moment's speed: 0.5 to 2, e.g. 0.6 for a dream."
+        },
+        "grade": {
+          "type": "string",
+          "enum": ["neutral", "warm-film", "cool", "faded", "mono"],
+          "description": "Its colour grade."
+        },
+        "grain": {
+          "type": "string",
+          "enum": ["fine", "heavy"],
+          "description": "Film grain over its beats."
+        },
+        "glow": {
+          "type": "string",
+          "enum": ["soft", "strong"],
+          "description": "A soft glow over its beats' highlights."
+        },
+        "cut": {
+          "type": "string",
+          "enum": ["hard", "crossfade", "dip-white"],
+          "description": "How each of its beats is cut into from the beat before: hard, crossfade or dip-white."
+        }
+      },
+      "additionalProperties": true,
+      "description": "How its beats move, look and cut in the draft. Changing it makes drafts in this world out of date, never their images."
     }
   },
   "required": ["style"],

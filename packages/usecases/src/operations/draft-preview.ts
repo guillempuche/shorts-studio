@@ -25,6 +25,7 @@ import {
 import { beatWhere, clockTime } from "@shorts-studio/domain/problems";
 import { Effect, Schema, Stream } from "effect";
 import type { Context } from "../context.ts";
+import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
 import { ensureDir, fileStep, writeFileAtomic } from "../files.ts";
 import { draftInputHash, type Freshness, freshnessOf } from "../freshness.ts";
 import { busyPost, withLock } from "../lock.ts";
@@ -83,17 +84,24 @@ const SheetCell = Schema.Struct({
 
 const SheetResult = Schema.Struct({ file: Schema.String, cells: Schema.Array(SheetCell) });
 
-/** Draws frame `frame`, in `beat`, with `text` into `output`; returns what it showed. */
+/**
+ * Draws frame `frame`, in `beat`, with `text` and its world's `hints` into `output`; returns what
+ * it showed.
+ */
 const drawFrame = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
+	hints: BeatHints,
 	shot: { readonly beat: Beat; readonly frame: number },
 	width: number,
 	output: string,
 ) {
 	const { beat, frame } = shot;
-	const picture = withFile(pictureAt(postDir(ctx, post.slug), beat, frame), existsSync);
+	const picture = withFile(
+		pictureAt(postDir(ctx, post.slug), beat, frame, hintOf(post, hints, beat)),
+		existsSync,
+	);
 	yield* (yield* Renderer).still({ picture, frame, text, width, output });
 	return picture;
 });
@@ -103,6 +111,7 @@ const previewAt = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
+	hints: BeatHints,
 	at: string,
 	full: boolean,
 ) {
@@ -121,6 +130,7 @@ const previewAt = Effect.fnUntraced(function* (
 		ctx,
 		post,
 		text,
+		hints,
 		{ beat, frame: asked.frame },
 		full ? FRAME.width : PREVIEW.width,
 		drawing,
@@ -148,6 +158,7 @@ const drawSheet = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
+	hints: BeatHints,
 	beats: ReadonlyArray<Beat>,
 	cellsDir: string,
 ) {
@@ -158,7 +169,15 @@ const drawSheet = Effect.fnUntraced(function* (
 			Effect.gen(function* () {
 				const frame = middleFrame(beat);
 				const output = join(cellsDir, `beat-${beat.index}.jpg`);
-				const picture = yield* drawFrame(ctx, post, text, { beat, frame }, grid.cell.width, output);
+				const picture = yield* drawFrame(
+					ctx,
+					post,
+					text,
+					hints,
+					{ beat, frame },
+					grid.cell.width,
+					output,
+				);
 				const bytes = yield* fileStep(
 					() => new Uint8Array(readFileSync(output)),
 					`Check that ${cellsDir} can be read.`,
@@ -190,6 +209,7 @@ const previewSheets = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
+	hints: BeatHints,
 	mode: RunMode,
 ) {
 	const { beats } = yield* previewable(ctx, post);
@@ -205,7 +225,7 @@ const previewSheets = Effect.fnUntraced(function* (
 				mode,
 				Stream.fromIterable(sheetsOf(beats)).pipe(
 					// One sheet at a time, each written as soon as it's drawn.
-					Stream.mapEffect((page) => drawSheet(ctx, post, text, page, cellsDir)),
+					Stream.mapEffect((page) => drawSheet(ctx, post, text, hints, page, cellsDir)),
 					Stream.zipWithIndex,
 					Stream.mapEffect(([sheet, i]) =>
 						Effect.as(writeFileAtomic(join(drawing, `sheet-${i + 1}.jpg`), sheet.jpeg), {
@@ -280,14 +300,15 @@ export const draftPreview = defineOperation({
 		// Fails before the fonts and layout load, so a post without beats gets its next step.
 		yield* previewable(ctx, post);
 		const { text } = yield* draftTextAndCaptions(ctx, post);
+		const hints = yield* beatHintsOf(ctx, post);
 		const drawn =
 			input.at === undefined
-				? yield* previewSheets(ctx, post, text, mode)
-				: yield* previewAt(ctx, post, text, input.at, input.full);
+				? yield* previewSheets(ctx, post, text, hints, mode)
+				: yield* previewAt(ctx, post, text, hints, input.at, input.full);
 		const renderer = yield* Renderer;
 		return {
 			...drawn,
-			inputHash: draftInputHash(post, renderer.videoVersion),
+			inputHash: draftInputHash(post, renderer.videoVersion, hints),
 			stale: staleWarnings(yield* freshnessOf(ctx, post)),
 		};
 	}),

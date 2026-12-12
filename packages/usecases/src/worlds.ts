@@ -70,11 +70,17 @@ const worldOf = (text: string): Result.Result<World, string> =>
 		);
 	});
 
+/** A world's file as read, without its pictures: all the draft needs of it. */
+export type WorldFileEntry = Omit<WorldEntry, "pictures">;
+
 /**
- * One world, looked up in the list rather than by path, so `Dusk.json` on a case-insensitive disk
- * doesn't load as dusk. Fails `not-found` when there's no such world.
+ * One world's file, looked up in the list rather than by path, so `Dusk.json` on a
+ * case-insensitive disk doesn't load as dusk. Fails `not-found` when there's no such world.
  */
-export const readWorld = Effect.fn("worlds.read")(function* (ctx: Context, name: WorldName) {
+export const readWorldFile = Effect.fn("worlds.readFile")(function* (
+	ctx: Context,
+	name: WorldName,
+) {
 	const names = yield* worldNames(ctx);
 	if (!names.includes(name)) return yield* missingWorld(ctx, name, names);
 	const file = worldFile(ctx, name);
@@ -83,14 +89,19 @@ export const readWorld = Effect.fn("worlds.read")(function* (ctx: Context, name:
 		`Check that ${file} is readable, then run it again.`,
 	);
 	const read = worldOf(text);
-	const pictures = yield* picturesIn(worldPicturesFolder(ctx, name));
 	return {
 		name,
 		file,
 		world: Result.isSuccess(read) ? read.success : undefined,
 		problem: Result.isFailure(read) ? read.failure : undefined,
-		pictures,
-	} satisfies WorldEntry;
+	} satisfies WorldFileEntry;
+});
+
+/** One world with its reference pictures. Fails `not-found` when there's no such world. */
+export const readWorld = Effect.fn("worlds.read")(function* (ctx: Context, name: WorldName) {
+	const entry = yield* readWorldFile(ctx, name);
+	const pictures = yield* picturesIn(worldPicturesFolder(ctx, name));
+	return { ...entry, pictures } satisfies WorldEntry;
 });
 
 /** Every world, sorted by name, each with what's wrong in it. */
@@ -104,18 +115,25 @@ export interface UsableWorld extends WorldEntry {
 	readonly world: World;
 }
 
+/** Fails `usage` when `entry`'s file breaks the World schema: it can't be used until fixed. */
+export const usableEntry = <E extends WorldFileEntry>(
+	entry: E,
+): Effect.Effect<E & { readonly world: World }, ShortsError> =>
+	entry.world === undefined
+		? Effect.fail(
+				fail(
+					"usage",
+					`The world ${entry.name} can't be used: ${entry.problem ?? "its file is broken"}.`,
+					`Fix ${entry.file}; world check names what's wrong with every world.`,
+					[agentStep("world_check", {})],
+				),
+			)
+		: Effect.succeed({ ...entry, world: entry.world });
+
 /** One world, ready to use. Fails `usage` when its file breaks the World schema. */
 export const usableWorld = Effect.fn("worlds.usable")(function* (ctx: Context, name: WorldName) {
 	const entry = yield* readWorld(ctx, name);
-	if (entry.world === undefined) {
-		return yield* fail(
-			"usage",
-			`The world ${name} can't be used: ${entry.problem ?? "its file is broken"}.`,
-			`Fix ${entry.file}; world check names what's wrong with every world.`,
-			[agentStep("world_check", {})],
-		);
-	}
-	return { ...entry, world: entry.world } satisfies UsableWorld;
+	return (yield* usableEntry(entry)) satisfies UsableWorld;
 });
 
 /** A world a post or beat names whose file isn't there: only restoring it, or another, helps. */
