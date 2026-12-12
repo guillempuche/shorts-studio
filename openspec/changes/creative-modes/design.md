@@ -32,7 +32,7 @@ See proposal.md for why. What the design leans on:
 
 A test lists the callers of the mode accessor and fails if a fourth one appears. That keeps "a mode never changes the rules" enforced by code, not by review alone.
 
-*Alternative:* a strategy object per mode. Rejected: it invites behaviour to grow per mode, which is exactly what the specs forbid.
+_Alternative:_ a strategy object per mode. Rejected: it invites behaviour to grow per mode, which is exactly what the specs forbid.
 
 ### Plain words live in one domain table
 
@@ -44,7 +44,7 @@ A new `packages/domain/src/plain-words.ts` maps each `Moment` and `MotionType` (
 
 The previous image is left out (with a warning) when the model takes no references, when the approved pictures fill `maxPictures`, or when the earlier beat shows an imported clip. In those cases the beat's references are what they would be without continuity, so its image stays current.
 
-*Alternative:* approve the previous image's hash. Rejected: it doesn't exist when the user approves, and every pick would need a new approval.
+_Alternative:_ approve the previous image's hash. Rejected: it doesn't exist when the user approves, and every pick would need a new approval.
 
 ### Chains run in order; everything else keeps its batching
 
