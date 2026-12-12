@@ -12,9 +12,14 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - On Windows, a key that isn't in the environment is read from Credential Manager (`cmdkey /generic:fal-key /user:shorts-studio /pass`), as the Keychain is on macOS.
 - `doctor` warns when the posts or data folder is inside iCloud Drive, Dropbox, OneDrive or Google Drive.
 - Windows setup in the [getting-started guide](docs/getting-started.md#windows): FFmpeg, keys, the Claude Desktop and Claude Code entries with the `.exe`'s full path, `--from` files instead of inline JSON on PowerShell 5.1, and which terminals can approve.
+- Decide on the review page. `review serve` opens on an inbox of everything waiting on you: scripts with their prompts, worlds and reference pictures, image attempts side by side, drafts and slides. Approve, review, pick or reject, and edit the script, hook, prompts or a caption word; one passkey touch (Touch ID, Windows Hello, a PIN or a security key) confirms the whole batch. Without a passkey the page gives the terminal commands. An agent may start `review serve` (over MCP too) and hears back with `review wait`; it can't decide there.
+- `review passkey add|list|remove`: enrol, once per machine and browser, the passkey that confirms your decisions. Enrolling and removing need your own terminal.
+- A desktop notification while the review page is served, when new decisions wait for you. `doctor` says whether this machine can show one, and checks that passkey signatures verify.
 
 ### Changed
 
+- `post watch` is now `review serve`; the old name runs it for one more release. The page is opened at `localhost`, where passkeys work.
+- Decisions record where they came from (`via`: terminal or page, with the passkey and batch from the page), and `needs-approval`'s fix names the review page once a passkey is enrolled. A post with these fields can't be written by an older shorts-studio: update every machine that shares your posts.
 - `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).
 - With `render.text: "takumi"`, an FFmpeg without libass is a warning, not a blocking problem: Takumi draws the text itself.
 - Google's Nano Banana 3 (`nano-banana-3`, on FAL): 9:16 images at 2K, up to 14 reference pictures, about $0.075 an image.

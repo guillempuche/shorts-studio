@@ -33,6 +33,7 @@ import {
 	MediaTools,
 	MusicMaker,
 	NotesFolder,
+	Notifier,
 	Outbox,
 	type Ports,
 	Renderer,
@@ -49,6 +50,7 @@ import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { sharedHistory } from "./history.ts";
 import { sharedNotes } from "./notes-folder.ts";
+import { fakeNotifier } from "./notifier.ts";
 import { sharedOutbox } from "./outbox.ts";
 import { fakeRenderer } from "./renderer.ts";
 
@@ -463,6 +465,7 @@ export const fakePorts = (
 		readonly outbox?: Outbox["Service"];
 		readonly capcutApp?: CapcutApp["Service"];
 		readonly brands?: Brands["Service"];
+		readonly notifier?: Notifier["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
 	Layer.mergeAll(
@@ -484,6 +487,7 @@ export const fakePorts = (
 		Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
 		Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
 		Layer.succeed(Brands, services.brands ?? fakeBrands()),
+		Layer.succeed(Notifier, services.notifier ?? fakeNotifier()),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

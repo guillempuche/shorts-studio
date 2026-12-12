@@ -27,6 +27,7 @@ import { googleFontsLayer } from "./google-fonts.ts";
 import { historyFilesLayer } from "./history.ts";
 import type { ProviderContext } from "./node.ts";
 import { notesFolderLayer } from "./notes-folder.ts";
+import { notifierLayer } from "./notifier.ts";
 import { outboxFolderLayer } from "./outbox-folder.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { layoutDrawerLayer } from "./takumi.ts";
@@ -156,6 +157,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			outboxFolderLayer,
 			capcutAppLayer,
 			brandFilesLayer,
+			notifierLayer,
 		),
 		ctx,
 	);

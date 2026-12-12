@@ -207,12 +207,27 @@ Put a collection's post URLs in `<posts>/saved/<name>/urls.txt`, one per line. T
 
 You are responsible for following each platform's terms when you download and reuse other people's content.
 
-## Reviewing a draft
+## Reviewing on the page
 
-Run `shorts-studio post watch --day today` in your own terminal. You can also pick posts with `--post <slug>` (several separated by commas) or `--in-stage draft`. Use a terminal the agent doesn't read: the page refuses an agent's shell. `post watch` prints an address on `127.0.0.1` with a token in it. Open that address in one of these:
+Your decisions (approving a script, reviewing a draft, picking attempts, reviewing slides) are yours alone. You make them in your own terminal, or on the review page, where each batch of choices is confirmed with your passkey: Touch ID, Windows Hello, your PIN or a security key. The agent can open the page for you, but it can't decide there.
 
-- **The Claude app:** open its browser pane next to the chat and paste the address.
-- **Any browser on this machine.** The page works only on this machine.
+**Once per machine and browser,** enrol a passkey in your own terminal, one the agent doesn't type in:
+
+```bash
+shorts-studio review passkey add
+```
+
+Your browser opens the enrolment page. Create the passkey there; then your terminal asks you, in the same dialog your decisions use, to keep it. `review passkey list` shows the passkeys enrolled, and `review passkey remove --id <id>` drops one.
+
+**Each day,** the agent runs `review serve --day today` (or you do; `--post <slug>` and `--in-stage <stage>` pick posts too) and sends you the address it prints: `http://localhost:<port>/<token>/`. Open it in a browser on this machine, at `localhost`, where passkeys work; the Claude app's browser pane can show the page, but your passkey needs a browser that has it.
+
+The page opens on what waits for you: scripts with their prompts, worlds and reference pictures, beats' image attempts side by side, drafts and slides. Choose, edit a prompt, the script, the hook or a caption word, then press **Review your choices**. The page lists every choice; **Confirm with your passkey** records them all with one touch, and the page shows what the server recorded. Nothing is recorded without that touch.
+
+When the page can't sign (no passkey enrolled, a browser without passkeys, the page opened at `127.0.0.1`), it gives the terminal commands that record the same choices. While the page is served, a desktop notification tells you when new decisions wait. To keep the page to notes, set `{ "review": { "pageDecisions": false } }` in `config.json`.
+
+The agent hears of your choices through `review wait` (over MCP, `review_wait`), so it can carry on as soon as you confirm.
+
+What this guards against: an agent using shorts-studio's commands, MCP tools or the page, or driving a browser without your fingerprint or PIN, can't record a decision. An agent that controls your own browser could change what the page lists before you touch your passkey; the receipt and `post show` (each decision says whether it came from the terminal or the page) show what was recorded.
 
 For each post the page shows:
 
@@ -221,7 +236,7 @@ For each post the page shows:
 - each platform's slides and the covers;
 - what `draft check` finds.
 
-When the agent renders again, the page loads the new draft at the moment you'd paused on. With `--day` or `--in-stage`, posts that reach the selection later show up too.
+When the agent renders again, the page loads the new draft at the moment you'd paused on, and a choice made on the old draft is refused until you look again; your choices stay filled in. With `--day` or `--in-stage`, posts that reach the selection later show up too.
 
 To note a moment, pause and press <kbd>N</kbd>. The note records the frame, the beat on screen and the draft it was taken on. Notes on slides go under each slide. Every note waits in `post.json` for your review:
 

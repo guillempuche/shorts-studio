@@ -7,7 +7,7 @@
 // people count them on a phone; beats and words stay numbered from 0.
 
 import { Schema } from "effect";
-import { Decision } from "./decision.ts";
+import { Decision, ViaFields } from "./decision.ts";
 import { CAROUSEL_LENGTH, Focus, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./direction.ts";
 import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import { Origin } from "./origin.ts";
@@ -91,6 +91,7 @@ export const CarouselReview = Schema.Struct({
 	render: Schema.String,
 	note: Schema.optionalKey(Schema.String),
 	slideNotes: Schema.optionalKey(Schema.Array(SlideNote)),
+	...ViaFields,
 });
 export type CarouselReview = typeof CarouselReview.Type;
 

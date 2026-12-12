@@ -247,12 +247,13 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "page",
 		paths: [
-			"apps/cli/src/watch.ts",
+			"apps/cli/src/review-serve.ts",
+			"apps/cli/src/review-passkey.ts",
 			"apps/cli/src/review-page/",
 			"packages/domain/src/review-notes.ts",
 			"packages/usecases/src/review-page/",
 		],
-		walk: "Walk .agents/skills/verify/references/page.md: the user starts post watch in their own terminal in the worktree; the agent opens its address in the built-in browser and looks at the page, plays and pauses the draft, presses N and saves a note that names the beat on screen, then draft render --force and sees the page load the new draft at the same moment; curl with another Host, no token, another post, a cross-site POST and an OPTIONS gets nothing; post show lists the waiting note; Ctrl-C in the user's terminal stops it within a second.",
+		walk: "Walk .agents/skills/verify/references/page.md: start review serve in the sandbox and open its localhost address in the built-in browser; the inbox lists what waits, the choices survive a refresh, and the summary gives the terminal commands while no passkey is enrolled; play and pause the draft, press N and save a note that names the beat on screen, then draft render --force and see the page load the new draft at the same moment; curl with another Host, no token, another post, a cross-site POST, an OPTIONS, an unsigned or replayed submission and an enrolment without a code gets nothing; review passkey add refuses the agent's shell; review wait ends pending; enrolling and signing with a real passkey are the user's, not walked.",
 	},
 	{
 		id: "release",

@@ -5,6 +5,7 @@
 // audio and every image prompt, so a change to any of them needs approving again.
 
 import { join } from "node:path";
+import type { ViaRecord } from "@shorts-studio/domain/decision";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { viaOf } from "../review-page/decider.ts";
 import { agentStep } from "../steps.ts";
 import { worldsOfPost } from "../worlds.ts";
 import { NextFields, nextOf } from "./post.ts";
@@ -231,6 +233,12 @@ export const scriptSet = defineOperation({
 		].join("\n"),
 });
 
+/** Where a script approval came from, as the script's own fields record it. */
+const approvedVia = (via: ViaRecord) =>
+	via.via === "page"
+		? { approvedVia: via.via, approvedPasskey: via.passkey, approvedBatch: via.batch }
+		: { approvedVia: via.via };
+
 export const scriptApprove = defineOperation({
 	name: "script_approve",
 	description:
@@ -273,9 +281,13 @@ export const scriptApprove = defineOperation({
 							"approvedPictures",
 							"approvedWorlds",
 							"approvedWorldPictures",
+							"approvedVia",
+							"approvedPasskey",
+							"approvedBatch",
 						]),
 						...approvalOf(post),
 						approvedAt,
+						...approvedVia(viaOf(ctx)),
 						...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
 						...(Object.keys(pictures).length === 0 ? {} : { approvedPictures: pictures }),
 						...(Object.keys(worldPictures).length === 0

@@ -367,6 +367,17 @@
       },
       "additionalProperties": true,
       "description": "Copies of drafts and finished posts, for watching and posting from another device."
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "pageDecisions": {
+          "type": "boolean",
+          "description": "Let the review page record decisions and edits, each batch signed with a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal."
+        }
+      },
+      "additionalProperties": true,
+      "description": "The review page that review serve opens."
     }
   },
   "additionalProperties": true

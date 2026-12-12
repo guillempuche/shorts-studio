@@ -34,6 +34,7 @@ import {
 	FontDownloader,
 	ImageMaker,
 	MediaTools,
+	Notifier,
 	type ProviderInfo,
 	Renderer,
 	RhythmFinder,
@@ -42,6 +43,7 @@ import {
 } from "../ports.ts";
 import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
+import { passkeyCheck } from "../review-page/self-test.ts";
 import { agentStep } from "../steps.ts";
 import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";
 import { worldNames } from "../worlds.ts";
@@ -479,6 +481,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		yield* Renderer,
 		yield* Downloader,
 		yield* FontDownloader,
+		yield* Notifier,
 	];
 	const providers: ReadonlyArray<ProviderInfo> = [...tools, ...offers.map(({ offer }) => offer)];
 	const requiredProviders = [
@@ -528,6 +531,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		...lookRows,
 		...(yield* profileChecks(ctx, text, lookRows)),
 		...(yield* worldsCheck(ctx)),
+		yield* passkeyCheck,
 		...modelRows.map(withCode("failed")),
 		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,

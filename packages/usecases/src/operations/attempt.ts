@@ -40,6 +40,7 @@ import {
 	updatePost,
 	withPostLock,
 } from "../post-store.ts";
+import { viaOf } from "../review-page/decider.ts";
 import { agentStep } from "../steps.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
 import { clipRequestHeld } from "./clip.ts";
@@ -77,6 +78,7 @@ const verdictLine = (
 	attempt: attempt.id,
 	verdict,
 	...(reason === undefined ? {} : { reason }),
+	...viaOf(ctx),
 });
 
 /**

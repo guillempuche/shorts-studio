@@ -44,6 +44,7 @@ import { defineOperation, type InputOf, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, refuseUnknownKeys, updatePost } from "../post-store.ts";
+import { notesSignedFor, viaOf } from "../review-page/decider.ts";
 import { draftNoteAt } from "../review-page/notes.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { clipRequestHeld } from "./clip.ts";
@@ -177,7 +178,7 @@ export const postReview = defineOperation({
 		const noDraftFix = yield* nextStep(ctx, before);
 		const typedNotes = yield* timedNotes(input.noteAt, before);
 		// Every note the review takes in is listed before anything is recorded, whoever wrote it.
-		const shown = before.waitingNotes?.draft ?? [];
+		const shown = notesSignedFor(ctx, before.waitingNotes?.draft ?? []);
 		const noteLines = waitingNoteLines(shown, before.draft?.hash);
 		for (const line of noteLines) ctx.log(line);
 		// Asked once the input is checked and the notes listed: they're what the user confirms.
@@ -230,6 +231,7 @@ export const postReview = defineOperation({
 					...(input.note !== undefined ? { note: input.note } : {}),
 					...(beatNotes.length > 0 ? { beatNotes } : {}),
 					...(notes.length > 0 ? { notes } : {}),
+					...viaOf(ctx),
 				},
 			});
 		});

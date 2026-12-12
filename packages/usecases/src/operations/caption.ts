@@ -28,13 +28,16 @@ import type { Context } from "../context.ts";
 import { defineOperation, p } from "../operation.ts";
 import { readTranscriptWithHash } from "../post-captions.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { viaOf } from "../review-page/decider.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /**
  * Refuses an edit the user's decision already covers: an approved draft, or a post finalized,
  * published or archived. Before the review, after a fix request and after a rejection it goes on.
+ * The user may still edit an approved draft's captions on the review page, signed: that edit
+ * reopens the draft's review (`reopenedBy`).
  */
-const refuseDecided = (post: Post, command: string) =>
+const refuseDecided = (ctx: Context, post: Post, command: string) =>
 	Effect.gen(function* () {
 		yield* refuseArchived(post, command);
 		const decided =
@@ -42,7 +45,7 @@ const refuseDecided = (post: Post, command: string) =>
 				? "is published"
 				: post.final !== undefined
 					? "has its final video"
-					: currentReview(post)?.decision === "approve"
+					: currentReview(post)?.decision === "approve" && viaOf(ctx).via !== "page"
 						? "has a draft the user approved"
 						: undefined;
 		if (decided === undefined) return;
@@ -52,6 +55,12 @@ const refuseDecided = (post: Post, command: string) =>
 			`Ask the user. If they want the captions changed, they reopen the draft: post review --post ${post.slug} --decision fix --note "<what to change>"`,
 		);
 	});
+
+/** `post` with its approval of the draft taken back, when the review page's edit changes it. */
+const reopenedBy = (ctx: Context, post: Post): Post =>
+	viaOf(ctx).via === "page" && currentReview(post)?.decision === "approve"
+		? Struct.omit(post, ["review"])
+		: post;
 
 /** A caption as results show it: where it is, and its text. */
 const shown = (caption: EditedCaption) => ({ where: captionWhere(caption), text: caption.text });
@@ -76,7 +85,7 @@ const editCaptions = <A>(
 		let outcome: { readonly result: A; readonly dropped: number } | undefined;
 		const written = yield* updatePost(ctx, slug, command, (current) =>
 			Effect.gen(function* () {
-				yield* refuseDecided(current, command);
+				yield* refuseDecided(ctx, current, command);
 				if (current.audio?.kind !== "speech" || current.transcript === undefined) {
 					return yield* fail(
 						"usage",
@@ -91,9 +100,12 @@ const editCaptions = <A>(
 				const before = dropped === 0 ? (current.captionEdits ?? NO_EDITS(hash)) : NO_EDITS(hash);
 				const { edits, result } = yield* change(transcript.words, before);
 				outcome = { result, dropped };
+				// A signed edit of an approved draft's captions takes the approval back: the draft
+				// is rendered again, and the user reviews what it became.
+				const open = reopenedBy(ctx, current);
 				return isEmpty(edits)
-					? Struct.omit(current, ["captionEdits"])
-					: { ...current, captionEdits: edits };
+					? Struct.omit(open, ["captionEdits"])
+					: { ...open, captionEdits: edits };
 			}),
 		);
 		return { ...(outcome as NonNullable<typeof outcome>), written };

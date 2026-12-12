@@ -137,15 +137,19 @@ check(
 const help = run(["--help"]);
 check("--help lists the commands", help.status === 0 && help.stdout.includes("image"), help);
 
-// post watch carries Node's HTTP server, which only this compiled binary proves bundles.
-const watchHelp = run(["post", "watch", "--help"]);
+// review serve carries Node's HTTP server, which only this compiled binary proves bundles.
+const serveHelp = run(["review", "serve", "--help"]);
 check(
-	"post watch --help describes the review page",
-	watchHelp.status === 0 && watchHelp.stdout.includes("review page"),
-	watchHelp,
+	"review serve --help describes the review page",
+	serveHelp.status === 0 && serveHelp.stdout.includes("review page"),
+	serveHelp,
 );
-const watch = run(["post", "watch", "--day", "today"]);
-check("post watch refuses without a person at the terminal (exit 3)", watch.status === 3, watch);
+const enrol = run(["review", "passkey", "add"]);
+check(
+	"review passkey add refuses without a person at the terminal (exit 3)",
+	enrol.status === 3,
+	enrol,
+);
 
 const schema = run(["schema", "show", "--name", "config", "--json"]);
 check(
@@ -201,6 +205,18 @@ if (process.platform === "win32") {
 		spawnSync(cmdkey, ["/delete:fal-key"]);
 	}
 }
+
+// The review page checks passkey signatures with WebCrypto: doctor verifies a known one here.
+// config show lists every row, even while a key is missing, as on CI.
+const shown = run(["config", "show", "--json"]);
+const passkeyRow = (
+	(field(jsonOf(shown), ["result", "checks"]) ?? []) as Array<{ name?: string }>
+).find((row) => row.name === "passkeys");
+check(
+	`doctor verifies a passkey signature inside the binary (${JSON.stringify(passkeyRow)})`,
+	field(passkeyRow, ["status"]) === "ok",
+	shown,
+);
 
 // Bun can't load Takumi's native file the way Node does, so the binary embeds it
 // (scripts/build-binary.ts). Drawing text through it, with no ffmpeg needed, proves it loads.

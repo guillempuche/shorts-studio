@@ -185,13 +185,31 @@ export const withPostLock = <A, E, R>(
 	use: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ShortsError, R> =>
 	existingPost(ctx, slug).pipe(
-		Effect.andThen(
-			withLock(join(postDir(ctx, slug), "post.json.lock"), command, busyPost(slug), use, {
+		Effect.andThen(withPostFileLock(ctx, slug, "post.json.lock", command, use)),
+	);
+
+/** The lock files a post's commands take, in the order they're taken: images, then post.json. */
+export const POST_LOCK_FILES = ["images.lock", "post.json.lock"] as const;
+
+/**
+ * Runs `use` holding the post's lock file `name`, or right away when this run already holds it
+ * (`Context.heldLocks`): the review page's apply holds a batch's posts while their commands run.
+ */
+export const withPostFileLock = <A, E, R>(
+	ctx: Context,
+	slug: string,
+	name: (typeof POST_LOCK_FILES)[number],
+	command: string,
+	use: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ShortsError, R> => {
+	const file = join(postDir(ctx, slug), name);
+	return ctx.heldLocks?.has(file) === true
+		? use
+		: withLock(file, command, busyPost(slug), use, {
 				processStartedAt: ctx.processStartedAt,
 				machine: ctx.machineId(),
-			}),
-		),
-	);
+			});
+};
 
 /**
  * Applies `change` to the latest post.json while holding the post's lock. Keep `change` quick:

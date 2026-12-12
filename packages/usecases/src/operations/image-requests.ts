@@ -40,12 +40,12 @@ import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
-import { busyPost, withLock } from "../lock.ts";
+
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../ports.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
+import { postDir, readPost, updatePost, withPostFileLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { nextOf } from "./post.ts";
@@ -84,11 +84,7 @@ export const withImagesLock = <A, E, R>(
 	slug: string,
 	command: string,
 	use: Effect.Effect<A, E, R>,
-) =>
-	withLock(join(postDir(ctx, slug), "images.lock"), command, busyPost(slug), use, {
-		processStartedAt: ctx.processStartedAt,
-		machine: ctx.machineId(),
-	});
+) => withPostFileLock(ctx, slug, "images.lock", command, use);
 
 /** A saved request sent by `--try` with the beat's next seed, so fetching it needs `--reroll`. */
 const triedRerolled = (slug: string, beat: Beat): boolean =>

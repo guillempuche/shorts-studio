@@ -18,6 +18,8 @@ import { CliError, Command } from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
 import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cli.ts";
 import { platform } from "./platform.ts";
+import { passkeyCommand } from "./review-passkey.ts";
+import { postWatchCommand, reviewServe } from "./review-serve.ts";
 import {
 	installDirOf,
 	noticeAtExit,
@@ -28,7 +30,6 @@ import {
 	UPDATE_CHECK_CHILD,
 	updatesOn,
 } from "./update-notice.ts";
-import { watchCommand } from "./watch.ts";
 
 // The release bumps package.json alone (.release-it.json), so the CLI reads its version there.
 export const VERSION = pkg.version;
@@ -50,6 +51,10 @@ const ctx = checksUpdates
 	? { ...makeContext(), release: { current: VERSION, installDir } }
 	: makeContext();
 const ports = providersLayer(ctx);
+// `review serve` is the CLI app's own, since it serves the page from this process; MCP gets it too.
+const allOperations = operations.flatMap((op) =>
+	op.name === "review_wait" ? [reviewServe(ports), op] : [op],
+);
 
 const mcp = Command.make("mcp").pipe(
 	Command.withDescription("Model Context Protocol server for AI agents"),
@@ -58,7 +63,7 @@ const mcp = Command.make("mcp").pipe(
 			Effect.scoped(
 				Effect.gen(function* () {
 					if (checksUpdates) yield* recheckWhileRunning(updateCheckFile, startDetachedCheck);
-					return yield* Layer.launch(mcpServerLayer(operations, ctx, VERSION));
+					return yield* Layer.launch(mcpServerLayer(allOperations, ctx, VERSION));
 				}),
 			),
 		).pipe(Command.withDescription("Serve every tool over stdio (point your MCP client here)")),
@@ -93,7 +98,14 @@ const teardown: Runtime.Teardown = (exit, onExit) => {
 
 root.pipe(
 	Command.withSubcommands([
-		...nounCommands(operations, ctx, { post: [watchCommand(ctx, ports)] }),
+		...nounCommands<ReturnType<typeof postWatchCommand> | ReturnType<typeof passkeyCommand>>(
+			allOperations,
+			ctx,
+			{
+				post: [postWatchCommand(ctx, ports)],
+				review: [passkeyCommand(ctx, ports)],
+			},
+		),
 		aliasCommand(configCheck, ctx, "doctor"),
 		mcp,
 	]),

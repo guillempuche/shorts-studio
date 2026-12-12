@@ -36,6 +36,7 @@ import { postCreate, postList, postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
 import { postReport } from "./post-report.ts";
 import { postStats } from "./post-stats.ts";
+import { reviewWait } from "./review.ts";
 import { makeSchemaShow } from "./schema.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 import { sourceImport } from "./source.ts";
@@ -103,6 +104,7 @@ const all: Array<Operation> = [
 	carouselRender,
 	carouselReview,
 	carouselRemove,
+	reviewWait,
 	postFinalize,
 	postPublish,
 	postStats,
