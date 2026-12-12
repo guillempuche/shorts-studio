@@ -1,0 +1,60 @@
+/* The review page's design tokens: type, spacing on a 4 px grid, radius, and colours in light and
+   dark. Text colours keep at least 4.5:1 against the surfaces they sit on, lines and controls 3:1
+   (WCAG 2.2 AA). */
+
+:root {
+	color-scheme: light dark;
+
+	--font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--text-sm: 0.875rem;
+	--text-md: 1rem;
+	--text-lg: 1.25rem;
+	--text-xl: 1.75rem;
+	--leading: 1.5;
+
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-6: 24px;
+	--space-8: 32px;
+
+	--radius-sm: 6px;
+	--radius-md: 10px;
+	--radius-lg: 16px;
+
+	--bg: #f4f4f1;
+	--surface: #ffffff;
+	--surface-sunken: #f0f0ec;
+	--text: #1c1c1a;
+	--text-muted: #5c5c57;
+	--line: #d6d6cf;
+	--control: #8a8a83;
+	--accent: #2453c4;
+	--accent-text: #ffffff;
+	--accent-soft: #e6ecfa;
+	--warn: #a3360b;
+	--ok: #1e6b3a;
+	--focus: #2453c4;
+	--shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #121211;
+		--surface: #1c1c1a;
+		--surface-sunken: #161614;
+		--text: #ecece7;
+		--text-muted: #a8a8a1;
+		--line: #3a3a36;
+		--control: #7d7d76;
+		--accent: #8aa9ff;
+		--accent-text: #0b1530;
+		--accent-soft: #1f2a47;
+		--warn: #ff9e6e;
+		--ok: #7fd49b;
+		--focus: #8aa9ff;
+		--shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+	}
+}

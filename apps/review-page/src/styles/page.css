@@ -1,0 +1,739 @@
+/* The review page's look: calm cards on a quiet background, the draft in a 9:16 frame beside its
+   board on wide screens and above it on narrow ones, one primary button per place, and the bar
+   that confirms at the bottom. Base UI's parts are styled through their data attributes. */
+
+@import "./tokens.css";
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	/* Dialog backdrops cover the whole screen on iOS 26+ Safari (Base UI's quick start). */
+	position: relative;
+	background: var(--bg);
+	color: var(--text);
+	font: var(--text-md) / var(--leading) var(--font);
+}
+
+/* Popups sit above the page, whatever the page's own stacking (Base UI's quick start). */
+#root {
+	isolation: isolate;
+}
+
+/* Room below the focus, so the sticky bar never hides what has it (WCAG 2.4.11). The bar sets
+   --bar-height as it wraps; 7rem stands in until it does. */
+html {
+	scroll-padding-bottom: calc(var(--bar-height, 7rem) + var(--space-4));
+}
+
+h1,
+h2,
+h3 {
+	line-height: 1.25;
+	margin: 0;
+}
+
+h1 {
+	font-size: var(--text-xl);
+}
+
+h2 {
+	font-size: var(--text-lg);
+}
+
+h3 {
+	font-size: var(--text-md);
+	margin-bottom: var(--space-3);
+}
+
+code,
+kbd {
+	font-family: var(--font-mono);
+	font-size: var(--text-sm);
+}
+
+kbd {
+	border: 1px solid var(--control);
+	border-radius: var(--radius-sm);
+	padding: 0 var(--space-1);
+}
+
+img {
+	max-width: 100%;
+	display: block;
+}
+
+.muted,
+.hint {
+	color: var(--text-muted);
+}
+
+.hint {
+	font-size: var(--text-sm);
+	margin: var(--space-1) 0 0;
+}
+
+.problem,
+.problems li {
+	color: var(--warn);
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+:focus-visible {
+	outline: 3px solid var(--focus);
+	outline-offset: 2px;
+}
+
+/* --- The page ----------------------------------------------------------------------------- */
+
+.page-header,
+.page {
+	max-width: 1280px;
+	margin: 0 auto;
+	padding: var(--space-4);
+}
+
+.page-header {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-4);
+	padding-top: var(--space-6);
+}
+
+.connection {
+	color: var(--warn);
+	margin: 0;
+}
+
+.page {
+	display: grid;
+	gap: var(--space-4);
+	padding-bottom: calc(var(--bar-height, 7rem) + var(--space-8));
+}
+
+.banner {
+	margin: 0;
+	padding: var(--space-3) var(--space-4);
+	background: var(--accent-soft);
+	border-radius: var(--radius-md);
+}
+
+.switch {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--text-muted);
+}
+
+/* --- Cards -------------------------------------------------------------------------------- */
+
+.card {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow);
+	padding: var(--space-6);
+	display: grid;
+	gap: var(--space-6);
+	min-width: 0;
+}
+
+.card-header {
+	display: grid;
+	gap: var(--space-2);
+}
+
+.stage {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.waits {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.waits li {
+	background: var(--accent-soft);
+	border-radius: 999px;
+	padding: var(--space-1) var(--space-3);
+	font-size: var(--text-sm);
+	font-weight: 600;
+}
+
+.card-body {
+	display: grid;
+	gap: var(--space-6);
+	min-width: 0;
+}
+
+.card-body.with-draft {
+	grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+	align-items: start;
+}
+
+.draft-column {
+	display: grid;
+	gap: var(--space-3);
+	position: sticky;
+	top: var(--space-4);
+}
+
+.draft-video {
+	width: 100%;
+	aspect-ratio: 9 / 16;
+	background: #000;
+	border-radius: var(--radius-md);
+}
+
+.checks p,
+.checks ul {
+	margin: 0;
+	font-size: var(--text-sm);
+}
+
+/* --- The board ---------------------------------------------------------------------------- */
+
+.board {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: var(--space-4);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+/* Positioned, so the visually hidden text in a tile's buttons stays inside the tile: on a phone, a
+   tile scrolled off to the side would otherwise widen the page. */
+.tile,
+.slide {
+	position: relative;
+}
+
+.tile {
+	display: grid;
+	align-content: start;
+	gap: var(--space-2);
+	padding: var(--space-3);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-md);
+	background: var(--surface-sunken);
+}
+
+.tile[aria-current="true"] {
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tile-picture {
+	margin: 0;
+	display: grid;
+	gap: var(--space-2);
+}
+
+.tile-picture img,
+.tile-empty {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 9 / 16;
+	object-fit: cover;
+	border-radius: var(--radius-sm);
+	background: var(--line);
+}
+
+.tile-empty {
+	display: grid;
+	place-items: center;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+.tile-number {
+	font-weight: 700;
+}
+
+.tile figcaption {
+	font-size: var(--text-sm);
+}
+
+.notes {
+	margin: 0;
+	padding-left: var(--space-4);
+	font-size: var(--text-sm);
+}
+
+.note-box {
+	display: grid;
+	gap: var(--space-2);
+}
+
+/* --- Fields and buttons ------------------------------------------------------------------- */
+
+.field {
+	display: grid;
+	gap: var(--space-1);
+}
+
+.label {
+	font-weight: 600;
+	font-size: var(--text-sm);
+	margin: 0;
+}
+
+input[type="text"],
+textarea {
+	width: 100%;
+	font: inherit;
+	color: inherit;
+	background: var(--surface);
+	border: 1px solid var(--control);
+	border-radius: var(--radius-sm);
+	padding: var(--space-2);
+}
+
+textarea {
+	resize: vertical;
+}
+
+button {
+	font: inherit;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--control);
+	border-radius: var(--radius-sm);
+	padding: var(--space-2) var(--space-4);
+	cursor: pointer;
+	justify-self: start;
+}
+
+button:hover:not(:disabled, [aria-disabled="true"]) {
+	background: var(--surface-sunken);
+}
+
+button:disabled,
+button[data-disabled],
+button[aria-disabled="true"] {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+	font-weight: 600;
+}
+
+button.primary:hover:not(:disabled, [aria-disabled="true"]) {
+	background: var(--accent);
+	filter: brightness(1.08);
+}
+
+button.quiet {
+	border-color: transparent;
+	background: transparent;
+	color: var(--accent);
+	padding: var(--space-1) 0;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.status {
+	margin: 0;
+	font-size: var(--text-sm);
+	color: var(--text-muted);
+	min-height: 1.25em;
+}
+
+/* --- Decisions ---------------------------------------------------------------------------- */
+
+.block {
+	display: grid;
+	gap: var(--space-3);
+	padding-top: var(--space-4);
+	border-top: 1px solid var(--line);
+}
+
+.decision {
+	display: grid;
+	gap: var(--space-2);
+}
+
+.choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-4);
+}
+
+.choice {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	cursor: pointer;
+}
+
+.radio {
+	display: inline-grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border: 2px solid var(--control);
+	border-radius: 50%;
+	background: var(--surface);
+}
+
+.radio[data-checked] {
+	border-color: var(--accent);
+}
+
+.radio-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+.taken-in {
+	display: grid;
+	gap: var(--space-2);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-md);
+	padding: var(--space-3);
+	margin: 0;
+}
+
+.pictures,
+.attempts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-4);
+}
+
+.pictures figure {
+	margin: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	align-items: end;
+}
+
+.pictures img {
+	width: 96px;
+	border-radius: var(--radius-sm);
+}
+
+.attempt {
+	margin: 0;
+	display: grid;
+	gap: var(--space-2);
+	width: 240px;
+}
+
+.attempt img {
+	width: 240px;
+	height: auto;
+	aspect-ratio: 9 / 16;
+	object-fit: cover;
+	border-radius: var(--radius-md);
+}
+
+.verdict {
+	display: flex;
+	gap: var(--space-2);
+}
+
+.toggle[data-pressed] {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+}
+
+.slides {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: var(--space-4);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.slide {
+	display: grid;
+	gap: var(--space-2);
+	align-content: start;
+}
+
+.slide img {
+	border-radius: var(--radius-sm);
+}
+
+.covers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-4);
+}
+
+.covers figure,
+.made-slides {
+	margin: 0;
+	display: grid;
+	gap: var(--space-2);
+}
+
+.covers img {
+	width: 160px;
+	border-radius: var(--radius-sm);
+}
+
+.note {
+	margin: 0;
+	font-size: var(--text-sm);
+}
+
+.terminal summary {
+	cursor: pointer;
+	color: var(--text-muted);
+}
+
+.terminal code,
+.commands code {
+	display: block;
+	overflow-x: auto;
+	padding: var(--space-2);
+	margin-top: var(--space-2);
+	background: var(--surface-sunken);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-sm);
+}
+
+/* --- Folded posts ------------------------------------------------------------------------- */
+
+.folded {
+	display: grid;
+	gap: var(--space-2);
+}
+
+.folded-item {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-md);
+}
+
+.folded-header {
+	margin: 0;
+	font-size: var(--text-md);
+}
+
+.folded-trigger {
+	width: 100%;
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-4);
+	border: 0;
+	background: transparent;
+	padding: var(--space-3) var(--space-4);
+	text-align: left;
+}
+
+.folded-title {
+	font-weight: 600;
+}
+
+.folded-panel .card {
+	border: 0;
+	box-shadow: none;
+	padding-top: 0;
+}
+
+/* --- The bar, the dialog and the toasts --------------------------------------------------- */
+
+.confirm-bar {
+	position: fixed;
+	inset: auto 0 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-6);
+	padding: var(--space-3) max(var(--space-4), calc((100% - 1280px) / 2 + var(--space-4)));
+	background: var(--surface);
+	border-top: 1px solid var(--line);
+	box-shadow: 0 -4px 16px rgb(0 0 0 / 0.06);
+}
+
+.progress {
+	display: grid;
+	gap: var(--space-1);
+	min-width: 200px;
+}
+
+.progress-track {
+	height: 6px;
+	border-radius: 999px;
+	background: var(--line);
+	overflow: hidden;
+}
+
+.progress-indicator {
+	height: 100%;
+	background: var(--accent);
+	transition: width 200ms ease;
+}
+
+.confirm-bar .primary {
+	margin-left: auto;
+}
+
+.backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgb(0 0 0 / 0.4);
+}
+
+.dialog {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	translate: -50% -50%;
+	width: min(640px, calc(100vw - 2 * var(--space-4)));
+	max-height: calc(100vh - 2 * var(--space-8));
+	overflow-y: auto;
+	display: grid;
+	gap: var(--space-4);
+	padding: var(--space-6);
+	background: var(--surface);
+	color: var(--text);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow);
+}
+
+.summary,
+.dialog .problems {
+	margin: 0;
+	padding-left: var(--space-6);
+}
+
+.dialog-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+}
+
+.toasts {
+	position: fixed;
+	right: var(--space-4);
+	bottom: calc(var(--bar-height, 5rem) + var(--space-4));
+	width: min(400px, calc(100vw - 2 * var(--space-4)));
+	display: grid;
+	gap: var(--space-2);
+}
+
+.toast {
+	padding: var(--space-4);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-left: 4px solid var(--accent);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow);
+	transition: opacity 150ms ease;
+}
+
+.toast[data-starting-style],
+.toast[data-ending-style] {
+	opacity: 0;
+}
+
+.toast-title {
+	font-weight: 700;
+	margin: 0;
+}
+
+.toast-description {
+	white-space: pre-line;
+	margin: var(--space-1) 0 var(--space-2);
+}
+
+/* --- Narrow screens ----------------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+	.card {
+		padding: var(--space-4);
+	}
+
+	.card-body.with-draft {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.draft-column {
+		position: static;
+		max-width: 360px;
+	}
+
+	/* The board scrolls sideways within the card, so the page never does. */
+	.board {
+		grid-template-columns: none;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(200px, 70%);
+		overflow-x: auto;
+		scroll-snap-type: x mandatory;
+		padding-bottom: var(--space-2);
+	}
+
+	.tile {
+		scroll-snap-align: start;
+	}
+
+	.attempt,
+	.attempt img {
+		width: min(240px, 100%);
+	}
+}
+
+/* On a short screen, or zoomed to 400%, a fixed bar would cover most of it: it stays at the end of
+   the page instead, and so does the draft (WCAG 1.4.10, 2.4.11). */
+@media (max-height: 30rem) {
+	html {
+		scroll-padding-bottom: 0;
+	}
+
+	.page {
+		padding-bottom: var(--space-4);
+	}
+
+	.confirm-bar,
+	.draft-column {
+		position: static;
+	}
+
+	.toasts {
+		bottom: var(--space-4);
+	}
+}
+
+/* Reduced motion must win over every part's own transition, Base UI's included. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		/* biome-ignore lint/complexity/noImportantStyles: it must win over every rule above */
+		animation: none !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it must win over every rule above */
+		transition: none !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it must win over every rule above */
+		scroll-behavior: auto !important;
+	}
+}

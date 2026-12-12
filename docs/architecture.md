@@ -190,21 +190,22 @@ The server is Effect's `HttpRouter` on `@effect/platform-node`'s `NodeHttpServer
   - a missing or wrong token, compared in constant time (404);
   - any `OPTIONS` request, so no CORS is ever offered (404);
   - a POST from another `Origin` (403) or not sent as JSON (415).
-- Every answer sends `Referrer-Policy: no-referrer` and a CSP that allows only the page's own scripts, styles and media.
+- Every answer sends `Referrer-Policy: no-referrer` and a CSP that allows only the page's own scripts, styles and media, with nothing inline.
 - The router's request logger is off, since paths carry the token.
 
-The routes (`apps/cli/src/review-page/routes.ts`) name what they serve, never a path: the draft, a sheet of the strip of beats, a platform's slide, a cover. Each is looked up in `post.json` (`packages/usecases/src/review-page/files.ts`), its real path must stay inside the post's folder, and Effect's `HttpStaticServer` serves it, with byte ranges for seeking.
+The routes (`apps/cli/src/review-page/routes.ts`) name what they serve, never a path: the draft, a sheet of the strip of beats, a beat's current picture, a platform's slide, a cover. Each is looked up in `post.json` (`packages/usecases/src/review-page/files.ts`), its real path must stay inside the post's folder, and Effect's `HttpStaticServer` serves it, with byte ranges for seeking.
 
 The draft is served only for the hash `post.json` records, and only while the file is the one first seen with that hash. `draft render` renames the new file in before it records the hash, so without that check a player could mix two videos.
 
-The page (`apps/cli/src/review-page/page.ts`) is plain HTML, CSS and JavaScript, with no build step and no library:
+The page is a small React app on Base UI's unstyled, accessible parts, in its own package (`apps/review-page`). `apps/review-page/build.ts` bundles it with rolldown and lightningcss, both pinned, into one script and one stylesheet, written into `apps/cli/src/review-page/page.generated.ts`, which is committed. So the CLI runs from source without a build, the release binary and the Nix package carry the page as they carry any module, and React is only a development dependency. The build fails on a package whose licence isn't permissive and on a page over 150 KB gzipped, and puts every bundled package's notice at the top of the script. Its test makes the same module byte for byte on every OS, `binaries.yml` checks it before each compile, and the binary's smoke test and the Nix package's install check fetch the page from `review serve`. The HTML (`apps/cli/src/review-page/page.ts`) is a shell that says how to decide in the terminal until the script runs.
 
-- It reads each post as `postViewOf` builds it (`packages/usecases/src/review-page/view.ts`).
+- It reads each post as one card, as `postViewOf` builds it (`packages/usecases/src/review-page/view.ts`): what waits on the user (the inbox's entries), the draft, and a board of its beats with their words, frames, prompts and current pictures (`files/:slug/beats/:n?h=<hash>`, cacheable for good since the hash names the picture).
 - It shows `draft check`'s findings, run in the watch process once per draft hash (a `Cache`).
-- It listens to a Server-Sent Events stream of changes (`watchChanges`, `packages/usecases/src/review-page/changes.ts`). That stream compares each post's revision, draft hash, renders, covers and sheets folder every second.
+- It listens to a Server-Sent Events stream of changes (`watchChanges`, `packages/usecases/src/review-page/changes.ts`). That stream compares each post's revision, draft hash, renders, covers and sheets folder every second. The user's choices live above the cards, so reading the posts again keeps them.
 - A new draft loads at the moment the old one was paused on.
-- A note sends the paused frame's `mediaTime` from `requestVideoFrameCallback`, which is the frame on screen, where a paused `currentTime` may not be.
+- A note on a beat is saved at once at the paused moment, when the draft is paused inside that beat, else at the beat's first frame, from the paused frame's `mediaTime` (`requestVideoFrameCallback`), which is the frame on screen, where a paused `currentTime` may not be.
 - It saves notes through `addDraftNote` and `addSlideNote` (`packages/usecases/src/review-page/notes.ts`). Each refuses (`stale`, 409) when the draft or render it was taken on is no longer the post's.
+- The CSP stays `script-src 'self'; style-src 'self'`. The page renders only in the browser, so Base UI's inline styles are set through the DOM, which CSP doesn't restrict; its `<style>` elements are turned off (`CSPProvider disableStyleElements`).
 
 `capcut export` (`packages/usecases/src/operations/capcut.ts`) renders one clip per beat, with its motion, or its cropped video and own sound, and exactly its frames from the draft. It also writes the audio (left out when it's someone else's), the music bed as its own `music.m4a`, `captions.srt` and a clean draft with both. `--mute` also leaves out every clip's own sound. When Takumi drew the draft's text and the look is still the one the draft recorded, it adds `text-overlay.mov`: the same text alone, in ProRes 4444 with transparency, in the same render slot. `post show` and the export's README name each beat whose clip is someone else's video.
 
@@ -344,6 +345,8 @@ Spending commands take `--dry-run` and need `--yes` on the CLI when they'd spend
 **Why approve the script, not only the draft:** rejecting a script costs nothing. Rejecting a finished draft wastes every image in it.
 
 **Why the review page takes notes but never decides:** approving is the user's act in their own terminal, where no agent's shell can reach it. A page any local process can post to, once it has the token, may add notes but nothing more. `post review` prints every note it takes in, so the user sees each one before deciding, whoever wrote it.
+
+**Why the review page's bundle is committed, not built with the binary:** the CLI runs from source in worktrees, in tests and in the Nix package, whose build has no network and installs no development packages. A generated module, like the MCP server's skills, works in all of them unchanged, and its test proves it's what the sources make.
 
 **Why the review page polls, not watches files:** renders replace files by renaming new ones over them, which macOS's file watching loses track of, and a few small reads a second per post cost nothing. The same look also takes in posts that reach a `--day` or `--in-stage` selection later.
 

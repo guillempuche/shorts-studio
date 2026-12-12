@@ -17,6 +17,12 @@ pre-commit:
       run: |
         command -v node >/dev/null 2>&1 || { echo "↷ node unavailable: skipping the skills check (CI will check)"; exit 0; }
         node scripts/skills-sync.ts --check
+    review-page:
+      # The bundle the CLI carries must be the one apps/review-page/src builds.
+      glob: "{apps/review-page/**,apps/cli/src/review-page/page.generated.ts,pnpm-lock.yaml}"
+      run: |
+        [ -d apps/review-page/node_modules ] || { echo "↷ the review page's packages aren't installed here: skipping (pnpm install; CI will check)"; exit 0; }
+        node apps/review-page/build.ts --check
 # Slower checks run before a push, not on every commit, where they would get skipped.
 pre-push:
   parallel: true

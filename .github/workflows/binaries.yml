@@ -99,6 +99,8 @@ jobs:
           cygpath -w "$RUNNER_TEMP/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
       - if: matrix.smoke == 'runner'
         run: ffmpeg -version | head -1 && ffmpeg -hide_banner -filters | grep -E ' subtitles '
+      # The binary carries the review page's committed bundle: it must be what its sources build.
+      - run: node apps/review-page/build.ts --check
       - run: node scripts/build-binary.ts ${{ matrix.target }} dist-bin/${{ matrix.asset }}
       # Bun appends the program to its own signed runtime, which can leave a signature that
       # macOS rejects. An ad-hoc signature made here is valid, and is what Apple Silicon needs.

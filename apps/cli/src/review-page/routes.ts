@@ -1,6 +1,7 @@
-// The review page's routes, all under its token: the page itself, the posts as it shows them, a
-// stream of changes, the files it plays and shows, and the notes it saves. Deciding has routes of
-// its own (decide-routes.ts), and records nothing without the user's passkey signature.
+// The review page's routes, all under its token: the page itself, the posts as it shows them (one
+// card each), a stream of changes, the files it plays and shows, and the notes it saves. Deciding
+// has routes of its own (decide-routes.ts), and records nothing without the user's passkey
+// signature.
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import { addDraftNote, addSlideNote } from "@shorts-studio/usecases/review-page/
 import { readPostView } from "@shorts-studio/usecases/review-page/view";
 import { Cache, type Duration, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { type DecidingPage, decidingRoutes } from "./decide-routes.ts";
+import { type DecidingPage, decidingRoutes, decidingState } from "./decide-routes.ts";
 import { ENROL_HTML, ENROL_JS } from "./enrol-page.ts";
 import { guardLayer, type PageAddress } from "./guard.ts";
 import { answer, errorResponse, type RouteInput, routeParams, serveFromPost } from "./http.ts";
@@ -68,6 +69,19 @@ const Ordinal = Schema.NumberFromString.check(
 const CacheBuster = { v: Schema.optionalKey(Schema.String) };
 
 const SlugParam = Schema.Struct({ slug: Slug });
+
+/** A beat's picture, by the beat's number (from 0) and the picture's hash. */
+const BeatPictureParams = Schema.Struct({
+	slug: Slug,
+	n: Schema.NumberFromString.check(
+		Schema.isInt({ message: "Expected a whole number" }),
+		Schema.isGreaterThanOrEqualTo(0, { message: "Beats are counted from 0" }),
+	),
+	h: Schema.NonEmptyString,
+});
+
+/** An address with the picture's hash always names the same bytes. */
+const PICTURE_BY_HASH = "private, max-age=31536000, immutable";
 
 /** The page's posts, each as it shows them; one that can't be read comes with its error. */
 const postsOnPage = (page: ReviewPage) =>
@@ -194,7 +208,11 @@ const routesOf = (page: ReviewPage) =>
 			HttpRouter.route(
 				"GET",
 				"/api/posts",
-				answer(Effect.map(postsOnPage(page), (posts) => ({ posts }))),
+				answer(
+					Effect.all({ posts: postsOnPage(page), deciding: decidingState(page) }).pipe(
+						Effect.map(({ posts, deciding }) => ({ posts, ...deciding })),
+					),
+				),
 			),
 
 			HttpRouter.route(
@@ -264,6 +282,20 @@ const routesOf = (page: ReviewPage) =>
 					kind: "sheet",
 					n,
 				}),
+			),
+			HttpRouter.route("GET", "/files/:slug/beats/:n", (request) =>
+				Effect.gen(function* () {
+					const { slug, n, h } = yield* routeParams(BeatPictureParams);
+					yield* onPage(page, slug);
+					const post = yield* readPost(page.ctx, slug);
+					const image = post.beats?.items.find((beat) => beat.index === n)?.image;
+					const dir = postDir(page.ctx, slug);
+					const file = servedFileOf(post, dir, { kind: "beat", n });
+					// Only the picture the page asked for, so the browser may keep it for good under its hash.
+					if (file === undefined || image?.hash !== h)
+						return HttpServerResponse.empty({ status: 404 });
+					return yield* serveFromPost(dir, file, request, PICTURE_BY_HASH);
+				}).pipe(Effect.catch((error) => Effect.succeed(errorResponse(error)))),
 			),
 			fileRoute(
 				"/slides/:platform/:n",

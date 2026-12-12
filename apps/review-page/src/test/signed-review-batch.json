@@ -1,0 +1,185 @@
+{
+  "entries": [
+    {
+      "kind": "script",
+      "post": "demo",
+      "version": "v1",
+      "text": "The story.",
+      "hook": "Old hook",
+      "beats": [
+        {
+          "beat": 0,
+          "prompt": "a red door",
+          "characters": []
+        },
+        {
+          "beat": 1,
+          "prompt": "a blue sky",
+          "characters": []
+        }
+      ],
+      "pictures": []
+    },
+    {
+      "kind": "attempts",
+      "post": "demo",
+      "beat": 2,
+      "version": "aaaaaaaaaaaa",
+      "candidates": [
+        {
+          "id": "bbbbbbbbbbbb",
+          "at": "t",
+          "model": "m"
+        },
+        {
+          "id": "cccccccccccc",
+          "at": "t",
+          "model": "m"
+        }
+      ]
+    },
+    {
+      "kind": "draft",
+      "post": "other",
+      "version": "d1",
+      "notes": [
+        {
+          "id": "n1",
+          "at": "t",
+          "frame": 99,
+          "beat": 2,
+          "draftHash": "d1",
+          "text": "too dark"
+        },
+        {
+          "id": "n2",
+          "at": "t",
+          "frame": 12,
+          "draftHash": "d0",
+          "text": "cut sooner"
+        }
+      ]
+    },
+    {
+      "kind": "carousel",
+      "post": "other",
+      "platform": "tiktok",
+      "version": "r1",
+      "titles": ["One", "Two"],
+      "notes": [
+        {
+          "id": "s1",
+          "at": "t",
+          "platform": "tiktok",
+          "slide": 1,
+          "render": "r1",
+          "text": "too long"
+        }
+      ]
+    }
+  ],
+  "choices": {
+    "script demo": {
+      "decision": "approve",
+      "text": "The story, edited.",
+      "hook": "New \"hook\"",
+      "prompts": {
+        "1": "a green field"
+      }
+    },
+    "attempts demo 2": {
+      "verdicts": {
+        "bbbbbbbbbbbb": "pick",
+        "cccccccccccc": "reject"
+      }
+    },
+    "draft other": {
+      "decision": "fix",
+      "note": "  warmer colours  ",
+      "leaveNotes": ["n2"]
+    },
+    "carousel other tiktok": {
+      "decision": "approve"
+    }
+  },
+  "batch": {
+    "items": [
+      {
+        "kind": "edit-script",
+        "post": "demo",
+        "version": "v1",
+        "text": "The story, edited."
+      },
+      {
+        "kind": "edit-hook",
+        "post": "demo",
+        "version": "v1",
+        "hook": "New \"hook\""
+      },
+      {
+        "kind": "edit-prompt",
+        "post": "demo",
+        "version": "v1",
+        "beat": 1,
+        "prompt": "a green field"
+      },
+      {
+        "kind": "approve-script",
+        "post": "demo",
+        "version": "v1"
+      },
+      {
+        "kind": "judge-attempt",
+        "post": "demo",
+        "version": "aaaaaaaaaaaa",
+        "attempt": "bbbbbbbbbbbb",
+        "verdict": "pick"
+      },
+      {
+        "kind": "judge-attempt",
+        "post": "demo",
+        "version": "aaaaaaaaaaaa",
+        "attempt": "cccccccccccc",
+        "verdict": "reject"
+      },
+      {
+        "kind": "review-draft",
+        "post": "other",
+        "version": "d1",
+        "decision": "fix",
+        "note": "warmer colours",
+        "notes": ["n1"]
+      },
+      {
+        "kind": "review-carousel",
+        "post": "other",
+        "version": "r1",
+        "platform": "tiktok",
+        "decision": "approve",
+        "notes": ["s1"]
+      }
+    ],
+    "problems": []
+  },
+  "text": "{\"items\":[{\"kind\":\"edit-script\",\"post\":\"demo\",\"version\":\"v1\",\"text\":\"The story, edited.\"},{\"kind\":\"edit-hook\",\"post\":\"demo\",\"version\":\"v1\",\"hook\":\"New \\\"hook\\\"\"},{\"kind\":\"edit-prompt\",\"post\":\"demo\",\"version\":\"v1\",\"beat\":1,\"prompt\":\"a green field\"},{\"kind\":\"approve-script\",\"post\":\"demo\",\"version\":\"v1\"},{\"kind\":\"judge-attempt\",\"post\":\"demo\",\"version\":\"aaaaaaaaaaaa\",\"attempt\":\"bbbbbbbbbbbb\",\"verdict\":\"pick\"},{\"kind\":\"judge-attempt\",\"post\":\"demo\",\"version\":\"aaaaaaaaaaaa\",\"attempt\":\"cccccccccccc\",\"verdict\":\"reject\"},{\"kind\":\"review-draft\",\"post\":\"other\",\"version\":\"d1\",\"decision\":\"fix\",\"note\":\"warmer colours\",\"notes\":[\"n1\"]},{\"kind\":\"review-carousel\",\"post\":\"other\",\"version\":\"r1\",\"platform\":\"tiktok\",\"decision\":\"approve\",\"notes\":[\"s1\"]}]}",
+  "summary": [
+    "demo: save your edit of the script",
+    "demo: set the hook to \"New \"hook\"\"",
+    "demo: beat 1's prompt becomes \"a green field\"",
+    "demo: approve the script, its prompts and pictures",
+    "demo: pick attempt bbbbbbbbbbbb",
+    "demo: reject attempt cccccccccccc",
+    "other: fix the draft (\"warmer colours\"), taking in 1 note",
+    "other: approve the tiktok carousel"
+  ],
+  "commands": [
+    "shorts-studio script set --post demo --file <the script, edited>",
+    "shorts-studio script set --post demo --file script.md --hook \"New \\\"hook\\\"\"",
+    "shorts-studio beat set --post demo --beat 1 --prompt \"a green field\"",
+    "shorts-studio script approve --post demo",
+    "shorts-studio attempt pick --post demo --attempt bbbbbbbbbbbb",
+    "shorts-studio attempt reject --post demo --attempt cccccccccccc",
+    "shorts-studio post review --post other --decision fix --note \"warmer colours\"",
+    "shorts-studio carousel review --post other --platform tiktok --render r1 --decision approve"
+  ]
+}

@@ -1,6 +1,6 @@
 # Modes for the people who make the videos
 
-Builds on: signed-review
+Builds on: signed-review, review-page-layout
 
 ## Why
 

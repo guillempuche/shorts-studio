@@ -33,7 +33,7 @@
 
 ## 5. The board on the review page
 
-- [ ] 5.1 Show each beat's words, moment, motion, world, reference pictures, continuity, attempts (current marked) and draft frame on signed-review's page, updating live; verify with review-page tests and a screenshot in the sandbox
+- [ ] 5.1 Extend review-page-layout's board: add each beat's moment, motion, world, reference pictures, continuity and attempts (current marked) as rows of its tile, updating live; verify with review-page tests and a screenshot in the sandbox
 - [ ] 5.2 Use plain words and hide model, seed and cost on storyteller posts, and show them otherwise; verify "The same beat in two modes"
 - [ ] 5.3 List a post with offers and no look picked once in the inbox, as waiting for a look and not as beat 0's attempts, show the offers side by side with world and cost, and record a pick only with a passkey signature; verify "Offers in the inbox", "Picking a look" and "Picking without a signature"
 
@@ -49,5 +49,5 @@
 
 ## Workflow follow-up
 
-- Start only after signed-review is archived (the proposal's `Builds on`).
+- Start only after signed-review and review-page-layout are archived (the proposal's `Builds on`).
 - Archive the change once it ships, then add Creator's A/B variations and Explorer's sketches as their own changes.

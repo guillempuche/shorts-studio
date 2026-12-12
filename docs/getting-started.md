@@ -221,7 +221,7 @@ Your browser opens the enrolment page. Create the passkey there; then your termi
 
 **Each day,** the agent runs `review serve --day today` (or you do; `--post <slug>` and `--in-stage <stage>` pick posts too) and sends you the address it prints: `http://localhost:<port>/<token>/`. Open it in a browser on this machine, at `localhost`, where passkeys work; the Claude app's browser pane can show the page, but your passkey needs a browser that has it.
 
-The page opens on what waits for you: scripts with their prompts, worlds and reference pictures, beats' image attempts side by side, drafts and slides. Choose, edit a prompt, the script, the hook or a caption word, then press **Review your choices**. The page lists every choice; **Confirm with your passkey** records them all with one touch, and the page shows what the server recorded. Nothing is recorded without that touch.
+The page shows each post as one card, the posts waiting on you first: what waits, the draft playing beside a board of its beats, and your decisions at the end. Each beat on the board has its picture, its words, **Play from here**, and its image prompt while the script waits or a note box once there's a draft; a note is saved as soon as you press Enter, on that beat. Pause the draft and press <kbd>N</kbd> to jump to the note box of the beat on screen (a switch at the top turns the key off). Beats' image attempts sit side by side, and each slide has a note box too. Posts with nothing waiting fold to one line; open one to see it. Choose, edit a prompt, the script or the hook, then press **Review and confirm**. A dialog lists every choice; **Confirm with your passkey** records them all with one touch, and a message that stays until you dismiss it says what the server recorded, or why nothing was. Nothing is recorded without that touch.
 
 When the page can't sign (no passkey enrolled, a browser without passkeys, the page opened at `127.0.0.1`), it gives the terminal commands that record the same choices. While the page is served, a desktop notification tells you when new decisions wait. To keep the page to notes, set `{ "review": { "pageDecisions": false } }` in `config.json`.
 
@@ -229,12 +229,7 @@ The agent hears of your choices through `review wait` (over MCP, `review_wait`),
 
 What this guards against: an agent using shorts-studio's commands, MCP tools or the page, or driving a browser without your fingerprint or PIN, can't record a decision. An agent that controls your own browser could change what the page lists before you touch your passkey; the receipt and `post show` (each decision says whether it came from the terminal or the page) show what was recorded.
 
-For each post the page shows:
-
-- the draft, with the beat on screen and its words above it;
-- the strip of beats, once the agent has drawn it with `draft preview --sheet`;
-- each platform's slides and the covers;
-- what `draft check` finds.
+Beside the draft, the page shows what `draft check` finds, and each card has the terminal commands under **Prefer the terminal?**.
 
 When the agent renders again, the page loads the new draft at the moment you'd paused on, and a choice made on the old draft is refused until you look again; your choices stay filled in. With `--day` or `--in-stage`, posts that reach the selection later show up too.
 
