@@ -361,6 +361,9 @@ importers:
 
   packages/usecases:
     dependencies:
+      '@passwordless-id/webauthn':
+        specifier: 2.5.0
+        version: 2.5.0
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../domain
@@ -683,6 +686,9 @@ packages:
 
   '@oxc-project/types@0.155.0':
     resolution: {integrity: sha512-SeE8JPwW1xs1tHeNycjUtUBdhorRa8o4jlvjwk49R7/Z291i+4DQa7JJIgOm/TaYQZx+QrPQbVJ/9c8dMIZN8Q==}
+
+  '@passwordless-id/webauthn@2.5.0':
+    resolution: {integrity: sha512-cE5fshNu+76SxUs+CYKDCy0AOZswzxUAWJ2ANmFINL77hwQAvoPlJJcBENAJ5ek+gFgOsIVlWpJ5m90iJOFdjw==}
 
   '@phun-ky/typeof@2.0.3':
     resolution: {integrity: sha512-oeQJs1aa8Ghke8JIK9yuq/+KjMiaYeDZ38jx7MhkXncXlUKjqQ3wEm2X3qCKyjo+ZZofZj+WsEEiqkTtRuE2xQ==}
@@ -2349,6 +2355,8 @@ snapshots:
       '@octokit/openapi-types': 29.0.1
 
   '@oxc-project/types@0.155.0': {}
+
+  '@passwordless-id/webauthn@2.5.0': {}
 
   '@phun-ky/typeof@2.0.3': {}
 
