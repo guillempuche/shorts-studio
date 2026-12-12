@@ -218,6 +218,18 @@ describe("world check", () => {
 		]);
 	});
 
+	it('should not warn about "no …" or the avoid list for a model that reads exclusions', async () => {
+		// GIVEN the same world, made with a fake-fast that reads exclusions, as Nano Banana does
+		const ctx = testContext({ config: { models: { "fake-fast": { avoid: "exclude" } } } });
+		seedWorld(ctx, "dusk", { style: "warm light, no people", avoid: ["text"] });
+
+		// WHEN it's checked
+		const result = await run(worldCheck.run({ name: undefined }, ctx, MODE));
+
+		// THEN it passes with no warnings: the model keeps out what "no" names, and gets the list
+		expect(result.warnings).toEqual([]);
+	});
+
 	it("should show doctor the same problems, and a default world with no file", async () => {
 		// GIVEN a world with a typo, and a brand whose default world isn't there
 		const ctx = testContext({ brand: { defaultWorld: "dream" } });

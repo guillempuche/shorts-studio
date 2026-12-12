@@ -73,13 +73,13 @@ const modelProblems = (ctx: Context, name: string, world: World | undefined) =>
 const worldWarnings = (ctx: Context, name: string, world: World | undefined) =>
 	Effect.gen(function* () {
 		if (world === undefined) return [];
-		const styleWarnings = promptWarnings(world.style).map(
-			(warning) => `${name}'s style: ${warning}`,
-		);
-		if (world.avoid === undefined || world.avoid.length === 0) return styleWarnings;
 		const maker = yield* ImageMaker;
 		const modelName = world.model ?? modelNameFor(ctx, maker, "image");
 		const model = (yield* modelsFor(ctx, maker, "image"))[modelName];
+		const styleWarnings = promptWarnings(world.style, {
+			drawsNegatives: model === undefined || avoidRouteOf(model) === "omitted",
+		}).map((warning) => `${name}'s style: ${warning}`);
+		if (world.avoid === undefined || world.avoid.length === 0) return styleWarnings;
 		if (model === undefined || avoidRouteOf(model) !== "omitted") return styleWarnings;
 		return [
 			...styleWarnings,

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { imageAmount, type Model, price } from "@shorts-studio/domain/models";
+import { avoidRouteOf } from "@shorts-studio/usecases/image-look";
 import { ImageMaker, type QueuedRequest } from "@shorts-studio/usecases/ports";
 import { imageMakerContract } from "@shorts-studio/usecases/test/image-maker.contract";
 import { Effect, Layer, Schema } from "effect";
@@ -139,6 +140,24 @@ describe("FAL submit", () => {
 		for (const sent of fake.submits) {
 			expect(sent.extra).toMatchObject({ aspect_ratio: "9:16", resolution: "2K" });
 		}
+	});
+
+	it("should send a world's avoid list as exclusions to GPT Image and Nano Banana, and not to FLUX", () => {
+		// GIVEN FAL's own image models
+		// WHEN each one's avoid route is read
+		const routes = Object.fromEntries(
+			Object.entries(FAL_MODELS).map(([name, model]) => [name, avoidRouteOf(model as Model)]),
+		);
+
+		// THEN the models whose output follows exclusions get them, and the FLUX models get none
+		expect(routes).toEqual({
+			"flux-schnell": "omitted",
+			"flux-dev": "omitted",
+			"gpt-image-2.6": "exclude",
+			"flux-3.1": "omitted",
+			"nano-banana-2.1": "exclude",
+			"nano-banana-3": "exclude",
+		});
 	});
 
 	it("should let a check list what the fake was sent, pictures cut to their type and length", async () => {
