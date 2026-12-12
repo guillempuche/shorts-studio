@@ -1,4 +1,4 @@
-// The review page's routes for deciding: the inbox, a nonce to sign, the signed submission, the
+// The review page's routes for deciding: a nonce to sign, the signed submission, the
 // enrolment of a passkey (only while `review passkey add` waits for one), and the pictures the
 // inbox shows. Nothing here records a decision without a verified passkey signature over it.
 
@@ -15,7 +15,6 @@ import { readHistory } from "@shorts-studio/usecases/history";
 import { postDir } from "@shorts-studio/usecases/post-store";
 import { applyBatch } from "@shorts-studio/usecases/review-page/apply";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
-import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import {
 	COSE_ALGORITHMS,
 	type Passkey,
@@ -107,6 +106,20 @@ const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const CharacterPicture = Schema.Struct({ name: CharacterName, hash: Hash });
 const WorldPicture = Schema.Struct({ name: WorldName, hash: Hash });
 
+/**
+ * Whether the page can record decisions here, and with which passkeys: what the page needs before
+ * the user makes any choice, so it can say how they'll confirm.
+ */
+export const decidingState = (page: DecidingPage) =>
+	Effect.map(readPasskeys(page.ctx), (keys) => {
+		const passkeys = keys.filter((key) => key.confirmed).map((key) => key.id);
+		return {
+			canDecide: pageDecisionsOn(page.ctx) && passkeys.length > 0,
+			pageDecisions: pageDecisionsOn(page.ctx),
+			passkeys,
+		};
+	});
+
 /** The routes `answer` wraps: JSON on success, the error's report on failure. */
 export const decidingRoutes = (page: DecidingPage) => {
 	const onPage = (slug: string) =>
@@ -129,23 +142,6 @@ export const decidingRoutes = (page: DecidingPage) => {
 			: Effect.succeed(HttpServerResponse.empty({ status: 404 }));
 	};
 	return [
-		HttpRouter.route(
-			"GET",
-			"/api/inbox",
-			answer(
-				Effect.gen(function* () {
-					const inbox = yield* readInbox(page.ctx, yield* page.selected);
-					const passkeys = (yield* readPasskeys(page.ctx)).filter((key) => key.confirmed);
-					return {
-						...inbox,
-						canDecide: pageDecisionsOn(page.ctx) && passkeys.length > 0,
-						pageDecisions: pageDecisionsOn(page.ctx),
-						passkeys: passkeys.map((key) => key.id),
-					};
-				}),
-			),
-		),
-
 		HttpRouter.route(
 			"POST",
 			"/api/challenge",

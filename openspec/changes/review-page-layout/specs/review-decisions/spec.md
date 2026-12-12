@@ -17,12 +17,13 @@ The page SHALL show each served post as one card holding what waits on it, its d
 
 ### Requirement: The board SHALL take a note per beat beside the beat
 
-The board SHALL list the post's beats in order, each with its picture, its words, a way to play the draft from it, and its own note box. A note typed there SHALL reach the signed batch as that beat's note, with no beat number typed by the user.
+The board SHALL list the post's beats in order, each with its picture, its words, a way to play the draft from it, and its own note box. A note typed there SHALL be saved at once as a waiting note on that beat, at the paused moment when the draft is paused inside the beat and else at the beat's first frame, with no beat number typed by the user; the draft's review SHALL take it in as it takes in every waiting note.
 
 #### Scenario: A note on beat 3
 
-- **WHEN** the user types "too dark" in beat 3's note box, asks for fixes and confirms
-- **THEN** the review records "too dark" as beat 3's note, as `post review --beat-notes "3:too dark"` would
+- **WHEN** the user types "too dark" in beat 3's note box and saves it, then asks for fixes and confirms
+- **THEN** `post show` lists "too dark" waiting on beat 3 as soon as it's saved
+- **AND** the review records it as a note on beat 3
 
 #### Scenario: Playing from a beat
 

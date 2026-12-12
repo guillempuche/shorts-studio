@@ -47,18 +47,20 @@ export const routeParams = <
 
 /**
  * Serves `file` from the post's folder `dir` with Effect's static server, so the browser gets
- * byte ranges to seek in, and a 304 when it already has it.
+ * byte ranges to seek in, and a 304 when it already has it. `cacheControl` is `no-cache` unless
+ * the address names the file's content, as a picture's hash does.
  */
 export const serveFromPost = (
 	dir: string,
 	file: string,
 	request: HttpServerRequest.HttpServerRequest,
+	cacheControl = "no-cache",
 ) =>
 	Effect.gen(function* () {
 		const app = yield* HttpStaticServer.make({
 			root: dir,
 			index: undefined,
-			cacheControl: "no-cache",
+			cacheControl,
 		});
 		return yield* app.pipe(
 			Effect.provideService(

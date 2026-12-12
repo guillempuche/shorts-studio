@@ -88,7 +88,8 @@
 
           # Takumi's npm build has to load under Nix's own Node, with no /lib and no network:
           # `config show` with render.text takumi draws one picture with it. With ass, libass must
-          # draw the shipped Inter from its folder, not a system font (there is none here).
+          # draw the shipped Inter from its folder, not a system font (there is none here). And the
+          # review page's bundle, a generated module, must be served by the package as built.
           doInstallCheck = true;
           installCheckPhase = ''
             runHook preInstallCheck
@@ -99,8 +100,21 @@
             $out/bin/shorts-studio config show --json > ass.json
             grep -q '"name":"ass fonts","status":"ok"' ass.json
             $out/bin/shorts-studio font list --json | grep -q '"family":"Noto Color Emoji"'
+            # The review page's bundle travels with apps/: review serve must serve it from here.
+            $out/bin/shorts-studio review serve --day today --json > serve.json &
+            serve=$!
+            for _ in $(seq 1 150); do grep -q '"address"' serve.json && break; sleep 0.2; done
+            address=$(sed -n 's/.*"address":"\([^"]*\)".*/\1/p' serve.json)
+            served=0
+            timeout 30 ${pkgs.nodejs_26}/bin/node -e \
+              'fetch(process.argv[1] + "page.js").then(async (r) => process.exit(r.ok && (await r.text()).length > 100000 ? 0 : 1))' \
+              "$address" || served=$?
+            kill $serve 2>/dev/null || true
+            [ "$served" -eq 0 ] || { echo "review serve didn't serve the review page's script"; exit 1; }
             runHook postInstallCheck
           '';
+          # The check above listens on 127.0.0.1, which the macOS build sandbox allows only with this.
+          __darwinAllowLocalNetworking = true;
 
           meta = {
             description = (builtins.fromJSON (builtins.readFile ./apps/cli/package.json)).description;

@@ -250,10 +250,11 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"apps/cli/src/review-serve.ts",
 			"apps/cli/src/review-passkey.ts",
 			"apps/cli/src/review-page/",
+			"apps/review-page/",
 			"packages/domain/src/review-notes.ts",
 			"packages/usecases/src/review-page/",
 		],
-		walk: "Walk .agents/skills/verify/references/page.md: start review serve in the sandbox and open its localhost address in the built-in browser; the inbox lists what waits, the choices survive a refresh, and the summary gives the terminal commands while no passkey is enrolled; play and pause the draft, press N and save a note that names the beat on screen, then draft render --force and see the page load the new draft at the same moment; curl with another Host, no token, another post, a cross-site POST, an OPTIONS, an unsigned or replayed submission and an enrolment without a code gets nothing; review passkey add refuses the agent's shell; review wait ends pending; enrolling and signing with a real passkey are the user's, not walked.",
+		walk: "Walk .agents/skills/verify/references/page.md: start review serve in the sandbox and open its localhost address in the built-in browser; one card per post, those waiting first, a post with nothing waiting folded; play from a beat, pause, press N and save a note on the beat on screen, which its tile and the draft's review list; choose, edit a prompt, then draft render after a change and see the choices kept and the new draft at the same moment; Review and confirm opens a dialog listing each choice with the terminal commands while no passkey is enrolled, and Escape returns the focus; no CSP violation, axe finds nothing serious, the keyboard reaches everything, 375 px doesn't scroll sideways; curl with another Host, no token, another post, a cross-site POST, an OPTIONS, an unsigned or replayed submission and an enrolment without a code gets nothing; review passkey add refuses the agent's shell; review wait ends pending; enrolling and signing with a real passkey are the user's, not walked.",
 	},
 	{
 		id: "release",

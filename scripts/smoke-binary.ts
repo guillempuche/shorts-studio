@@ -8,6 +8,7 @@
 //   node scripts/smoke-binary.ts <the binary, or bin/shorts-studio>
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
@@ -21,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAGE_HASHES } from "../apps/cli/src/review-page/page.generated.ts";
 
 const binaryArg = process.argv[2];
 if (binaryArg === undefined) {
@@ -305,6 +307,57 @@ const exitOf = (child: ChildProcess, ms: number) =>
 			done(code ?? signal ?? undefined);
 		});
 	});
+
+// --- The review page -----------------------------------------------------------------------------
+
+/**
+ * Serves the review page from the binary and fetches it: the HTML that loads it, and the script and
+ * stylesheet the binary carries, which must be the bundle committed beside the CLI. Answers what
+ * went wrong, or undefined when all of it was served.
+ */
+const servedPage = async (): Promise<string | undefined> => {
+	const page = spawn(binary, ["review", "serve", "--day", "today", "--json"], {
+		env,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	try {
+		let stdout = "";
+		page.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+			stdout += chunk;
+		});
+		// `review serve --json` prints one line with the page's address once it listens, then stays up.
+		const started = Date.now();
+		while (!stdout.includes("\n") && Date.now() - started < 30_000) {
+			await new Promise((done) => setTimeout(done, 100));
+		}
+		const address = field(JSON.parse(stdout.split("\n")[0] || "{}"), ["result", "address"]);
+		if (typeof address !== "string") return `no address in ${JSON.stringify(stdout.slice(0, 200))}`;
+
+		const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+		const html = await (await fetch(address, { signal: AbortSignal.timeout(10_000) })).text();
+		const js = await (
+			await fetch(`${address}page.js`, { signal: AbortSignal.timeout(10_000) })
+		).text();
+		const css = await (
+			await fetch(`${address}page.css`, { signal: AbortSignal.timeout(10_000) })
+		).text();
+
+		if (!html.includes('src="page.js"')) return "the HTML doesn't load page.js";
+		if (sha256(js) !== PAGE_HASHES.js) return "page.js isn't the committed bundle";
+		if (sha256(css) !== PAGE_HASHES.css) return "page.css isn't the committed bundle";
+		return undefined;
+	} catch (error) {
+		return String(error);
+	} finally {
+		page.kill();
+		if ((await exitOf(page, 10_000)) === undefined) page.kill("SIGKILL");
+	}
+};
+const pageProblem = await servedPage();
+check(
+	`review serve serves the page's committed script and stylesheet${pageProblem === undefined ? "" : ` (${pageProblem})`}`,
+	pageProblem === undefined,
+);
 
 const server = spawn(binary, ["mcp", "serve"], { env, stdio: ["pipe", "pipe", "pipe"] });
 const send = (message: object) => server.stdin.write(`${JSON.stringify(message)}\n`);

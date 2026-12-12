@@ -18,6 +18,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Changed
 
+- The review page shows each post as one card, those waiting on you first: what waits, the draft playing beside a board of its beats, and your decisions at the end. Each beat has its picture, its words, **Play from here**, and a note box saved at once on that beat; pause and press N to jump to the beat on screen. Posts with nothing waiting fold to one line. **Review and confirm** lists every choice in a dialog, and what was recorded, or why nothing was, stays on screen until you dismiss it. Light and dark, usable with the keyboard alone.
 - `post watch` is now `review serve`; the old name runs it for one more release. The page is opened at `localhost`, where passkeys work.
 - Decisions record where they came from (`via`: terminal or page, with the passkey and batch from the page), and `needs-approval`'s fix names the review page once a passkey is enrolled. A post with these fields can't be written by an older shorts-studio: update every machine that shares your posts.
 - `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).

@@ -14,3 +14,8 @@ release binaries) are licensed under the SIL Open Font License, Version 1.1:
 - Noto Color Emoji 2.047. Copyright 2022 Google Inc.
   (https://github.com/googlefonts/noto-emoji). Licence:
   packages/providers/fonts/OFL-NotoColorEmoji.txt
+
+The review page's script (apps/cli/src/review-page/page.generated.ts, and inside the release
+binaries) bundles React, React DOM, Base UI and the packages beneath them, each under the MIT
+License. Their copyright and licence notices open the script itself, so every copy carries them;
+apps/review-page/build.ts writes them there and refuses any other licence.

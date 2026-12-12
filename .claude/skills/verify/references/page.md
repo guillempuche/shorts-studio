@@ -4,27 +4,27 @@ Read this when `pnpm verify:flows` prints `page`: a change to `review serve`, th
 
 An agent may start `review serve`, but it never decides on the page: never sign a batch, never enrol a passkey (`review passkey add` refuses your shell; never unset `CLAUDECODE` to get past it), and never create a virtual authenticator. Enrolling and signing with a real passkey are the user's: write them as not walked, with the steps below.
 
-## 1. A post with a script and a draft
+## 1. Posts in three states
 
-With `fake-services.sh` started: `post create`, `source import` of the sample speech, `audio transcribe`, `beat plan`, `beat set` prompts, `script set`, then `image import` of `image.png` on every beat, `draft render`, and `draft preview --sheet` for the strip of beats. Leave the script unapproved, so the inbox lists it. Note the post's slug.
+With `fake-services.sh` started, for each of three posts: `post create --title`, `source import` of the sample speech, `audio transcribe`, `beat plan`, `beat set` prompts, `script set` with a hook, then `image import` of `image.png` on every beat. Render a draft for two of them (`draft render`), and leave every script unapproved. Add a fourth post with only `post create`: nothing waits on it.
 
 ## 2. Start the page
 
 ```sh
-bin/shorts-studio review serve --post <slug> --json
+bin/shorts-studio review serve --day today --json
 ```
 
 Run it in the background; its result holds the `localhost` address and how many decisions wait. That address holds a token: keep it out of the PR.
 
 ## 3. Walk the page in the built-in browser
 
-1. Open the address with `preview_start` and its `url`. Take a screenshot: the inbox lists the script (with its prompts) and the draft; below it, the draft, the beat label, the strip of beats and what `draft check` found.
-2. Choose "Approve" on the script and type a beat note on the draft, then let the page refresh (run `post show` or `draft check` in your shell): the choices are still there.
-3. Press **Review your choices**. With no passkey enrolled, the summary lists each choice and the terminal commands that record them, and says to run `review passkey add`. Confirm nothing.
-4. Play the draft, pause it near 0:02, press N, type a note, press Enter: "Saved at …, beat N". `post show --post <slug>` says one note waits.
-5. Pause at a moment, then run `draft render --post <slug> --force` in your shell. Within about two seconds the page loads the new draft at the same moment, still paused.
-6. Use the page with the keyboard alone: Tab reaches every choice, the summary takes the focus when it opens, and the `N` shortcut can be turned off.
-7. Read the console for errors (`read_console_messages`).
+1. Open the address with `preview_start` and its `url`. One card per post, those waiting first; the post with nothing waiting is folded to one line under them. A card with a draft shows it beside the board: each beat's picture, words, **Play from here**, its prompt box and its note box. `read_console_messages` shows no error and no CSP violation, and `document.querySelectorAll("style").length` is 0.
+2. Press **Play from here** on beat 1, then N: the draft pauses in beat 1, its tile is marked current, the focus is in beat 1's note box, and a status names the beat. Type a note and press Enter: the tile lists it with its moment, and the draft's review lists it among the notes it takes in. `post show --post <slug>` says one note waits.
+3. Choose Approve on a script and Ask for fixes on a draft, and edit a beat's prompt on another card: the bar counts the choices, and the progress counts only the two decisions. Pause the draft at a moment, change the post's hook with `script set`, and `draft render` it: within about two seconds the card loads the new draft at the same moment, still paused, and every choice is still there.
+4. Press **Review and confirm**. With no passkey enrolled, the dialog lists each choice word for word and the terminal commands that record them, and says to run `review passkey add`. Escape closes it and puts the focus back on the button. Confirm nothing.
+5. Use the page with the keyboard alone: Tab reaches every choice, the radio groups move with the arrow keys, an attempt's Pick and Reject are toggles, the folded post opens with Enter, F6 reaches the toasts, and the N switch turns the key off.
+6. Inject axe-core from `apps/review-page/node_modules/axe-core/axe.min.js` with `javascript_tool` (it runs past the page's CSP) and run `axe.run()`: nothing serious or critical. Take screenshots in light and dark (`resize_window` with `colorScheme`).
+7. At 375 px wide (`resize_window` with `preset: "mobile"`): the draft sits above the board, the board scrolls sideways inside its card, and `document.documentElement.scrollWidth` is 375.
 
 ## 4. What the page refuses
 
@@ -47,5 +47,7 @@ Stop the background `review serve` by its task. The page says it's reconnecting.
 ## Not walked: the user's
 
 - Enrolling: the user runs `review passkey add` in their own terminal, creates the passkey in the browser it opens, and keeps it in the dialog. `review passkey list` shows it.
-- Signing: the user opens the page at `localhost` in a browser with that passkey, chooses, presses **Review your choices**, then **Confirm with your passkey**, and touches it. The receipt lists what was recorded; `post show` gives the approval `via: page`; a `review wait` started before returns it.
+- Signing: the user opens the page at `localhost` in a browser with that passkey, chooses, presses **Review and confirm**, then **Confirm with your passkey**, and touches it. A message that stays until dismissed lists what was recorded; `post show` gives the approval `via: page`; a `review wait` started before returns it.
+- A refusal: as above, but render the draft again between opening the dialog and touching the passkey. Nothing is recorded, a message says why, and the choices stay.
+- VoiceOver: with VoiceOver on (Cmd+F5) in Safari, move through a card: its region is named by the post, the board is a list of beats, each picture is named by its words, the radio groups by their decision, and the recorded message is read when it appears.
 - Safari: the same at `http://localhost` in Safari.

@@ -1,6 +1,7 @@
-// The files the review page may serve from a post: the draft, the strip of beats, each platform's
-// slides and the covers, looked up by what they are, never by a path from the address. A post's
-// folder also holds post.json, the audio and the history, which the page never needs.
+// The files the review page may serve from a post: the draft, the strip of beats, each beat's
+// current picture, each platform's slides and the covers, looked up by what they are, never by a
+// path from the address. A post's folder also holds post.json, the audio and the history, which
+// the page never needs.
 
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
@@ -17,6 +18,8 @@ const SHEET_FILE = /^sheet-(\d+)\.jpg$/u;
 export type ServedFile =
 	| { readonly kind: "draft" }
 	| { readonly kind: "sheet"; readonly n: number }
+	/** A beat's current picture, by the beat's own number, which counts from 0. */
+	| { readonly kind: "beat"; readonly n: number }
 	| { readonly kind: "slide"; readonly platform: CarouselPlatform; readonly n: number }
 	| { readonly kind: "cover"; readonly platform: CoverPlatform };
 
@@ -36,6 +39,8 @@ const relativeFileOf = (post: Post, dir: string, wanted: ServedFile): string | u
 			const file = join(SHEETS_DIR, `sheet-${wanted.n}.jpg`);
 			return existsSync(join(dir, file)) ? file : undefined;
 		}
+		case "beat":
+			return post.beats?.items.find((beat) => beat.index === wanted.n)?.image?.file;
 		case "slide":
 			return post.carousel?.[wanted.platform]?.render?.slides[wanted.n - 1]?.file;
 		case "cover":

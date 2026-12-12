@@ -9,7 +9,7 @@ signed-review's review page works, but it reads like two pages stacked. Its inbo
 ## What Changes
 
 - **One card per post.** Each post that waits on the user is one card: what waits on it, then the draft playing in the card, its beats, and its decisions at the end. No separate inbox list, and no second section repeating the post.
-- **A board of the post's beats inside the card.** Each beat shows its picture, its words, and a note box of its own; clicking a beat plays the draft from it. Beat notes no longer need a number typed in front.
+- **A board of the post's beats inside the card.** Each beat shows its picture, its words, and a note box of its own, saved at once on that beat; clicking a beat plays the draft from it. Beat notes no longer need a number typed in front.
 - **What waits comes first.** Cards are ordered by what the user must do (scripts, then attempts, then drafts, then slides), and a post with nothing waiting folds to one line with its status.
 - **One place for each decision.** The script's approval sits with the script and its prompts, the draft's review under the draft and its beats, an attempt's pick beside its beat. The batch, the summary and the passkey stay as signed-review made them.
 - **A professional look built on Base UI.** The page becomes a small React app using Base UI's accessible, unstyled components (radio and toggle groups, checkboxes, fields, accordion, alert dialog, toast, tooltip), styled with the page's own design tokens in light and dark. The confirmation summary becomes a dialog, the receipt and refusals become toasts, and a progress line says how many decisions are made.
@@ -30,8 +30,8 @@ Not part of this change:
 ## Impact
 
 - The review page (`apps/cli/src/review-page/`): rewritten as React with `@base-ui/react`, bundled at build time into one script and one stylesheet that the binary carries, and one route serving a beat's current picture.
-- New runtime dependencies, added in their own commit first: `react`, `react-dom` and `@base-ui/react` (MIT, npm provenance), with `@floating-ui/*`, `@base-ui/utils`, `use-sync-external-store`, `reselect` and `@babel/runtime` beneath them; the flake's `pnpmDeps` hash.
-- The page's Content Security Policy allows inline style attributes (`style-src-attr 'unsafe-inline'`), which Base UI's popups need to be placed; scripts stay limited to the page's own file.
-- `PostView` (`packages/usecases/src/review-page/view.ts`) gains each beat's words, frames and picture; the inbox's entries move into it.
+- New dependencies, added in their own commit first, as development dependencies of a new package (`apps/review-page`), since the bundle is built ahead: `react`, `react-dom` and `@base-ui/react` (MIT, npm provenance), with `@floating-ui/*`, `@base-ui/utils`, `use-sync-external-store`, `reselect` and `@babel/runtime` beneath them; `axe-core` for the accessibility checks; the flake's `pnpmDeps` hash.
+- The page's Content Security Policy stays as strict as it is: nothing inline. The page renders only in the browser, where Base UI sets its inline styles through the DOM, which CSP doesn't restrict, and its `<style>` elements are turned off.
+- `PostView` (`packages/usecases/src/review-page/view.ts`) gains each beat's words, frames, prompt and picture; the inbox's entries move into it, and `GET /api/inbox` goes.
 - The verify skill's page flow and its screenshots.
 - creative-modes: its beat board (task 5.1) becomes this board, extended; its `Builds on` line adds this change.

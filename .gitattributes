@@ -10,6 +10,7 @@ CHANGELOG.md merge=union
 pnpm-lock.yaml linguist-generated
 flake.lock linguist-generated
 schemas/*.json linguist-generated
+apps/cli/src/review-page/page.generated.ts linguist-generated
 
 # Font files: bytes, never text.
 *.ttf binary

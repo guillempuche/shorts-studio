@@ -18,7 +18,7 @@ import { readHistory } from "../history.ts";
 import { approvedVoicesOf } from "../operations/script.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { worldsOfPost } from "../worlds.ts";
-import { slidesOf } from "./view.ts";
+import { slidesOf } from "./slides.ts";
 
 /** A beat as the script's approval shows it. */
 export interface ScriptBeat {

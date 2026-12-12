@@ -11,6 +11,7 @@
     "check-types": "turbo run check-types && tsc --noEmit",
     "lint": "syncpack format && syncpack fix && biome check --write --no-errors-on-unmatched --max-diagnostics=none .",
     "lint-secrets": "secretlint \"**/*\"",
+    "page": "node apps/review-page/build.ts",
     "prepare": "lefthook install",
     "release": "release-it",
     "schemas": "node scripts/schemas.ts && biome format --write schemas",

@@ -87,7 +87,10 @@ describe("the review page's guard", () => {
 		expect(response.status).toBe(200);
 		expect(await response.text()).toContain("<title>Review · shorts-studio</title>");
 		expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-		expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+		// and scripts and styles come only from the page's own files: nothing inline, ever
+		expect(response.headers.get("content-security-policy")).toBe(
+			"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+		);
 	});
 
 	it("should refuse another Host, a wrong or missing token, and any preflight, with no body", async () => {
@@ -144,6 +147,48 @@ describe("the review page's posts and files", () => {
 		expect(post?.draft?.beats?.map((b) => b.beat)).toEqual([0, 1]);
 		expect(post?.decide).toEqual([
 			`shorts-studio post review --post ${SLUG} --decision approve|fix|reject`,
+		]);
+	});
+
+	it("should serve a beat's current picture under its hash, for the browser to keep", async () => {
+		// GIVEN a post whose beat 1 has a picture on disk
+		const ctx = testContext();
+		await seedDraft(ctx);
+		mkdirSync(join(postDir(ctx, SLUG), "images"), { recursive: true });
+		writeFileSync(join(postDir(ctx, SLUG), "images", "beat-01.jpg"), "picture bytes");
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for it with its hash, and with an older hash
+		const current = await ask(page(`/files/${SLUG}/beats/1?h=i1`));
+		const older = await ask(page(`/files/${SLUG}/beats/1?h=old`));
+
+		// THEN the current one comes, cacheable for good; the older address names nothing
+		expect(current.status).toBe(200);
+		expect(await current.text()).toBe("picture bytes");
+		expect(current.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+		expect(older.status).toBe(404);
+	});
+
+	it("should serve no picture of a beat without one, of a post not on the page, or outside the post", async () => {
+		// GIVEN a post whose beat 0's picture is a link out of its folder, and whose beat 1 has none on disk
+		const ctx = testContext();
+		await seedDraft(ctx);
+		mkdirSync(join(postDir(ctx, SLUG), "images"), { recursive: true });
+		mkdirSync(ctx.paths.data, { recursive: true });
+		const outside = join(ctx.paths.data, "secret.jpg");
+		writeFileSync(outside, "not the post's");
+		symlinkSync(outside, join(postDir(ctx, SLUG), "images", "beat-00.jpg"));
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for each, and for a beat of another post
+		const linked = await ask(page(`/files/${SLUG}/beats/0?h=i0`));
+		const missing = await ask(page(`/files/${SLUG}/beats/1?h=i1`));
+		const none = await ask(page(`/files/${SLUG}/beats/7?h=i7`));
+		const other = await ask(page("/files/2026-12-06-other/beats/0?h=i0"));
+
+		// THEN none is served
+		expect([linked.status, missing.status, none.status, other.status]).toEqual([
+			404, 404, 404, 404,
 		]);
 	});
 
@@ -402,25 +447,41 @@ describe("the review page's decisions", () => {
 		};
 	};
 
-	it("should list what waits: the script and the draft, each with its version", async () => {
+	it("should list what waits on each post's card: the script and the draft, each with its version", async () => {
 		// GIVEN a post whose script waits for approval and whose draft waits for review
 		const ctx = testContext();
 		await seedWaiting(ctx);
 		const ask = pageFor(ctx);
 
-		// WHEN the page asks for its inbox
-		const inbox = (await (await ask(page("/api/inbox"))).json()) as {
-			entries: Array<{ kind: string; post: string; version: string }>;
+		// WHEN the page asks for its posts
+		const answer = (await (await ask(page("/api/posts"))).json()) as {
+			posts: ReadonlyArray<PostView>;
 			canDecide: boolean;
+			pageDecisions: boolean;
+			passkeys: ReadonlyArray<string>;
 		};
 
-		// THEN both are listed, and with no passkey enrolled the page can't decide yet
-		expect(inbox.entries.map((e) => [e.kind, e.post])).toEqual([
+		// THEN the post's card lists both, and with no passkey enrolled the page can't decide yet
+		const entries = answer.posts[0]?.entries ?? [];
+		expect(entries.map((e) => [e.kind, e.post])).toEqual([
 			["script", SLUG],
 			["draft", SLUG],
 		]);
-		expect(inbox.entries[1]?.version).toBe("d1");
-		expect(inbox.canDecide).toBe(false);
+		expect(entries[1]?.version).toBe("d1");
+		expect(answer).toMatchObject({ canDecide: false, pageDecisions: true, passkeys: [] });
+	});
+
+	it("should no longer answer the inbox's own address: the posts carry it", async () => {
+		// GIVEN the page
+		const ctx = testContext();
+		await seedWaiting(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN something asks for the old inbox
+		const response = await ask(page("/api/inbox"));
+
+		// THEN nothing is there
+		expect(response.status).toBe(404);
 	});
 
 	it("should record a signed approval once, and refuse the same signature again", async () => {

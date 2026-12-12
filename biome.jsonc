@@ -23,7 +23,9 @@
       // scripts/skills-sync.ts writes it from .agents/skills/, and --check compares it byte for byte.
       "!apps/mcp/src/skills.generated.ts",
       // scripts/capcut-template.ts writes it from a project CapCut saved.
-      "!packages/domain/src/capcut-template.generated.ts"
+      "!packages/domain/src/capcut-template.generated.ts",
+      // apps/review-page/build.ts writes it, and --check compares it byte for byte.
+      "!apps/cli/src/review-page/page.generated.ts"
     ]
   },
   "formatter": {
