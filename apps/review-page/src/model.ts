@@ -22,6 +22,8 @@ export interface Choice {
 	/** Waiting notes the user leaves out of the review. */
 	readonly leaveNotes?: ReadonlyArray<string>;
 	readonly verdicts?: Readonly<Record<string, Verdict | undefined>>;
+	/** The world whose look the user picked for the opening. */
+	readonly look?: string | undefined;
 }
 
 export type Choices = Readonly<Record<string, Choice>>;
@@ -83,6 +85,8 @@ const itemsOf = (entry: InboxEntry, choice: Choice): ReadonlyArray<BatchItem> =>
 				},
 			];
 		}
+		case "look":
+			return choice.look === undefined ? [] : [{ kind: "look-pick", ...base, world: choice.look }];
 		case "attempts":
 			return entry.candidates.flatMap((attempt): ReadonlyArray<BatchItem> => {
 				const verdict = choice.verdicts?.[attempt.id];
@@ -122,7 +126,9 @@ export const batchOf = (
 export const isDecided = (entry: InboxEntry, choice: Choice | undefined): boolean =>
 	entry.kind === "attempts"
 		? entry.candidates.some((attempt) => choice?.verdicts?.[attempt.id] !== undefined)
-		: choice?.decision !== undefined;
+		: entry.kind === "look"
+			? choice?.look !== undefined
+			: choice?.decision !== undefined;
 
 /** "1 note", "2 notes". */
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -144,6 +150,8 @@ export const summaryLine = (item: BatchItem): string => {
 			return `${item.post}: ${item.decision} the ${item.platform} carousel`;
 		case "judge-attempt":
 			return `${item.post}: ${item.verdict} attempt ${item.attempt}`;
+		case "look-pick":
+			return `${item.post}: pick the look of ${item.world} for the opening`;
 		case "edit-caption":
 			return `${item.post}: ${item.drop ? `drop caption word ${item.word}` : `caption word ${item.word} reads "${item.text ?? ""}"`}`;
 	}
@@ -171,8 +179,26 @@ export const commandOf = (item: BatchItem): string => {
 			return `shorts-studio carousel review${post} --platform ${item.platform} --render ${item.version} --decision ${item.decision}${note}`;
 		case "judge-attempt":
 			return `shorts-studio attempt ${item.verdict}${post} --attempt ${item.attempt}`;
+		case "look-pick":
+			return `shorts-studio world pick${post} --name ${item.world}`;
 		case "edit-caption":
 			return `shorts-studio caption fix${post} --word ${item.word}${item.drop ? " --drop" : ` --text ${quoted(item.text ?? "")}`}`;
+	}
+};
+
+/** Where the choices not yet signed are kept, so a reload of the page keeps them: per page address. */
+export const choicesKey = (path: string) => `shorts-studio review choices ${path}`;
+
+/** Choices as `sessionStorage` kept them; none when there are none, or they can't be read. */
+export const storedChoices = (text: string | null): Choices => {
+	if (text === null) return {};
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+			? (parsed as Choices)
+			: {};
+	} catch {
+		return {};
 	}
 };
 
@@ -184,6 +210,7 @@ export const keptChoices = (choices: Choices, entries: ReadonlyArray<InboxEntry>
 
 /** What waits first decides a card's place: the day's order, script to slides. */
 const RANK: Readonly<Record<InboxEntry["kind"], number>> = {
+	look: 0,
 	script: 0,
 	attempts: 1,
 	draft: 2,

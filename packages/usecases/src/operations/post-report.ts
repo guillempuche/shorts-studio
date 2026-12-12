@@ -40,7 +40,10 @@ export const factsOf = Effect.fn("factsOf")(function* (
 	post: Post,
 	ledger: ReadonlyArray<LedgerEntry>,
 ) {
-	const attempts = attemptsOf(yield* readHistory(ctx, post.slug));
+	// A fork's copies count on the post that paid for them.
+	const attempts = attemptsOf(yield* readHistory(ctx, post.slug)).filter(
+		(attempt) => attempt.from === undefined,
+	);
 	const facts: PostFacts = {
 		stage: stageOf(post),
 		experiments: experimentsOf(attempts),

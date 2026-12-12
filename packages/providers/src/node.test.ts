@@ -268,6 +268,21 @@ describe("makeContext", () => {
 		expect(unknown.settingsIssues[0]?.source).toBe("SHORTS_RENDER_TEXT");
 	});
 
+	it("should refuse a misspelt mode, naming the three", () => {
+		// GIVEN a config.json whose mode is misspelt
+		const data = join(tempDir(), "data");
+		mkdirSync(data, { recursive: true });
+		writeFileSync(join(data, "config.json"), '{ "mode": "storytelling" }');
+
+		// WHEN the settings are loaded
+		const ctx = makeContext({ SHORTS_DATA_DIR: data });
+
+		// THEN config check reports it, naming storyteller, creator and explorer
+		expect(ctx.settingsIssues[0]?.text).toContain(
+			'mode: Expected "storyteller" | "creator" | "explorer"',
+		);
+	});
+
 	it("should still apply valid SHORTS_* variables when config.json isn't valid", () => {
 		// GIVEN a config.json that isn't JSON
 		const data = join(tempDir(), "data");
@@ -387,7 +402,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has caps, transcribe, image, voice, music, clip, models, render, tools, providers, download, captions, notes, outbox and review.",
+			"limits isn't a setting; the file has mode, caps, transcribe, image, voice, music, clip, models, render, tools, providers, download, captions, notes, outbox and review.",
 		);
 	});
 

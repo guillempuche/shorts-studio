@@ -73,6 +73,7 @@ export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
 	source: line.source,
 	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
 	...(line.references === undefined ? {} : { references: line.references }),
+	...(line.continuity === undefined ? {} : { continuity: line.continuity }),
 	...(line.world === undefined ? {} : { world: line.world }),
 	attempt: line.id,
 });

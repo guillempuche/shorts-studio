@@ -215,6 +215,21 @@ const routesOf = (page: ReviewPage) =>
 				),
 			),
 
+			// One post, read again when the change stream names it: the page reads only what changed.
+			HttpRouter.route(
+				"GET",
+				"/api/posts/:slug",
+				answer(
+					Effect.gen(function* () {
+						const { slug } = yield* routeParams(SlugParam);
+						yield* onPage(page, slug);
+						return yield* readPostView(page.ctx, slug).pipe(
+							Effect.catch((error) => Effect.succeed({ slug, error: reportOf(error) })),
+						);
+					}),
+				),
+			),
+
 			HttpRouter.route(
 				"GET",
 				"/api/posts/:slug/checks",

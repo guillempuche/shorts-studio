@@ -9,15 +9,18 @@ import {
 	approvedPicturesOf,
 	CharacterFile,
 	CharacterName,
+	type CharacterReference,
 	decodeCharacterFile,
 	type Reference,
+	type WorldReference,
 } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { namedCharacters, type Post } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { fileStep, hashBytes, writeJsonFile } from "./files.ts";
-import { userStep } from "./steps.ts";
+import { postDir } from "./post-store.ts";
+import { agentStep, userStep } from "./steps.ts";
 import { worldPicturesFolder } from "./world-files.ts";
 
 export const charactersFolder = (ctx: Context): string => join(ctx.paths.data, "characters");
@@ -182,32 +185,53 @@ export const readCharacters = Effect.fn("characters.read")(function* (ctx: Conte
 });
 
 /**
- * Each picture's bytes, in `references`' order, read once and checked against the hash the user
- * approved, so what's sent is exactly what they approved. A picture that's gone or was changed by
- * hand fails before anything is reserved: approving again records the pictures as they are now.
+ * Each picture's bytes, in `references`' order, read once and checked against its hash, so what's
+ * sent is exactly what was planned. An approved picture that's gone or was changed by hand fails
+ * before anything is reserved: approving again records the pictures as they are now. The image
+ * of the beat before isn't approved as a picture, so a new one there asks to plan again, not to
+ * approve again.
  */
 export const approvedPictureBytes = (
 	ctx: Context,
-	slug: string,
+	post: Post,
 	references: ReadonlyArray<Reference>,
 ): Effect.Effect<ReadonlyArray<Uint8Array>, ShortsError> =>
 	Effect.forEach(references, (reference) =>
 		Effect.suspend(() => {
-			const file = pictureFile(ctx, reference);
-			const bytes = readIfThere(file);
-			return bytes !== undefined && hashBytes(bytes) === reference.hash
-				? Effect.succeed(bytes)
-				: Effect.fail(pictureChanged(slug, reference, file, bytes === undefined));
+			const file = pictureFile(ctx, post, reference);
+			const bytes = file === undefined ? undefined : readIfThere(file);
+			if (bytes !== undefined && hashBytes(bytes) === reference.hash) return Effect.succeed(bytes);
+			return Effect.fail(
+				"beat" in reference
+					? beatImageChanged(post.slug, reference.beat)
+					: pictureChanged(post.slug, reference, file ?? "", bytes === undefined),
+			);
 		}),
 	);
 
-/** Where a reference's picture is kept: in its character's folder or its world's. */
-export const pictureFile = (ctx: Context, reference: Reference): string =>
-	join(
+/**
+ * Where a reference's picture is kept: in its character's folder, its world's, or the post's for
+ * the image of the beat before; undefined when that beat shows another image now.
+ */
+export const pictureFile = (ctx: Context, post: Post, reference: Reference): string | undefined => {
+	if ("beat" in reference) {
+		const image = post.beats?.items.find((beat) => beat.index === reference.beat)?.image;
+		return image?.hash === reference.hash ? join(postDir(ctx, post.slug), image.file) : undefined;
+	}
+	return join(
 		"character" in reference
 			? characterFolder(ctx, reference.character)
 			: worldPicturesFolder(ctx, reference.world),
 		pictureFileName(reference.hash),
+	);
+};
+
+const beatImageChanged = (slug: string, beat: number) =>
+	fail(
+		"stale",
+		`Beat ${beat}'s image changed while the run was being planned, so nothing was spent for the beat after it.`,
+		`Run the same command again: image generate --post ${slug} --dry-run`,
+		[agentStep("image_generate", { post: slug, dryRun: true })],
 	);
 
 /** A file's bytes, or undefined when it can't be read: for a run, both mean it isn't the picture. */
@@ -219,7 +243,12 @@ const readIfThere = (file: string): Uint8Array | undefined => {
 	}
 };
 
-const pictureChanged = (slug: string, reference: Reference, file: string, gone: boolean) => {
+const pictureChanged = (
+	slug: string,
+	reference: CharacterReference | WorldReference,
+	file: string,
+	gone: boolean,
+) => {
 	// A world's name reads as "the world dusk", capitalised only where it starts the sentence.
 	const [owner, listCommand] =
 		"character" in reference

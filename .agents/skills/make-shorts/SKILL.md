@@ -17,6 +17,16 @@ The order of the steps. The rules behind them are in [AGENTS.md](https://github.
 4. `world list`: a world is a named look for a post's pictures (its style, what to avoid, a preferred model, reference pictures). When worlds exist and the user hasn't said which look a new post has, ask them, and pass it to `post create` as `--world <name>`; without it the post takes the brand's `defaultWorld`, fixed when it's created. To compare looks before choosing, `world sample --name <a>,<b> --dry-run`, show the estimate, then the real run, and show the user the pictures it lists. A world can also say how its beats move, look and cut in the draft (`--motion-speed`, `--grade`, `--grain`, `--glow`, `--cut`; `world add --help` lists the values). A new world: `world add --name <name> --style "…"` (or `--from-example <example>`), `world from --post <slug> --beat N --name <name>` from an image they liked, or `world import --file <notes.md>` from a table.
 5. A result with `lengthWarnings` runs longer than a platform takes: past 3 minutes YouTube no longer counts it as a Short, and Instagram stops showing it to new audiences. Take a warning's `fix` yourself only when it's `by: agent`: a shorter script before the user approves it, or shorter music on a dry run. Otherwise tell the user once, with the seconds over, and carry on. A longer post is still valid, and never remake paid audio shorter unasked.
 
+## Modes
+
+A post has a mode, set by the person (`mode` in config.json) or per post (`post create --mode`), and `post show` reports it. The mode changes words, defaults and the next step suggested, never an approval, a cap or a dry run.
+
+- **creator** (the default): the flows below.
+- **storyteller**, for someone who only talks to you and has never edited a video: follow the flows, but talk and offer as the [storyteller skill](../storyteller/SKILL.md) says. Looks are offered for the opening before the script is approved (`world offer`), beats carry on from the one before, and the approved draft is the finished video.
+- **explorer**, for trying looks and models: before the draft, `post show` points to `image generate --try --dry-run` to compare models or worlds beside each beat's image.
+
+Suggest a mode when it fits, but never set it for them. `post fork --from <slug> --post <new>` makes a new post from another's story (with `--world <name>`, in another look) at no cost; it carries no decisions, so its script waits for the user's approval.
+
 ## Flow A: original audio (a reel, a recording, a track)
 
 1. `post create --post <slug> --title "…"` (with `--brand <name>` when the post is for a brand profile, and `--world <name>` for its look)

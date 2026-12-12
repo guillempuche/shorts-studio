@@ -125,6 +125,10 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		expect(byName.has("carousel_review")).toBe(false);
 		expect(byName.has("attempt_pick")).toBe(false);
 		expect(byName.has("attempt_reject")).toBe(false);
+		expect(byName.has("world_pick")).toBe(false);
+		// AND the agent offers looks and forks posts, which decide nothing
+		expect(byName.has("world_offer")).toBe(true);
+		expect(byName.has("post_fork")).toBe(true);
 		// AND the agent can wait for the user's decisions on the review page
 		expect(byName.has("review_wait")).toBe(true);
 		// AND the agent writes, checks and renders carousels itself
@@ -567,7 +571,11 @@ describe.each(VERSIONS)("the skills on %s", (version) => {
 
 		// THEN both served skills are listed, under the server's own prefix
 		expect(uris).toEqual(
-			expect.arrayContaining([skillUri("make-shorts"), skillUri("story-direction")]),
+			expect.arrayContaining([
+				skillUri("make-shorts"),
+				skillUri("story-direction"),
+				skillUri("storyteller"),
+			]),
 		);
 		// AND make-shorts reads back byte for byte as the skill the repository holds
 		expect(text).toBe(

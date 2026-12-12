@@ -75,7 +75,7 @@ describe("readPostView", () => {
 		const view = await run(readPostView(ctx, "2026-11-04-a"));
 
 		// THEN each beat has its frames in the draft, its prompt and its picture's hash
-		expect(view.board).toEqual([
+		expect(view.board).toMatchObject([
 			{ beat: 0, text: "one", frames: { first: 0, last: 59 }, prompt: "a door", picture: "i0" },
 			{ beat: 1, text: "two", frames: { first: 60, last: 119 }, prompt: "a sky", picture: "i1" },
 		]);

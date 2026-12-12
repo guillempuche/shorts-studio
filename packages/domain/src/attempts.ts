@@ -9,7 +9,7 @@
 // new keys and literals, so lines already written still read.
 
 import { Schema } from "effect";
-import { Reference } from "./characters.ts";
+import { ContinuityStepAside, Reference } from "./characters.ts";
 import { ViaFields } from "./decision.ts";
 import { currentReview, type Post } from "./post.ts";
 
@@ -58,6 +58,15 @@ export const AttemptLine = Schema.Struct({
 	experiment: Schema.optionalKey(Schema.String),
 	/** Made by `image generate --try`, beside the current image rather than in its place. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** Made by `world offer`: a look offered for the opening beat, picked only with `world pick`. */
+	offered: Schema.optionalKey(Schema.Literal(true)),
+	/** For an image of a continuing beat: why the beat before's image wasn't sent, for the model. */
+	continuity: Schema.optionalKey(ContinuityStepAside),
+	/**
+	 * Copied by `post fork` from this post, by slug, at no cost: it counts once, on the post that
+	 * paid for it, in every report.
+	 */
+	from: Schema.optionalKey(Schema.String),
 	/** Flagged by the provider's safety checker, so it wasn't put on the beat. */
 	flagged: Schema.optionalKey(Schema.Literal(true)),
 	/** Made before history was kept, and recorded when it was first replaced. */
@@ -90,6 +99,26 @@ export const attemptsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyArray<Att
 	}
 	return [...byId.values()];
 };
+
+/**
+ * The looks `world offer` drew for the opening beat from `prompt`, its prompt as it reads now, the
+ * safety checker's flagged ones left out: a look drawn from an earlier prompt can't be picked.
+ */
+export const offersOf = (
+	lines: ReadonlyArray<HistoryLine>,
+	prompt: string | undefined,
+): ReadonlyArray<AttemptLine> =>
+	attemptsOf(lines).filter(
+		(attempt) =>
+			attempt.offered === true &&
+			attempt.job === "image" &&
+			attempt.flagged !== true &&
+			attempt.prompt === prompt,
+	);
+
+/** Whether any image was tried beside a beat's own (`image generate --try`). */
+export const hasTries = (lines: ReadonlyArray<HistoryLine>): boolean =>
+	attemptsOf(lines).some((attempt) => attempt.tried === true && attempt.offered !== true);
 
 /** Each attempt's latest verdict, by id. Lines merged from two machines are ordered by time. */
 export const verdictsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyMap<string, VerdictLine> => {
@@ -177,6 +206,8 @@ export const recordsBy = (
 	for (const { post, lines } of posts) {
 		const kept = keptIds(lines, post);
 		for (const attempt of attemptsOf(lines)) {
+			// A fork's copy counts on the post that paid for it, once.
+			if (attempt.from !== undefined) continue;
 			if (experiment !== undefined && attempt.experiment !== experiment) continue;
 			// Only images are made in a world.
 			if (by === "world" && attempt.job !== "image") continue;

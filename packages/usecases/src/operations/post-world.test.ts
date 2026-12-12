@@ -15,7 +15,7 @@ const SLUG = "2026-11-04-worlds";
 
 const create = (ctx: Context, world: string | undefined) =>
 	postCreate.run(
-		{ post: SLUG, title: undefined, notes: undefined, brand: undefined, world },
+		{ post: SLUG, title: undefined, notes: undefined, mode: undefined, brand: undefined, world },
 		ctx,
 		MODE,
 	);
@@ -32,6 +32,7 @@ const setWorld = (ctx: Context, beat: number, world: string) =>
 			motion: undefined,
 			characters: undefined,
 			world,
+			continues: undefined,
 		},
 		ctx,
 		MODE,

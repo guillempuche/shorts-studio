@@ -31,6 +31,42 @@
       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
       "description": "A world in the data folder's worlds/<name>.json."
     },
+    "mode": {
+      "type": "string",
+      "enum": ["storyteller", "creator", "explorer"]
+    },
+    "forkedFrom": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,99}$"
+    },
+    "lookPicked": {
+      "type": "object",
+      "properties": {
+        "world": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+          "description": "A world in the data folder's worlds/<name>.json."
+        },
+        "attempt": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "via": {
+          "type": "string",
+          "enum": ["terminal", "page"]
+        },
+        "passkey": {
+          "type": "string"
+        },
+        "batch": {
+          "type": "string"
+        }
+      },
+      "required": ["world", "attempt", "at"],
+      "additionalProperties": true
+    },
     "brief": {
       "type": "object",
       "properties": {
@@ -103,6 +139,12 @@
             }
           },
           "additionalProperties": true
+        },
+        "approvedContinues": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          }
         },
         "approvedAt": {
           "type": "string"
@@ -393,6 +435,9 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "continues": {
+                "type": "boolean"
+              },
               "image": {
                 "type": "object",
                 "properties": {
@@ -463,9 +508,28 @@
                           },
                           "required": ["world", "hash"],
                           "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["beat", "hash"],
+                          "additionalProperties": true
                         }
                       ]
                     }
+                  },
+                  "continuity": {
+                    "type": "string",
+                    "enum": ["model", "limit", "bytes"]
                   }
                 },
                 "required": ["file", "hash", "inputHash", "provider", "model", "seed", "source"],
@@ -524,6 +588,14 @@
                     "type": "boolean",
                     "enum": [true]
                   },
+                  "offered": {
+                    "type": "boolean",
+                    "enum": [true]
+                  },
+                  "continuity": {
+                    "type": "string",
+                    "enum": ["model", "limit", "bytes"]
+                  },
                   "experiment": {
                     "type": "string"
                   },
@@ -556,6 +628,21 @@
                             }
                           },
                           "required": ["world", "hash"],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["beat", "hash"],
                           "additionalProperties": true
                         }
                       ]
@@ -632,9 +719,28 @@
                           },
                           "required": ["world", "hash"],
                           "additionalProperties": true
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "hash": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["beat", "hash"],
+                          "additionalProperties": true
                         }
                       ]
                     }
+                  },
+                  "continuity": {
+                    "type": "string",
+                    "enum": ["model", "limit", "bytes"]
                   },
                   "inputHash": {
                     "type": "string"

@@ -34,7 +34,7 @@ An offer SHALL send each world's own reference pictures, as `world sample` does,
 
 ### Requirement: An offer SHALL become an attempt of the opening beat
 
-Each image an offer draws SHALL be recorded as an attempt of beat 0, tagged with its world. Once the user picks a world for the post and approves the script, `image generate` SHALL use that world's offer as beat 0's image while its prompt, seed, pictures, world and model still match.
+Each image an offer draws SHALL be recorded as an attempt of beat 0, tagged with its world. Once the user picks a world for the post and approves the script, `image generate` SHALL use that world's offer as beat 0's image while its prompt and pictures still match (the rule for any image the user picked). An offer SHALL never be judged as one of beat 0's attempts: `attempt pick` SHALL refuse it, pointing to `world pick`.
 
 #### Scenario: The picked look is already paid for
 

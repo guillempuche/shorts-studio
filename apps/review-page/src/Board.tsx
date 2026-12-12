@@ -3,7 +3,8 @@
 // once there's a draft. A note is saved the moment the user saves it, on that beat. creative-modes
 // adds rows to each tile (moment, motion, world, attempts) without changing the card around it.
 
-import { useState } from "react";
+import { usd } from "@shorts-studio/usecases/money";
+import { Fragment, useState } from "react";
 import { saveDraftNote } from "./api.ts";
 import { type BoardBeat, clock, noteMoment, type PostView } from "./model.ts";
 import { TextField } from "./TextField.tsx";
@@ -70,6 +71,76 @@ export function Board({ post, current, prompts, onPrompt, playFrom, pausedFrame,
 	);
 }
 
+/**
+ * How the beat is made: its moment and motion, its look, who it shows, whether it carries on
+ * from the beat before, the pictures that go with it, and every image made for it. The words come
+ * from the server, plain on a storyteller post.
+ */
+function Made({ slug, beat }: { readonly slug: string; readonly beat: BoardBeat }) {
+	const rows: ReadonlyArray<readonly [string, string | undefined]> = [
+		["Story", beat.moment],
+		["Movement", beat.motion],
+		["Look", beat.world],
+		["Shows", beat.characters.length === 0 ? undefined : beat.characters.join(", ")],
+		["Carries on", beat.continues],
+	];
+	return (
+		<>
+			<dl className="tile-made">
+				{rows.map(([label, value]) =>
+					value === undefined ? null : (
+						<Fragment key={label}>
+							<dt>{label}</dt>
+							<dd>{value}</dd>
+						</Fragment>
+					),
+				)}
+			</dl>
+			{beat.pictures.length > 0 && (
+				<ul className="tile-attempts" aria-label={`Pictures sent with beat ${beat.beat}`}>
+					{beat.pictures.map((picture) => (
+						<li key={`${picture.kind} ${picture.name} ${picture.hash}`}>
+							<img
+								src={`pictures/${picture.kind}/${picture.name}/${picture.hash}`}
+								alt={picture.kind === "character" ? picture.name : `The look ${picture.name}`}
+								width={40}
+								height={71}
+								loading="lazy"
+								decoding="async"
+							/>
+						</li>
+					))}
+				</ul>
+			)}
+			{/* One image is the one the tile shows: a list helps only once there are others to compare. */}
+			{beat.attempts.length > 1 && (
+				<ul className="tile-attempts" aria-label={`Images made for beat ${beat.beat}`}>
+					{beat.attempts.map((attempt, i) => (
+						<li key={attempt.id} aria-current={attempt.current ? "true" : undefined}>
+							<img
+								src={`files/${slug}/attempts/${attempt.id}`}
+								alt={[
+									`Image ${i + 1}`,
+									attempt.current ? "shown now" : undefined,
+									attempt.world,
+									attempt.model,
+									attempt.usd === undefined ? undefined : usd(attempt.usd),
+								]
+									.filter((part) => part !== undefined)
+									.join(", ")}
+								width={40}
+								height={71}
+								loading="lazy"
+								decoding="async"
+							/>
+						</li>
+					))}
+				</ul>
+			)}
+		</>
+	);
+}
+
 interface TileProps {
 	readonly slug: string;
 	readonly beat: BoardBeat;
@@ -119,6 +190,7 @@ function BeatTile({ slug, beat, current, prompt, onPrompt, playFrom, notes, save
 					<span className="tile-number">Beat {beat.beat}</span> {beat.text}
 				</figcaption>
 			</figure>
+			<Made slug={slug} beat={beat} />
 			{playFrom !== undefined && frames !== undefined && (
 				<button type="button" className="quiet" onClick={() => playFrom(frames.first)}>
 					Play from here<span className="visually-hidden">: beat {beat.beat}</span>

@@ -7,6 +7,7 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { usd } from "@shorts-studio/usecases/money";
 import { useId, useState } from "react";
 import { saveSlideNote } from "./api.ts";
 import { type Choice, clock, type InboxEntry, type Verdict } from "./model.ts";
@@ -108,6 +109,39 @@ export function ScriptDecision({ entry, choice, choose }: Props<"script">) {
 				options={[["approve", "Approve"]]}
 				value={choice.decision === "approve" ? "approve" : undefined}
 				onChange={(decision) => choose({ decision })}
+			/>
+		</div>
+	);
+}
+
+/** The looks offered for the opening, side by side, each with its world and cost, to pick one. */
+export function LookDecision({ entry, choice, choose }: Props<"look">) {
+	return (
+		<div className="block">
+			<h3>A look for the opening</h3>
+			<div className="attempts">
+				{entry.offers.map((offer) => (
+					<figure key={offer.id} className="attempt">
+						<img
+							src={`files/${entry.post}/attempts/${offer.id}`}
+							alt={`The opening in ${offer.world}`}
+							width={240}
+							height={427}
+							loading="lazy"
+							decoding="async"
+						/>
+						<figcaption>
+							{offer.world}
+							{offer.usd === undefined ? "" : <span className="muted"> {usd(offer.usd)}</span>}
+						</figcaption>
+					</figure>
+				))}
+			</div>
+			<DecisionGroup
+				legend="The look the whole video is drawn in"
+				options={entry.offers.map((offer) => [offer.world, offer.world] as const)}
+				value={choice.look}
+				onChange={(look) => choose({ look })}
 			/>
 		</div>
 	);

@@ -271,6 +271,43 @@ img {
 	font-size: var(--text-sm);
 }
 
+/* How a beat is made: a few short rows, label beside value. */
+.tile-made {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: var(--space-1) var(--space-2);
+	margin: 0;
+	font-size: var(--text-sm);
+}
+
+.tile-made dt {
+	color: var(--text-muted);
+}
+
+.tile-made dd {
+	margin: 0;
+}
+
+/* The images made for a beat, small, the one shown now outlined. */
+.tile-attempts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.tile-attempts img {
+	display: block;
+	width: 40px;
+	height: auto;
+	aspect-ratio: 9 / 16;
+	object-fit: cover;
+	border-radius: var(--radius-sm);
+	background: var(--line);
+}
+
 .notes {
 	margin: 0;
 	padding-left: var(--space-4);
@@ -736,4 +773,10 @@ button.quiet {
 		/* biome-ignore lint/complexity/noImportantStyles: it must win over every rule above */
 		scroll-behavior: auto !important;
 	}
+}
+
+/* Last: it's more specific than the other pictures' rules before it. */
+.tile-attempts li[aria-current="true"] img {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
 }

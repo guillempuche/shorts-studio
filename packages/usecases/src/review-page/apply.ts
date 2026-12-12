@@ -19,6 +19,7 @@ import { captionFix } from "../operations/caption.ts";
 import { carouselReview } from "../operations/carousel-review.ts";
 import { postReview } from "../operations/lifecycle.ts";
 import { scriptApprove, scriptSet } from "../operations/script.ts";
+import { worldPick } from "../operations/world-offer.ts";
 import { syncOutbox } from "../outbox.ts";
 import {
 	POST_LOCK_FILES,
@@ -31,7 +32,7 @@ import {
 import { type BatchItem, inApplyOrder } from "./batch.ts";
 import { mintPageDecider } from "./decider.ts";
 import { appendEvent } from "./events.ts";
-import { beatImageVersionOf, scriptVersionOf } from "./inbox.ts";
+import { beatImageVersionOf, lookVersionOf, scriptVersionOf } from "./inbox.ts";
 import { isVerified, type SignedBatch } from "./signature.ts";
 
 /** One item as recorded, for the receipt the page shows. */
@@ -55,6 +56,7 @@ const COMMAND_OF: Readonly<Record<BatchItem["kind"], string>> = {
 	"review-draft": "post review",
 	"review-carousel": "carousel review",
 	"judge-attempt": "attempt pick",
+	"look-pick": "world pick",
 	"edit-script": "script set",
 	"edit-hook": "script set",
 	"edit-prompt": "beat set",
@@ -85,12 +87,26 @@ const refuseContradictions = (items: ReadonlyArray<BatchItem>) =>
 						? [`carousel ${item.post} ${item.platform}`]
 						: item.kind === "approve-script" || item.kind === "review-draft"
 							? [`${item.kind} ${item.post}`]
-							: [];
+							: item.kind === "look-pick"
+								? [`look ${item.post}`]
+								: [];
 			for (const key of keys) {
 				if (seen.has(key))
 					return yield* usage(`it decides ${key.split(" ")[0]} on ${item.post} twice.`);
 				seen.add(key);
 			}
+		}
+		// The approval would record the picked world's pictures, which the script it shows never
+		// listed: the look is picked first, then the script approved as it then reads.
+		const both = items.find(
+			(item) =>
+				item.kind === "look-pick" &&
+				items.some((other) => other.kind === "approve-script" && other.post === item.post),
+		);
+		if (both !== undefined) {
+			return yield* usage(
+				`it picks ${both.post}'s look and approves its script at once: confirm the look first, then approve the script as it reads with it.`,
+			);
 		}
 	});
 
@@ -100,6 +116,7 @@ const changedSince = (
 	post: Post,
 	history: ReadonlyArray<ReturnType<typeof attemptsOf>[number]>,
 	scriptVersion: string,
+	lookVersion: string,
 ): string | undefined => {
 	switch (item.kind) {
 		case "approve-script":
@@ -118,6 +135,12 @@ const changedSince = (
 			return item.version === post.carousel?.[item.platform]?.render?.id
 				? undefined
 				: `its ${item.platform} slides were rendered again`;
+		case "look-pick":
+			return post.lookPicked !== undefined
+				? "a look was picked already"
+				: item.version === lookVersion
+					? undefined
+					: "the looks offered for its opening changed";
 		case "judge-attempt": {
 			const attempt = history.find((a) => a.id === item.attempt);
 			if (attempt === undefined) return `it has no attempt ${item.attempt}`;
@@ -145,6 +168,22 @@ const refuseTwoPicks = (
 		? Effect.void
 		: usage(`it picks two attempts for ${slug}'s beat ${twice}.`);
 };
+
+/** A look picked for the opening sets its image: another pick on the opening in the same batch is a choice to make again. */
+const refusePickBesideLook = (
+	slug: string,
+	items: ReadonlyArray<BatchItem>,
+	history: ReadonlyArray<ReturnType<typeof attemptsOf>[number]>,
+) =>
+	items.some((item) => item.kind === "look-pick") &&
+	items.some(
+		(item) =>
+			item.kind === "judge-attempt" &&
+			item.verdict === "pick" &&
+			history.find((a) => a.id === item.attempt)?.beat === 0,
+	)
+		? usage(`it picks ${slug}'s look and another image for its opening at once.`)
+		: Effect.void;
 
 /**
  * The files a batch's commands can write in a post's folder, as they are before it runs: the
@@ -181,13 +220,16 @@ const checkAll = (ctx: Context, items: ReadonlyArray<BatchItem>, slugs: Readonly
 		for (const slug of slugs) {
 			const post = yield* readPost(ctx, slug);
 			yield* refuseArchived(post, "the review page");
-			const history = attemptsOf(yield* readHistory(ctx, slug, { locked: true }));
+			const lines = yield* readHistory(ctx, slug, { locked: true });
+			const history = attemptsOf(lines);
+			const lookVersion = lookVersionOf(post, lines);
 			const beats = new Set((post.beats?.items ?? []).map((b) => b.index));
 			const scriptVersion = yield* scriptVersionOf(ctx, post);
 			const mine = items.filter((it) => it.post === slug);
 			yield* refuseTwoPicks(slug, mine, history);
+			yield* refusePickBesideLook(slug, mine, history);
 			for (const item of mine) {
-				const changed = changedSince(item, post, history, scriptVersion);
+				const changed = changedSince(item, post, history, scriptVersion, lookVersion);
 				if (changed !== undefined) changes.push(`${slug}: ${changed}`);
 				const unknownBeats =
 					item.kind === "edit-prompt"
@@ -321,6 +363,9 @@ const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 					RUN,
 				);
 				return `attempt ${item.attempt} rejected`;
+			case "look-pick":
+				yield* worldPick.run({ post, name: item.world }, decided, RUN);
+				return `the look of ${item.world} picked`;
 			case "edit-script":
 				yield* scriptSet.run(
 					{ post, text: item.text, file: undefined, hook: undefined },
@@ -350,6 +395,7 @@ const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 						motion: undefined,
 						characters: undefined,
 						world: undefined,
+						continues: undefined,
 						from: undefined,
 					},
 					decided,

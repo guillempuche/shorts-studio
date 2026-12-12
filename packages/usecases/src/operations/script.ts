@@ -281,6 +281,7 @@ export const scriptApprove = defineOperation({
 							"approvedPictures",
 							"approvedWorlds",
 							"approvedWorldPictures",
+							"approvedContinues",
 							"approvedVia",
 							"approvedPasskey",
 							"approvedBatch",

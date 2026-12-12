@@ -12,7 +12,7 @@
 #### Scenario: A taken slug
 
 - **WHEN** the new slug already exists
-- **THEN** it fails with `usage` and changes nothing
+- **THEN** it fails with `conflict` and changes nothing
 
 ### Requirement: A fork SHALL carry what's on screen and in the captions
 
@@ -30,7 +30,7 @@ A fork SHALL carry each beat's clip (the user's own, or an AI clip as a 0-cost a
 
 ### Requirement: A fork SHALL carry no decisions
 
-A fork SHALL NOT carry the source's script approval, draft, draft review, notes, carousel, covers, copy, publish records or stats. Its script SHALL wait for the user's approval like any new post.
+A fork SHALL NOT carry the source's script approval, picked look, draft, draft review, notes, page edits, carousel, covers, copy, publish records, stats or saved provider requests. Its script SHALL wait for the user's approval like any new post. A source with a request still waiting at a provider SHALL be refused until that request is fetched. A fork SHALL have its own per-post spending cap, like any new post.
 
 #### Scenario: Forking an approved post
 
@@ -39,7 +39,7 @@ A fork SHALL NOT carry the source's script approval, draft, draft review, notes,
 
 ### Requirement: A fork SHALL reuse the images it can
 
-Each source beat's current image SHALL be copied into the fork as that beat's attempt, at no cost, marked as coming from the source. It SHALL be the fork's current image only while its prompt, seed, pictures, world and model still match the fork's beat; otherwise `image generate` SHALL treat the beat as out of date.
+Each source beat's current image SHALL be copied into the fork as that beat's attempt, at no cost, marked as coming from the source. It SHALL be the fork's current image only while its prompt, seed, pictures and world still match the fork's beat (as for any image, the model that made it doesn't count); otherwise `image generate` SHALL treat the beat as out of date.
 
 #### Scenario: Same story, same look
 
