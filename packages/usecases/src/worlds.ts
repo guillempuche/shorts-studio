@@ -132,7 +132,8 @@ export const usableEntry = <E extends WorldFileEntry>(
 
 /** One world, ready to use. Fails `usage` when its file breaks the World schema. */
 export const usableWorld = Effect.fn("worlds.usable")(function* (ctx: Context, name: WorldName) {
-	return (yield* usableEntry(yield* readWorld(ctx, name))) satisfies UsableWorld;
+	const entry = yield* readWorld(ctx, name);
+	return (yield* usableEntry(entry)) satisfies UsableWorld;
 });
 
 /** A world a post or beat names whose file isn't there: only restoring it, or another, helps. */

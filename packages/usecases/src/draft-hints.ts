@@ -27,9 +27,9 @@ export const hasHints = (hints: BeatHints): boolean => hints.some((hint) => hint
 export const beatHintsOf = Effect.fn("draftHints.ofPost")(function* (ctx: Context, post: Post) {
 	const worlds = new Map(
 		yield* Effect.forEach(worldsInUse(post), (name) =>
-			Effect.map(
-				Effect.flatMap(readWorldFile(ctx, name), usableEntry),
-				(entry) => [name, hintsOfWorld(entry.world)] as const,
+			readWorldFile(ctx, name).pipe(
+				Effect.flatMap(usableEntry),
+				Effect.map((entry) => [name, hintsOfWorld(entry.world)] as const),
 			),
 		),
 	);

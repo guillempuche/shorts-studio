@@ -363,7 +363,8 @@ export const coverRender = defineOperation({
 				`Give one with --text "<hook>", or save it: copy set --post ${post.slug} --platform ${input.platform} --hook "<hook>", or script set --post ${post.slug} --hook "<hook>".`,
 			);
 		}
-		const shot = yield* chooseShot(ctx, post, yield* beatHintsOf(ctx, post), input.platform, input);
+		const hints = yield* beatHintsOf(ctx, post);
+		const shot = yield* chooseShot(ctx, post, hints, input.platform, input);
 		const look = resolveLook(ctx.brand.look);
 		const layout = yield* layoutNamed(ctx, input.layout ?? look.coverLayout, "cover", look);
 		const fonts = yield* loadTextFonts(ctx, look);
