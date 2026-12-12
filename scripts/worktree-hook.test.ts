@@ -33,11 +33,15 @@ const CHECKOUT = {
 /**
  * Programs that stand in for the real ones. `system` is the user's own PATH: Node 24 and a pnpm.
  * `tools` is what the fake Nix's dev shell offers: Node 26, pnpm, ffmpeg and openspec, next to a
- * folder of GNU-like tools that must never reach the agent's PATH. Every call is logged.
+ * folder of GNU-like tools that must never reach the agent's PATH. Each call is logged to the
+ * file FAKE_CALLS_LOG names, which every test sets to its own.
+ *
+ * They're written once for the whole file: macOS checks a new executable the first time it runs,
+ * which takes a few hundred milliseconds, so new ones for every test made each test take
+ * seconds, and more than vitest's 5 s on a busy machine.
  */
-const makeFakes = () => {
+const makeFakePrograms = () => {
 	const root = tempFolder();
-	const log = join(root, "calls.log");
 	const system = join(root, "system");
 	const tools = join(root, "store", "tools", "bin");
 	const gnu = join(root, "store", "gnu", "bin");
@@ -47,13 +51,13 @@ const makeFakes = () => {
 		`#!/bin/sh\nif [ "\${1:-}" = --version ]; then echo ${version}; else exec "${process.execPath}" "$@"; fi\n`;
 	// Installs by writing pnpm's marker, and logs which Node it ran with.
 	const pnpm = `#!/bin/sh
-echo "pnpm $* node=$(node --version) in=$PWD" >> "${log}"
+echo "pnpm $* node=$(node --version) in=$PWD" >> "$FAKE_CALLS_LOG"
 [ -n "\${FAKE_PNPM_SLEEP:-}" ] && sleep "$FAKE_PNPM_SLEEP"
 [ "\${FAKE_PNPM_FAIL:-}" = 1 ] && { echo "no network" >&2; exit 1; }
 mkdir -p node_modules && echo ok > node_modules/.modules.yaml
 `;
 	const nix = `#!/bin/sh
-echo "nix $*" >> "${log}"
+echo "nix $*" >> "$FAKE_CALLS_LOG"
 printf '{"variables":{"PATH":{"type":"exported","value":"%s"}}}' "${gnu}:${tools}:/usr/bin"
 `;
 	writeFiles(root, {
@@ -67,11 +71,30 @@ printf '{"variables":{"PATH":{"type":"exported","value":"%s"}}}' "${gnu}:${tools
 		"store/gnu/bin/xcrun": "#!/bin/sh\n",
 		"nix/nix": nix,
 	});
-	for (const folder of [system, tools, gnu, join(root, "nix")]) {
-		for (const program of readdirSync(folder)) chmodSync(join(folder, program), 0o755);
+	const nixDir = join(root, "nix");
+	// Each runs once here, so macOS's first-run check is paid before any test starts its clock.
+	const warmUp = join(root, "warm-up");
+	mkdirSync(warmUp);
+	for (const folder of [system, tools, gnu, nixDir]) {
+		for (const program of readdirSync(folder)) {
+			chmodSync(join(folder, program), 0o755);
+			spawnSync(join(folder, program), ["--version"], {
+				cwd: warmUp,
+				env: { ...process.env, FAKE_CALLS_LOG: join(warmUp, "calls.log") },
+			});
+		}
 	}
+	return { system, tools, gnu, nixDir };
+};
+
+const programs = makeFakePrograms();
+
+/** The fake programs, with a folder and a call log of this test's own. */
+const makeFakes = () => {
+	const root = tempFolder();
+	const log = join(root, "calls.log");
 	const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-	return { root, system, tools, gnu, nixDir: join(root, "nix"), calls };
+	return { ...programs, root, log, calls };
 };
 
 type Fakes = ReturnType<typeof makeFakes>;
@@ -99,6 +122,7 @@ const hookEnv = ({ fakes, nix = true, env = {} }: HookRun): NodeJS.ProcessEnv =>
 		WORKTREE_HOOK_NIX: join(fakes.root, "no-nix-here"),
 		// Blank, so mcp-guard looks where the hook runs, never at a project the caller's shell names.
 		CLAUDE_PROJECT_DIR: "",
+		FAKE_CALLS_LOG: fakes.log,
 		...env,
 	});
 
