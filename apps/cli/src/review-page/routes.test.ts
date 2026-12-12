@@ -11,7 +11,7 @@ import type { PostView } from "@shorts-studio/usecases/review-page/view";
 import type { FakeAuthenticator } from "@shorts-studio/usecases/test/authenticator";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakePorts, run } from "@shorts-studio/usecases/test/fakes";
-import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
+import { handEdit, seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { enrolledKey } from "@shorts-studio/usecases/test/signed";
 import { seedWorld } from "@shorts-studio/usecases/test/worlds";
 import { Effect, Ref } from "effect";
@@ -259,6 +259,28 @@ describe("the review page's posts and files", () => {
 
 		// THEN the draft is served, since post.json now names that file
 		expect(response.status).toBe(200);
+	});
+
+	it("should show a hand edit that keeps post.json's size, while it keeps the posts it decoded", async () => {
+		// GIVEN a page that keeps decoded posts, as review serve's does, and has shown a post once
+		const ctx: Context = { ...testContext(), postMemo: new Map() };
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		// Rewritten as handEdit writes it, so the edit below keeps the file's size.
+		handEdit(ctx, SLUG, (json) => json);
+		const ask = pageFor(ctx);
+		const titles = async () => {
+			const { posts } = (await (await ask(page("/api/posts"))).json()) as {
+				readonly posts: ReadonlyArray<PostView>;
+			};
+			return posts.map((post) => post.title);
+		};
+		expect(await titles()).toEqual(["Morning"]);
+
+		// WHEN one letter of the title is changed by hand, in place
+		handEdit(ctx, SLUG, (json) => ({ ...json, brief: { title: "Mornink" } }));
+
+		// THEN the page shows the new title
+		expect(await titles()).toEqual(["Mornink"]);
 	});
 
 	it("should serve nothing but the page's own files of the posts it shows", async () => {

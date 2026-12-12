@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage } from "@shorts-studio/domain/post";
-import type { Context } from "@shorts-studio/usecases/context";
+import type { Context, PostMemo } from "@shorts-studio/usecases/context";
 import { defineOperation, p } from "@shorts-studio/usecases/operation";
 import type { Ports } from "@shorts-studio/usecases/ports";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
@@ -138,6 +138,13 @@ interface Running {
 let running: Running | undefined;
 const starting = Semaphore.makeUnsafe(1);
 
+/**
+ * The posts the page has decoded, kept as module state too, so every selection it serves shares
+ * one memo: each selection runs on every look and request, and a day or stage selection reads
+ * every post in the folder.
+ */
+export const pagePostMemo: PostMemo = new Map();
+
 /** Every post any selection names now, each once, in the order first named. */
 const unionOf = (selections: Running["selections"]) =>
 	Ref.get(selections).pipe(
@@ -203,7 +210,8 @@ export const reviewServe = (ports: Layer.Layer<Ports>) =>
 		spends: false,
 		keepsRunning: true,
 		hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
-		run: Effect.fn("review_serve")(function* (input, ctx) {
+		run: Effect.fn("review_serve")(function* (input, commandCtx) {
+			const ctx: Context = { ...commandCtx, postMemo: pagePostMemo };
 			const { describe, selected } = yield* selectionOf(ctx, input);
 			const page = yield* openPage(ctx, ports, selected, input.port ?? 0);
 			const inbox = yield* readInbox(ctx, yield* selected);

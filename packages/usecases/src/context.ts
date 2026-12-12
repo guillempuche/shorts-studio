@@ -6,6 +6,7 @@ import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { Look } from "@shorts-studio/domain/look";
 import { Mode } from "@shorts-studio/domain/mode";
 import { ModelSettings } from "@shorts-studio/domain/models";
+import type { Post } from "@shorts-studio/domain/post";
 import { WorldName } from "@shorts-studio/domain/world";
 import { type DateTime, type Redacted, Schema } from "effect";
 import type { PageDecider } from "./review-page/decider.ts";
@@ -332,6 +333,9 @@ export interface KeySpec {
 /** The person's answer when asked to confirm a decision. */
 export type Decision = "yes" | "no";
 
+/** Per post.json path, the text last read and the post decoded from it. */
+export type PostMemo = Map<string, { readonly text: string; readonly post: Post }>;
+
 export interface Context {
 	readonly paths: Paths;
 	/** The variable that chose each folder (`SHORTS_DATA_DIR`), or undefined for its default. */
@@ -415,6 +419,11 @@ export interface Context {
 	 * holds a batch's posts while it runs their decisions, which lock them again.
 	 */
 	readonly heldLocks?: ReadonlySet<string>;
+	/**
+	 * Posts already decoded, reused while their post.json reads the same: the review page reads
+	 * the same posts many times a second. Commands that run once leave it unset.
+	 */
+	readonly postMemo?: PostMemo;
 	/** Progress and diagnostics: always stderr, since stdout carries results and MCP messages. */
 	readonly log: (line: string) => void;
 }

@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -8,6 +8,7 @@ import {
 	createPost,
 	postDir,
 	readPost,
+	readPosts,
 	refuseArchived,
 	unknownKeysOf,
 	updatePost,
@@ -418,5 +419,135 @@ describe("a post.json with keys no field takes", () => {
 		const json = JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"));
 		expect(json.aiGenerated).toBe(true);
 		expect(json.zzz).toBeUndefined();
+	});
+});
+
+describe("readPost with a memo of decoded posts", () => {
+	/** A context that keeps decoded posts, as the review page's does. */
+	const memoContext = () => testContext({ postMemo: new Map() });
+
+	it("should give back the post it decoded while post.json reads the same", async () => {
+		// GIVEN a post read once through a memo
+		const ctx = memoContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		const first = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN it is read again, unchanged
+		const second = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN it is the same post, not decoded again
+		expect(second).toBe(first);
+	});
+
+	it("should decode every read when the context keeps no memo", async () => {
+		// GIVEN a post read once, as a command reads it
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		const first = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN it is read again, unchanged
+		const second = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN it is decoded again into a post of its own
+		expect(second).not.toBe(first);
+		expect(second).toEqual(first);
+	});
+
+	it("should see a hand edit that keeps the file's size", async () => {
+		// GIVEN a post read through a memo, its file written as handEdit writes it
+		const ctx = memoContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		handEdit(ctx, SLUG, (json) => json);
+		await Effect.runPromise(readPost(ctx, SLUG));
+		const file = join(postDir(ctx, SLUG), "post.json");
+		const before = readFileSync(file, "utf8").length;
+
+		// WHEN one letter of the title is changed in place, at once
+		handEdit(ctx, SLUG, (json) => ({ ...json, brief: { title: "Mornink" } }));
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN the file kept its size
+		expect(readFileSync(file, "utf8").length).toBe(before);
+		// AND the read has the new title
+		expect(post.brief).toEqual({ title: "Mornink" });
+	});
+
+	it("should still name the keys no field takes when the post comes from the memo", async () => {
+		// GIVEN a post with a misspelt key, read once through a memo
+		const ctx = memoContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		handEdit(ctx, SLUG, (json) => ({ ...json, brief: { title: "Morning", titles: "Evening" } }));
+		await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN it is read again, unchanged
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN the key is still named
+		expect(unknownKeysOf(post)).toEqual([{ path: "brief.titles", closest: "brief.title" }]);
+	});
+
+	it("should fail while post.json is broken, then read it again once it's restored", async () => {
+		// GIVEN a post read once through a memo
+		const ctx = memoContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		const file = join(postDir(ctx, SLUG), "post.json");
+		const good = readFileSync(file, "utf8");
+		const first = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN the file is cut off, read, then put back as it was
+		writeFileSync(file, good.slice(0, 20));
+		const broken = await Effect.runPromise(Effect.flip(readPost(ctx, SLUG)));
+		writeFileSync(file, good);
+		const restored = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN the broken file fails as it does without a memo
+		expect(broken.message).toContain("isn't JSON");
+		// AND the restored file reads as the post it was
+		expect(restored).toEqual(first);
+	});
+
+	it("should not let one reader change the post it shares with the others", async () => {
+		// GIVEN a post read through a memo
+		const ctx = memoContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN a reader tries to change its title
+		const changed = Reflect.set(post.brief ?? {}, "title", "Evening");
+
+		// THEN the change is refused
+		expect(changed).toBe(false);
+		// AND the next reader gets the title on disk
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).brief).toEqual({ title: "Morning" });
+	});
+
+	it("should leave a post read without a memo free to change", async () => {
+		// GIVEN a post read as a command reads it
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { brief: { title: "Morning" } });
+
+		// WHEN it is read
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// THEN nothing in it is frozen
+		expect(Object.isFrozen(post)).toBe(false);
+	});
+
+	it("should forget a post once its folder is gone or its post.json can't be read", async () => {
+		// GIVEN three posts, all read through a memo
+		const ctx = memoContext();
+		const gone = "2026-11-04-gone";
+		const broken = "2026-11-04-broken";
+		for (const slug of [SLUG, gone, broken]) await seedPost(ctx, slug);
+		await Effect.runPromise(readPosts(ctx));
+		const fileOf = (slug: string) => join(postDir(ctx, slug), "post.json");
+
+		// WHEN one post's folder is removed, another's post.json is cut off, and the posts are read again
+		rmSync(postDir(ctx, gone), { recursive: true });
+		writeFileSync(fileOf(broken), "{");
+		await Effect.runPromise(readPosts(ctx));
+
+		// THEN the memo keeps only the post that still reads
+		expect([...(ctx.postMemo?.keys() ?? [])]).toEqual([fileOf(SLUG)]);
 	});
 });
