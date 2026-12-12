@@ -38,4 +38,10 @@
 
 - [x] 7.1 `pnpm check && pnpm check-types && pnpm test && pnpm check-links` and `openspec validate --all --strict`
 - [x] 7.2 Run the `verify` skill: dry runs with the default model, a character with traits and a world with pictures, in a sandbox with fake keys
-- [ ] 7.3 Only if the user asks, after showing a dry run: `world sample` on one of their worlds with `nano-banana-3`, with and without its avoid words, to see whether leaving the list out lets text back in
+- [x] 7.3 Only if the user asks, after showing a dry run: `world sample` on one of their worlds with `nano-banana-3`, with and without its avoid words, to see whether leaving the list out lets text back in (it does: Nano Banana now reads exclusions, task 8)
+
+## 8. Nano Banana reads exclusions
+
+- [x] 8.1 Give `nano-banana-3` and `nano-banana-2.1` `avoid: "exclude"`, with a provider test of every FAL model's route
+- [x] 8.2 Warn about "no …" phrases only for a model that takes no exclusions
+- [x] 8.3 Record the measurement in `docs/research/image-prompting.md`, the design, the docs, the skills and the changelog

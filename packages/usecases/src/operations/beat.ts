@@ -19,6 +19,7 @@ import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
 import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
+import { avoidRouteOf } from "../image-look.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { modelNameFor, modelsFor } from "../models.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
@@ -532,15 +533,16 @@ const promptWarningsOf = (
 		return patches.flatMap(({ beat, prompt }) =>
 			prompt === undefined
 				? []
-				: promptWarnings(prompt, { maxWords: model?.promptWords }).map(
-						(warning) => `Beat ${beat}: ${warning}`,
-					),
+				: promptWarnings(prompt, {
+						maxWords: model?.promptWords,
+						drawsNegatives: model === undefined || avoidRouteOf(model) === "omitted",
+					}).map((warning) => `Beat ${beat}: ${warning}`),
 		);
 	}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
 
 export const beatSet = defineOperation({
 	name: "beat_set",
-	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion. Write each prompt as one scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Say what the image shows, never "no …" (models draw what they name); leave style to the world and likeness to the characters' pictures and traits. Quality tags and over-long prompts are saved with a warning.`,
+	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion. Write each prompt as one scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Say what the image shows ("an empty street", not "no people"), and keep text and logos out with the world's avoid list; leave style to the world and likeness to the characters' pictures and traits. Quality tags and over-long prompts are saved with a warning.`,
 	params: {
 		post: p.string("Post slug"),
 		beats: p.optional(

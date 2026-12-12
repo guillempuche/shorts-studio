@@ -47,6 +47,16 @@ describe("promptWarnings", () => {
 		expect(warning).toContain("an empty street");
 	});
 
+	it("should leave negative phrases alone for a model that keeps out what they name", () => {
+		// GIVEN a style that forbids text, and a model such as Nano Banana that reads exclusions
+		const style = "warm light, no text, no logos";
+
+		// WHEN it's checked for that model, and for one that draws what "no" names
+		// THEN only the second warns
+		expect(promptWarnings(style, { drawsNegatives: false })).toEqual([]);
+		expect(promptWarnings(style, { drawsNegatives: true })).toHaveLength(1);
+	});
+
 	it("should leave alone words that only start like no", () => {
 		// GIVEN words such as "noon" and "notebook"
 		// WHEN it's checked

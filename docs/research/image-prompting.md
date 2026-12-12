@@ -32,7 +32,18 @@ Words all of them call useless or harmful: quality tags ("masterpiece"), stacked
 | Midjourney        | A prompt that mentions "no cake" may still show a cake. Use `--no` instead.                                                                 |
 | OpenAI            | Explicit exclusions work: its own examples end with lines such as "no extra text, no watermarks".                                           |
 
-So shorts-studio sends a world's avoid list as exclusions only to GPT Image, and to a model with a negative-prompt field there. Other models get nothing, and `world check` asks for the positive wording.
+### What Nano Banana 3 did
+
+The guides disagree, so this was measured on 2026-12-11, with `world sample` on `nano-banana-3` through FAL. Two worlds had the same style ("natural soft daylight, gentle shadows, true-to-life colours, shallow depth of field") and the same two scenes, each drawn once:
+
+| Scene                                     | No avoid words sent                                                       | "no text, no logos, no watermarks" in the style |
+| ----------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| A corner café on a quiet city street      | "CAFÉ" on the awning, and a chalkboard of made-up words                   | No text, no sign                                |
+| A desk with an open notebook and a laptop | A notebook full of handwriting, and a readable browser menu on the screen | A blank notebook and a blank screen             |
+
+Evidence strength: _weak_ (one image per scene), but the difference was the same in both scenes. Against Google's guide, Nano Banana 3 keeps out what "no …" names, and leaving the list out lets text in.
+
+So shorts-studio sends a world's avoid list as a "Leave out: …" sentence to GPT Image and Nano Banana, and to a model with a negative-prompt field there. FLUX, untested here, gets nothing, as its maker advises, and `world check` asks for the positive wording. `beat set` and `world check` warn about "no …" phrases only for such a model.
 
 ## Reference pictures
 
