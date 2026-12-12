@@ -1,3 +1,24 @@
+## MODIFIED Requirements
+
+### Requirement: Reference pictures SHALL be part of what the user approves
+
+A beat's characters and the hash of each of their reference pictures SHALL be part of the approved script, and a run SHALL send exactly the approved pictures, plus, for a beat that continues from the one before, that beat's current image. Changing a beat's characters SHALL need `script approve` again, an approved picture that is gone or changed SHALL stop the run with `needs-approval` before anything is reserved, and an image made from other references SHALL be out of date.
+
+#### Scenario: A new angle added
+
+- **WHEN** a picture is added to a character that an approved beat names
+- **THEN** `image generate` still sends only the approved pictures, and `post show` says the new one goes once the user approves again
+
+#### Scenario: An approved picture changed by hand
+
+- **WHEN** an approved picture's file is overwritten
+- **THEN** `image generate` fails with `needs-approval`, naming the file, and nothing is reserved
+
+#### Scenario: A continuing beat
+
+- **WHEN** beat 4 continues from beat 3 and names an approved character
+- **THEN** `image generate` sends the character's approved pictures and beat 3's current image, and nothing else
+
 ## ADDED Requirements
 
 ### Requirement: A beat SHALL be able to continue from the beat before
@@ -57,12 +78,27 @@ A run that makes a beat SHALL also make the beats that continue from it, even wh
 
 ### Requirement: Continuity SHALL step aside where it can't be sent
 
-A continuing beat SHALL be made without the previous image, with a warning naming the beat, when the model takes no reference pictures, when its approved pictures already fill the model's limit, or when the previous beat has no image (an imported clip). It SHALL NOT fail the run.
+A continuing beat SHALL be made without the previous image, with a warning naming the beat, when the model takes no reference pictures, when its approved pictures already fill the model's limit, or when the previous beat shows a clip the user imported or has no image. It SHALL NOT fail the run.
 
 #### Scenario: A model without references
 
 - **WHEN** a post with continuing beats is generated with a model that takes no references
 - **THEN** every beat is made from its prompt alone and the result warns that continuity was not sent
+
+#### Scenario: The beat before shows the user's footage
+
+- **WHEN** beat 3 has an image but shows a clip the user imported, and beat 4 continues from it
+- **THEN** beat 4 is made without beat 3's image, since it isn't what's on screen, and the result says so
+
+### Requirement: Continuity SHALL stop where the world changes
+
+A continuing beat whose world differs from the previous beat's SHALL be made without the previous image, so one look doesn't leak into another. This SHALL be reported in the result and on the board, not as a warning.
+
+#### Scenario: A dream beat in a daylight post
+
+- **WHEN** beat 5 is in `dream`, beat 4 in `daylight`, and beat 5 continues
+- **THEN** beat 5 is made without beat 4's image
+- **AND** beat 6, back in `daylight`, is made without beat 5's image too
 
 ### Requirement: A storyteller post SHALL continue by default
 

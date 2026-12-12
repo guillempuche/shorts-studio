@@ -25,7 +25,12 @@ On a storyteller post the board SHALL name moments, motion and continuity in pla
 
 ### Requirement: The page SHALL offer the looks a post was drawn in
 
-When a post has offers from `world offer`, the inbox SHALL list it as waiting for a look, and its review SHALL show each offered image side by side with its world's name and what it cost. Picking one SHALL be a decision signed with the passkey like any other, and SHALL set the post's world.
+When a post has offers and no look picked, the inbox SHALL list it once as waiting for a look, not its offers as beat 0's unjudged attempts. Its review SHALL show the offers side by side with each world's name and cost. Picking one SHALL be a decision signed with the passkey, and SHALL set the post's world.
+
+#### Scenario: Offers in the inbox
+
+- **WHEN** a post has three offers on beat 0 and no look picked
+- **THEN** the inbox has one entry for that post, waiting for a look, and no entry for beat 0's attempts
 
 #### Scenario: Picking a look
 

@@ -23,14 +23,14 @@ See proposal.md for why. What the design leans on:
 
 ## Decisions
 
-### A mode is a field read in three places only
+### A mode only picks words, defaults and the next step
 
-`Mode` is a literal in the domain (`storyteller | creator | explorer`). `config.json` and `post.json` each take an optional `mode`, and a missing value reads as `creator`. Only three places read it:
-1. the words table, for human-readable text;
-2. `beat plan`, for whether continuity is on by default;
-3. `next-step.ts`, for which step `post show` suggests.
+`Mode` is a literal in the domain (`storyteller | creator | explorer`). `config.json` and `post.json` each take an optional `mode`, and a missing value reads as `creator`. It is read for three kinds of thing only:
+1. words: `post show`, `draft check` and the review page choose plain words, and the page hides model, seed and cost;
+2. defaults: `beat plan` turns continuity on;
+3. the next step: `next-step.ts` picks what `post show` suggests.
 
-A test lists the callers of the mode accessor and fails if a fourth one appears. That keeps "a mode never changes the rules" enforced by code, not by review alone.
+No approval check, ledger reservation, cap or `--yes` confirmation takes the mode as an input. A test runs the gated commands (unapproved `image generate`, a run over a cap, a spend without `--yes`, `world pick` from an agent's shell) once per mode and expects identical results. That tests the promise itself; counting the mode's readers wouldn't.
 
 _Alternative:_ a strategy object per mode. Rejected: it invites behaviour to grow per mode, which is exactly what the specs forbid.
 
@@ -42,7 +42,7 @@ A new `packages/domain/src/plain-words.ts` maps each `Moment` and `MotionType` (
 
 `Beat` gains `continues?: boolean`, and the approved script gains `approvedContinues`, absent when no beat continues. A continuing beat's references become: characters', then world's, then the previous beat's current image, hashed like any other reference. Because references already join the image's fit, a new image on the earlier beat makes the later one out of date with no new freshness code. That is the "image made from other references is out of date" rule the specs already have.
 
-The previous image is left out (with a warning) when the model takes no references, when the approved pictures fill `maxPictures`, or when the earlier beat shows an imported clip. In those cases the beat's references are what they would be without continuity, so its image stays current.
+The previous image is left out (with a warning) when the model takes no references, when the approved pictures fill `maxPictures`, or when the earlier beat shows a clip the user imported (its hidden image isn't what's on screen). It is also left out, without a warning, when the two beats are in different worlds, so one look doesn't leak into another. In all these cases the beat's references are what they would be without continuity, so its image stays current.
 
 _Alternative:_ approve the previous image's hash. Rejected: it doesn't exist when the user approves, and every pick would need a new approval.
 
@@ -54,8 +54,9 @@ _Alternative:_ approve the previous image's hash. Rejected: it doesn't exist whe
 
 `post fork` is a new operation (`packages/usecases/src/operations/post-fork.ts`) that:
 - writes the new post through the same safe `post.json` writer;
-- copies the audio, transcript and each beat's current image file into the new post's folder (attempt files never move, so these are copies);
-- records each copied image as an attempt with `from: <source slug>` and cost 0;
+- copies the audio, transcript, caption fixes and breaks, each beat's current image, and each beat's clip into the new post's folder (attempt files never move, so these are copies);
+- records each copied image and AI clip as an attempt with `from: <source slug>` and cost 0, which `attempt report` and `post report` skip so each paid attempt counts once, on the post that paid;
+- leaves the voice-over's and music's earlier attempts behind: the fork's audio is the source's kept one;
 - sets every beat's `seed` to the source's `seedOf(source, beat)`, because seeds derive from the slug and a fork's own seeds would make every copied image out of date;
 - writes no ledger entry.
 
@@ -63,9 +64,15 @@ _Alternative:_ approve the previous image's hash. Rejected: it doesn't exist whe
 
 ### An offer is a try on beat 0 that needs no approval
 
-`world offer` reuses the try path (`image-try.ts`) on beat 0 with one difference: it doesn't need an approved script. It sends the world's pictures and the beat's characters' current pictures, as `world sample` does, and records attempts tagged with their world, spending as the post's own under every cap.
+`world offer` reuses the try path (`image-try.ts`) on beat 0, with beat 0's own seed, and two differences:
+- it doesn't need an approved script;
+- the try path sends only approved pictures, and before approval there are none. So an offer sends each world's own pictures, as `world sample` does, and never a character's: a person's photo reaches a provider only after the user approves it for the post.
 
-`world pick` is a decision operation like `attempt pick`: CLI-only, with the same terminal and agent-marker check, and a signed endpoint on the page. It sets the post's world. Once the user approves the script with the same pictures, beat 0's picked offer fits by the usual rule, so it is reused.
+It records attempts tagged with their world, spending as the post's own under every cap.
+
+`world pick` is a decision operation like `attempt pick`: CLI-only, with the same terminal and agent-marker check, and a signed endpoint on the page. It sets the post's world and records `lookPicked` in `post.json`; the storyteller next step reads that, not whether the post has a world, since the brand's `defaultWorld` gives most posts one at creation.
+
+Once the user approves the script, the approved world pictures are the world's pictures the offer sent, so beat 0's picked offer fits by the usual rule and is reused. When beat 0 names a character, the approved references add the character's pictures, so the offer no longer fits and beat 0 is made again. The spec says so rather than hiding the cost.
 
 ### The board extends the review page, not a new page
 
