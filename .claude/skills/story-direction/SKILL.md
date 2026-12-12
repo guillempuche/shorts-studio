@@ -48,7 +48,7 @@ Each moment brings a motion; set `motion` on a beat only when the image asks for
 Image models' makers agree on how to write a prompt ([image prompting](https://github.com/guillempuche/shorts-studio/blob/main/docs/research/image-prompting.md)):
 
 - One scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Not a list of keywords, and in English whatever language the post is in.
-- Say what the image shows, never "no …": "an empty street", not "no people". Models draw what a prompt names.
+- Say what the image shows: "an empty street", not "no people". Keep text, logos and watermarks out with the world's avoid list, which goes to each model the way it reads it; FLUX draws what a "no …" names, so `beat set` warns about it there.
 - Name light, lens, film and palette concretely ("low winter sun, 35mm film"). Leave out quality tags such as "masterpiece" or "8k": `beat set` warns about them.
 - Leave the look to the world and the likeness to the characters: the request adds the world's style and gives each picture its role.
 

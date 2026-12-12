@@ -91,6 +91,7 @@ export const FAL_MODELS = {
 		usdPerUnit: 0.07,
 		priceChecked: "2026-12-06",
 		options: { aspect_ratio: "9:16", resolution: "2K" },
+		avoid: "exclude",
 		reference: {
 			endpoint: "google/nano-banana-2.1/edit",
 			imageField: "image_urls",
@@ -108,6 +109,9 @@ export const FAL_MODELS = {
 		usdPerUnit: 0.075,
 		priceChecked: "2026-12-11",
 		options: { aspect_ratio: "9:16", resolution: "2K" },
+		// Measured on 2026-12-11: told nothing, it drew signs and handwriting; told "no text",
+		// none (docs/research/image-prompting.md).
+		avoid: "exclude",
 		reference: {
 			endpoint: "google/nano-banana-3/edit",
 			imageField: "image_urls",

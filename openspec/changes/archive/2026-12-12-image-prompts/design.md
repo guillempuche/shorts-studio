@@ -41,13 +41,13 @@ _Alternative:_ labelled sections on separate lines (OpenAI's cookbook form). Rej
 
 _Alternative:_ hash the new text and accept re-buys. Rejected: it spends the user's money for a wording change.
 
-**3. The avoid route is model data.** `negativePrompt` stays as it is (a field name). A new optional `avoid: "exclude"` on a model says it reads an exclusion sentence. With neither, the avoid list is left out. `gpt-image-2.6` gets `avoid: "exclude"`. `avoidRouteOf` returns `"negative" | "exclude" | "omitted"`, the dry run shows it, and the attempt still records the avoid list with its route. A `config.json` model can set either.
+**3. The avoid route is model data.** `negativePrompt` stays as it is (a field name). A new optional `avoid: "exclude"` on a model says it reads an exclusion sentence. With neither, the avoid list is left out. `gpt-image-2.6`, `nano-banana-3` and `nano-banana-2.1` get `avoid: "exclude"`: for Nano Banana, measured rather than taken from Google's guide (Risks below). `avoidRouteOf` returns `"negative" | "exclude" | "omitted"`, the dry run shows it, and the attempt still records the avoid list with its route. A `config.json` model can set either.
 
 _Alternative:_ keep folding "no …" for models with no field. Rejected: Google, Black Forest Labs and Midjourney each name it as a cause of the very thing it forbids.
 
 **4. Traits are a small file beside the pictures.** `characters/<name>/character.json` holds `{ "traits": "…" }`, read strictly like a world. `character add --traits` writes it, with or without pictures in the same call. `character list` shows it. Picture listing already reads only `*.jpg`; a test proves it ignores the JSON. Traits are not approved, like a world's style: they go into the text, not into `fitsBeat`.
 
-**5. Prompt checks are a pure domain function.** `promptWarnings(text, { maxWords? })` in `packages/domain/src/prompt-checks.ts` returns warnings for quality tags, "no …"/"without …" phrases, and length. The list of tags lives there, with a link to `docs/research/image-prompting.md`. `beat set`, `world add` and `world check` add the warnings to their result's `warnings`, which the CLI prints and MCP returns. A model's advised length is a new optional `promptWords` on the model: 80 for the FLUX models (Black Forest Labs' upper band) and none for the others, whose makers name no limit.
+**5. Prompt checks are a pure domain function.** `promptWarnings(text, { maxWords?, drawsNegatives? })` in `packages/domain/src/prompt-checks.ts` returns warnings for quality tags, "no …"/"without …" phrases (only for a model that takes no exclusions, since one that does keeps those things out), and length. The list of tags lives there, with a link to `docs/research/image-prompting.md`. `beat set`, `world add` and `world check` add the warnings to their result's `warnings`, which the CLI prints and MCP returns. A model's advised length is a new optional `promptWords` on the model: 80 for the FLUX models (Black Forest Labs' upper band) and none for the others, whose makers name no limit.
 
 **6. Nano Banana 3 on fal.**
 
@@ -64,14 +64,14 @@ $0.075 covers the 2K output ($0.059), medium thinking and the prompt. An input p
 
 ## Risks / Trade-offs
 
-- **Leaving the avoid list out may let text or logos back into Nano Banana and FLUX images.** → The dry run and `world check` say so and suggest positive words. A world sample on one world, with and without its avoid words, shows the difference before the user relies on it (a task, run only on the user's say-so after a dry run).
+- **Leaving the avoid list out may let text or logos back into images.** → Measured for Nano Banana 3 on 2026-12-11 (task 7.3): with no avoid words, a café street got a "CAFÉ" awning and a chalkboard of made-up words, and a desk got a notebook of handwriting and a readable browser menu; with "no text, no logos, no watermarks", neither had any. So Nano Banana reads exclusions, against Google's guide. FLUX still gets nothing, untested; the dry run and `world check` say so and suggest positive words.
 - **A higher default price.** `flux-schnell` costs about $0.012 an image and `nano-banana-3` about $0.075. → Only users with no `image.model` see it; the dry run shows the price before anything is spent, and the spending caps stay as they are. The changelog says so.
 - **fal's token billing may run above the reservation** with `high` thinking or many pictures. → We send the default `medium`; a picture count over 14 is refused before reserving, as today.
 - **Fixed English wording may read oddly next to a prompt in another language.** → The skills ask agents to write prompts in English.
 
 ## Migration Plan
 
-No data migration. Existing posts keep their images. A user who wants the old default sets `image.model` to `flux-schnell` in `config.json`. Worlds that relied on "no …" with FLUX or Nano Banana get a `world check` warning.
+No data migration. Existing posts keep their images. A user who wants the old default sets `image.model` to `flux-schnell` in `config.json`. Worlds that relied on "no …" with FLUX get a `world check` warning.
 
 ## Open Questions
 
