@@ -57,9 +57,19 @@ For a storyteller post, the human-readable text of `post show`, `draft check` an
 
 ### Requirement: The next step SHALL follow the post's mode
 
-`post show`'s `next` SHALL suggest the step that mode works through: a storyteller post without a world SHALL be pointed to offering looks before approval; a creator post SHALL follow today's loop; an explorer post SHALL point to sampling and comparing before the draft.
+`post show`'s `next` SHALL suggest the step that mode works through. A storyteller post SHALL be pointed to offering looks until the user picked one, whatever world it got from its brand, and to finishing with its approved draft as the final video. A creator post SHALL follow today's loop. An explorer post SHALL be pointed to trying models before its draft.
 
-#### Scenario: A new storyteller post
+#### Scenario: A new storyteller post with the brand's world
 
-- **WHEN** a storyteller post has a script and beats with prompts but no world
+- **WHEN** a storyteller post got the brand's `defaultWorld`, has beats with prompts, and no look was picked
 - **THEN** `post show`'s `next` is `world offer` for that post
+
+#### Scenario: A storyteller draft approved
+
+- **WHEN** the user approved a storyteller post's draft
+- **THEN** `post show`'s `next` is `post finalize` with the draft as `--file`, not CapCut
+
+#### Scenario: An explorer post with images
+
+- **WHEN** an explorer post's beats all have images, no beat has a try, and there is no draft
+- **THEN** `post show`'s `next` is `image generate --try` for that post
