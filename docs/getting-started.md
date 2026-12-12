@@ -159,6 +159,22 @@ When you make posts for more than one brand, keep them in one data folder, with 
 
 Create a post for one with `post create --post <slug> --brand north`. The post records it in `post.json`, and every later command on that post draws, prompts and speaks with north, whatever `SHORTS_BRAND_*` variables your shell has set: those change `brand.json` only. A post made without `--brand` uses `brand.json`, as posts did before profiles, and a post never changes brand. `brand list` shows the brands, their fonts and colours and how many posts each has; `voice add --brand north` saves a voice in north's library; `budget show --by brand` splits today's and this month's spending by brand; `doctor` checks every profile's file and look. A profile is read on every command, so a running MCP server sees a change to one without a restart. If a profile's file goes missing, `post show` still shows its posts, and every other command on them stops until you put the file back.
 
+### Choosing a mode
+
+`mode` in `config.json` says how you work, and every post you create records it, so a later change never changes an older post. `post create --mode` sets it for one post, to play for a day. A mode changes the words you see, a few defaults and the next step `post show` suggests; it never changes an approval, a spending cap or a dry run.
+
+- **`creator`** (the default): the daily loop for a brand, from script to CapCut, copy, covers and stats, as before modes.
+- **`storyteller`**: for someone who has never edited a video and talks only to an agent. `post show` and the review page name moments and motion in plain words ("the opening", "slow zoom in"); the agent offers two or three looks for the opening before the script is approved (`world offer`, spent under the post's caps, dry run first) and you pick one on the review page or with `world pick` in your own terminal; each beat carries on from the picture before it; and your approved draft is the finished video. The agent follows the storyteller skill.
+- **`explorer`**: for trying looks and models. Before the draft, `post show` suggests trying other models or worlds beside each beat's image (`image generate --try`).
+
+```json
+{ "mode": "storyteller" }
+```
+
+`post fork --from <slug> --post <new>` makes a new post from another's story in any mode: the same audio, captions, beats and seeds, and copies of its images at no cost. `--world <name>` draws it in another look. A fork carries none of your decisions: its script waits for your approval, and it has its own per-post cap.
+
+A beat can carry on from the one before (`beat set --beat 4 --continues true`): the picture of the beat before goes with its request, so people, place and light carry over. You approve the link, not the picture. Making a beat again then makes every beat after it that carries on from it, one at a time, and the dry run counts them all.
+
 ### Worlds
 
 A world is a named look for a post's pictures, apart from its brand: `worlds/<name>.json` in the data folder, which any brand can use ([world schema](../schemas/world.schema.json)). It holds a style line, added to every prompt before the brand's own style; an avoid list, sent as the model's negative prompt where its models-list entry names one (`negativePrompt`, [providers](providers.md)), as a "Leave out: …" sentence where the model reads exclusions, and otherwise not at all, since most models draw what a prompt names (write what the images show in the style instead); a preferred image model; up to 4 reference pictures in `worlds/<name>/`; and 1 to 3 test scenes.
@@ -273,4 +289,4 @@ Point any MCP client at `bin/shorts-studio mcp serve` (or the installed binary),
 }
 ```
 
-`config_check` from the client shows the PATH the server got, and which FFmpeg it found. The server also publishes the `make-shorts` and `story-direction` skills, through the MCP Skills extension and as resources at `skill://shorts-studio/<name>/SKILL.md`, so a client without the repository can follow the daily loop. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.
+`config_check` from the client shows the PATH the server got, and which FFmpeg it found. The server also publishes the `make-shorts`, `story-direction` and `storyteller` skills, through the MCP Skills extension and as resources at `skill://shorts-studio/<name>/SKILL.md`, so a client without the repository can follow the daily loop. To get the ai-standards skills, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository.

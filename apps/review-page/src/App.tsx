@@ -6,7 +6,7 @@
 import { Accordion } from "@base-ui/react/accordion";
 import { Toast } from "@base-ui/react/toast";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { getJson, isUnread, listen, type PostsAnswer, type UnreadPost } from "./api.ts";
+import { getJson, getPost, isUnread, listen, type PostsAnswer, type UnreadPost } from "./api.ts";
 import { noteBoxId } from "./Board.tsx";
 import { Card, stageWords, titleOf } from "./Card.tsx";
 import { ConfirmBar } from "./ConfirmBar.tsx";
@@ -17,13 +17,16 @@ import {
 	type Choice,
 	type Choices,
 	cardsOf,
+	choicesKey,
 	entryKey,
 	fallbackReason,
 	type InboxEntry,
 	isDecided,
 	keptChoices,
 	type PostView,
+	storedChoices,
 } from "./model.ts";
+import { NO_POSTS, type PostsState, readsOf, withAll, withOne, without } from "./posts.ts";
 import type { Receipt } from "./sign.ts";
 
 type ChoicesAction =
@@ -42,6 +45,18 @@ const choicesReducer = (choices: Choices, action: ChoicesAction): Choices => {
 	}
 };
 
+/**
+ * `use` of the tab's storage, or nothing when the browser blocks it (site data turned off) or it's
+ * full: choices then last only until the page reloads.
+ */
+const storage = <A,>(use: () => A): A | null => {
+	try {
+		return use();
+	} catch {
+		return null;
+	}
+};
+
 /** Whether a key press is typing, which N must never interrupt. */
 const isTyping = (target: EventTarget | null) =>
 	target instanceof HTMLInputElement ||
@@ -51,10 +66,14 @@ const isTyping = (target: EventTarget | null) =>
 
 export function App() {
 	const toasts = Toast.useToastManager();
-	const [answer, setAnswer] = useState<PostsAnswer | undefined>(undefined);
-	const [readAt, setReadAt] = useState(0);
+	// Whether the page can sign here, from the last read of every post.
+	const [signing, setSigning] = useState<Omit<PostsAnswer, "posts"> | undefined>(undefined);
+	const [read, setRead] = useState<PostsState>(NO_POSTS);
 	const [connection, setConnection] = useState("");
-	const [choices, dispatch] = useReducer(choicesReducer, {});
+	// Choices not yet signed survive a reload of the page; those whose entry left are dropped.
+	const [choices, dispatch] = useReducer(choicesReducer, undefined, () =>
+		storedChoices(storage(() => sessionStorage.getItem(choicesKey(location.pathname)))),
+	);
 	const [openFolded, setOpenFolded] = useState<ReadonlyArray<string>>([]);
 	// The shortcut can be turned off, for screen readers and speech input that send single letters.
 	const [noteKey, setNoteKey] = useState(true);
@@ -64,56 +83,91 @@ export function App() {
 	// Each read's number, so an older answer that arrives last doesn't replace a newer one.
 	const reads = useRef(0);
 
-	const load = useCallback(async () => {
-		const thisRead = ++reads.current;
-		try {
-			const read = await getJson<PostsAnswer>("api/posts");
-			if (thisRead !== reads.current) return;
-			setAnswer(read);
-			setReadAt(Date.now());
-			setConnection("");
-			dispatch({
-				type: "keep",
-				entries: read.posts.flatMap((post) => (isUnread(post) ? [] : post.entries)),
-			});
-		} catch (error) {
-			if (thisRead === reads.current)
-				setConnection(
-					error instanceof Error
-						? error.message
-						: "The posts couldn't be read; trying again with the next change.",
-				);
-		}
+	const failed = useCallback((error: unknown) => {
+		setConnection(
+			error instanceof Error
+				? error.message
+				: "The posts couldn't be read; trying again with the next change.",
+		);
 	}, []);
+
+	/** Every post, read now: when the page connects, and after the user confirmed a batch. */
+	const load = useCallback(async () => {
+		const readNumber = ++reads.current;
+		try {
+			const answer = await getJson<PostsAnswer>("api/posts");
+			const { posts, ...rest } = answer;
+			setSigning(rest);
+			setRead((state) => withAll(state, posts, readNumber, Date.now()));
+			setConnection("");
+		} catch (error) {
+			failed(error);
+		}
+	}, [failed]);
+
+	/** One post, read again because it changed. */
+	const loadOne = useCallback(
+		async (slug: string) => {
+			const readNumber = ++reads.current;
+			try {
+				const post = await getPost(slug);
+				setRead((state) => withOne(state, post, readNumber, Date.now()));
+				setConnection("");
+			} catch (error) {
+				failed(error);
+			}
+		},
+		[failed],
+	);
 
 	useEffect(
 		() =>
 			listen({
-				change: () => void load(),
+				connected: () => void load(),
+				changed: (data) => {
+					const named = readsOf(data);
+					if (named === undefined) return void load();
+					setRead((state) => named.gone.reduce(without, state));
+					for (const slug of named.changed) void loadOne(slug);
+				},
 				lost: () => setConnection("Reconnecting… (is review serve still running?)"),
 			}),
-		[load],
+		[load, loadOne],
 	);
 
+	// The choices follow the posts: one on an entry no longer waiting goes. Not before the first
+	// read, which would drop every choice a reload brought back.
+	useEffect(() => {
+		if (signing === undefined) return;
+		dispatch({
+			type: "keep",
+			entries: read.posts.flatMap((post) => (isUnread(post) ? [] : post.entries)),
+		});
+	}, [read.posts, signing]);
+
+	useEffect(() => {
+		storage(() => sessionStorage.setItem(choicesKey(location.pathname), JSON.stringify(choices)));
+	}, [choices]);
+
 	const posts = useMemo(
-		() => (answer?.posts ?? []).filter((post): post is PostView => !isUnread(post)),
-		[answer],
+		() => read.posts.filter((post): post is PostView => !isUnread(post)),
+		[read.posts],
 	);
-	const unread = (answer?.posts ?? []).filter((post): post is UnreadPost => isUnread(post));
+	const unread = read.posts.filter((post): post is UnreadPost => isUnread(post));
 	const entries = useMemo(() => posts.flatMap((post) => post.entries), [posts]);
 	const batch = useMemo(() => batchOf(entries, choices), [entries, choices]);
 	const decided = entries.filter((entry) => isDecided(entry, choices[entryKey(entry)])).length;
 	const cards = cardsOf(posts);
 
 	const cannotSign =
-		answer === undefined
+		signing === undefined
 			? "The page is still reading the posts."
 			: fallbackReason(
 					{
 						atLocalhost: location.hostname === "localhost",
-						canDecide: answer.canDecide,
-						pageDecisions: answer.pageDecisions,
-						passkeys: answer.passkeys,
+						canDecide: signing.canDecide,
+						pageDecisions: signing.pageDecisions,
+						passkeys: signing.passkeys,
 						browserHasPasskeys: "PublicKeyCredential" in window,
 					},
 					{ port: location.port, path: location.pathname },
@@ -206,8 +260,8 @@ export function App() {
 		onPlay: () => {
 			lastPlayed.current = post.slug;
 		},
-		reload: () => void load(),
-		readAt,
+		reload: () => void loadOne(post.slug),
+		readAt: read.readAt[post.slug] ?? 0,
 	});
 
 	const waiting = cards.filter((card) => !card.folded);
@@ -235,8 +289,8 @@ export function App() {
 					/>
 					Pause a draft, then press <kbd>N</kbd> to note the beat on screen
 				</label>
-				{answer === undefined && connection === "" && <p className="muted">Loading…</p>}
-				{answer !== undefined && posts.length === 0 && unread.length === 0 && (
+				{signing === undefined && connection === "" && <p className="muted">Loading…</p>}
+				{signing !== undefined && posts.length === 0 && unread.length === 0 && (
 					<p>No posts match yet. This page shows them as they come.</p>
 				)}
 				{entries.length === 0 && posts.length > 0 && <p>Nothing is waiting for you.</p>}
@@ -279,7 +333,7 @@ export function App() {
 				waiting={entries.length}
 				decided={decided}
 				cannotSign={cannotSign}
-				passkeys={answer?.passkeys ?? []}
+				passkeys={signing?.passkeys ?? []}
 				onRecorded={recorded}
 				onRefused={refused}
 			/>

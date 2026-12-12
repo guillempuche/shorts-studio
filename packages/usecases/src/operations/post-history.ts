@@ -28,6 +28,10 @@ const Attempt = Schema.Struct({
 	experiment: Schema.optionalKey(Schema.String),
 	/** Made by `image generate --try`. */
 	tried: Schema.Boolean,
+	/** A look `world offer` drew for the opening, in this world. */
+	offeredIn: Schema.optionalKey(Schema.String),
+	/** Copied at no cost by `post fork` from this post. */
+	from: Schema.optionalKey(Schema.String),
 	/** Made before history was kept. */
 	before: Schema.Boolean,
 	/** Flagged by the provider's safety checker, so it wasn't put on the beat. */
@@ -96,6 +100,8 @@ export const postHistory = defineOperation({
 				...(attempt.usd === undefined ? {} : { usd: attempt.usd }),
 				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
 				tried: attempt.tried === true,
+				...(attempt.offered === true ? { offeredIn: attempt.world ?? "" } : {}),
+				...(attempt.from === undefined ? {} : { from: attempt.from }),
 				before: attempt.before === true,
 				flagged: attempt.flagged === true,
 				...(verdict === undefined ? {} : { verdict: verdict.verdict }),
@@ -156,7 +162,8 @@ export const postHistory = defineOperation({
 					`  ${a.current ? "*" : " "} ${a.id}  ${a.job === "clip" ? "clip " : ""}${a.model}`,
 					a.seed === undefined ? "" : ` seed ${a.seed}`,
 					a.usd === undefined ? "  cost unknown" : `  ${usd(a.usd)}`,
-					a.tried ? "  tried" : "",
+					a.offeredIn !== undefined ? `  look offered in ${a.offeredIn}` : a.tried ? "  tried" : "",
+					a.from === undefined ? "" : `  copied from ${a.from}`,
 					a.flagged ? "  flagged" : "",
 					a.experiment === undefined ? "" : `  [${a.experiment}]`,
 					a.verdict === undefined

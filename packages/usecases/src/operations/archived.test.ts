@@ -45,6 +45,10 @@ const SLIDES = ["hook", "point", "point", "point", "cta"].map((role) => ({
 const argumentsFor = (files: { script: string; audio: string; image: string; video: string }) =>
 	({
 		post_create: { post: SLUG },
+		// The new post's slug is the archived one's, which is taken.
+		post_fork: { from: SLUG, post: SLUG },
+		world_offer: { post: SLUG, name: "daylight,dream" },
+		world_pick: { post: SLUG, name: "dream" },
 		script_set: { post: SLUG, file: files.script },
 		script_approve: { post: SLUG },
 		source_import: { post: SLUG, file: files.audio, origin: "mine", kind: "speech" },
@@ -172,10 +176,11 @@ describe("a post with keys no field takes", () => {
 		);
 
 		// Archiving and recording numbers write post.json, so they would drop the key too; creating
-		// fails on any existing post.
+		// and forking make a new post, and fail on any existing one.
 		const writesAnyway = new Set(["post_archive", "post_stats"]);
+		const creates = new Set(["post_create", "post_fork"]);
 		const changing = takesPost.filter(
-			(op) => op.name !== "post_create" && (writesAnyway.has(op.name) || !ALLOWED.has(op.name)),
+			(op) => !creates.has(op.name) && (writesAnyway.has(op.name) || !ALLOWED.has(op.name)),
 		);
 		for (const op of changing) {
 			// WHEN each operation runs on it with valid arguments

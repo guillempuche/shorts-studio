@@ -6,6 +6,11 @@
       "type": "string",
       "description": "Where the JSON Schema for this file is, so an editor can complete and check it."
     },
+    "mode": {
+      "type": "string",
+      "enum": ["storyteller", "creator", "explorer"],
+      "description": "How you work, recorded on each post you create: \"storyteller\" (plain words, picking from options), \"creator\" (the daily loop) or \"explorer\" (trying looks and models). Default \"creator\". A mode changes words, defaults and the next step suggested, never approvals, caps or dry runs."
+    },
     "caps": {
       "type": "object",
       "properties": {

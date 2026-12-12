@@ -7,7 +7,12 @@
 // and no command drops a saved request before it's fetched.
 
 import { join } from "node:path";
-import { MAX_REFERENCE_BYTES, type Reference } from "@shorts-studio/domain/characters";
+import {
+	type ContinuityStepAside,
+	MAX_REFERENCE_BYTES,
+	type Reference,
+} from "@shorts-studio/domain/characters";
+import { referencesFor } from "@shorts-studio/domain/continuity";
 import {
 	fail,
 	failBecause,
@@ -19,7 +24,6 @@ import {
 } from "@shorts-studio/domain/errors";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
 import {
-	approvedReferences,
 	type Beat,
 	changesSinceApproval,
 	isScriptApproved,
@@ -97,11 +101,18 @@ const triedRerolled = (slug: string, beat: Beat): boolean =>
 export const againOf = (
 	slug: string,
 	beat: Beat,
-	request: { readonly tried: boolean; readonly model: string; readonly seed: number },
+	request: {
+		readonly tried: boolean;
+		readonly offered?: boolean | undefined;
+		readonly model: string;
+		readonly seed: number;
+	},
 ): string =>
-	request.tried
-		? `image generate --post ${slug} --beat ${beat.index} --model ${request.model} --try${request.seed === seedOf(slug, beat) ? "" : " --reroll"} --yes`
-		: `image generate --post ${slug} --yes`;
+	request.offered === true
+		? `world offer --post ${slug} --name <the same worlds> --yes`
+		: request.tried
+			? `image generate --post ${slug} --beat ${beat.index} --model ${request.model} --try${request.seed === seedOf(slug, beat) ? "" : " --reroll"} --yes`
+			: `image generate --post ${slug} --yes`;
 
 /**
  * The free fetch of `beats`' saved requests, all sent with `model`: its `args`, its command, and
@@ -109,6 +120,16 @@ export const againOf = (
  * image; `model` is the one that sent them, so the fetch doesn't plan new images with another.
  */
 const freeFetch = (slug: string, beats: ReadonlyArray<Beat>, model?: string) => {
+	// A look offered before the script is approved is fetched by `world offer`, which needs no
+	// approval: any offer on the post fetches the one waiting first.
+	if (beats[0]?.pending?.offered === true) {
+		return {
+			tool: "world_offer",
+			args: { post: slug, name: "<worlds>" },
+			cli: `world offer --post ${slug} --name <worlds>`,
+			what: "fetches the look already paid for, at no cost, before any look it draws",
+		};
+	}
 	const beatList = beats.map((b) => b.index).join(",");
 	const tried = beats[0]?.pending?.tried === true;
 	const rerolled = beats[0] !== undefined && triedRerolled(slug, beats[0]);
@@ -120,6 +141,7 @@ const freeFetch = (slug: string, beats: ReadonlyArray<Beat>, model?: string) => 
 		...(rerolled ? ["--reroll"] : []),
 	];
 	return {
+		tool: "image_generate",
 		args: {
 			post: slug,
 			beat: beatList,
@@ -156,7 +178,7 @@ export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean 
 	const saved = beat.pending;
 	if (saved === undefined || beat.prompt === undefined) return false;
 	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
-	const references = approvedReferences(post, beat);
+	const references = referencesFor(post, beat, worldNameOf(post, beat), saved.continuity);
 	return fitsBeat(
 		saved,
 		beat,
@@ -171,7 +193,7 @@ export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean 
 export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): boolean => {
 	const image = beat.image;
 	if (image === undefined) return false;
-	const references = approvedReferences(post, beat);
+	const references = referencesFor(post, beat, worldNameOf(post, beat), image.continuity);
 	return fitsBeat(
 		image,
 		beat,
@@ -191,7 +213,7 @@ const fetchGroups = (
 	for (const beat of beats) {
 		if (beat.pending === undefined) continue;
 		// NUL-separated, so no model name can run into the flags after it.
-		const key = `${beat.pending.model}\u0000${beat.pending.tried === true}\u0000${triedRerolled(slug, beat)}`;
+		const key = `${beat.pending.model}\u0000${beat.pending.tried === true}\u0000${beat.pending.offered === true}\u0000${triedRerolled(slug, beat)}`;
 		groups.set(key, [...(groups.get(key) ?? []), beat]);
 	}
 	return [...groups.values()];
@@ -226,7 +248,7 @@ export const freeFetchSteps = (slug: string, beats: ReadonlyArray<Beat>, model?:
 	fetchGroups(slug, beats).map((group) => {
 		const tried = group[0]?.pending?.tried === true;
 		const fetch = freeFetch(slug, group, tried ? group[0]?.pending?.model : model);
-		return agentStep("image_generate", fetch.args, { note: fetch.what });
+		return agentStep(fetch.tool, fetch.args, { note: fetch.what });
 	});
 
 /** What a new request is sent for, besides its model and seed. */
@@ -241,6 +263,10 @@ export interface RequestFor {
 	readonly experiment?: string | undefined;
 	/** The world it's made in, as planned. */
 	readonly world?: SentWorld | undefined;
+	/** Why the image of the beat before stays out of its pictures, for the model's sake. */
+	readonly continuity?: ContinuityStepAside | undefined;
+	/** Sent by `world offer`: a look offered for the opening beat. */
+	readonly offered?: boolean | undefined;
 }
 
 /**
@@ -251,11 +277,12 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	ctx: Context,
 	maker: Maker,
 	model: NamedModel,
-	slug: string,
-	{ beat, seed, inputHash, references, tried, experiment, world }: RequestFor,
+	post: Post,
+	{ beat, seed, inputHash, references, tried, experiment, world, continuity, offered }: RequestFor,
 ) {
+	const slug = post.slug;
 	// Read and checked before anything is reserved: once it's paid for, nothing is read from disk.
-	const pictures = yield* approvedPictureBytes(ctx, slug, references);
+	const pictures = yield* approvedPictureBytes(ctx, post, references);
 	const traits = yield* traitsByName(
 		ctx,
 		references.flatMap((reference) => ("character" in reference ? [reference.character] : [])),
@@ -263,7 +290,7 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 	const cost = requestCost(model, pictures.length);
 	const style = styleOf(ctx, world);
 	const text = imageTextOf(ctx, beat.prompt ?? "", world, model, { references, traits });
-	const again = againOf(slug, beat, { tried, model: model.name, seed });
+	const again = againOf(slug, beat, { tried, offered, model: model.name, seed });
 	return yield* sendUninterrupted(
 		ctx,
 		`beat ${beat.index}`,
@@ -296,8 +323,10 @@ export const sendRequest = Effect.fn("sendRequest")(function* (
 							...(style === undefined ? {} : { style }),
 							...worldRecord(world, model),
 							...(tried ? { tried: true as const } : {}),
+							...(offered === true ? { offered: true as const } : {}),
 							...(experiment === undefined ? {} : { experiment }),
 							...(references.length === 0 ? {} : { references }),
+							...(continuity === undefined ? {} : { continuity }),
 						},
 					})),
 				),
@@ -344,6 +373,10 @@ export interface MadeWith {
 	readonly tried: boolean;
 	/** The reference pictures it was sent with; none for an old request. */
 	readonly references?: ReadonlyArray<Reference> | undefined;
+	/** Why a continuing beat's request went without the image before it, for the model's sake. */
+	readonly continuity?: ContinuityStepAside | undefined;
+	/** Sent by `world offer`. */
+	readonly offered?: boolean | undefined;
 }
 
 /** What a saved request was made from, as the request itself records it. */
@@ -361,6 +394,8 @@ export const madeWithSaved = (saved: Pending, fallbackPrompt?: string): MadeWith
 		experiment: saved.experiment,
 		tried: saved.tried === true,
 		references: saved.references,
+		continuity: saved.continuity,
+		offered: saved.offered === true,
 	};
 };
 
@@ -394,6 +429,7 @@ const beatAfterFetch =
 			...(made.references === undefined || made.references.length === 0
 				? {}
 				: { references: made.references }),
+			...(made.continuity === undefined ? {} : { continuity: made.continuity }),
 			inputHash: made.inputHash,
 		};
 		return { ...fetched, flagged: flag };
@@ -539,6 +575,8 @@ export const collectAndSave = Effect.fn("collectAndSave")(function* (
 			inputHash: made.inputHash,
 			...(made.experiment === undefined ? {} : { experiment: made.experiment }),
 			...(made.tried ? { tried: true as const } : {}),
+			...(made.offered === true ? { offered: true as const } : {}),
+			...(made.continuity === undefined ? {} : { continuity: made.continuity }),
 			...(flagged ? { flagged: true as const } : {}),
 		},
 		{
@@ -643,8 +681,19 @@ export interface Step {
 	readonly fetchesSaved: boolean;
 	/** Made by `--try`, beside the beat's image. */
 	readonly tried: boolean;
+	/** Made by `world offer`: a look offered for the opening beat. */
+	readonly offered?: boolean | undefined;
 	/** The world it's made in; none for a beat without one. */
 	readonly world?: SentWorld | undefined;
+	/**
+	 * A continuing beat made because the beat before it is made in this same run: it is planned
+	 * again once that image is saved, so it's sent the new one.
+	 */
+	readonly follows?: number | undefined;
+	/** Made because a beat after it in this run continues from it, and its image is out of date. */
+	readonly neededBy?: number | undefined;
+	/** Why the image of the beat before stays out of its pictures, for the model's sake. */
+	readonly continuity?: ContinuityStepAside | undefined;
 }
 
 /** Whether a step calls the provider: to send a new request, or to fetch a saved one. */
@@ -689,7 +738,7 @@ export const checkReady = (ctx: Context, post: Post, slug: string) => {
 /** Why a new request can't carry its beat's pictures with its model, or undefined when it can. */
 const picturesProblem = Effect.fnUntraced(function* (
 	ctx: Context,
-	slug: string,
+	post: Post,
 	step: Step,
 ): Effect.fn.Return<string | undefined, ShortsError> {
 	const reference = step.model.reference;
@@ -704,11 +753,80 @@ const picturesProblem = Effect.fnUntraced(function* (
 		return `Beat ${index} sends ${step.references.length} reference pictures, and ${step.model.name} takes at most ${reference.maxPictures}`;
 	}
 	// Read here too, so a picture that's gone or changed stops the run before anything is reserved.
-	const pictures = yield* approvedPictureBytes(ctx, slug, step.references);
+	// The image of a beat made earlier in this run doesn't exist yet: it's read once it does.
+	const pictures = yield* approvedPictureBytes(ctx, post, readableNow(step));
 	const bytes = pictures.reduce((sum, picture) => sum + picture.length, 0);
 	return bytes > MAX_REFERENCE_BYTES
 		? `Beat ${index}'s reference pictures come to ${(bytes / 1024 / 1024).toFixed(1)} MB, more than the ${MAX_REFERENCE_BYTES / 1024 / 1024} MB one request carries`
 		: undefined;
+});
+
+/** The pictures of `step` that can be read now: all but the image of a beat made in this run. */
+const readableNow = (step: Step): ReadonlyArray<Reference> =>
+	step.follows === undefined ? step.references : step.references.filter((ref) => !("beat" in ref));
+
+/**
+ * `references` as `model` can take them: without the image of the beat before when the model
+ * takes no pictures, or when that image would pass its limit. The reason goes with what's made,
+ * so planning knows it before the request's hash is worked out, and a run again skips it.
+ */
+export const sendableBy = (
+	model: NamedModel,
+	references: ReadonlyArray<Reference>,
+): { readonly references: ReadonlyArray<Reference>; readonly continuity?: ContinuityStepAside } => {
+	if (!references.some((ref) => "beat" in ref)) return { references };
+	const limit = model.reference?.maxPictures;
+	const why: ContinuityStepAside | undefined =
+		limit === undefined ? "model" : references.length > limit ? "limit" : undefined;
+	return why === undefined
+		? { references }
+		: { references: references.filter((ref) => !("beat" in ref)), continuity: why };
+};
+
+/** Whether `step`'s pictures, the image of the beat before among them, pass one request's size. */
+const tooLargeWithContinuity = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	step: Step,
+): Effect.fn.Return<boolean, ShortsError> {
+	// Its size is known only once the image exists: a beat made earlier in this run is weighed
+	// when the step is planned again.
+	if (step.follows !== undefined || !step.references.some((ref) => "beat" in ref)) return false;
+	const pictures = yield* approvedPictureBytes(ctx, post, step.references);
+	return pictures.reduce((sum, picture) => sum + picture.length, 0) > MAX_REFERENCE_BYTES;
+});
+
+/** Why the image of the beat before was left out, in words for the log and the dry run. */
+export const STEP_ASIDE_WORDS: Readonly<Record<ContinuityStepAside, string>> = {
+	model: "the model takes no reference pictures",
+	limit: "the approved pictures already fill the model's limit",
+	bytes: "it would make the pictures larger than one request carries",
+};
+
+/**
+ * `step` with the image of the beat before left out when it can't go with its model: the beat is
+ * made from its approved pictures alone, as without continuity, and records why, so its image
+ * stays current whatever model the next run uses. Never fails the run for it.
+ */
+export const withContinuitySent = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	step: Step,
+): Effect.fn.Return<Step, ShortsError> {
+	const byModel = sendableBy(step.model, step.references);
+	const why =
+		byModel.continuity ?? ((yield* tooLargeWithContinuity(ctx, post, step)) ? "bytes" : undefined);
+	if (why === undefined) return step;
+	ctx.log(
+		`beat ${step.beat.index}: made without the image before it, since ${STEP_ASIDE_WORDS[why]}`,
+	);
+	const references = step.references.filter((ref) => !("beat" in ref));
+	return {
+		...step,
+		references,
+		continuity: why,
+		inputHash: imageInputHash(ctx, step.model, step.beat, step.seed, references, step.world),
+	};
 });
 
 /**
@@ -738,12 +856,13 @@ export const fitPictures = Effect.fn("fitPictures")(function* (
 	const fitted: Array<Step> = [];
 	const refused: Array<string> = [];
 	for (const step of steps) {
+		const sent = step.action === "generate" ? yield* withContinuitySent(ctx, post, step) : step;
 		const problem =
-			step.action === "generate" && step.references.length > 0
-				? yield* picturesProblem(ctx, post.slug, step)
+			sent.action === "generate" && sent.references.length > 0
+				? yield* picturesProblem(ctx, post, sent)
 				: undefined;
 		if (problem === undefined) {
-			fitted.push(step);
+			fitted.push(sent);
 		} else if (step.beat.pending !== undefined) {
 			ctx.log(`beat ${step.beat.index}: only its saved request is fetched. ${problem}.`);
 			fitted.push(fetchOnly(ctx, post, step));
@@ -884,10 +1003,13 @@ const generateOne = Effect.fn("generateOne")(function* (
 	ctx: Context,
 	maker: Maker,
 	slug: string,
-	step: Step,
+	planned: Step,
 	experiment: string | undefined,
 ) {
-	const request = yield* sendRequest(ctx, maker, step.model, slug, { ...step, experiment });
+	const post = yield* readPost(ctx, slug);
+	const step = planned.follows === undefined ? planned : yield* planAgain(ctx, post, planned);
+	if (step === undefined) return false;
+	const request = yield* sendRequest(ctx, maker, step.model, post, { ...step, experiment });
 	return yield* collectAndSave(
 		ctx,
 		maker,
@@ -906,12 +1028,48 @@ const generateOne = Effect.fn("generateOne")(function* (
 			avoid: sentAvoid(step.world, step.model),
 			experiment,
 			tried: step.tried,
+			offered: step.offered,
 			references: step.references,
+			continuity: step.continuity,
 		},
-		// A try is made beside the beat's image; anything else replaces it.
+		// A try or an offer is made beside the beat's image; anything else replaces it.
 		{ current: !step.tried, planned: true },
-		againOf(slug, step.beat, { tried: step.tried, model: step.model.name, seed: step.seed }),
+		againOf(slug, step.beat, { ...step, model: step.model.name }),
 	);
+});
+
+/**
+ * A continuing beat's step planned again once the beat before it was made in this run, so it's
+ * sent that beat's new image; undefined when its own image fits after all (the beat before was
+ * flagged, say, and kept its image). It was counted and confirmed with the run, so this never
+ * adds a cost the user didn't see.
+ */
+const planAgain = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	step: Step,
+): Effect.fn.Return<Step | undefined, ShortsError> {
+	const beat = post.beats?.items.find((b) => b.index === step.beat.index) ?? step.beat;
+	if (imageFits(ctx, post, beat, step.seed)) return undefined;
+	const references = referencesFor(post, beat, step.world?.name);
+	const replanned = yield* withContinuitySent(ctx, post, {
+		...step,
+		beat,
+		references,
+		follows: undefined,
+		continuity: undefined,
+		inputHash: imageInputHash(ctx, step.model, beat, step.seed, references, step.world),
+	});
+	const problem =
+		replanned.references.length === 0 ? undefined : yield* picturesProblem(ctx, post, replanned);
+	if (problem !== undefined) {
+		return yield* fail(
+			"usage",
+			`${problem}, so nothing was spent on it.`,
+			"Run image generate --dry-run again to see the plan as it stands.",
+		);
+	}
+	return replanned;
 });
 
 /** `steps`, grouped by beat, each group in plan order. */
@@ -921,6 +1079,40 @@ const byBeat = (steps: ReadonlyArray<Step>): ReadonlyArray<ReadonlyArray<Step>> 
 		groups.set(step.beat.index, [...(groups.get(step.beat.index) ?? []), step]);
 	}
 	return [...groups.values()];
+};
+
+/**
+ * `steps` grouped by beat, a continuing beat's steps joined to the group of the beat it follows:
+ * each group is made one step after another, so a beat is sent the image made just before it.
+ * Steps come in beat order, so the beat a step follows always has its group already.
+ */
+export const chainsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<ReadonlyArray<Step>> => {
+	const groups: Array<Array<Step>> = [];
+	const groupOfBeat = new Map<number, Array<Step>>();
+	for (const step of steps) {
+		const joined =
+			groupOfBeat.get(step.beat.index) ??
+			(step.follows === undefined ? undefined : groupOfBeat.get(step.follows));
+		const group = joined ?? [];
+		if (joined === undefined) groups.push(group);
+		group.push(step);
+		groupOfBeat.set(step.beat.index, group);
+	}
+	return groups;
+};
+
+/**
+ * A failure of a chain's step, naming the beats after it that were skipped, with nothing reserved.
+ * The same kind of reason, so whatever handles that reason still does.
+ */
+const withSkipped = (error: ShortsError, skipped: ReadonlyArray<number>): ShortsError => {
+	if (skipped.length === 0) return error;
+	const one = skipped.length === 1;
+	const skippedWords = `${beatsNamed(skipped).replace(/^b/u, "B")} continue${one ? "s" : ""} from it, so ${one ? "it was" : "they were"} skipped and nothing was reserved for ${one ? "it" : "them"}.`;
+	const Reason = error.reason.constructor as new (
+		fields: typeof error.reason,
+	) => typeof error.reason;
+	return failBecause(new Reason({ ...error.reason, message: `${error.message} ${skippedWords}` }));
 };
 
 /**
@@ -973,11 +1165,11 @@ export const runPlan = Effect.fn("runPlan")(function* (
 		{ stopAfterFailure: false },
 	);
 	yield* everyBeat(
-		byBeat(steps.filter((step) => step.action === "generate")),
+		chainsOf(steps.filter((step) => step.action === "generate")),
 		(group, stopped) =>
 			Effect.forEach(
 				group,
-				(step) =>
+				(step, i) =>
 					// Checked again once the slot is free: another beat may have failed meanwhile.
 					inSlot(
 						Effect.suspend(() =>
@@ -987,6 +1179,13 @@ export const runPlan = Effect.fn("runPlan")(function* (
 										noteFlagged(step),
 										markSaved(step),
 									),
+						),
+					).pipe(
+						Effect.mapError((error) =>
+							withSkipped(
+								error,
+								group.slice(i + 1).map((later) => later.beat.index),
+							),
 						),
 					),
 				{ discard: true },

@@ -5,7 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import { type Checks, getJson } from "./api.ts";
 import { Board } from "./Board.tsx";
-import { AttemptsDecision, CarouselDecision, DraftDecision, ScriptDecision } from "./Decisions.tsx";
+import {
+	AttemptsDecision,
+	CarouselDecision,
+	DraftDecision,
+	LookDecision,
+	ScriptDecision,
+} from "./Decisions.tsx";
 import { Draft, type DraftHandle } from "./Draft.tsx";
 import {
 	beatAt,
@@ -36,6 +42,8 @@ export const stageWords = (post: PostView) => STAGE_WORDS[post.stage] ?? post.st
 /** What an entry asks of the user, as the card's list of what waits says it. */
 export const waitingWords = (entry: InboxEntry): string => {
 	switch (entry.kind) {
+		case "look":
+			return "A look to pick for the opening";
 		case "script":
 			return "Script to approve";
 		case "attempts":
@@ -162,6 +170,8 @@ function Decision({
 	readonly onSaved: () => void;
 }) {
 	switch (entry.kind) {
+		case "look":
+			return <LookDecision entry={entry} choice={choice} choose={choose} />;
 		case "script":
 			return <ScriptDecision entry={entry} choice={choice} choose={choose} />;
 		case "attempts":

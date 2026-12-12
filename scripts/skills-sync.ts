@@ -27,8 +27,8 @@ const source = join(root, ".agents", "skills");
 const copy = join(root, ".claude", "skills");
 const servedFile = join(root, "apps", "mcp", "src", "skills.generated.ts");
 
-/** The skills the MCP server publishes: the daily loop, and the one it sends the agent to. */
-const SERVED_SKILLS = ["make-shorts", "story-direction"];
+/** The skills the MCP server publishes: the daily loop, and the ones it sends the agent to. */
+const SERVED_SKILLS = ["make-shorts", "story-direction", "storyteller"];
 
 const filesUnder = (folder: string): string[] =>
 	existsSync(folder)

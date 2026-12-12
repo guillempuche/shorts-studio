@@ -16,8 +16,9 @@ import {
 	type VerdictLine,
 } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
+import { referencesFor } from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { type Beat, mapBeats, type Post, referencesIn } from "@shorts-studio/domain/post";
+import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
@@ -41,7 +42,7 @@ import {
 	withPostLock,
 } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
-import { agentStep } from "../steps.ts";
+import { agentStep, userStep } from "../steps.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { pickClip } from "./clip-pick.ts";
@@ -67,7 +68,7 @@ const findAttempt = (
 	return found === undefined ? Effect.fail(unknownAttempt(slug, id)) : Effect.succeed(found);
 };
 
-const verdictLine = (
+export const verdictLine = (
 	ctx: Context,
 	attempt: AttemptLine,
 	verdict: VerdictLine["verdict"],
@@ -92,6 +93,22 @@ const checkPickable = (
 	attempt: AttemptLine,
 ): Effect.Effect<void, ShortsError> => {
 	const slug = post.slug;
+	// A look offered for the opening sets the post's world when picked: that's world pick's.
+	if (attempt.offered === true) {
+		return Effect.fail(
+			fail(
+				"conflict",
+				`Attempt ${attempt.id} is a look offered for ${slug}'s opening, so attempt pick doesn't take it.`,
+				`Ask the user to pick the look on the review page or in their own terminal: world pick --post ${slug} --name ${attempt.world ?? "<world>"}`,
+				[
+					userStep(
+						`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`,
+						"the user's decision",
+					),
+				],
+			),
+		);
+	}
 	const beat = post.beats?.items.find((b) => b.index === attempt.beat);
 	if (beat === undefined) {
 		return Effect.fail(
@@ -129,7 +146,10 @@ const checkPickable = (
 	// picking it moves the beat there.
 	if (
 		attempt.source === "generated" &&
-		!sameReferences(attempt.references, referencesIn(post, beat, worldOfPick(post, beat, attempt)))
+		!sameReferences(
+			attempt.references,
+			referencesFor(post, beat, worldOfPick(post, beat, attempt), attempt.continuity),
+		)
 	) {
 		return Effect.fail(
 			fail(
@@ -294,7 +314,7 @@ export const attemptPick = defineOperation({
 });
 
 /** `post` with the image of attempt `id` marked as the user's choice. */
-const markPicked = (post: Post, id: string): Post =>
+export const markPicked = (post: Post, id: string): Post =>
 	mapBeats(post, (beat) =>
 		beat.image?.attempt === id
 			? { ...beat, image: { ...beat.image, picked: true as const } }

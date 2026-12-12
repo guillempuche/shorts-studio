@@ -16,6 +16,7 @@ shorts-studio speaks one language to everyone: story moments, motion types, worl
 - **Words by mode:** `post show`'s next step and the review page use plain words in Storyteller ("opening", "slow zoom in") and the CLI's own words elsewhere. The settings themselves don't change.
 - **Storyteller, the first slice:**
   - **A beat board** on the review page: per beat, in plain words, what it shows, its look, its reference pictures, the images made for it (the current one marked) and its frame in the draft.
+  - **Reloading only what changed:** the page reads again only the posts that changed, and keeps choices not yet signed across a browser reload.
   - **Picking a look:** `world offer` draws the post's opening beat in 2 or 3 worlds, before the script is approved, spending under the post's caps with `--dry-run` first like any image. The user picks one on the page (or with `world pick` in their terminal), which sets the post's world; the picked image is reused for the opening once the script is approved.
   - **Forks:** `post fork --from <slug>` makes a new post with the same audio, transcript, beats and prompts, optionally in another world. It carries no decisions: the fork's script waits for the user's approval like any new post. Images whose inputs still match are reused at no cost.
   - **Continuity between beats:** a beat may carry on from the previous beat's current image, sent as one of its reference pictures. The user approves the link, not the picture. Changing the earlier beat's image puts the later one out of date, and the dry run shows the whole chain and its cost. Storyteller turns it on by default; it does nothing on models without references, and says so.
@@ -40,7 +41,7 @@ Not part of this change:
 - `media-pipeline`: a beat may continue from the previous beat's image; how that link is approved, sent and put out of date.
 - `image-worlds`: `world offer` draws a post's opening beat in 2 or 3 worlds; `world pick`, the user's choice.
 - `agent-interface`: `post create --mode`, `post fork` and `world offer` on both surfaces; `world pick` off MCP; `post show` reports the mode.
-- `review-decisions` (added by signed-review): the beat board and picking a look on the review page.
+- `review-decisions` (added by signed-review): the beat board, picking a look and reloading only what changed on the review page.
 
 ## Impact
 

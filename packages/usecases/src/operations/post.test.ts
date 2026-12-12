@@ -29,7 +29,14 @@ describe("post create, checking the name", () => {
 			const ctx = testContext();
 			const error = yield* Effect.flip(
 				postCreate.run(
-					{ post, title: undefined, notes: undefined, brand: undefined, world: undefined },
+					{
+						post,
+						title: undefined,
+						notes: undefined,
+						mode: undefined,
+						brand: undefined,
+						world: undefined,
+					},
 					ctx,
 					MODE,
 				),
@@ -91,6 +98,7 @@ describe("post create", () => {
 					post: "morning-routine",
 					title: undefined,
 					notes: undefined,
+					mode: undefined,
 					brand: undefined,
 					world: undefined,
 				},
@@ -117,6 +125,7 @@ describe("post create", () => {
 					post: "morning-routine",
 					title: undefined,
 					notes: undefined,
+					mode: undefined,
 					brand: undefined,
 					world: undefined,
 				},
@@ -138,7 +147,14 @@ describe("post create", () => {
 		// WHEN a post is created as "late"
 		const created = await run(
 			postCreate.run(
-				{ post: "late", title: undefined, notes: undefined, brand: undefined, world: undefined },
+				{
+					post: "late",
+					title: undefined,
+					notes: undefined,
+					mode: undefined,
+					brand: undefined,
+					world: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -161,6 +177,7 @@ describe("post create", () => {
 					post: "2026-12-01-advent",
 					title: undefined,
 					notes: undefined,
+					mode: undefined,
 					brand: undefined,
 					world: undefined,
 				},

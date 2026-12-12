@@ -7,21 +7,18 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { hasTries, offersOf } from "@shorts-studio/domain/attempts";
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { type Reference, sameReferences } from "@shorts-studio/domain/characters";
 import { coversBeat } from "@shorts-studio/domain/clip";
+import { referencesFor } from "@shorts-studio/domain/continuity";
 import { CAPTION_LIMITS, IMAGE_SIZE, MUSIC, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
-import {
-	approvedReferences,
-	type Beat,
-	currentReview,
-	type Post,
-} from "@shorts-studio/domain/post";
+import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { type CarouselFreshness, carouselFreshness } from "./carousel-checks.ts";
@@ -35,6 +32,7 @@ import {
 } from "./draft-hints.ts";
 import { hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
+import { readHistory } from "./history.ts";
 import { legacyImageText, type SentWorld } from "./image-look.ts";
 import { captionLayoutOf } from "./layouts.ts";
 import type { NamedModel } from "./models.ts";
@@ -290,6 +288,10 @@ export interface Freshness {
 	readonly exportMatches: boolean;
 	/** Each rendered platform of the carousel; one missing here has nothing rendered. */
 	readonly carousel: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>;
+	/** The worlds `world offer` drew the opening beat in, for the user to pick a look from. */
+	readonly offeredWorlds: ReadonlyArray<string>;
+	/** Some image was tried beside a beat's own (`image generate --try`). */
+	readonly tried: boolean;
 }
 
 /** A post whose every output is up to date. */
@@ -303,6 +305,8 @@ export const UP_TO_DATE: Freshness = {
 	draft: "current",
 	exportMatches: true,
 	carousel: {},
+	offeredWorlds: [],
+	tried: false,
 };
 
 const transcriptOf = (post: Post): Freshness["transcript"] => {
@@ -349,7 +353,7 @@ const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undefined =>
 	const seed = seedOf(post.slug, beat);
 	// Older images don't record their prompt, and were made before reference pictures: their hash
 	// with today's brand style stands in for it.
-	const references = approvedReferences(post, beat);
+	const references = referencesFor(post, beat, worldNameOf(post, beat), image.continuity);
 	// A beat moved to another world needs an image made in it, as `image generate` sees it; an
 	// image the user picked stays wherever it was made.
 	const sameWorld = image.picked === true || image.world === worldNameOf(post, beat);
@@ -375,7 +379,10 @@ const flaggedFor = (post: Post, beat: Beat, why: ImageWhy, imported: boolean): b
 	beat.flagged !== undefined &&
 	beat.flagged.prompt === beat.prompt &&
 	beat.flagged.seed === seedOf(post.slug, beat) &&
-	sameReferences(beat.flagged.references, approvedReferences(post, beat));
+	sameReferences(
+		beat.flagged.references,
+		referencesFor(post, beat, worldNameOf(post, beat), beat.flagged.continuity),
+	);
 
 const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
 	const clip = beat.clip;
@@ -388,6 +395,9 @@ const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
 		? "image-changed"
 		: undefined;
 };
+
+/** The opening beat's prompt as it reads now: looks offered from another can't be picked. */
+const openingPrompt = (post: Post) => post.beats?.items.find((beat) => beat.index === 0)?.prompt;
 
 /** Whether each of `post`'s outputs still matches the post's own inputs. */
 export const freshnessOf = (ctx: Context, post: Post) =>
@@ -414,6 +424,7 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			if (!exportMatches || !existsSync(join(postDir(ctx, post.slug), draft.file))) return "stale";
 			return draft.look?.hash === look.hash ? "current" : "look";
 		};
+		const history = yield* readHistory(ctx, post.slug);
 		const freshness: Freshness = {
 			transcript: transcriptOf(post),
 			...beatsOf(post),
@@ -423,6 +434,10 @@ export const freshnessOf = (ctx: Context, post: Post) =>
 			draft: draftFreshness(),
 			exportMatches,
 			carousel: yield* carouselFreshness(ctx, post),
+			offeredWorlds: [
+				...new Set(offersOf(history, openingPrompt(post)).flatMap((offer) => offer.world ?? [])),
+			],
+			tried: hasTries(history),
 		};
 		return freshness;
 	});

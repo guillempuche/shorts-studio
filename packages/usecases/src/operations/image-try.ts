@@ -6,15 +6,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
+import { referencesFor } from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { type Beat, type Post, referencesIn } from "@shorts-studio/domain/post";
+import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
 import type { SentWorld } from "../image-look.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
-import { beatsNamed, fetchSavedFix, type Step } from "./image-requests.ts";
+import { beatsNamed, fetchSavedFix, type Step, sendableBy } from "./image-requests.ts";
 
 /**
  * Refuses to try on a beat whose own request, not a try's, is paid for and not fetched: that one
@@ -63,10 +64,14 @@ export const planTries = (
 		.flatMap((beat) => {
 			const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
 			const tries = triesOf(beat).map((one) => {
-				const references = referencesIn(post, beat, one.world?.name);
+				const { references, continuity } = sendableBy(
+					one.model,
+					referencesFor(post, beat, one.world?.name),
+				);
 				return {
 					...one,
 					references,
+					continuity,
 					inputHash: imageInputHash(ctx, one.model, beat, seed, references, one.world),
 				};
 			});
@@ -74,7 +79,7 @@ export const planTries = (
 			const savedElse =
 				beat.pending !== undefined &&
 				tries.every((one) => beat.pending?.inputHash !== one.inputHash);
-			return tries.map(({ model, world, references, inputHash }, i) => {
+			return tries.map(({ model, world, references, continuity, inputHash }, i) => {
 				const resumes = beat.pending?.inputHash === inputHash;
 				const madeAlready =
 					(beat.image?.inputHash === inputHash && fileThere(beat.image.file)) ||
@@ -94,6 +99,7 @@ export const planTries = (
 					fetchesSaved: savedElse && i === 0,
 					tried: true,
 					world,
+					...(continuity === undefined ? {} : { continuity }),
 				} satisfies Step;
 			});
 		});

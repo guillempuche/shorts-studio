@@ -4,7 +4,7 @@
 // so a choice made on something that changed since is refused (apply.ts).
 
 import { join } from "node:path";
-import { attemptsOf, type HistoryLine, verdictsOf } from "@shorts-studio/domain/attempts";
+import { attemptsOf, type HistoryLine, offersOf, verdictsOf } from "@shorts-studio/domain/attempts";
 import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
@@ -74,6 +74,23 @@ export interface AttemptsEntry {
 	readonly candidates: ReadonlyArray<AttemptShown>;
 }
 
+/** A look offered for the opening, as the page shows it beside the others. */
+export interface OfferShown {
+	readonly id: string;
+	readonly world: string;
+	/** What it cost; unknown for a look whose cost wasn't recorded. */
+	readonly usd?: number;
+}
+
+/** A post whose opening was offered in a few looks, waiting for the user to pick one. */
+export interface LookEntry {
+	readonly kind: "look";
+	readonly post: string;
+	/** The looks offered, by attempt: a new one changes what the user picks from. */
+	readonly version: string;
+	readonly offers: ReadonlyArray<OfferShown>;
+}
+
 export interface CarouselEntry {
 	readonly kind: "carousel";
 	readonly post: string;
@@ -85,7 +102,7 @@ export interface CarouselEntry {
 }
 
 /** Every entry also carries its post's working title, when it has one, for the page to name it by. */
-export type InboxEntry = (ScriptEntry | DraftEntry | AttemptsEntry | CarouselEntry) & {
+export type InboxEntry = (ScriptEntry | LookEntry | DraftEntry | AttemptsEntry | CarouselEntry) & {
 	readonly title?: string;
 };
 
@@ -136,9 +153,12 @@ export const attemptEntriesOf = (
 	const verdicts = verdictsOf(lines);
 	const images = attemptsOf(lines).filter((a) => a.job === "image" && a.beat !== undefined);
 	return (post.beats?.items ?? []).flatMap((beat) => {
+		// A picked look is the opening's image; offered looks are picked with world pick, never
+		// judged as the opening's attempts.
 		const current = images.find((a) => a.id === beat.image?.attempt);
 		const candidates = images.filter(
-			(a) => a.beat === beat.index && a.id !== current?.id && !verdicts.has(a.id),
+			(a) =>
+				a.beat === beat.index && a.id !== current?.id && !verdicts.has(a.id) && a.offered !== true,
 		);
 		if (candidates.length === 0) return [];
 		return [
@@ -152,6 +172,41 @@ export const attemptEntriesOf = (
 			},
 		];
 	});
+};
+
+/** The latest look offered in each world, in the order they were offered. */
+const latestOffers = (post: Post, lines: ReadonlyArray<HistoryLine>) => {
+	const prompt = post.beats?.items.find((beat) => beat.index === 0)?.prompt;
+	const byWorld = new Map<string, ReturnType<typeof offersOf>[number]>();
+	for (const offer of offersOf(lines, prompt))
+		if (offer.world !== undefined) byWorld.set(offer.world, offer);
+	return [...byWorld.values()];
+};
+
+/** The version of the looks offered for `post`'s opening: a pick made on others is refused. */
+export const lookVersionOf = (post: Post, lines: ReadonlyArray<HistoryLine>): string =>
+	hashOf(latestOffers(post, lines).map((offer) => offer.id)).slice(0, 16);
+
+/** The post's looks to pick from, once offered and until the user picked one. */
+export const lookEntryOf = (
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+): ReadonlyArray<LookEntry> => {
+	if (post.lookPicked !== undefined) return [];
+	const offers = latestOffers(post, lines);
+	if (offers.length === 0) return [];
+	return [
+		{
+			kind: "look",
+			post: post.slug,
+			version: lookVersionOf(post, lines),
+			offers: offers.map((offer) => ({
+				id: offer.id,
+				world: offer.world ?? "",
+				...(offer.usd === undefined ? {} : { usd: offer.usd }),
+			})),
+		},
+	];
 };
 
 /** The characters' and worlds' pictures the approval would let go out with the beats. */
@@ -241,6 +296,7 @@ export const entriesOf = Effect.fn("inbox.entriesOf")(function* (ctx: Context, p
 		}));
 	const title = post.brief?.title;
 	const entries: ReadonlyArray<InboxEntry> = [
+		...lookEntryOf(post, lines),
 		...script,
 		...attemptEntriesOf(post, lines),
 		...draft,

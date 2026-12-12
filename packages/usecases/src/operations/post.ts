@@ -15,8 +15,11 @@ import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/caro
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
 import type { Via } from "@shorts-studio/domain/decision";
+import { motionOf } from "@shorts-studio/domain/direction";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
+import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
 import { NextStep } from "@shorts-studio/domain/next-step";
+import { beatCalled, beatWords } from "@shorts-studio/domain/plain-words";
 import {
 	changesSinceApproval,
 	currentReview,
@@ -309,6 +312,8 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 				: [setPrompts(false)];
 		}
 	}
+	const look = lookSteps(post, fresh);
+	if (look !== undefined) return look;
 	if (post.script === undefined)
 		return [agentStep("script_set", { ...thisPost, text: "<script>" })];
 	if (!isScriptApproved(post)) {
@@ -380,8 +385,57 @@ const stepsBeforeDraft = (post: Post, fresh: Freshness): ReadonlyArray<NextStep>
 			),
 		];
 	}
-	if (post.draft === undefined) return [agentStep("draft_render", thisPost)];
+	if (post.draft === undefined) {
+		// An explorer compares models and worlds before the draft: tries cost money, so a dry run.
+		return modeOf(post) === "explorer" && !fresh.tried
+			? [
+					agentStep(
+						"image_generate",
+						{ ...thisPost, try: true, dryRun: true },
+						{
+							note: "try other models or worlds beside each beat's image, for the user to compare",
+						},
+					),
+					agentStep("draft_render", thisPost, { or: true }),
+				]
+			: [agentStep("draft_render", thisPost)];
+	}
 	return undefined;
+};
+
+/**
+ * A storyteller picks a look before anything else is drawn: offered first, as a dry run, then
+ * picked by the user. Not for a fork, which carries its source's look, nor for a post whose
+ * opening already has an image.
+ */
+const lookSteps = (post: Post, fresh: Freshness): ReadonlyArray<NextStep> | undefined => {
+	const opening = post.beats?.items.find((beat) => beat.index === 0);
+	if (
+		modeOf(post) !== "storyteller" ||
+		post.lookPicked !== undefined ||
+		post.forkedFrom !== undefined ||
+		opening?.prompt === undefined ||
+		opening.image !== undefined
+	) {
+		return undefined;
+	}
+	if (fresh.offeredWorlds.length === 0) {
+		return [
+			agentStep(
+				"world_offer",
+				{ post: post.slug, name: "<worlds>", dryRun: true },
+				{
+					note: "2 or 3 worlds from world list that suit the story; the opening is drawn in each, for the user to pick one",
+				},
+			),
+		];
+	}
+	return [
+		userStep(
+			`world pick --post ${post.slug} --name <world>`,
+			`the user picks the look of the opening (${fresh.offeredWorlds.join(", ")}) on the review page or in their own terminal`,
+		),
+	];
 };
 
 /** The user's evening check of the draft. */
@@ -452,6 +506,18 @@ const videoStepsOf = (post: Post, fresh: Freshness): ReadonlyArray<NextStep> => 
 						),
 					];
 		case "approved":
+			// A storyteller's draft is the finished video: no editing in CapCut.
+			if (modeOf(post) === "storyteller" && fresh.exportMatches) {
+				return [
+					agentStep(
+						"post_finalize",
+						{ ...thisPost, file: "<draft.mp4>" },
+						{
+							note: `the approved draft is the final video: ${join("<posts>", "mine", post.slug, post.draft?.file ?? "draft.mp4")}`,
+						},
+					),
+				];
+			}
 			return fresh.exportMatches
 				? [
 						agentStep("capcut_export", thisPost),
@@ -771,7 +837,7 @@ const MAX_SLUG = 100;
  * The slug `post create` makes from `name`: today's date in front, unless it starts with a date.
  * Checked before any folder is made: a name, a date that exists, and a length that fits.
  */
-const newSlug = (name: string, today: string): Effect.Effect<string, ShortsError> => {
+export const newSlug = (name: string, today: string): Effect.Effect<string, ShortsError> => {
 	const nameFix = "Name the post with lowercase letters, digits and dashes, e.g. morning-routine.";
 	if (name.replace(DATED, "") === "")
 		return Effect.fail(fail("usage", "The post has no name.", nameFix));
@@ -812,10 +878,17 @@ export const postCreate = defineOperation({
 				"World its beats use unless one names another (world list); unset: the brand's defaultWorld",
 			),
 		),
+		mode: p.optional(
+			p.literals(
+				Mode.literals,
+				"How the person works on this post: storyteller, creator or explorer; unset: config.json's mode, else creator",
+			),
+		),
 	},
 	output: Schema.Struct({
 		slug: Schema.String,
 		dir: Schema.String,
+		mode: Mode,
 		/** The brand profile it records; absent for brand.json. */
 		brand: Schema.optionalKey(Schema.String),
 		/** The world it records: the one asked for, else the brand's default. */
@@ -848,9 +921,12 @@ export const postCreate = defineOperation({
 		const { world, worldNote } = yield* postWorld(postCtx, input.world, (closest) =>
 			agentStep("post_create", { ...definedArgs(input), world: closest }),
 		);
+		// Recorded even when it's the default, so a later change of config.json never changes it.
+		const mode = input.mode ?? modeOf(ctx.config);
 		const post = yield* createPost(ctx, {
 			slug,
 			createdAt: at,
+			mode,
 			...(profile === undefined ? {} : { brand: profile.name }),
 			...(world === undefined ? {} : { world }),
 			...(Object.keys(brief).length > 0 ? { brief } : {}),
@@ -859,6 +935,7 @@ export const postCreate = defineOperation({
 		return {
 			slug,
 			dir: postDir(ctx, slug),
+			mode,
 			...(profile === undefined ? {} : { brand: profile.name }),
 			...(world === undefined ? {} : { world }),
 			...(worldNote === undefined ? {} : { worldNote }),
@@ -868,7 +945,7 @@ export const postCreate = defineOperation({
 	}),
 	render: (o) =>
 		[
-			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}${o.world === undefined ? "" : ` in ${o.world}`}`,
+			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}${o.world === undefined ? "" : ` in ${o.world}`}${o.mode === DEFAULT_MODE ? "" : `, as a ${o.mode}`}`,
 			`  ${o.dir}`,
 			...(o.brandNote === undefined ? [] : [`! ${o.brandNote}`]),
 			...(o.worldNote === undefined ? [] : [`! ${o.worldNote}`]),
@@ -1021,6 +1098,41 @@ const worldLines = (
 const castNote = (cast: ReadonlyArray<{ readonly index: number }>): string =>
 	`${beatsCalled(cast.map((beat) => beat.index))} show characters: add model with one that takes reference pictures (models list), after telling the user its price`;
 
+/** One beat in plain words: `beatWords` with the beat's number. */
+export const BeatWordsRow = Schema.Struct({
+	beat: Schema.Int,
+	moment: Schema.optionalKey(Schema.String),
+	motion: Schema.String,
+	continues: Schema.optionalKey(Schema.String),
+});
+
+/** Each beat's plain words, its motion as the draft moves it. */
+export const wordsOf = (post: Post): ReadonlyArray<typeof BeatWordsRow.Type> =>
+	(post.beats?.items ?? []).map((beat) => ({
+		beat: beat.index,
+		...beatWords({
+			moment: beat.moment,
+			motion: motionOf(beat.moment, beat.motion).type,
+			clip: beat.clip !== undefined,
+			continues: beat.continues,
+		}),
+	}));
+
+/** "    the opening: quick zoom in": the beats as a storyteller post shows them. */
+const plainBeatLines = (post: Post): ReadonlyArray<string> =>
+	(post.beats?.items ?? []).map((beat, i) => {
+		const words = wordsOf(post)[i];
+		// The opening's own name already says it's the hook.
+		const what = [
+			beat.index === 0 && beat.moment === "hook" ? undefined : words?.moment,
+			words?.motion,
+			words?.continues,
+		]
+			.filter((part) => part !== undefined)
+			.join(", ");
+		return `    ${beatCalled(beat.index)}: ${what}`;
+	});
+
 export const postShow = defineOperation({
 	name: "post_show",
 	description:
@@ -1030,6 +1142,12 @@ export const postShow = defineOperation({
 		slug: Schema.String,
 		stage: Stage,
 		dir: Schema.String,
+		/** How the person works on it: storyteller, creator or explorer. */
+		mode: Mode,
+		/** The post it was forked from (`post fork`), by slug. */
+		forkedFrom: Schema.optionalKey(Schema.String),
+		/** Each beat in plain words, for an agent to say to someone without film words. */
+		words: Schema.optionalKey(Schema.Array(BeatWordsRow)),
 		/** How many attempts its history holds; `post history` lists them. */
 		attempts: Schema.Int,
 		/** Beats whose clip is someone else's video: publishing it is the user's responsibility. */
@@ -1071,10 +1189,14 @@ export const postShow = defineOperation({
 		const characters = yield* characterStates(ctx, post);
 		const attempts = attemptsOf(yield* readHistory(ctx, post.slug));
 		const worlds = yield* worldStates(ctx, post, attempts);
+		const words = wordsOf(post);
 		return {
 			slug: post.slug,
 			stage: stageOf(post),
 			dir: postDir(ctx, post.slug),
+			mode: modeOf(post),
+			...(post.forkedFrom === undefined ? {} : { forkedFrom: post.forkedFrom }),
+			...(words.length === 0 ? {} : { words }),
 			attempts: attempts.length,
 			...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
 			...(hasAiParts(aiParts) ? { aiParts } : {}),
@@ -1103,8 +1225,9 @@ export const postShow = defineOperation({
 		const post = o.manifest as Post;
 		const beats = post.beats?.items ?? [];
 		const lines = [
-			`${o.slug}  (${o.stage})`,
+			`${o.slug}  (${o.stage})${o.mode === DEFAULT_MODE ? "" : `  ${o.mode}`}`,
 			`  ${o.dir}`,
+			...(o.forkedFrom === undefined ? [] : [`  forked from ${o.forkedFrom}`]),
 			post.audio
 				? `  audio: ${post.audio.file}, ${post.audio.durationSec.toFixed(1)} s, ${post.audio.origin}/${post.audio.kind}`
 				: "  audio: none",
@@ -1112,6 +1235,7 @@ export const postShow = defineOperation({
 				? `  transcript: ${post.transcript.language}, ${post.transcript.provider}`
 				: "  transcript: none",
 			`  beats: ${beats.length}, prompts ${beats.filter((b) => b.prompt).length}, images ${beats.filter((b) => b.image).length}, clips ${beats.filter((b) => b.clip).length}`,
+			...(o.mode === "storyteller" ? plainBeatLines(post) : []),
 			...(o.attempts === 0 ? [] : [`  attempts: ${o.attempts} (post history --post ${o.slug})`]),
 			...(o.clipsFromOthers === undefined
 				? []

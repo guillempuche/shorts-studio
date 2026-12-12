@@ -4,6 +4,7 @@
 
 import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { Look } from "@shorts-studio/domain/look";
+import { Mode } from "@shorts-studio/domain/mode";
 import { ModelSettings } from "@shorts-studio/domain/models";
 import { WorldName } from "@shorts-studio/domain/world";
 import { type DateTime, type Redacted, Schema } from "effect";
@@ -67,6 +68,10 @@ const Cap = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 /** config.json: providers, limits and tools. Every value can be overridden by `SHORTS_<PATH>`. */
 export const Config = Schema.Struct({
 	$schema: SchemaLink,
+	mode: setting(
+		Mode,
+		'How you work, recorded on each post you create: "storyteller" (plain words, picking from options), "creator" (the daily loop) or "explorer" (trying looks and models). Default "creator". A mode changes words, defaults and the next step suggested, never approvals, caps or dry runs.',
+	),
 	caps: setting(
 		Schema.Struct({
 			dailyUsd: setting(

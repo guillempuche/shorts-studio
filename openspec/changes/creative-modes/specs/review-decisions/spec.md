@@ -40,4 +40,18 @@ When a post has offers and no look picked, the inbox SHALL list it once as waiti
 #### Scenario: Picking without a signature
 
 - **WHEN** a request picks a look without a passkey assertion
-- **THEN** the post's world doesn't change and the response says a passkey is needed
+- **THEN** it is refused like any unsigned batch, and the post's world doesn't change
+
+### Requirement: The page SHALL reload only the posts that changed
+
+When the server reports that a post changed, the page SHALL read that post again and leave the others as they are; a post that is gone SHALL leave the page. When the page connects or reconnects, it SHALL read every post, since nothing is reported while it is away. Choices the user made but hasn't signed SHALL survive a reload of the browser page, except those whose decision is no longer waiting.
+
+#### Scenario: An attempt made while the board is open
+
+- **WHEN** `image generate` records an attempt on one post while the page shows five
+- **THEN** the page reads that one post again, and the other four aren't read
+
+#### Scenario: Reloading the browser page
+
+- **WHEN** the user picked an attempt without signing yet and reloads the page
+- **THEN** the pick is still chosen, and goes into the next signed batch

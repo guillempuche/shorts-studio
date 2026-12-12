@@ -5,6 +5,7 @@
 import { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { Decision } from "@shorts-studio/domain/decision";
 import { Slug } from "@shorts-studio/domain/post";
+import { WorldName } from "@shorts-studio/domain/world";
 import { Schema } from "effect";
 
 const Text = Schema.String.check(Schema.isMaxLength(20_000));
@@ -76,6 +77,9 @@ export const EditCaption = item("edit-caption", {
 	drop: Schema.optionalKey(Schema.Literal(true)),
 });
 
+/** Pick the look offered in `world` for the opening; `version` is the looks the page showed. */
+export const PickLook = item("look-pick", { world: WorldName });
+
 export const BatchItem = Schema.Union([
 	EditScript,
 	EditHook,
@@ -85,6 +89,7 @@ export const BatchItem = Schema.Union([
 	ReviewDraft,
 	ReviewCarousel,
 	JudgeAttempt,
+	PickLook,
 ]);
 export type BatchItem = typeof BatchItem.Type;
 

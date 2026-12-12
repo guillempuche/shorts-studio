@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import type { Context } from "@shorts-studio/usecases/context";
+import { worldOffer } from "@shorts-studio/usecases/operations/world-offer";
 import { postDir, readPost, updatePost } from "@shorts-studio/usecases/post-store";
 import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
@@ -9,9 +10,10 @@ import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/rev
 import type { PostView } from "@shorts-studio/usecases/review-page/view";
 import type { FakeAuthenticator } from "@shorts-studio/usecases/test/authenticator";
 import { testContext } from "@shorts-studio/usecases/test/context";
-import { fakePorts } from "@shorts-studio/usecases/test/fakes";
+import { fakePorts, run } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { enrolledKey } from "@shorts-studio/usecases/test/signed";
+import { seedWorld } from "@shorts-studio/usecases/test/worlds";
 import { Effect, Ref } from "effect";
 import { HttpRouter } from "effect/http";
 import { afterEach, describe, expect, it } from "vitest";
@@ -148,6 +150,21 @@ describe("the review page's posts and files", () => {
 		expect(post?.decide).toEqual([
 			`shorts-studio post review --post ${SLUG} --decision approve|fix|reject`,
 		]);
+	});
+
+	it("should give one post by its slug, and nothing for a post not on the page", async () => {
+		// GIVEN a post with a draft
+		const ctx = testContext();
+		await seedDraft(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for it alone, and for another
+		const one = await ask(page(`/api/posts/${SLUG}`));
+		const other = await ask(page("/api/posts/2026-12-06-other"));
+
+		// THEN it gets that post as the list shows it, and nothing for the other
+		expect(((await one.json()) as PostView).slug).toBe(SLUG);
+		expect(other.status).toBe(404);
 	});
 
 	it("should serve a beat's current picture under its hash, for the browser to keep", async () => {
@@ -538,6 +555,80 @@ describe("the review page's decisions", () => {
 		expect(bare.status).toBe(400);
 		expect(swapped.status).toBe(403);
 		expect((await Effect.runPromise(readPost(ctx, SLUG))).script?.approvedHash).toBeUndefined();
+	});
+
+	/** Looks offered for the post's opening in daylight and dream, as `world offer` records them. */
+	const seedOffers = async (ctx: Context) => {
+		await seedWaiting(ctx);
+		seedWorld(ctx, "daylight", { style: "soft daylight" });
+		seedWorld(ctx, "dream", { style: "pastel haze" });
+		await run(
+			worldOffer.run({ post: SLUG, name: "daylight,dream", model: undefined }, ctx, {
+				dryRun: false,
+				confirmed: true,
+			}),
+		);
+	};
+
+	const lookOf = async (ask: ReturnType<typeof pageFor>) => {
+		const view = (await (await ask(page(`/api/posts/${SLUG}`))).json()) as PostView;
+		return { view, look: view.entries.find((entry) => entry.kind === "look") };
+	};
+
+	it("should list offered looks once, to pick from, and not as the opening's attempts", async () => {
+		// GIVEN a post whose opening was offered in two looks
+		const ctx = testContext();
+		await seedOffers(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page reads the post
+		const { view, look } = await lookOf(ask);
+
+		// THEN it has one look entry with both worlds, and no attempts waiting for beat 0
+		expect(look?.kind === "look" ? look.offers.map((offer) => offer.world) : []).toEqual([
+			"daylight",
+			"dream",
+		]);
+		expect(view.entries.filter((entry) => entry.kind === "attempts")).toEqual([]);
+	});
+
+	it("should pick a look only with a passkey signature, and never with the script's approval", async () => {
+		// GIVEN offered looks and an enrolled passkey
+		const ctx = testContext();
+		await seedOffers(ctx);
+		const key = await enrolledKey(ctx);
+		const ask = pageFor(ctx);
+		const { look } = await lookOf(ask);
+		const pickDream = { kind: "look-pick", post: SLUG, version: look?.version, world: "dream" };
+		const version = await Effect.runPromise(
+			scriptVersionOf(ctx, await Effect.runPromise(readPost(ctx, SLUG))),
+		);
+
+		// WHEN a pick comes with no assertion, then beside an approval, then signed alone
+		const bare = await ask(
+			page("/api/submit"),
+			fromPage({ nonce: "n", batch: JSON.stringify({ items: [pickDream] }) }),
+		);
+		const withApproval = await ask(
+			page("/api/submit"),
+			fromPage(
+				await submission(ask, key, {
+					items: [pickDream, { kind: "approve-script", post: SLUG, version }],
+				}),
+			),
+		);
+		const worldBefore = (await Effect.runPromise(readPost(ctx, SLUG))).world;
+		const signed = await ask(
+			page("/api/submit"),
+			fromPage(await submission(ask, key, { items: [pickDream] })),
+		);
+
+		// THEN the first two record nothing, and the signed pick sets the world from the page
+		expect([bare.status, withApproval.status]).toEqual([400, 400]);
+		expect(worldBefore).toBeUndefined();
+		expect(signed.status).toBe(200);
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+		expect([post.world, post.lookPicked?.via]).toEqual(["dream", "page"]);
 	});
 
 	it("should take no decision when review.pageDecisions is off", async () => {

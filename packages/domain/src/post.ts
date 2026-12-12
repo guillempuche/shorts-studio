@@ -12,6 +12,7 @@ import { Carousel } from "./carousel.ts";
 import {
 	ApprovedPictures,
 	CharacterName,
+	ContinuityStepAside,
 	Reference,
 	type Reference as ReferenceType,
 	referencesOf,
@@ -21,6 +22,7 @@ import { PostCopy } from "./copy.ts";
 import { Covers } from "./cover.ts";
 import { Decision, Via, ViaFields } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
+import { Mode } from "./mode.ts";
 import { Origin } from "./origin.ts";
 import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
 import { BeatFlag } from "./safety-flag.ts";
@@ -124,6 +126,10 @@ export const Pending = Schema.Struct({
 	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** Sent by `image generate --try`: once fetched, it's an attempt beside the current image. */
 	tried: Schema.optionalKey(Schema.Literal(true)),
+	/** Sent by `world offer`: once fetched, a look offered for the opening beat. */
+	offered: Schema.optionalKey(Schema.Literal(true)),
+	/** Why the previous beat's image wasn't sent to a continuing beat for the model's sake. */
+	continuity: Schema.optionalKey(ContinuityStepAside),
 	/** The experiment its attempt is tagged with (`--experiment`). */
 	experiment: Schema.optionalKey(Schema.String),
 	/** The reference pictures it was sent with; none when absent. */
@@ -197,6 +203,8 @@ export const BeatImage = Schema.Struct({
 	picked: Schema.optionalKey(Schema.Literal(true)),
 	/** The reference pictures it was made from; none when absent. */
 	references: Schema.optionalKey(Schema.Array(Reference)),
+	/** Why the previous beat's image wasn't sent with it for the model's sake, though it continues. */
+	continuity: Schema.optionalKey(ContinuityStepAside),
 });
 
 export const Beat = Schema.Struct({
@@ -215,6 +223,8 @@ export const Beat = Schema.Struct({
 	world: Schema.optionalKey(WorldName),
 	/** Changed by `image generate --reroll`, so the same prompt gives a new image. */
 	seed: Schema.optionalKey(Schema.Int),
+	/** Drawn from the beat before's current image, sent as one of its reference pictures. */
+	continues: Schema.optionalKey(Schema.Boolean),
 	image: Schema.optionalKey(BeatImage),
 	pending: Schema.optionalKey(Pending),
 	/** Its last planned image request came back flagged by the provider's safety checker. */
@@ -257,6 +267,23 @@ export const Post = Schema.Struct({
 	 * default when the post was created, so a later default never changes it.
 	 */
 	world: Schema.optionalKey(WorldName),
+	/**
+	 * How the person works on this post, from `post create --mode` or their config at creation, so
+	 * a later change of config never changes it. Unset: `creator`, as for posts made before modes.
+	 */
+	mode: Schema.optionalKey(Mode),
+	/** The post `post fork` made this one from, by slug. */
+	forkedFrom: Schema.optionalKey(Slug),
+	/** The look the user picked from `world offer`'s images of the opening beat (`world pick`). */
+	lookPicked: Schema.optionalKey(
+		Schema.Struct({
+			world: WorldName,
+			/** The offered attempt that became the opening beat's image. */
+			attempt: Schema.String,
+			at: Schema.String,
+			...ViaFields,
+		}),
+	),
 	brief: Schema.optionalKey(
 		Schema.Struct({
 			title: Schema.optionalKey(Schema.String),
@@ -287,6 +314,11 @@ export const Post = Schema.Struct({
 			approvedWorlds: Schema.optionalKey(Schema.Array(Schema.String)),
 			/** The pictures of each world the beats use, as approved: exactly what's sent. */
 			approvedWorldPictures: Schema.optionalKey(ApprovedWorldPictures),
+			/**
+			 * Whether each beat continues from the one before, in order, as approved: the link, not the
+			 * picture. Absent when no beat continued, as for scripts approved before continuity.
+			 */
+			approvedContinues: Schema.optionalKey(Schema.Array(Schema.Boolean)),
 			approvedAt: Schema.optionalKey(Schema.String),
 			/** Where the approval came from: `ViaFields`, prefixed, since they sit among the script's. */
 			approvedVia: Schema.optionalKey(Via),
@@ -493,6 +525,12 @@ const worldsOf = (post: Post): ReadonlyArray<string> | undefined => {
 	return worlds.some((world) => world !== "") ? worlds : undefined;
 };
 
+/** Whether each beat continues, in order; none at all when no beat does. */
+const continuesOf = (post: Post): ReadonlyArray<boolean> | undefined => {
+	const continues = (post.beats?.items ?? []).map((b) => b.continues === true);
+	return continues.some(Boolean) ? continues : undefined;
+};
+
 /** Every world the beats use, once each, sorted. */
 export const worldsInUse = (post: Post): ReadonlyArray<WorldName> =>
 	[...new Set((post.beats?.items ?? []).flatMap((b) => worldNameOf(post, b) ?? []))].sort();
@@ -510,12 +548,14 @@ export const namedCharacters = (post: Post): ReadonlyArray<string> =>
 export const approvalOf = (post: Post) => {
 	const characters = charactersOf(post);
 	const worlds = worldsOf(post);
+	const continues = continuesOf(post);
 	return {
 		approvedHash: post.script?.hash ?? "",
 		...(post.audio === undefined ? {} : { approvedAudio: post.audio.hash }),
 		approvedPrompts: promptsOf(post),
 		...(characters === undefined ? {} : { approvedCharacters: characters }),
 		...(worlds === undefined ? {} : { approvedWorlds: worlds }),
+		...(continues === undefined ? {} : { approvedContinues: continues }),
 	};
 };
 
@@ -568,6 +608,16 @@ export const changesSinceApproval = (post: Post): ReadonlyArray<string> => {
 				moved.length === 1
 					? `the world of beat ${moved[0]}`
 					: `the worlds of beats ${moved.join(", ")}`,
+			);
+		}
+		const relinked = (post.beats?.items ?? []).flatMap((b, i) =>
+			(b.continues === true) === (script.approvedContinues?.[i] === true) ? [] : [b.index],
+		);
+		if (relinked.length > 0) {
+			changes.push(
+				relinked.length === 1
+					? `whether beat ${relinked[0]} continues from the beat before`
+					: `whether beats ${relinked.join(", ")} continue from the beat before`,
 			);
 		}
 		const recast = recastBeats(post, script.approvedCharacters);

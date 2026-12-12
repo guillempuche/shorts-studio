@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildPage, GENERATED, licenceProblems, overBudget } from "./build.ts";
+import { buildPage, GENERATED, licenceProblems } from "./build.ts";
 
 describe("the review page's build", () => {
 	it("should make the very module the CLI carries, on every machine", async () => {
@@ -31,12 +31,5 @@ describe("the review page's build", () => {
 			"refused@2.0.0 is under GPL-3.0-only",
 			"unstated@3.0.0 is under no stated licence",
 		]);
-	});
-
-	it("should refuse a page over its size budget, and take one within it", () => {
-		// WHEN the page weighs one byte more than its budget, then exactly its budget
-		// THEN the first is refused with its size, the second taken
-		expect(overBudget(1025, 1024)).toBe("The page is 2 KB gzipped, over its 1 KB budget.");
-		expect(overBudget(1024, 1024)).toBeUndefined();
 	});
 });

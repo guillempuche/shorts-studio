@@ -251,11 +251,14 @@ const onlyOnePost = (op: Operation): boolean => {
 	);
 };
 
+/** The commands whose `post` names the new post they make, not one that exists. */
+const MAKES_A_POST = new Set(["post_create", "post_fork"]);
+
 /** A command acting on one existing post (a required `post`) can run on several. */
 export const isBatchable = (op: Operation): boolean =>
 	op.params["post"] !== undefined &&
 	op.params["post"].optional !== true &&
-	op.name !== "post_create";
+	!MAKES_A_POST.has(op.name);
 
 export interface Selection {
 	readonly post?: string | undefined;

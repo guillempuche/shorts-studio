@@ -60,6 +60,14 @@ Image models' makers agree on how to write a prompt ([image prompting](https://g
 
 - A beat in another look, such as a dream or a memory: give it its own world (`"world": "dream"` in `beat set`; `world list` shows them, `""` goes back to the post's). Its style, model and pictures then go with that beat only. Keep the prompt about the scene: the world adds its look and its avoid list, so "no text" and style words don't belong in every prompt. Changing a beat's world needs the user's approval again. A world can also set how its beats move, look and cut in the draft (`world add --name dream --motion-speed 0.6 --grade faded --glow soft --cut crossfade`; grades are neutral, warm-film, cool, faded and mono, grain fine or heavy, glow soft or strong, cuts hard, crossfade or dip-white). Changing them makes the draft out of date, never the images. A crossfade covers the first 0.3 s of the beat it cuts into, so don't put a punch-in, or the hook's first words, behind one.
 
+## Carrying on from the beat before
+
+A beat can carry on from the one before (`"continues": true` in `beat set`, or `--beat N --continues true`; never beat 0): the image of the beat before goes with its request as one more picture, after its characters' and its world's, so the people, place and light carry over. The user approves the link, not the picture, and setting or clearing it needs their approval again. A storyteller post's `beat plan` turns it on for every beat after the first.
+
+- Use it for one continuous scene told over several beats; leave it off where the story jumps to a new place or time.
+- It stops by itself where the world changes, and where the beat before shows the user's own clip or an imported picture.
+- It costs on rerolls: making a beat again makes every beat after it that carries on from it, one at a time. The dry run counts and names them; say so to the user before `--yes`.
+
 ## When a draft feels wrong
 
 - **Monotonous:** too few moments, or every beat the same length. Mark the stretches more boldly and re-cut.

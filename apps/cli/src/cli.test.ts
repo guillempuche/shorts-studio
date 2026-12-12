@@ -1636,6 +1636,8 @@ const SHARED_PARAMS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	outbox_sync: [],
 	post_archive: [],
 	world_from: [],
+	world_offer: ["model"],
+	world_pick: [],
 };
 
 describe("values that belong to one post", () => {

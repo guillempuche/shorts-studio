@@ -48,21 +48,26 @@ In every mode, the same commands SHALL need the user's approval, the same spendi
 
 ### Requirement: Storyteller posts SHALL be described in plain words
 
-For a storyteller post, the human-readable text of `post show`, `draft check` and the review page SHALL name story moments and motion in plain words (for example "opening" for `hook`, "slow zoom in" for `push-slow`). JSON field names and values SHALL stay the CLI's own in every mode.
+For a storyteller post, the human-readable text of `post show` and the review page SHALL name story moments and motion in plain words (for example "opening" for `hook`, "slow zoom in" for `push-slow`). JSON field names and values SHALL stay the CLI's own in every mode; `post show --json` and `beat plan --json` SHALL add each beat's plain words in a `words` field, in every mode, so an agent speaks them without a copy of the table.
 
 #### Scenario: The next step in plain words
 
 - **WHEN** `post show` runs on a storyteller post waiting for images
-- **THEN** its message speaks of "the opening" and "slow zoom in", and its `--json` output still has `"moment": "hook"` and `"motion": "push-slow"`
+- **THEN** its message speaks of "the opening" and "slow zoom in", and its `--json` output still has `"moment": "hook"` and `"motion": "push-slow"`, with the plain words beside them under `words`
 
 ### Requirement: The next step SHALL follow the post's mode
 
-`post show`'s `next` SHALL suggest the step that mode works through. A storyteller post SHALL be pointed to offering looks until the user picked one, whatever world it got from its brand, and to finishing with its approved draft as the final video. A creator post SHALL follow today's loop. An explorer post SHALL be pointed to trying models before its draft.
+`post show`'s `next` SHALL suggest the step that mode works through. A storyteller post SHALL be pointed to offering looks until the user picked one, whatever world it got from its brand, unless it is a fork or its opening already has an image, and to finishing with its approved draft as the final video. A step that would spend SHALL be suggested as a dry run. A creator post SHALL follow today's loop. An explorer post SHALL be pointed to trying models before its draft.
 
 #### Scenario: A new storyteller post with the brand's world
 
 - **WHEN** a storyteller post got the brand's `defaultWorld`, has beats with prompts, and no look was picked
-- **THEN** `post show`'s `next` is `world offer` for that post
+- **THEN** `post show`'s `next` is `world offer --dry-run` for that post
+
+#### Scenario: A storyteller fork
+
+- **WHEN** a storyteller post was forked from one whose look was picked
+- **THEN** `post show`'s `next` doesn't offer looks
 
 #### Scenario: A storyteller draft approved
 
@@ -72,4 +77,4 @@ For a storyteller post, the human-readable text of `post show`, `draft check` an
 #### Scenario: An explorer post with images
 
 - **WHEN** an explorer post's beats all have images, no beat has a try, and there is no draft
-- **THEN** `post show`'s `next` is `image generate --try` for that post
+- **THEN** `post show`'s `next` is `image generate --try --dry-run` for that post

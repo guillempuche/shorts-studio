@@ -69,13 +69,32 @@ export type CharacterReference = typeof CharacterReference.Type;
 export const WorldReference = Schema.Struct({ world: Schema.String, hash: Schema.String });
 export type WorldReference = typeof WorldReference.Type;
 
-/** One reference picture an image was, or will be, made from: a character's or a world's. */
-export const Reference = Schema.Union([CharacterReference, WorldReference]);
+/**
+ * The image of the beat before, sent to a beat that continues from it. Approved as a link, not a
+ * picture: its hash is whatever that beat shows when the request is planned.
+ */
+export const BeatReference = Schema.Struct({ beat: Schema.Int, hash: Schema.String });
+export type BeatReference = typeof BeatReference.Type;
+
+/** One reference picture an image was, or will be, made from: a character's, a world's or a beat's. */
+export const Reference = Schema.Union([CharacterReference, WorldReference, BeatReference]);
 export type Reference = typeof Reference.Type;
 
-/** Whose picture a reference is: the character's or the world's name, tagged so they never clash. */
+/**
+ * Why a continuing beat was made without the image before it, for the model's sake: it takes no
+ * pictures, the approved ones fill its limit, or the image would pass the size limit. Recorded
+ * with what was made, since only the run knew the model.
+ */
+export const ContinuityStepAside = Schema.Literals(["model", "limit", "bytes"]);
+export type ContinuityStepAside = typeof ContinuityStepAside.Type;
+
+/** Whose picture a reference is: a character's, a world's or a beat's, tagged so they never clash. */
 export const ownerOf = (reference: Reference): string =>
-	"character" in reference ? `character:${reference.character}` : `world:${reference.world}`;
+	"character" in reference
+		? `character:${reference.character}`
+		: "world" in reference
+			? `world:${reference.world}`
+			: `beat:${reference.beat}`;
 
 /**
  * `character`'s approved picture hashes, or undefined when the approval doesn't have it. Read as

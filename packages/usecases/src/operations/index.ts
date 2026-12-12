@@ -33,6 +33,7 @@ import { modelsList } from "./models.ts";
 import { noteExport } from "./note.ts";
 import { outboxSync } from "./outbox.ts";
 import { postCreate, postList, postShow } from "./post.ts";
+import { postFork } from "./post-fork.ts";
 import { postHistory } from "./post-history.ts";
 import { postReport } from "./post-report.ts";
 import { postStats } from "./post-stats.ts";
@@ -44,6 +45,7 @@ import { sourceDownload, sourceTranscribe } from "./source-download.ts";
 import { voiceAdd, voicePreview, voiceSearch } from "./voice.ts";
 import { worldAdd, worldCheck, worldList, worldShow } from "./world.ts";
 import { worldFrom, worldImport } from "./world-make.ts";
+import { worldOffer, worldPick } from "./world-offer.ts";
 import { worldSample } from "./world-sample.ts";
 
 const all: Array<Operation> = [
@@ -56,6 +58,7 @@ const all: Array<Operation> = [
 	layoutList,
 	layoutCheck,
 	postCreate,
+	postFork,
 	postList,
 	postShow,
 	postHistory,
@@ -79,6 +82,8 @@ const all: Array<Operation> = [
 	worldFrom,
 	worldImport,
 	worldSample,
+	worldOffer,
+	worldPick,
 	beatPlan,
 	beatSet,
 	imageGenerate,

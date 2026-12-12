@@ -55,7 +55,7 @@ A continuing beat's image SHALL record the hash of the image it continued from, 
 
 ### Requirement: A run SHALL make a chain in beat order
 
-A run that makes a beat SHALL also make the beats that continue from it, even when `--beat` names only the first. It SHALL make each continuing beat only after the one before has its image, never in parallel. When an earlier beat fails, the later ones SHALL be skipped, named in the result, with nothing reserved for them.
+A run that makes or resumes a beat SHALL also make the beats that continue from it, even when `--beat` names only the first, except a beat that shows a clip and wasn't named. It SHALL make each continuing beat only after the one before has its image, never in parallel. When an earlier beat fails, the later ones SHALL be skipped, named in the result, with nothing reserved for them.
 
 #### Scenario: Naming only the first beat
 
@@ -67,9 +67,27 @@ A run that makes a beat SHALL also make the beats that continue from it, even wh
 - **WHEN** beat 3 fails at the provider and beats 4 and 5 continue from it
 - **THEN** beats 4 and 5 are reported as skipped, and no money is reserved for them
 
+### Requirement: A run SHALL make an out-of-date earlier beat first
+
+A run that makes a continuing beat whose earlier beat is out of date SHALL make that earlier beat first, so a picture that no longer fits its own beat is never sent.
+
+#### Scenario: The earlier beat is out of date
+
+- **WHEN** `image generate --beat 4 --dry-run` runs, beat 4 continues from beat 3, and beat 3's prompt changed
+- **THEN** it counts beats 3 and 4, naming beat 3 as needed by beat 4
+
+### Requirement: A chain SHALL never pay for a beat its dry run didn't count
+
+When a run finds, while it runs, a beat to pay for that its plan didn't count, it SHALL stop with `needs-confirmation` before reserving anything for it.
+
+#### Scenario: A free resume changes the next beat
+
+- **WHEN** `image generate` runs without `--yes`, its dry run cost nothing because beat 3 only resumes a saved request, and the fetched image puts beat 4 out of date
+- **THEN** the run stops before reserving for beat 4, with `needs-confirmation`
+
 ### Requirement: The dry run SHALL count the whole chain
 
-`image generate --dry-run` SHALL count every beat a run would make, including continuing beats that go out of date because an earlier beat in the same run is made again, and SHALL name those beats.
+`image generate --dry-run` SHALL count every beat a run would make, including continuing beats that go out of date because an earlier beat in the same run is made or fetched again, and earlier beats made because a later one needs them, and SHALL name those beats. Each continuing beat SHALL be priced with the previous image among its pictures.
 
 #### Scenario: Rerolling the start of a chain
 
@@ -78,7 +96,7 @@ A run that makes a beat SHALL also make the beats that continue from it, even wh
 
 ### Requirement: Continuity SHALL step aside where it can't be sent
 
-A continuing beat SHALL be made without the previous image, with a warning naming the beat, when the model takes no reference pictures, when its approved pictures already fill the model's limit, or when the previous beat shows a clip the user imported or has no image. It SHALL NOT fail the run.
+A continuing beat SHALL be made without the previous image, with a warning naming the beat, when the model takes no reference pictures, when its approved pictures already fill the model's limit or the previous image would pass the size limit for reference pictures, or when the previous beat shows a clip the user imported or has no image. It SHALL NOT fail the run, and an image made so SHALL stay current whatever model the next run uses.
 
 #### Scenario: A model without references
 
@@ -89,6 +107,15 @@ A continuing beat SHALL be made without the previous image, with a warning namin
 
 - **WHEN** beat 3 has an image but shows a clip the user imported, and beat 4 continues from it
 - **THEN** beat 4 is made without beat 3's image, since it isn't what's on screen, and the result says so
+
+### Requirement: An imported picture SHALL not be sent as continuity
+
+A continuing beat whose previous image was imported SHALL be made without it, with a warning: an imported picture reaches a provider only as an approved picture of a world or a character.
+
+#### Scenario: The beat before shows an imported picture
+
+- **WHEN** beat 3's image was imported and beat 4 continues from it
+- **THEN** beat 4 is made without beat 3's image, and the warning says to add that picture to the world or a character to send it
 
 ### Requirement: Continuity SHALL stop where the world changes
 

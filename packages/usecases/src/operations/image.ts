@@ -14,8 +14,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sameReferences } from "@shorts-studio/domain/characters";
+import {
+	continuityOf,
+	gapWords,
+	previousBeat,
+	referencesFor,
+} from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { approvedReferences, type Beat, type Post, worldsInUse } from "@shorts-studio/domain/post";
+import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
 import { type WorldName, worldNameOf } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
@@ -44,7 +50,9 @@ import {
 	imageFits,
 	requestCost,
 	runPlan,
+	STEP_ASIDE_WORDS,
 	type Step,
+	sendableBy,
 	withImagesLock,
 } from "./image-requests.ts";
 import { checkTryable, planTries, type TryOf } from "./image-try.ts";
@@ -74,6 +82,12 @@ const Planned = Schema.Struct({
 	 * or not at all, for a model that would draw what it names.
 	 */
 	avoid: Schema.optionalKey(Schema.Literals(["negative", "exclude", "omitted"])),
+	/** It continues from this beat, made earlier in the same run, and is sent its new image. */
+	follows: Schema.optionalKey(Schema.Int),
+	/** Made because this later beat continues from it, and its image is out of date. */
+	neededBy: Schema.optionalKey(Schema.Int),
+	/** For a continuing beat: whether the image of the beat before goes with it, and if not, why. */
+	continuity: Schema.optionalKey(Schema.String),
 });
 
 /**
@@ -120,6 +134,64 @@ const flaggedLine = ({
 	].join("");
 };
 
+// How a continuity note starts when the image before stays out; `chainLines` reads it back.
+const NOT_SENT = "not sent: ";
+
+/**
+ * For a beat that continues and is made in this run: whether the image of the beat before goes
+ * with it, and if not, why. A beat made from a picture made earlier in the run is sent it.
+ */
+const continuityNote = (post: Post, step: Step): string | undefined => {
+	if (step.action !== "generate" || step.beat.continues !== true || step.tried) return undefined;
+	if (step.continuity !== undefined) return `${NOT_SENT}${STEP_ASIDE_WORDS[step.continuity]}`;
+	if (step.follows !== undefined) return `sent: beat ${step.follows}'s new image`;
+	const continuity = continuityOf(post, step.beat);
+	if (continuity === undefined) return undefined;
+	return "reference" in continuity
+		? `sent: beat ${continuity.reference.beat}'s image`
+		: `${NOT_SENT}${gapWords(continuity)}`;
+};
+
+/**
+ * The beats a run makes because of continuity: those made after a beat they continue from, and
+ * those made first because a later one needs them. Then each continuing beat whose earlier image
+ * can't go, said once: it's made all the same.
+ */
+const chainLines = ({
+	planned,
+}: {
+	readonly planned: ReadonlyArray<typeof Planned.Type>;
+}): string => {
+	const lines: Array<string> = [];
+	const byLeader = new Map<number, Array<number>>();
+	for (const item of planned) {
+		if (item.follows === undefined) continue;
+		// A chain is named by its first beat: beat 5 follows 4, which follows 3.
+		const leader = [...byLeader].find(([, beats]) => beats.includes(item.follows as number))?.[0];
+		const key = leader ?? item.follows;
+		byLeader.set(key, [...(byLeader.get(key) ?? []), item.beat]);
+	}
+	for (const [leader, beats] of byLeader) {
+		const one = beats.length === 1;
+		lines.push(
+			`\n${beatsNamed(beats).replace(/^b/u, "B")} follow${one ? "s" : ""} beat ${leader}: ${one ? "it continues" : "they continue"} from it, so ${one ? "it's" : "they're"} made again after it.`,
+		);
+	}
+	for (const item of planned) {
+		if (item.neededBy !== undefined) {
+			lines.push(
+				`\nBeat ${item.beat} is made first: beat ${item.neededBy} continues from it, and its image is out of date.`,
+			);
+		}
+		if (item.continuity?.startsWith(NOT_SENT) === true) {
+			lines.push(
+				`\nBeat ${item.beat} is made without the image before it, ${item.continuity.slice(NOT_SENT.length)}.`,
+			);
+		}
+	}
+	return lines.join("");
+};
+
 /** The beat's request came back flagged before, unchanged: sending it again pays for the same. */
 const flaggedBefore = (beat: Beat, inputHash: string): boolean =>
 	beat.flagged?.inputHash === inputHash;
@@ -144,78 +216,186 @@ const checkRerollable = (
 			"conflict",
 			`${named.charAt(0).toUpperCase()}${named.slice(1)} ${one ? "has a request" : "have requests"} already paid for and not fetched yet, so nothing was rerolled.`,
 			// A saved try sent with the next seed is fetched with --reroll, as its command says.
-			`Run ${fetch.cli}${fetch.cli.includes("--reroll") ? "" : " without --reroll"} first: it ${fetch.what}. Then reroll ${one ? "it" : "them"}.`,
+			`Run ${fetch.cli}${fetch.cli.startsWith("image generate") && !fetch.cli.includes("--reroll") ? " without --reroll" : ""} first: it ${fetch.what}. Then reroll ${one ? "it" : "them"}.`,
 		),
 	);
 };
 
 /**
- * Plans each chosen beat: resume its saved request, generate it, or skip it. A saved request that
- * no longer fits is still fetched first (`fetchesSaved`). A reroll plans the next seed, and saves
- * it only with the new request.
+ * Plans one beat: resume its saved request, generate it, or skip it. A saved request that no
+ * longer fits is still fetched first (`fetchesSaved`). A reroll plans the next seed, and saves it
+ * only with the new request.
  */
-const planOf = (
+const planBeat = (
 	ctx: Context,
 	{ modelOf, worldOf }: BeatSetup,
 	post: Post,
-	chosen: ReadonlyArray<Beat>,
+	beat: Beat,
 	reroll: boolean,
-): ReadonlyArray<Step> =>
-	chosen.map((beat) => {
-		const model = modelOf(beat);
-		const world = worldOf(beat);
-		const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
-		const references = approvedReferences(post, beat);
-		const inputHash = imageInputHash(ctx, model, beat, seed, references, world);
-		// An image the user brought (Midjourney, a photo) or chose (`attempt pick`) stays unless
-		// the beat is rerolled or its prompt or pictures change. A beat without a prompt (allowed
-		// only with an imported image) is never sent, rerolled or not.
-		const keepsImported = beat.image?.source === "imported" && !reroll;
-		const keepsPicked =
-			beat.image?.picked === true &&
-			beat.image.prompt === beat.prompt &&
-			sameReferences(beat.image.references, references) &&
-			!reroll;
-		// A saved try resumes only as the request it was; the beat's own request resumes while it
-		// still fits the beat, whatever model, style or world sent it.
-		const saved = beat.pending;
-		const resumes =
-			saved !== undefined &&
-			(saved.tried === true
-				? saved.inputHash === inputHash
-				: fitsBeat(
-						saved,
-						beat,
-						seed,
-						references,
-						worldNameOf(post, beat),
-						() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
-					));
-		// A generated image whose file is gone is made again, with the same seed.
-		const fileThere =
-			beat.image === undefined || existsSync(join(postDir(ctx, post.slug), beat.image.file));
-		const upToDate =
-			keepsImported || (fileThere && (keepsPicked || imageFits(ctx, post, beat, seed)));
-		const action =
-			beat.prompt === undefined
-				? "skip"
-				: resumes
-					? "resume"
-					: upToDate || flaggedBefore(beat, inputHash)
-						? "skip"
-						: "generate";
-		return {
-			beat,
-			model,
-			seed,
-			inputHash,
-			references,
-			action,
-			fetchesSaved: beat.pending !== undefined && !resumes,
-			tried: false,
-			world,
-		};
-	});
+): Step => {
+	const model = modelOf(beat);
+	const world = worldOf(beat);
+	const worldName = worldNameOf(post, beat);
+	const seed = reroll ? rerolledSeed(post.slug, beat) : seedOf(post.slug, beat);
+	const { references, continuity } = sendableBy(model, referencesFor(post, beat, worldName));
+	const inputHash = imageInputHash(ctx, model, beat, seed, references, world);
+	// An image the user brought (Midjourney, a photo) or chose (`attempt pick`) stays unless
+	// the beat is rerolled or its prompt or pictures change. A beat without a prompt (allowed
+	// only with an imported image) is never sent, rerolled or not.
+	const keepsImported = beat.image?.source === "imported" && !reroll;
+	const keepsPicked =
+		beat.image?.picked === true &&
+		beat.image.prompt === beat.prompt &&
+		sameReferences(
+			beat.image.references,
+			referencesFor(post, beat, worldName, beat.image.continuity),
+		) &&
+		!reroll;
+	// A saved try resumes only as the request it was; the beat's own request resumes while it
+	// still fits the beat, whatever model, style or world sent it.
+	const saved = beat.pending;
+	const resumes =
+		saved !== undefined &&
+		(saved.tried === true
+			? saved.inputHash === inputHash
+			: fitsBeat(
+					saved,
+					beat,
+					seed,
+					referencesFor(post, beat, worldName, saved.continuity),
+					worldName,
+					() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
+				));
+	// A generated image whose file is gone is made again, with the same seed.
+	const fileThere =
+		beat.image === undefined || existsSync(join(postDir(ctx, post.slug), beat.image.file));
+	const upToDate =
+		keepsImported || (fileThere && (keepsPicked || imageFits(ctx, post, beat, seed)));
+	const action =
+		beat.prompt === undefined
+			? "skip"
+			: resumes
+				? "resume"
+				: upToDate || flaggedBefore(beat, inputHash)
+					? "skip"
+					: "generate";
+	return {
+		beat,
+		model,
+		seed,
+		inputHash,
+		references,
+		action,
+		fetchesSaved: beat.pending !== undefined && !resumes,
+		tried: false,
+		world,
+		...(continuity === undefined ? {} : { continuity }),
+	};
+};
+
+/**
+ * Plans the chosen beats, and the beats their images carry on into:
+ * - before them, an out-of-date beat a chosen one continues from, made first so a picture that no
+ *   longer fits its own beat is never sent (`neededBy`);
+ * - after them, every beat that continues from one this run makes or resumes, in the same world,
+ *   made once that image is saved (`follows`). A beat that shows a clip joins only when named, and
+ *   one with a clip paid for never does: its clip is made from the image it shows now.
+ * A follower is priced with the image it will be sent, which doesn't exist yet.
+ */
+const planOf = (
+	ctx: Context,
+	setup: BeatSetup,
+	post: Post,
+	chosen: ReadonlyArray<Beat>,
+	{ reroll, named }: { readonly reroll: boolean; readonly named: ReadonlySet<number> | undefined },
+): ReadonlyArray<Step> => {
+	const items = [...(post.beats?.items ?? [])].sort((a, b) => a.index - b.index);
+	const rerolled = new Set(reroll ? chosen.map((beat) => beat.index) : []);
+	// Whether `beat` would be sent the new image of `earlier`, made in this run: same world, the
+	// earlier beat showing its own image, and this one free to be made.
+	const carriesOn = (earlier: Beat, beat: Beat) =>
+		(earlier.clip === undefined || earlier.clip.ai !== undefined) &&
+		earlier.clipRequest === undefined &&
+		worldNameOf(post, earlier) === worldNameOf(post, beat) &&
+		beat.prompt !== undefined &&
+		beat.clipRequest === undefined;
+
+	// Each beat to plan, with the later beat that needs it made first; undefined for a chosen one.
+	// Walking back from each chosen beat adds every out-of-date beat it continues from.
+	const wanted = new Map<number, number | undefined>(chosen.map((beat) => [beat.index, undefined]));
+	for (const beat of chosen) {
+		let later = beat;
+		let earlier = previousBeat(post, later);
+		while (
+			earlier !== undefined &&
+			!wanted.has(earlier.index) &&
+			carriesOn(earlier, later) &&
+			earlier.image?.source !== "imported" &&
+			planBeat(ctx, setup, post, earlier, false).action === "generate"
+		) {
+			wanted.set(earlier.index, later.index);
+			later = earlier;
+			earlier = previousBeat(post, later);
+		}
+	}
+
+	// In beat order, so a beat knows whether the one before is made or resumed in this run.
+	const remade = new Set<number>();
+	const steps: Array<Step> = [];
+	for (const beat of items) {
+		const earlier = previousBeat(post, beat);
+		const followsRemade =
+			earlier !== undefined &&
+			remade.has(earlier.index) &&
+			carriesOn(earlier, beat) &&
+			(beat.clip === undefined || named?.has(beat.index) === true);
+		if (!wanted.has(beat.index) && !followsRemade) continue;
+		const planned = planBeat(ctx, setup, post, beat, rerolled.has(beat.index));
+		const neededBy = wanted.get(beat.index);
+		const step: Step =
+			followsRemade && earlier !== undefined
+				? {
+						...planned,
+						action: "generate",
+						fetchesSaved: beat.pending !== undefined,
+						follows: earlier.index,
+						...sendableBy(planned.model, [
+							...referencesIn(post, beat, worldNameOf(post, beat)),
+							// Its hash is known once the beat before is made: the step is planned again then.
+							{ beat: earlier.index, hash: "" },
+						]),
+					}
+				: { ...planned, ...(neededBy === undefined ? {} : { neededBy }) };
+		if (step.action === "generate" || step.action === "resume") remade.add(beat.index);
+		steps.push(step);
+	}
+	return steps;
+};
+
+/**
+ * `steps` once their pictures are fitted, without a follower whose beat before isn't made after
+ * all (only its saved request is fetched): a chosen one is planned on its own again, and one that
+ * only following brought in is left out, so the estimate counts only what the run pays for. The
+ * same `steps` when nothing changed.
+ */
+const settleFollowers = (
+	steps: ReadonlyArray<Step>,
+	chosen: ReadonlySet<number>,
+	planAlone: (beat: Beat) => Step,
+): ReadonlyArray<Step> => {
+	const remade = new Set<number>();
+	const settled: Array<Step> = [];
+	let changed = false;
+	for (const step of steps) {
+		const orphan = step.follows !== undefined && !remade.has(step.follows);
+		const kept = !orphan ? step : chosen.has(step.beat.index) ? planAlone(step.beat) : undefined;
+		changed ||= orphan;
+		if (kept === undefined) continue;
+		if (kept.action === "generate" || kept.action === "resume") remade.add(kept.beat.index);
+		settled.push(kept);
+	}
+	return changed ? settled : steps;
+};
 
 /** How each beat is made: its model and its world, as the run resolved them, and what a try makes. */
 export interface BeatSetup {
@@ -516,7 +696,10 @@ export const imageGenerate = defineOperation({
 						reroll: input.reroll,
 						history: yield* readHistory(ctx, input.post),
 					})
-				: planOf(ctx, setup, current, chosen, input.reroll);
+				: planOf(ctx, setup, current, chosen, {
+						reroll: input.reroll,
+						named: only === undefined ? undefined : new Set(only),
+					});
 			yield* setup.refuse(steps);
 			// A clip paid for is made from the image the beat shows now: replacing it would waste it.
 			const animating = steps.find(
@@ -525,10 +708,19 @@ export const imageGenerate = defineOperation({
 			if (animating !== undefined) {
 				return yield* clipRequestHeld(input.post, animating.beat, "image generate");
 			}
-			const fitted = yield* fitPictures(ctx, current, steps, yield* referenceModelsOf(ctx, maker));
+			const referenceModels = yield* referenceModelsOf(ctx, maker);
+			const fitted = yield* fitPictures(ctx, current, steps, referenceModels);
+			const settled = input.try
+				? fitted
+				: settleFollowers(fitted, new Set(chosen.map((beat) => beat.index)), (beat) =>
+						planBeat(ctx, setup, current, beat, input.reroll),
+					);
+			// A follower planned on its own again is fitted like any other step.
+			const final =
+				settled === fitted ? fitted : yield* fitPictures(ctx, current, settled, referenceModels);
 			// A dry run reports these in its budget instead.
-			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, fitted, mode);
-			return fitted;
+			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, final, mode);
+			return final;
 		});
 
 		// Read first outside the lock: a post that isn't there has no folder to lock.
@@ -558,8 +750,10 @@ export const imageGenerate = defineOperation({
 						return { plan: steps, flagged: flaggedBeats };
 					}),
 				);
-		const planned = plan.map(
-			({ beat, model, action, fetchesSaved, tried, inputHash, references, world }) => ({
+		const planned = plan.map((step) => {
+			const { beat, model, action, fetchesSaved, tried, inputHash, references, world } = step;
+			const continuity = continuityNote(post, step);
+			return {
 				beat: beat.index,
 				// A resumed request is fetched as it was sent: a beat only fetched for its pictures
 				// may have been sent with another model than the run's.
@@ -576,8 +770,11 @@ export const imageGenerate = defineOperation({
 					: {}),
 				...(world === undefined ? {} : { world: world.name }),
 				...(world === undefined || world.avoid.length === 0 ? {} : { avoid: avoidRouteOf(model) }),
-			}),
-		);
+				...(step.follows === undefined ? {} : { follows: step.follows }),
+				...(step.neededBy === undefined ? {} : { neededBy: step.neededBy }),
+				...(continuity === undefined ? {} : { continuity }),
+			};
+		});
 		const total = roundUsd(planned.reduce((sum, item) => sum + item.estimateUsd, 0));
 
 		if (!mode.dryRun) post = yield* readPost(ctx, input.post);
@@ -627,6 +824,6 @@ export const imageGenerate = defineOperation({
 			? `Would ${made} ${counts.generate} image${counts.generate === 1 ? "" : "s"} with ${models} (~${usd(o.estimateUsd)}), resume ${counts.resume}, skip ${counts.skip} ${tries ? "tried already" : "up to date"}.`
 			: `${tries ? "Tried" : "Generated"} ${counts.generate}, resumed ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)} with ${models}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}${flaggedLine(o)}${avoidLine(o)}${budget}\nNext: ${o.next}`;
+		return `${head}${chainLines(o)}${flaggedLine(o)}${avoidLine(o)}${budget}\nNext: ${o.next}`;
 	},
 });

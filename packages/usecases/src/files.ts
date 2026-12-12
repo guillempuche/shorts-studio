@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
 	appendFileSync,
 	closeSync,
+	copyFileSync,
 	createReadStream,
 	existsSync,
 	mkdirSync,
@@ -126,6 +127,24 @@ export const appendText = (file: string, text: string): Effect.Effect<void, Shor
 	fileStep(
 		() => appendFileSync(file, text),
 		`Check that ${file} can be written, and that the disk isn't full.`,
+	);
+
+/**
+ * Copies `file`, relative to `fromDir`, to `toFile` relative to `toDir`, making its folder first.
+ * A copy, never a move: the source keeps its own file.
+ */
+export const copyInto = (
+	fromDir: string,
+	toDir: string,
+	file: string,
+	toFile: string = file,
+): Effect.Effect<void, ShortsError> =>
+	Effect.andThen(
+		ensureDir(dirname(join(toDir, toFile))),
+		fileStep(
+			() => copyFileSync(join(fromDir, file), join(toDir, toFile)),
+			`Check that ${join(fromDir, file)} is there and ${toDir} can be written to.`,
+		),
 	);
 
 export const ensureDir = (dir: string): Effect.Effect<void, ShortsError> =>

@@ -4,7 +4,7 @@
 // clears it.
 
 import { Schema, Struct } from "effect";
-import { Reference } from "./characters.ts";
+import { ContinuityStepAside, Reference } from "./characters.ts";
 import type { Beat } from "./post.ts";
 
 export const BeatFlag = Schema.Struct({
@@ -15,6 +15,8 @@ export const BeatFlag = Schema.Struct({
 	seed: Schema.Int,
 	/** The reference pictures it was sent with; none when absent. */
 	references: Schema.optionalKey(Schema.Array(Reference)),
+	/** Why the beat before's image wasn't among them, for the model's sake, on a continuing beat. */
+	continuity: Schema.optionalKey(ContinuityStepAside),
 	/** The input hash of the request, as `image generate` plans it: the same one is skipped. */
 	inputHash: Schema.String,
 });

@@ -9,8 +9,10 @@ import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
 import { carryClips, type DroppedClip } from "@shorts-studio/domain/clip";
 import { closest } from "@shorts-studio/domain/closest";
-import { Moment, MotionType } from "@shorts-studio/domain/direction";
+import { Moment, MotionType, motionOf } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { modeOf } from "@shorts-studio/domain/mode";
+import { beatWords } from "@shorts-studio/domain/plain-words";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
@@ -132,6 +134,14 @@ const BeatRow = Schema.Struct({
 	prompt: Schema.optionalKey(Schema.String),
 	characters: Schema.optionalKey(Schema.Array(Schema.String)),
 	world: Schema.optionalKey(Schema.String),
+	/** Drawn from the image of the beat before it. */
+	continues: Schema.optionalKey(Schema.Literal(true)),
+	/** The beat in plain words, for an agent to say to someone without film words. */
+	words: Schema.Struct({
+		moment: Schema.optionalKey(Schema.String),
+		motion: Schema.String,
+		continues: Schema.optionalKey(Schema.String),
+	}),
 });
 
 export const beatPlan = defineOperation({
@@ -234,7 +244,7 @@ export const beatPlan = defineOperation({
 				);
 			}
 			const spans = planByMoment(yield* readWords(ctx, post), sections);
-			const items: ReadonlyArray<Beat> = spans.map((span) => ({ ...span }));
+			const items = linkedFor(post, spans);
 			const { post: updated, dropped } = yield* replaceBeats(
 				ctx,
 				input.post,
@@ -256,7 +266,7 @@ export const beatPlan = defineOperation({
 		}
 		const onRhythm = post.audio.kind === "music" ? yield* musicBeats(ctx, post) : undefined;
 		const spans = onRhythm ?? planBeats(yield* readWords(ctx, post), post.audio.durationSec);
-		const items: ReadonlyArray<Beat> = spans.map((span) => ({ ...span }));
+		const items = linkedFor(post, spans);
 		const { post: updated, dropped } = yield* replaceBeats(
 			ctx,
 			input.post,
@@ -291,6 +301,15 @@ export const beatPlan = defineOperation({
 		].join("\n"),
 });
 
+/**
+ * New beats as `beat plan` saves them. A storyteller's beats each carry on from the one before, so
+ * a person with no film words gets one continuous story; in other modes, none does until set.
+ */
+const linkedFor = (post: Post, spans: ReadonlyArray<Beat>): ReadonlyArray<Beat> =>
+	spans.map((span, i) =>
+		modeOf(post) === "storyteller" && i > 0 ? { ...span, continues: true } : { ...span },
+	);
+
 const row = (beat: Beat): typeof BeatRow.Type => ({
 	index: beat.index,
 	start: beat.start,
@@ -301,6 +320,13 @@ const row = (beat: Beat): typeof BeatRow.Type => ({
 	...(beat.prompt !== undefined ? { prompt: beat.prompt } : {}),
 	...(beat.characters !== undefined ? { characters: beat.characters } : {}),
 	...(beat.world !== undefined ? { world: beat.world } : {}),
+	...(beat.continues === true ? { continues: true as const } : {}),
+	words: beatWords({
+		moment: beat.moment,
+		motion: motionOf(beat.moment, beat.motion).type,
+		clip: beat.clip !== undefined,
+		continues: beat.continues,
+	}),
 });
 
 const beatFields = {
@@ -312,6 +338,8 @@ const beatFields = {
 	characters: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** The beat's own world, in place of the post's; `""` goes back to the post's. */
 	world: Schema.optionalKey(Schema.String),
+	/** Whether the beat is drawn from the image of the beat before it; never the first beat. */
+	continues: Schema.optionalKey(Schema.Boolean),
 };
 type BeatPatch = Schema.Struct.Type<typeof beatFields>;
 /**
@@ -361,6 +389,7 @@ type BeatSetInput = {
 	readonly characters: string | undefined;
 	/** `--world <name>` for `--beat`; empty goes back to the post's world. */
 	readonly world: string | undefined;
+	readonly continues: boolean | undefined;
 };
 
 /** `--characters maria,leo` as a list; an empty value names none, which clears them. */
@@ -377,7 +406,8 @@ const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>,
 		input.moment !== undefined ||
 		input.motion !== undefined ||
 		input.characters !== undefined ||
-		input.world !== undefined;
+		input.world !== undefined ||
+		input.continues !== undefined;
 	const singleBeat = input.beat !== undefined || anySetting;
 	const formsGiven = [input.beats !== undefined, input.from !== undefined, singleBeat].filter(
 		Boolean,
@@ -407,6 +437,7 @@ const patchesOf = (input: BeatSetInput): Effect.Effect<ReadonlyArray<BeatPatch>,
 			...(input.motion !== undefined ? { motion: input.motion } : {}),
 			...(input.characters !== undefined ? { characters: charactersAsked(input.characters) } : {}),
 			...(input.world !== undefined ? { world: input.world.trim() } : {}),
+			...(input.continues !== undefined ? { continues: input.continues } : {}),
 		},
 	]);
 };
@@ -427,14 +458,25 @@ const checkPatches = (
 			patch.moment === undefined &&
 			patch.motion === undefined &&
 			patch.characters === undefined &&
-			patch.world === undefined,
+			patch.world === undefined &&
+			patch.continues === undefined,
 	);
 	if (bare.length > 0) {
 		return Effect.fail(
 			fail(
 				"usage",
 				`Nothing to set on beat ${bare.map((patch) => patch.beat).join(", ")}.`,
-				"Give each beat a prompt, a moment, a motion, its characters or a world.",
+				"Give each beat a prompt, a moment, a motion, its characters, a world or whether it continues.",
+			),
+		);
+	}
+	const first = patches.filter((patch) => patch.beat === 0 && patch.continues === true);
+	if (first.length > 0) {
+		return Effect.fail(
+			fail(
+				"usage",
+				"Beat 0 has no beat before it to continue from, so nothing was saved.",
+				"Set continues on a later beat: it's drawn from the image of the beat before it.",
 			),
 		);
 	}
@@ -562,6 +604,12 @@ export const beatSet = defineOperation({
 				"World --beat is made in, in place of the post's (world list); \"\" goes back to the post's",
 			),
 		),
+		continues: p.optional(
+			p.json(
+				Schema.Boolean,
+				"Whether --beat is drawn from the image of the beat before it, sent as one of its pictures (not beat 0)",
+			),
+		),
 		from: p.optional(
 			p.string(`JSON file holding the beats' settings, like --beats; ${RELATIVE_PATH}`),
 		),
@@ -575,7 +623,17 @@ export const beatSet = defineOperation({
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
-	perPost: ["beats", "beat", "prompt", "moment", "motion", "characters", "world", "from"],
+	perPost: [
+		"beats",
+		"beat",
+		"prompt",
+		"moment",
+		"motion",
+		"characters",
+		"world",
+		"continues",
+		"from",
+	],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("beat_set")(function* (input, ctx) {
 		const patches = yield* checkPatches(yield* patchesOf(input));
@@ -629,9 +687,12 @@ export const beatSet = defineOperation({
 					...(patch.prompt !== undefined ? { prompt: patch.prompt.trim() } : {}),
 					...(patch.moment !== undefined ? { moment: patch.moment } : {}),
 					...(patch.motion !== undefined ? { motion: patch.motion } : {}),
+					// Only a beat that continues says so: false reads as before continuity existed.
+					...(patch.continues === true ? { continues: true } : {}),
 				};
+				const unlinked = patch.continues === false ? Struct.omit(patched, ["continues"]) : patched;
 				const cast =
-					patch.characters === undefined ? patched : withCharacters(patched, patch.characters);
+					patch.characters === undefined ? unlinked : withCharacters(unlinked, patch.characters);
 				return patch.world === undefined ? cast : withWorld(cast, patch.world);
 			};
 			return Effect.succeed(mapBeats(current, apply));

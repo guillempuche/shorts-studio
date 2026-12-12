@@ -6,7 +6,7 @@
 // its prompt, its seed and its approved pictures. A new style, world text or model never makes a
 // paid image be paid for again: `--reroll` and `--try` do that, when the user asks.
 
-import { type Reference, sameReferences } from "@shorts-studio/domain/characters";
+import { ownerOf, type Reference, sameReferences } from "@shorts-studio/domain/characters";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Beat } from "@shorts-studio/domain/post";
 import { avoidPhrase, type WorldName } from "@shorts-studio/domain/world";
@@ -62,12 +62,9 @@ const brandStyle = (ctx: Context): string | undefined =>
 const imagesLabel = (first: number, count: number): string =>
 	count === 1 ? `Image ${first}` : `Images ${first}–${first + count - 1}`;
 
-/** Whose a picture is: a character's name, or the world's. */
-const ownerOf = (reference: Reference): string =>
-	"character" in reference ? `character:${reference.character}` : `world:${reference.world}`;
-
 /**
- * One line per character, then one for the world's pictures, giving each run of pictures its
+ * One line per character, one for the world's pictures, then one for the beat before's image,
+ * giving each run of pictures its
  * role. Every image model's maker asks for this: unnamed, a style picture gets copied as content.
  */
 const pictureLines = ({ references, traits }: SentPictures): ReadonlyArray<string> => {
@@ -89,6 +86,10 @@ const pictureLines = ({ references, traits }: SentPictures): ReadonlyArray<strin
 				characterTraits === undefined ? first.character : `${first.character} (${characterTraits})`;
 			lines.push(
 				`${label} ${count === 1 ? "shows" : "show"} ${who}: keep how they look, do not redesign them`,
+			);
+		} else if ("beat" in first) {
+			lines.push(
+				`${label} is the moment just before this one: carry on from it, keeping the same people, place and light`,
 			);
 		} else {
 			lines.push(

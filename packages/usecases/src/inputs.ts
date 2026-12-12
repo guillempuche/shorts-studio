@@ -107,6 +107,7 @@ const PAGE_DECISIONS = new Set([
 	"attempt pick",
 	"attempt reject",
 	"carousel review",
+	"world pick",
 ]);
 
 /**

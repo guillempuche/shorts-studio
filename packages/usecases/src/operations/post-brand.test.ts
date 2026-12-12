@@ -23,6 +23,7 @@ const create = (brand: string | undefined) => ({
 	post: "morning-routine",
 	title: undefined,
 	notes: undefined,
+	mode: undefined,
 	world: undefined,
 	brand,
 });

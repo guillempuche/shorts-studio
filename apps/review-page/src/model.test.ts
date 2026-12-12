@@ -48,6 +48,40 @@ const ATTEMPTS = {
 	],
 } satisfies InboxEntry;
 
+const LOOK = {
+	kind: "look",
+	post: "demo",
+	version: "l1",
+	offers: [
+		{ id: "dddddddddddd", world: "daylight", usd: 0.02 },
+		{ id: "eeeeeeeeeeee", world: "dream", usd: 0.02 },
+	],
+} satisfies InboxEntry;
+
+describe("a look to pick", () => {
+	it("should sign the picked look with the looks the page showed, and say it plainly", () => {
+		// GIVEN dream picked among the offered looks
+		const choices: Choices = { [entryKey(LOOK)]: { look: "dream" } };
+
+		// WHEN the batch is built
+		const { items } = batchOf([LOOK], choices);
+
+		// THEN it picks dream on the version shown, with its summary and the terminal's command
+		expect(items).toEqual([{ kind: "look-pick", post: "demo", version: "l1", world: "dream" }]);
+		expect(items.map(summaryLine)).toEqual(["demo: pick the look of dream for the opening"]);
+		expect(items.map(commandOf)).toEqual(["shorts-studio world pick --post demo --name dream"]);
+		expect(isDecided(LOOK, choices[entryKey(LOOK)])).toBe(true);
+	});
+
+	it("should put a post waiting for a look first, with scripts", () => {
+		// GIVEN a draft to review, then a look to pick
+		const cards = cardsOf([postWith("drafted", [DRAFT]), postWith("looking", [LOOK])]);
+
+		// THEN the look comes first
+		expect(cards.map((card) => card.post.slug)).toEqual(["looking", "drafted"]);
+	});
+});
+
 describe("the review page's batch", () => {
 	it("should sign the same batch signed-review's page did for the same choices", () => {
 		// GIVEN the choices and entries signed-review's page turned into a batch (captured before it went)
@@ -208,6 +242,7 @@ describe("the review page's kept choices", () => {
 /** A post as /api/posts sends it, waiting on `entries`. */
 const postWith = (slug: string, entries: ReadonlyArray<InboxEntry>): PostView => ({
 	slug,
+	mode: "creator",
 	stage: "draft",
 	archived: false,
 	next: "",

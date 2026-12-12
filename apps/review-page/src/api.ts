@@ -83,17 +83,22 @@ export const saveSlideNote = (
 	},
 ) => send<unknown>(`api/posts/${slug}/slide-notes`, note);
 
+/** One post, read again when the change stream names it. */
+export const getPost = (slug: string) => getJson<PostOnPage>(`api/posts/${slug}`);
+
 /**
  * Listens for changes to the posts. The server sends nothing that changed while the stream was
- * closed, so every (re)connection counts as a change. Returns the function that stops listening.
+ * closed, so every (re)connection reads every post; a message names the posts that changed, as
+ * its text. Returns the function that stops listening.
  */
 export const listen = (on: {
-	readonly change: () => void;
+	readonly connected: () => void;
+	readonly changed: (data: string) => void;
 	readonly lost: () => void;
 }): (() => void) => {
 	const events = new EventSource("api/events");
-	events.onopen = on.change;
-	events.onmessage = on.change;
+	events.onopen = on.connected;
+	events.onmessage = (event) => on.changed(String(event.data));
 	events.onerror = on.lost;
 	return () => events.close();
 };
