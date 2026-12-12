@@ -9,7 +9,7 @@ import { fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
-import { servePage } from "./watch.ts";
+import { reviewServe, servePage } from "./review-serve.ts";
 
 const SLUG = "2026-12-06-socket";
 
@@ -34,14 +34,14 @@ const start = (ctx: Context, port = 0) =>
 					ports: fakePorts(),
 					selected: Effect.succeed([SLUG]),
 					port,
-					started: (address) => Deferred.succeed(started, address).pipe(Effect.asVoid),
+					started: (served) => Deferred.succeed(started, served.address).pipe(Effect.asVoid),
 				}),
 			);
 			return { address: yield* Deferred.await(started), server };
 		}),
 	);
 
-describe("post watch's server", () => {
+describe("review serve's server", () => {
 	it("should serve byte ranges on 127.0.0.1, and stop within a second while the page listens", async () => {
 		// GIVEN the page served on a free port, with the page listening for changes
 		const ctx = testContext();
@@ -54,8 +54,8 @@ describe("post watch's server", () => {
 			headers: { range: "bytes=0-3" },
 		});
 
-		// THEN it gets those bytes, from 127.0.0.1
-		expect(new URL(address).hostname).toBe("127.0.0.1");
+		// THEN it gets those bytes, at localhost, where passkeys sign
+		expect(new URL(address).hostname).toBe("localhost");
 		expect(range.status).toBe(206);
 		expect(await range.text()).toBe("0123");
 
@@ -91,5 +91,34 @@ describe("post watch's server", () => {
 		// THEN it fails with conflict, and the fix leaves --port out
 		expect(error.code).toBe("conflict");
 		expect(error.fix).toContain("without --port");
+	});
+});
+
+describe("review serve", () => {
+	it("should give the page's localhost address and what waits, and add posts to the same page", async () => {
+		// GIVEN two posts, one with a draft waiting for review
+		const ctx = testContext({ agentShell: "CLAUDECODE" });
+		await seedDraft(ctx);
+		await seedPost(ctx, "2026-12-06-other", {});
+		const op = reviewServe(fakePorts());
+		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
+		const input = { day: undefined, inStage: undefined, port: undefined };
+
+		// WHEN an agent asks for the page twice, over MCP, for each post
+		const first = await Effect.runPromise(
+			op.run({ ...input, post: SLUG }, ctx, mode).pipe(Effect.provide(fakePorts())),
+		);
+		const second = await Effect.runPromise(
+			op.run({ ...input, post: "2026-12-06-other" }, ctx, mode).pipe(Effect.provide(fakePorts())),
+		);
+
+		// THEN it's served at localhost, counting the draft that waits, and both calls share one page
+		expect(new URL(first.address).hostname).toBe("localhost");
+		expect(first.waiting).toBe(1);
+		expect(second.address).toBe(first.address);
+		const posts = (await (await fetch(`${first.address}api/posts`)).json()) as {
+			posts: Array<{ slug: string }>;
+		};
+		expect(posts.posts.map((post) => post.slug).sort()).toEqual(["2026-12-06-other", SLUG]);
 	});
 });

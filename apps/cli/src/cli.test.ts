@@ -37,7 +37,8 @@ import {
 	startHere,
 } from "./cli.ts";
 import { platform } from "./platform.ts";
-import { watchCommand } from "./watch.ts";
+import { passkeyCommand } from "./review-passkey.ts";
+import { postWatchCommand } from "./review-serve.ts";
 
 /** The exit code the runtime gives `exit`, as main.ts's teardown sees it. */
 const exitCodeOf = (exit: Exit.Exit<unknown, unknown>): number => {
@@ -81,7 +82,14 @@ const cli = (ctx: Context, ops: ReadonlyArray<Operation>) =>
 	Command.runWith(
 		root.pipe(
 			Command.withSubcommands([
-				...nounCommands(ops, ctx, { post: [watchCommand(ctx, fakePorts())] }),
+				...nounCommands<ReturnType<typeof postWatchCommand> | ReturnType<typeof passkeyCommand>>(
+					ops,
+					ctx,
+					{
+						post: [postWatchCommand(ctx, fakePorts())],
+						review: [passkeyCommand(ctx, fakePorts())],
+					},
+				),
 				aliasCommand(configCheck, ctx, "doctor"),
 			]),
 		),
@@ -1497,34 +1505,43 @@ describe("running a batch's posts in parallel", () => {
 	});
 });
 
-describe("post watch", () => {
-	it("should be listed under post, and serve nothing from an agent's shell or without a terminal", async () => {
-		// GIVEN a post, and the CLI run from an agent's shell, then with no terminal
+describe("review passkey", () => {
+	it("should enrol nothing from an agent's shell or without a terminal", async () => {
+		// GIVEN the CLI run from an agent's shell, then with no terminal
 		const ctx = testContext();
-		await seedPost(ctx, "2026-12-06-watch", {});
 
-		// WHEN post watch is asked for it, and post's help is shown
-		const agent = await runCli({ ...ctx, agentShell: "CLAUDECODE" }, [
-			"post",
-			"watch",
-			"--post",
-			"2026-12-06-watch",
-		]);
-		const noTerminal = await runCli({ ...ctx, interactive: false }, [
-			"post",
-			"watch",
-			"--day",
-			"today",
-		]);
-		const help = await runCli(ctx, ["post", "--help"]);
+		// WHEN review passkey add is asked for, each way
+		const agent = await runCli({ ...ctx, agentShell: "CLAUDECODE" }, ["review", "passkey", "add"]);
+		const noTerminal = await runCli({ ...ctx, interactive: false }, ["review", "passkey", "add"]);
 
-		// THEN both exit 3, naming the command for the user's own terminal, and nothing listens
+		// THEN both exit 3, naming the command for the user's own terminal, and nothing is enrolled
 		expect([agent.exitCode, noTerminal.exitCode]).toEqual([3, 3]);
-		expect(agent.err).toContain("post watch --post 2026-12-06-watch");
+		expect(agent.err).toContain("review passkey add");
+		expect(agent.err).toContain("CLAUDECODE is set");
 		expect(noTerminal.err).toContain("no one is at a terminal");
-		expect(agent.out).not.toContain("Review page:");
-		// AND post's help lists it
-		expect(help.out).toContain("watch");
+		expect(agent.out).not.toContain("enrolment page");
+		const list = await runCli(ctx, ["review", "passkey", "list"]);
+		expect(list.out).toContain("No passkey is enrolled");
+	});
+
+	it("should remove nothing from an agent's shell", async () => {
+		// GIVEN the CLI run from an agent's shell
+		const ctx = testContext({ agentShell: "CODEX_SANDBOX" });
+
+		// WHEN it asks to remove a passkey
+		const result = await runCli(ctx, ["review", "passkey", "remove", "--id", "abc"]);
+
+		// THEN it's refused like a decision
+		expect(result.exitCode).toBe(3);
+	});
+
+	it("should be listed under review, with review wait", async () => {
+		// WHEN review's help is shown
+		const help = await runCli(testContext(), ["review", "--help"]);
+
+		// THEN it lists the passkey commands and the wait
+		expect(help.out).toContain("passkey");
+		expect(help.out).toContain("wait");
 	});
 });
 

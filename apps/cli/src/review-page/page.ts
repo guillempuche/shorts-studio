@@ -1,23 +1,40 @@
 // The review page the browser loads: plain HTML, CSS and JavaScript, with no build step and no
 // library, kept as text here so the release binary carries it. Every address in it is relative,
-// so it works under the token's path. It shows; the only thing it writes is notes.
+// so it works under the token's path. It opens on the inbox (inbox-view.ts); notes are saved as
+// they're typed, and decisions only once the user confirms them with a passkey.
+
+import { INBOX_MODEL_JS } from "./inbox-model.ts";
+import { INBOX_VIEW_JS } from "./inbox-view.ts";
 
 export const PAGE_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Review</title>
+<title>Review · shorts-studio</title>
 <link rel="stylesheet" href="page.css">
 <script src="page.js" defer></script>
 </head>
 <body>
 <header>
   <h1>Review</h1>
-  <p class="hint">Pause, then press <kbd>N</kbd> to note the moment on screen. Decisions stay in your terminal.</p>
   <p id="connection" role="status" aria-live="polite"></p>
 </header>
-<main id="posts" aria-busy="true"><p>Loading…</p></main>
+<main>
+<section id="inbox" aria-labelledby="inbox-title">
+  <h2 id="inbox-title" tabindex="-1">Waiting for you</h2>
+  <p id="can-decide" class="banner"></p>
+  <ul id="inbox-list" class="inbox"><li class="muted">Loading…</li></ul>
+  <div class="decide">
+    <p id="decide-status" role="status" aria-live="polite"></p>
+    <button type="button" id="review-choices" class="primary" disabled>Review your choices</button>
+    <section id="summary" class="summary" tabindex="-1" aria-labelledby="summary-title" hidden></section>
+    <section id="receipt" class="summary" tabindex="-1" aria-labelledby="receipt-title" hidden></section>
+  </div>
+</section>
+<p class="muted"><label><input type="checkbox" id="note-key" checked> Pause a draft, then press <kbd>N</kbd> to note the moment on screen</label></p>
+<div id="posts" aria-busy="true"><p>Loading…</p></div>
+</main>
 </body>
 </html>
 `;
@@ -41,15 +58,45 @@ button { font: inherit; padding: 4px 12px; }
 .covers { display: flex; gap: 8px; flex-wrap: wrap; }
 .covers figure { margin: 0; width: 120px; }
 code { display: block; overflow-x: auto; padding: 6px; border: 1px solid var(--line); border-radius: 4px; }
-.problems li { color: var(--warn); }
+.problems li, .problem { color: var(--warn); }
+.banner { border-left: 4px solid var(--line); padding: 4px 12px; }
+details summary { cursor: pointer; margin: 8px 0; }
+.attempt .about { font-size: 0.9em; }
+.inbox { list-style: none; padding: 0; display: grid; gap: var(--gap); }
+.entry { border: 1px solid var(--line); border-radius: 6px; padding: var(--gap); }
+.entry h3 { margin-top: 0; }
+.entry label { display: block; margin-top: 8px; }
+.entry input[type="text"] { width: 100%; font: inherit; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
+fieldset label { display: inline-block; margin-right: 16px; }
+.beats { padding-left: 1.2em; }
+.pictures, .attempts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pictures figure, .current { margin: 0; }
+.pictures img { width: 96px; border-radius: 4px; }
+.attempt img, .current img { width: 180px; display: block; border-radius: 4px; }
+.decide { position: sticky; bottom: 0; background: Canvas; border-top: 1px solid var(--line); padding: 8px 0; max-height: 50vh; overflow-y: auto; }
+/* Room below the focus, so the sticky bar never hides what has it (WCAG 2.4.11). */
+html { scroll-padding-bottom: 5em; }
+/* While the summary or receipt is open it is read whole, in the page's flow, not in a clipped bar. */
+.decide:has(.summary:not([hidden])) { position: static; max-height: none; overflow: visible; }
+.summary { border: 2px solid var(--line); border-radius: 6px; padding: var(--gap); margin-top: 8px; }
+button.primary { font-weight: 600; }
+button:disabled { opacity: 0.6; }
 :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 `;
 
 export const PAGE_JS = `"use strict";
+${INBOX_MODEL_JS}
 // The drafts' frame rate (FRAME.fps). frameOf and clock match noteFrame and clockOf in
 // review-notes.ts, so the moment shown is the one the saved note gets.
 const FPS = 30;
 const views = new Map();
+
+/** Sets text only when it changes, so a live region isn't read out again for the same words. */
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
 
 /** An element with attributes and children; text is always set as text, never as markup. */
 function h(tag, attrs, ...children) {
@@ -59,7 +106,7 @@ function h(tag, attrs, ...children) {
     else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
     else el.setAttribute(key, value);
   }
-  for (const child of children.flat()) if (child) el.append(child);
+  for (const child of children.flat(Infinity)) if (child) el.append(child);
   return el;
 }
 
@@ -93,6 +140,21 @@ async function send(path, body) {
   return json;
 }
 
+/** Where a post stands, in the user's words: the agent's next step is the agent's. */
+const STAGE_WORDS = {
+  idea: "An idea: no script yet.",
+  "script-ready": "The script waits for your approval.",
+  "script-approved": "Script approved: the pictures come next.",
+  assets: "Pictures and sound are being made.",
+  draft: "The draft waits for your review.",
+  "needs-fix": "You asked for fixes: the agent is on them.",
+  rejected: "You rejected the draft.",
+  approved: "You approved the draft.",
+  final: "The finished video is in.",
+  posted: "Posted.",
+  archived: "Archived.",
+};
+
 /** One post's part of the page, built once and updated as the post changes. */
 function postView(slug) {
   const status = h("p", { role: "status", "aria-live": "polite" });
@@ -117,7 +179,7 @@ function postView(slug) {
         h("label", { for: "note-" + slug, text: "Note at this moment" }), noteText, where, save, status),
       h("div", {},
         h("h3", { text: "Notes waiting for your review" }), notes,
-        h("h3", { text: "To decide, in your terminal" }), decide,
+        h("details", {}, h("summary", { text: "Prefer the terminal?" }), decide),
         h("h3", { text: "Checks" }), checks,
         h("h3", { text: "Beats" }), strip,
         slides, covers)));
@@ -135,11 +197,11 @@ function postView(slug) {
 
   function showMoment() {
     const draft = view.post && view.post.draft;
-    if (!draft) { beat.textContent = ""; where.textContent = ""; return; }
+    if (!draft) { setText(beat, ""); setText(where, ""); return; }
     const frame = frameOf(shownTime(), draft.durationSec);
     const b = beatAt(draft.beats, frame);
-    beat.textContent = b ? "Beat " + b.beat + ": " + b.text : "Beat unknown: render the draft again to see beats";
-    where.textContent = "At " + clock(frame) + (b ? ", beat " + b.beat : "");
+    setText(beat, b ? "Beat " + b.beat + ": " + b.text : "Beat unknown: render the draft again to see beats");
+    setText(where, "At " + clock(frame) + (b ? ", beat " + b.beat : ""));
   }
   video.addEventListener("timeupdate", showMoment);
   video.addEventListener("seeked", showMoment);
@@ -191,8 +253,8 @@ function postView(slug) {
   view.update = (post, parts) => {
     const before = view.post;
     view.post = post;
-    title.textContent = post.slug + " (" + post.stage + ")";
-    next.textContent = post.archived ? "Archived." : "Next: " + post.next;
+    title.textContent = post.title ? post.title + " (" + post.slug + ")" : post.slug;
+    next.textContent = STAGE_WORDS[post.stage] || post.stage;
     if (post.draft && (!before || !before.draft || before.draft.hash !== post.draft.hash)) loadDraft(post.draft);
     if (!post.draft) { video.removeAttribute("src"); video.load(); }
     noteText.disabled = save.disabled = !post.draft || post.archived;
@@ -294,9 +356,10 @@ function listen() {
   const connection = document.getElementById("connection");
   const events = new EventSource("api/events");
   // Changes made while the stream was closed are never sent, so each (re)connection reloads all.
-  events.onopen = () => { connection.textContent = ""; refresh(); };
-  events.onerror = () => { connection.textContent = "Reconnecting… (is post watch still running?)"; };
+  events.onopen = () => { connection.textContent = ""; refresh(); loadInbox(); };
+  events.onerror = () => { connection.textContent = "Reconnecting… (is review serve still running?)"; };
   events.onmessage = async (event) => {
+    loadInbox();
     for (const change of JSON.parse(event.data)) {
       if (change.parts.includes("gone")) {
         const view = views.get(change.slug);
@@ -309,12 +372,16 @@ function listen() {
 }
 
 document.addEventListener("keydown", (event) => {
-  const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+  const target = event.target;
+  const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
+  // The shortcut can be turned off, for screen readers and speech input that send single letters.
+  if (!document.getElementById("note-key").checked) return;
   if (typing || event.key.toLowerCase() !== "n" || event.metaKey || event.ctrlKey || event.altKey) return;
   // The post that holds the focus, such as the video clicked last, else the first.
   const focused = [...views.values()].find((v) => v.section.contains(document.activeElement)) || views.values().next().value;
   if (focused) { event.preventDefault(); focused.noteHere(); }
 });
 
+${INBOX_VIEW_JS}
 listen();
 `;

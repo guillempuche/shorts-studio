@@ -14,6 +14,7 @@ import { staleEdits } from "@shorts-studio/domain/caption-edits";
 import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/carousel";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
+import type { Via } from "@shorts-studio/domain/decision";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import {
@@ -698,12 +699,16 @@ const publishedLines = (post: Post): ReadonlyArray<string> => {
 	});
 };
 
+/** Where a decision came from, as `post show`'s text says it; nothing for one made before it was recorded. */
+const whereFrom = (via: Via | undefined): string =>
+	via === undefined ? "" : via === "page" ? " (on the review page)" : " (in the terminal)";
+
 /** The current review, for `post show`'s text: its decision and time, its note, each beat's note. */
 const reviewLines = (post: Post): ReadonlyArray<string> => {
 	const review = currentReview(post);
 	if (review === undefined) return [];
 	return [
-		`  review: ${review.decision}, ${review.at}`,
+		`  review: ${review.decision}, ${review.at}${whereFrom(review.via)}`,
 		...(review.note === undefined ? [] : [`    note: ${review.note}`]),
 		...(review.beatNotes ?? []).map(({ beat, note }) => `    beat ${beat}: ${note}`),
 		...(review.notes ?? []).map((note) => `    ${noteLine(note)}`),
@@ -1120,7 +1125,7 @@ export const postShow = defineOperation({
 						`  ${o.staleCaptionEdits} caption ${o.staleCaptionEdits === 1 ? "edit was" : "edits were"} made on an earlier transcript and ${o.staleCaptionEdits === 1 ? "isn't" : "aren't"} applied`,
 					]),
 			post.script
-				? `  script: ${isScriptApproved(post) ? "approved" : "not approved"}`
+				? `  script: ${isScriptApproved(post) ? `approved${whereFrom(post.script.approvedVia)}` : "not approved"}`
 				: "  script: none",
 			...characterLines(o.characters ?? []),
 			...worldLines(o.slug, o.worlds ?? []),

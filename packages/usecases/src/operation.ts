@@ -126,6 +126,11 @@ export interface Operation<P extends Params = Params, O = unknown> {
 	 * day would otherwise write the same content into each. A test checks each names a parameter.
 	 */
 	readonly perPost?: ReadonlyArray<string>;
+	/**
+	 * Goes on serving once its result is printed, until Ctrl-C (`review serve`). Over MCP the call
+	 * returns at once, and what it serves lives as long as the MCP server.
+	 */
+	readonly keepsRunning?: true;
 	readonly hints: {
 		readonly readonly: boolean;
 		readonly destructive: boolean;

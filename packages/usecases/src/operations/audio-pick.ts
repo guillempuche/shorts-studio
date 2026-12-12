@@ -11,6 +11,7 @@ import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { AttemptHistory, MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { viaOf } from "../review-page/decider.ts";
 import { withImagesLock } from "./image-requests.ts";
 
 /** Where an attempt goes back to: the post's audio, or the bed under its voice. */
@@ -61,6 +62,7 @@ export const pickAudio = (ctx: Context, slug: string, attempt: AttemptLine) =>
 								at: ctx.now().toISOString(),
 								attempt: attempt.id,
 								verdict: "kept",
+								...viaOf(ctx),
 							},
 						])
 						.pipe(Effect.as(withAudioFrom(current, attempt, durationSec))),

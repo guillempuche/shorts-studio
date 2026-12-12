@@ -1,35 +1,34 @@
 // The review page's routes, all under its token: the page itself, the posts as it shows them, a
-// stream of changes, the files it plays and shows, and the notes it saves. Nothing here decides:
-// approving, fixing or rejecting is the user's, in their own terminal.
+// stream of changes, the files it plays and shows, and the notes it saves. Deciding has routes of
+// its own (decide-routes.ts), and records nothing without the user's passkey signature.
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
-import {
-	type ErrorCode,
-	fail,
-	issueLine,
-	reportOf,
-	type ShortsError,
-} from "@shorts-studio/domain/errors";
+import { fail, issueLine, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { Slug } from "@shorts-studio/domain/post";
 import { NoteText } from "@shorts-studio/domain/review-notes";
 import type { Context } from "@shorts-studio/usecases/context";
 import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
-import type { Ports } from "@shorts-studio/usecases/ports";
+import { Notifier, type Ports } from "@shorts-studio/usecases/ports";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
+import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { watchChanges } from "@shorts-studio/usecases/review-page/changes";
 import { type ServedFile, servedFileOf } from "@shorts-studio/usecases/review-page/files";
+import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { addDraftNote, addSlideNote } from "@shorts-studio/usecases/review-page/notes";
 import { readPostView } from "@shorts-studio/usecases/review-page/view";
 import { Cache, type Duration, Effect, Layer, Ref, Schema, Stream } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { type DecidingPage, decidingRoutes } from "./decide-routes.ts";
+import { ENROL_HTML, ENROL_JS } from "./enrol-page.ts";
 import { guardLayer, type PageAddress } from "./guard.ts";
+import { answer, errorResponse, type RouteInput, routeParams, serveFromPost } from "./http.ts";
 import { PAGE_CSS, PAGE_HTML, PAGE_JS } from "./page.ts";
 
-export interface ReviewPage extends PageAddress {
+export interface ReviewPage extends PageAddress, DecidingPage {
 	readonly ctx: Context;
 	/** The posts on the page now. A selection by day or stage is worked out again each time. */
 	readonly selected: Effect.Effect<ReadonlyArray<string>, ShortsError>;
@@ -37,54 +36,13 @@ export interface ReviewPage extends PageAddress {
 	readonly every?: Duration.Input;
 }
 
-const STATUS_OF: Partial<Record<ErrorCode, number>> = {
-	usage: 400,
-	"not-found": 404,
-	conflict: 409,
-	stale: 409,
-};
-
-/** A failure as the page reads it: the error's report, with a status that matches its code. */
-const errorResponse = (error: ShortsError) =>
-	HttpServerResponse.jsonUnsafe(reportOf(error), {
-		status: STATUS_OF[error.code] ?? 500,
-		headers: { "Cache-Control": "no-store" },
-	});
-
-const jsonResponse = (body: unknown) =>
-	HttpServerResponse.jsonUnsafe(body, { headers: { "Cache-Control": "no-store" } });
-
-/** Answers with `effect`'s result as JSON, or its failure as an error the page shows. */
-const answer = <A, R>(effect: Effect.Effect<A, ShortsError, R>) =>
-	effect.pipe(
-		Effect.map(jsonResponse),
-		Effect.catch((error) => Effect.succeed(errorResponse(error))),
-	);
-
 const notOnPage = (slug: string) =>
-	fail("not-found", `${slug} isn't on this review page.`, "Start post watch with that post.");
+	fail("not-found", `${slug} isn't on this review page.`, "Start review serve with that post.");
 
 /** Fails unless `slug` is one of the page's posts: no other post's files are served. */
 const onPage = (page: ReviewPage, slug: string) =>
 	Effect.flatMap(page.selected, (slugs) =>
 		slugs.includes(slug) ? Effect.succeed(slug) : Effect.fail(notOnPage(slug)),
-	);
-
-/** Input from the page is decoded whole and strictly: every problem named, no key unknown. */
-const STRICT = { errors: "all", onExcessProperty: "error" } as const;
-
-/**
- * The route's path and query parameters decoded with `schema`; anything else names nothing on
- * the page, so it's not found.
- */
-const routeParams = <
-	A,
-	I extends Readonly<Record<string, string | ReadonlyArray<string> | undefined>>,
->(
-	schema: Schema.Codec<A, I>,
-) =>
-	HttpRouter.schemaParams(schema, STRICT).pipe(
-		Effect.mapError(() => fail("not-found", "Nothing is there.", "Use the page's own links.")),
 	);
 
 /** A note the page sent, decoded with `schema`; what's wrong with it is the refusal's message. */
@@ -155,25 +113,6 @@ const stampOf = (path: string): string | undefined => {
 	}
 };
 
-/**
- * Serves `file` from the post's folder `dir` with Effect's static server, so the browser gets
- * byte ranges to seek in, and a 304 when it already has it.
- */
-const serveFromPost = (dir: string, file: string, request: HttpServerRequest.HttpServerRequest) =>
-	Effect.gen(function* () {
-		const app = yield* HttpStaticServer.make({
-			root: dir,
-			index: undefined,
-			cacheControl: "no-cache",
-		});
-		return yield* app.pipe(
-			Effect.provideService(
-				HttpServerRequest.HttpServerRequest,
-				request.modify({ url: `/${file}` }),
-			),
-		);
-	}).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 404 }))));
-
 /** The routes of `page`, under its token. */
 const routesOf = (page: ReviewPage) =>
 	Effect.gen(function* () {
@@ -234,6 +173,13 @@ const routesOf = (page: ReviewPage) =>
 
 		return [
 			HttpRouter.route("GET", "/", HttpServerResponse.html(PAGE_HTML)),
+			HttpRouter.route("GET", "/enrol", HttpServerResponse.html(ENROL_HTML)),
+			HttpRouter.route(
+				"GET",
+				"/enrol.js",
+				HttpServerResponse.text(ENROL_JS, { contentType: "text/javascript" }),
+			),
+			...decidingRoutes(page),
 			HttpRouter.route(
 				"GET",
 				"/page.js",
@@ -351,9 +297,6 @@ const SlideNoteBody = Schema.Struct({
 	text: NoteText,
 });
 
-/** What a route's path and query parameters arrive as. */
-type RouteInput = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
-
 /**
  * The whole page as a router layer: the guard, then the routes under the token. `ports` (the
  * renderer that `draft check` and next steps need) go to the checks' cache when it's built and,
@@ -366,4 +309,37 @@ export const reviewPageLayer = (page: ReviewPage, ports: Layer.Layer<Ports>) =>
 			Layer.provide(ports),
 		),
 		guardLayer(page),
+		Layer.effectDiscard(Effect.forkScoped(notifyNewDecisions(page))).pipe(Layer.provide(ports)),
 	);
+
+/** How often the inbox is counted for a notification. */
+const NOTIFY_EVERY = "10 seconds";
+
+/**
+ * While the page is served, a desktop notification each time more decisions wait than before:
+ * that's when the user is away from the page. Counting fails quietly; the page itself says why.
+ */
+const notifyNewDecisions = (page: ReviewPage) =>
+	Effect.gen(function* () {
+		const notifier = yield* Notifier;
+		const count = Effect.flatMap(page.selected, (slugs) => readInbox(page.ctx, slugs)).pipe(
+			Effect.map((inbox) => inbox.entries.length),
+			Effect.orElseSucceed(() => 0),
+		);
+		const lastCount = yield* Ref.make(yield* count);
+
+		yield* Effect.sleep(NOTIFY_EVERY).pipe(
+			Effect.andThen(count),
+			Effect.flatMap((now) =>
+				Effect.flatMap(Ref.getAndSet(lastCount, now), (before) =>
+					now > before
+						? notifier.notify(
+								"shorts-studio",
+								`${now} ${now === 1 ? "decision waits" : "decisions wait"} for you on the review page.`,
+							)
+						: Effect.void,
+				),
+			),
+			Effect.forever,
+		);
+	});

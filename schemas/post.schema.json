@@ -107,6 +107,16 @@
         "approvedAt": {
           "type": "string"
         },
+        "approvedVia": {
+          "type": "string",
+          "enum": ["terminal", "page"]
+        },
+        "approvedPasskey": {
+          "type": "string"
+        },
+        "approvedBatch": {
+          "type": "string"
+        },
         "approvedVoices": {
           "type": "object",
           "additionalProperties": {
@@ -1050,6 +1060,16 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           }
+        },
+        "via": {
+          "type": "string",
+          "enum": ["terminal", "page"]
+        },
+        "passkey": {
+          "type": "string"
+        },
+        "batch": {
+          "type": "string"
         }
       },
       "required": ["decision", "at", "draftHash"],
@@ -1080,6 +1100,34 @@
           }
         },
         "required": ["beat", "firstFrame", "lastFrame", "at"],
+        "additionalProperties": true
+      }
+    },
+    "pageEdits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "enum": ["script", "hook", "prompt", "captions"]
+          },
+          "beat": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "passkey": {
+            "type": "string"
+          },
+          "batch": {
+            "type": "string"
+          }
+        },
+        "required": ["at", "what", "passkey", "batch"],
         "additionalProperties": true
       }
     },
@@ -1447,6 +1495,16 @@
                     "required": ["slide", "title", "note"],
                     "additionalProperties": true
                   }
+                },
+                "via": {
+                  "type": "string",
+                  "enum": ["terminal", "page"]
+                },
+                "passkey": {
+                  "type": "string"
+                },
+                "batch": {
+                  "type": "string"
                 }
               },
               "required": ["decision", "at", "render"],
@@ -1546,6 +1604,16 @@
                     "required": ["slide", "title", "note"],
                     "additionalProperties": true
                   }
+                },
+                "via": {
+                  "type": "string",
+                  "enum": ["terminal", "page"]
+                },
+                "passkey": {
+                  "type": "string"
+                },
+                "batch": {
+                  "type": "string"
                 }
               },
               "required": ["decision", "at", "render"],

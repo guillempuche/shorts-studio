@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import type { Ports } from "@shorts-studio/usecases/ports";
@@ -122,6 +123,10 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		expect(byName.has("script_approve")).toBe(false);
 		expect(byName.has("post_review")).toBe(false);
 		expect(byName.has("carousel_review")).toBe(false);
+		expect(byName.has("attempt_pick")).toBe(false);
+		expect(byName.has("attempt_reject")).toBe(false);
+		// AND the agent can wait for the user's decisions on the review page
+		expect(byName.has("review_wait")).toBe(true);
 		// AND the agent writes, checks and renders carousels itself
 		for (const tool of [
 			"carousel_set",
@@ -582,5 +587,20 @@ describe("the served skills", () => {
 
 		// THEN it's story-direction's address
 		expect(linked).toBe(skillUri("story-direction"));
+	});
+});
+
+describe("the review page's decisions", () => {
+	it("should never be reachable from the MCP server's code", () => {
+		// GIVEN every source file of the MCP server
+		const dir = fileURLToPath(new URL(".", import.meta.url));
+		const sources = readdirSync(dir)
+			.filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+			.map((name) => readFileSync(join(dir, name), "utf8"));
+
+		// THEN none imports the page's apply or its decider: only the page records a signed batch
+		for (const source of sources) {
+			expect(source).not.toMatch(/review-page\/(apply|decider)/u);
+		}
 	});
 });

@@ -19,7 +19,7 @@ import {
 import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
 import { Covers } from "./cover.ts";
-import { Decision } from "./decision.ts";
+import { Decision, Via, ViaFields } from "./decision.ts";
 import { frameOf, Moment, MotionType } from "./direction.ts";
 import { Origin } from "./origin.ts";
 import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
@@ -228,6 +228,21 @@ export type Beat = typeof Beat.Type;
 /** A post's folder name, which is also its slug: lowercase letters, digits and dashes. */
 export const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,99}$/u));
 
+/** What a page edit changed. */
+export const PageEditKind = Schema.Literals(["script", "hook", "prompt", "captions"]);
+export type PageEditKind = typeof PageEditKind.Type;
+
+/** An edit the user made on the review page, signed with a passkey: its record in post.json. */
+export const PageEdit = Schema.Struct({
+	at: Schema.String,
+	what: PageEditKind,
+	/** The beat whose prompt changed. */
+	beat: Schema.optionalKey(Schema.Int),
+	passkey: Schema.String,
+	batch: Schema.String,
+});
+export type PageEdit = typeof PageEdit.Type;
+
 export const Post = Schema.Struct({
 	$schema: Schema.optionalKey(Schema.String),
 	manifestVersion: Schema.Literal(MANIFEST_VERSION),
@@ -273,6 +288,10 @@ export const Post = Schema.Struct({
 			/** The pictures of each world the beats use, as approved: exactly what's sent. */
 			approvedWorldPictures: Schema.optionalKey(ApprovedWorldPictures),
 			approvedAt: Schema.optionalKey(Schema.String),
+			/** Where the approval came from: `ViaFields`, prefixed, since they sit among the script's. */
+			approvedVia: Schema.optionalKey(Via),
+			approvedPasskey: Schema.optionalKey(Schema.String),
+			approvedBatch: Schema.optionalKey(Schema.String),
 			/**
 			 * Each voice the script names, as `provider:voiceId`, when it was approved: a voice that
 			 * changes in the library afterwards needs approving again before it speaks.
@@ -393,10 +412,13 @@ export const Post = Schema.Struct({
 			notes: Schema.optionalKey(Schema.Array(ReviewedNote)),
 			/** Beats chosen for AI video before marks were kept by frame: count only for this review. */
 			animate: Schema.optionalKey(Schema.Array(Schema.Int)),
+			...ViaFields,
 		}),
 	),
 	/** Beats the user chose in review to turn into AI video (`post review --animate`). */
 	marks: Schema.optionalKey(Schema.Array(Mark)),
+	/** Edits the user made on the review page, each signed with a passkey, oldest first. */
+	pageEdits: Schema.optionalKey(Schema.Array(PageEdit)),
 	/** The finished video, after polishing (usually in CapCut). */
 	final: Schema.optionalKey(
 		Schema.Struct({

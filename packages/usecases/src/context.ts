@@ -7,6 +7,7 @@ import { Look } from "@shorts-studio/domain/look";
 import { ModelSettings } from "@shorts-studio/domain/models";
 import { WorldName } from "@shorts-studio/domain/world";
 import { type DateTime, type Redacted, Schema } from "effect";
+import type { PageDecider } from "./review-page/decider.ts";
 
 export interface Paths {
 	/** brand.json, config.json and the spend ledger. */
@@ -174,6 +175,15 @@ export const Config = Schema.Struct({
 			),
 		}),
 		"Copies of drafts and finished posts, for watching and posting from another device.",
+	),
+	review: setting(
+		Schema.Struct({
+			pageDecisions: setting(
+				Schema.Boolean,
+				"Let the review page record decisions and edits, each batch signed with a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal.",
+			),
+		}),
+		"The review page that review serve opens.",
 	),
 });
 export type Config = typeof Config.Type;
@@ -390,6 +400,16 @@ export interface Context {
 		question: string,
 		options?: { readonly alone?: boolean },
 	) => Promise<Decision>;
+	/**
+	 * Set only on the review page's own runs of a decision, once a passkey signed it: who decides
+	 * in place of the terminal (review-page/decider.ts). Never set on the CLI or over MCP.
+	 */
+	readonly decider?: PageDecider;
+	/**
+	 * Lock files this run already holds, so taking one again passes through: the page's apply
+	 * holds a batch's posts while it runs their decisions, which lock them again.
+	 */
+	readonly heldLocks?: ReadonlySet<string>;
 	/** Progress and diagnostics: always stderr, since stdout carries results and MCP messages. */
 	readonly log: (line: string) => void;
 }

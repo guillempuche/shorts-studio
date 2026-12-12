@@ -12,6 +12,7 @@ import type { Context } from "../context.ts";
 import type { RunMode } from "../operation.ts";
 import { AttemptHistory } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { viaOf } from "../review-page/decider.ts";
 import { withRender } from "../slots.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { aiBeatClip, clipLengthAgainst, convertAiVideo } from "./clip-animate.ts";
@@ -138,6 +139,7 @@ export const pickClip = (ctx: Context, slug: string, attempt: AttemptLine, mode:
 								at: ctx.now().toISOString(),
 								attempt: attempt.id,
 								verdict: "kept",
+								...viaOf(ctx),
 							},
 						]),
 					);

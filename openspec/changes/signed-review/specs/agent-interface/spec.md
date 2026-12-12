@@ -48,7 +48,7 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 
 ### Requirement: The user's decisions SHALL need a terminal or a passkey
 
-`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. Their fix SHALL name both routes: the command in the user's own terminal, and the review page's address command, `review serve`.
+`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. Their fix SHALL name the command in the user's own terminal and, once a passkey is enrolled and `review.pageDecisions` is on, the review page (`review serve`).
 
 #### Scenario: An agent runs an approval
 

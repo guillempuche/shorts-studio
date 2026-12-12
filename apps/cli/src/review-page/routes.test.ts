@@ -3,19 +3,26 @@ import { join } from "node:path";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import type { Context } from "@shorts-studio/usecases/context";
 import { postDir, readPost, updatePost } from "@shorts-studio/usecases/post-store";
+import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
+import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
+import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
 import type { PostView } from "@shorts-studio/usecases/review-page/view";
+import type { FakeAuthenticator } from "@shorts-studio/usecases/test/authenticator";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
-import { Effect } from "effect";
+import { enrolledKey } from "@shorts-studio/usecases/test/signed";
+import { Effect, Ref } from "effect";
 import { HttpRouter } from "effect/http";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Enrolment } from "./decide-routes.ts";
 import { reviewPageLayer } from "./routes.ts";
 
 const SLUG = "2026-12-06-page";
 const TOKEN = "tok3n-for-tests-only";
 const PORT = 4321;
 const HOST = `127.0.0.1:${PORT}`;
+const PAGE = `localhost:${PORT}`;
 const DRAFT_BYTES = "0123456789abcdef";
 
 const disposers: Array<() => Promise<void>> = [];
@@ -43,6 +50,8 @@ const pageFor = (ctx: Context) => {
 			port: PORT,
 			selected: Effect.succeed([SLUG]),
 			every: "10 millis",
+			nonces: Effect.runSync(makeNonces(ctx)),
+			enrolment: Ref.makeUnsafe<Enrolment | undefined>(undefined),
 		},
 		fakePorts(),
 	);
@@ -76,7 +85,7 @@ describe("the review page's guard", () => {
 
 		// THEN it gets the page, which no other site can frame or learn the address of
 		expect(response.status).toBe(200);
-		expect(await response.text()).toContain("<title>Review</title>");
+		expect(await response.text()).toContain("<title>Review · shorts-studio</title>");
 		expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 		expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
 	});
@@ -354,5 +363,145 @@ describe("the review page's events", () => {
 		await reader.cancel();
 		expect(response.headers.get("content-type")).toBe("text/event-stream");
 		expect(text).toContain(`data: [{"slug":"${SLUG}","parts":["post","draft"]}]`);
+	});
+});
+
+describe("the review page's decisions", () => {
+	/** SLUG with draft d1 and a script waiting for approval. */
+	const seedWaiting = async (ctx: Context) => {
+		await seedDraft(ctx);
+		writeFileSync(join(postDir(ctx, SLUG), "script.md"), "A hook.\n\nThe story.\n");
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({ ...post, script: { file: "script.md", hash: "s" } }),
+			),
+		);
+	};
+
+	/** A request from the page at localhost, where passkeys sign. */
+	const fromPage = (body: unknown) => ({
+		...postJson(body, { origin: `http://${PAGE}` }),
+		host: PAGE,
+	});
+
+	/** What the page sends for `batch`: a nonce from the server, the batch's text, `key`'s signature. */
+	const submission = async (
+		ask: ReturnType<typeof pageFor>,
+		key: FakeAuthenticator,
+		batch: unknown,
+		sent: unknown = batch,
+	) => {
+		const { nonce } = (await (await ask(page("/api/challenge"), fromPage({}))).json()) as {
+			nonce: string;
+		};
+		const text = JSON.stringify(batch);
+		return {
+			nonce,
+			batch: JSON.stringify(sent),
+			assertion: key.assert(challengeOf(nonce, text), pageOrigin(PORT)),
+		};
+	};
+
+	it("should list what waits: the script and the draft, each with its version", async () => {
+		// GIVEN a post whose script waits for approval and whose draft waits for review
+		const ctx = testContext();
+		await seedWaiting(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page asks for its inbox
+		const inbox = (await (await ask(page("/api/inbox"))).json()) as {
+			entries: Array<{ kind: string; post: string; version: string }>;
+			canDecide: boolean;
+		};
+
+		// THEN both are listed, and with no passkey enrolled the page can't decide yet
+		expect(inbox.entries.map((e) => [e.kind, e.post])).toEqual([
+			["script", SLUG],
+			["draft", SLUG],
+		]);
+		expect(inbox.entries[1]?.version).toBe("d1");
+		expect(inbox.canDecide).toBe(false);
+	});
+
+	it("should record a signed approval once, and refuse the same signature again", async () => {
+		// GIVEN an enrolled passkey and the script's version as the inbox gives it
+		const ctx = testContext();
+		await seedWaiting(ctx);
+		const key = await enrolledKey(ctx);
+		const ask = pageFor(ctx);
+		const version = await Effect.runPromise(
+			scriptVersionOf(ctx, await Effect.runPromise(readPost(ctx, SLUG))),
+		);
+		const body = await submission(ask, key, {
+			items: [{ kind: "approve-script", post: SLUG, version }],
+		});
+
+		// WHEN the page submits it, then sends it again
+		const first = await ask(page("/api/submit"), fromPage(body));
+		const again = await ask(page("/api/submit"), fromPage(body));
+
+		// THEN the first records the approval from the page, and the second is refused
+		expect(first.status).toBe(200);
+		expect(await first.json()).toMatchObject({
+			recorded: [{ post: SLUG, what: "script approved" }],
+		});
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).script?.approvedVia).toBe("page");
+		expect(again.status).toBe(403);
+	});
+
+	it("should record nothing without a signature, or with one over another batch", async () => {
+		// GIVEN an enrolled passkey
+		const ctx = testContext();
+		await seedWaiting(ctx);
+		const key = await enrolledKey(ctx);
+		const ask = pageFor(ctx);
+		const version = await Effect.runPromise(
+			scriptVersionOf(ctx, await Effect.runPromise(readPost(ctx, SLUG))),
+		);
+		const approve = { items: [{ kind: "approve-script", post: SLUG, version }] };
+		const review = {
+			items: [{ kind: "review-draft", post: SLUG, version: "d1", decision: "approve", notes: [] }],
+		};
+
+		// WHEN a request posts an approval with no assertion, and another swaps the signed batch
+		const bare = await ask(
+			page("/api/submit"),
+			fromPage({ nonce: "n", batch: JSON.stringify(approve) }),
+		);
+		const swapped = await ask(
+			page("/api/submit"),
+			fromPage(await submission(ask, key, review, approve)),
+		);
+
+		// THEN both are refused, and the script stays unapproved
+		expect(bare.status).toBe(400);
+		expect(swapped.status).toBe(403);
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).script?.approvedHash).toBeUndefined();
+	});
+
+	it("should take no decision when review.pageDecisions is off", async () => {
+		// GIVEN page decisions switched off in config.json
+		const ctx = testContext();
+		await seedWaiting(ctx);
+		const ask = pageFor({ ...ctx, config: { ...ctx.config, review: { pageDecisions: false } } });
+
+		// WHEN the page asks for a nonce to sign
+		const response = await ask(page("/api/challenge"), fromPage({}));
+
+		// THEN it's refused
+		expect(response.status).toBe(403);
+	});
+
+	it("should enrol nothing without a live code", async () => {
+		// GIVEN no enrolment waiting
+		const ctx = testContext();
+		const ask = pageFor(ctx);
+
+		// WHEN a request reaches the enrolment endpoint with a made-up code
+		const response = await ask(page("/api/enrol/start"), fromPage({ code: "made-up" }));
+
+		// THEN it's refused, and no passkey is enrolled
+		expect(response.status).toBe(403);
+		expect(await Effect.runPromise(readPasskeys(ctx))).toEqual([]);
 	});
 });

@@ -29,6 +29,8 @@ export interface PlatformSlides {
 
 export interface PostView {
 	readonly slug: string;
+	/** The post's working title, when it has one: what the page names it by. */
+	readonly title?: string;
 	readonly stage: Stage;
 	readonly archived: boolean;
 	/** What happens next, as `post show` says it. */
@@ -51,7 +53,7 @@ export interface PostView {
 }
 
 /** Each platform's rendered slides, with whether the render still matches the slides. */
-const slidesOf = (post: Post): ReadonlyArray<PlatformSlides> => {
+export const slidesOf = (post: Post): ReadonlyArray<PlatformSlides> => {
 	const carousel = post.carousel;
 	if (carousel === undefined) return [];
 	return CarouselPlatform.literals.flatMap((platform) => {
@@ -89,6 +91,7 @@ export const postViewOf = (pageCtx: Context, post: Post) =>
 		const archived = post.archivedAt !== undefined;
 		return {
 			slug: post.slug,
+			...(post.brief?.title === undefined ? {} : { title: post.brief.title }),
 			stage: stageOf(post),
 			archived,
 			next: (yield* nextOf(ctx, post)).next,

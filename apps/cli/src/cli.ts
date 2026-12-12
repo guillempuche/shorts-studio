@@ -710,6 +710,7 @@ const leaf = (op: Operation, ctx: Context, name?: string) => {
 			);
 			yield* report(shared, fields, error);
 			if (error !== undefined) return yield* error;
+			if (op.keepsRunning) return yield* Effect.never;
 		}),
 	).pipe(Command.withDescription(op.description));
 };
@@ -801,18 +802,20 @@ const NOUNS: Record<string, string> = {
 	carousel:
 		"Slides people swipe through, from the post's own pictures: write, check and render them per platform, and the user's review",
 	slide: "Change one slide of a post's carousel",
+	review:
+		"The review page: serve it for the user, wait for their decisions, and enrol the passkey that signs them",
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
 	cover: "Each platform's cover: the hook over a picture without captions",
 	note: "A note per post for your notes app, in the folder notes.dir names",
 	outbox: "Copies of drafts and posts ready to publish, in the folder outbox.dir names",
 	budget: "Spend against the daily and per-post caps",
 	schema:
-		"JSON Schemas of post.json, the settings, layouts, worlds and every command but post watch and mcp serve",
+		"JSON Schemas of post.json, the settings, layouts, worlds and every command but review serve, review passkey and mcp serve",
 };
 
 /**
  * Groups operations by noun: `post create`, `post list`, … `extra` adds commands that aren't
- * operations under their noun, such as `post watch`, which runs until stopped.
+ * operations under their noun, such as `review passkey`, which only the user's terminal runs.
  */
 export const nounCommands = <Extra extends Command.Command.SubcommandEntry = never>(
 	operations: ReadonlyArray<Operation>,

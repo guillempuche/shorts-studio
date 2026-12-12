@@ -121,11 +121,15 @@ export const syncOutbox = (
 	slug: string,
 	command: string,
 ): Effect.Effect<{ readonly outboxWarning?: string }, never, Outbox> =>
-	syncOutboxOrFail(ctx, slug, command).pipe(
-		Effect.match({
-			onSuccess: () => ({}),
-			onFailure: (error) => ({
-				outboxWarning: `its copies weren't brought in step: ${error.message} ${error.fix} Then run outbox sync --post ${slug}.`,
-			}),
-		}),
-	);
+	// The review page's apply syncs its posts once it lets go of them: the outbox's lock can wait
+	// a minute, which would hold up every other command on the batch's posts.
+	ctx.decider !== undefined
+		? Effect.succeed({})
+		: syncOutboxOrFail(ctx, slug, command).pipe(
+				Effect.match({
+					onSuccess: () => ({}),
+					onFailure: (error) => ({
+						outboxWarning: `its copies weren't brought in step: ${error.message} ${error.fix} Then run outbox sync --post ${slug}.`,
+					}),
+				}),
+			);

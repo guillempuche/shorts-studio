@@ -6,6 +6,8 @@ import { resolve } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Predicate, type Redacted } from "effect";
 import { type Context, type KeySpec, MCP_RESTART } from "./context.ts";
+import { pageDeciderFor } from "./review-page/decider.ts";
+import { hasConfirmedPasskey, pageDecisionsOn } from "./review-page/passkeys.ts";
 import { userStep } from "./steps.ts";
 
 /**
@@ -98,6 +100,24 @@ export const parseNumberedNotes = (
 /** What a path parameter's description adds, so the caller knows where a relative one points. */
 export const RELATIVE_PATH = "a relative path is read from the folder shorts-studio runs in";
 
+/** The decisions the review page can record, by their command's first two words. */
+const PAGE_DECISIONS = new Set([
+	"script approve",
+	"post review",
+	"attempt pick",
+	"attempt reject",
+	"carousel review",
+]);
+
+/**
+ * Whether the review page can take `command` instead: it's one of the page's decisions, the page
+ * may record them, and a passkey is enrolled to sign them.
+ */
+const pageRouteOpen = (ctx: Context, command: string): Effect.Effect<boolean> =>
+	PAGE_DECISIONS.has(command.split(" ").slice(0, 2).join(" ")) && pageDecisionsOn(ctx)
+		? hasConfirmedPasskey(ctx)
+		: Effect.succeed(false);
+
 /**
  * Fails unless a person is at the terminal and, for a decision, confirms it. Approving a script or
  * a draft is the user's decision. An agent's shell has no terminal, however it writes the command,
@@ -113,23 +133,38 @@ export const requireUser = Effect.fnUntraced(function* (
 	{ ask = true }: { readonly ask?: boolean } = {},
 ) {
 	const theirs = [userStep(command, "the user's decision, in their own terminal")];
+	// The review page runs a decision only once a passkey signed it, for this command and post.
+	const page = pageDeciderFor(ctx, command);
+	if (page !== undefined) {
+		if (page !== false) return;
+		return yield* fail(
+			"needs-approval",
+			`${command} ${what}, and the review page's signature wasn't for it.`,
+			`Confirm it on the review page again, or ask the user to run it in their own terminal: ${command}`,
+			theirs,
+		);
+	}
+	if (ctx.agentShell === undefined && ctx.interactive) {
+		if (ask) yield* confirmByUser(ctx, command, what);
+		return;
+	}
+	const orPage = (yield* pageRouteOpen(ctx, command))
+		? ", or to decide on the review page: start review serve and send them its address"
+		: "";
 	if (ctx.agentShell !== undefined) {
 		return yield* fail(
 			"needs-approval",
 			`${command} ${what}, and this runs in an agent's shell (${ctx.agentShell} is set).`,
-			`Ask the user to run it in their own terminal, outside the agent: ${command}`,
+			`Ask the user to run it in their own terminal, outside the agent: ${command}${orPage}`,
 			theirs,
 		);
 	}
-	if (!ctx.interactive) {
-		return yield* fail(
-			"needs-approval",
-			`${command} ${what}, and no one is at a terminal.`,
-			`Ask the user to run it in their own terminal: ${command}`,
-			theirs,
-		);
-	}
-	if (ask) yield* confirmByUser(ctx, command, what);
+	return yield* fail(
+		"needs-approval",
+		`${command} ${what}, and no one is at a terminal.`,
+		`Ask the user to run it in their own terminal: ${command}${orPage}`,
+		theirs,
+	);
 });
 
 /**
@@ -143,6 +178,8 @@ export const confirmByUser = Effect.fnUntraced(function* (
 	what = "records the user's decision",
 	shown: ReadonlyArray<string> = [],
 ) {
+	// On the page, the passkey's touch was the confirmation, over a summary that listed the notes.
+	if (pageDeciderFor(ctx, command)) return;
 	const notes = shown.length === 0 ? "" : `\n\nIt takes in:\n${shown.join("\n")}`;
 	const answer = yield* Effect.promise(() =>
 		ctx.confirmDecision(

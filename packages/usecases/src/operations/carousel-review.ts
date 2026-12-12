@@ -22,6 +22,7 @@ import { confirmByUser, parseNumberedNotes, requireUser } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { notesSignedFor, viaOf } from "../review-page/decider.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** The command the user runs, as the refusals name it. */
@@ -176,7 +177,7 @@ export const carouselReview = defineOperation({
 		const before = yield* readPost(ctx, input.post);
 		yield* refuseArchived(before, "carousel review");
 		// Every page note the review takes in is listed before anything is recorded.
-		const shown = waitingOn(before, input.platform);
+		const shown = notesSignedFor(ctx, waitingOn(before, input.platform));
 		const noteLines = slideNoteLines(shown, input.platform);
 		for (const line of noteLines) ctx.log(line);
 		const shownIds = new Set(shown.map((note) => note.id));
@@ -204,6 +205,7 @@ export const carouselReview = defineOperation({
 					render: input.render,
 					...(input.note === undefined ? {} : { note: input.note }),
 					...(slideNotes.length === 0 ? {} : { slideNotes }),
+					...viaOf(ctx),
 				};
 				const stillWaiting = (current.waitingNotes?.slides ?? []).filter(
 					(note) => !shownIds.has(note.id),
