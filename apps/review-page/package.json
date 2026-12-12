@@ -1,0 +1,22 @@
+{
+  "name": "@shorts-studio/review-page",
+  "version": "0.0.0",
+  "description": "The review page's browser app: React and Base UI, bundled into one script and one stylesheet that the CLI serves.",
+  "type": "module",
+  "devDependencies": {
+    "@base-ui/react": "1.9.0",
+    "@shorts-studio/tsconfig": "workspace:*",
+    "@shorts-studio/usecases": "workspace:*",
+    "@types/node": "^26.5.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "lightningcss": "1.33.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rolldown": "1.2.15",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.0"
+  },
+  "private": true
+}
