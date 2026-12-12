@@ -9,7 +9,7 @@ import { fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
-import { reviewServe, servePage } from "./review-serve.ts";
+import { pagePostMemo, reviewServe, servePage } from "./review-serve.ts";
 
 const SLUG = "2026-12-06-socket";
 
@@ -120,5 +120,9 @@ describe("review serve", () => {
 			posts: Array<{ slug: string }>;
 		};
 		expect(posts.posts.map((post) => post.slug).sort()).toEqual(["2026-12-06-other", SLUG]);
+		// AND both calls' posts are kept decoded in the one memo the page reads through
+		for (const slug of [SLUG, "2026-12-06-other"]) {
+			expect(pagePostMemo.has(join(postDir(ctx, slug), "post.json"))).toBe(true);
+		}
 	});
 });

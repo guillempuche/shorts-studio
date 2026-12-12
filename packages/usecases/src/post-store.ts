@@ -6,12 +6,12 @@
 // piece with a short `updatePost`, so the agent and the user can work on the same post at once.
 
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { MANIFEST_VERSION, Post, SCHEMA_URL, Slug } from "@shorts-studio/domain/post";
 import { type UnknownKey, unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Schema } from "effect";
-import type { Context } from "./context.ts";
+import type { Context, PostMemo } from "./context.ts";
 import { ensureDir, fileStep, readText, writeFileAtomic } from "./files.ts";
 import { busyPost, withLock } from "./lock.ts";
 import { agentStep, userStep } from "./steps.ts";
@@ -111,36 +111,67 @@ const unreadable = (ctx: Context, message: string, mend: string) => {
  * kept for `unknownKeysOf`, so a command that would write can refuse (`refuseUnknownKeys`).
  */
 export const readPost = Effect.fn("readPost")(function* (ctx: Context, slug: string) {
+	const memo = ctx.postMemo;
+	if (memo === undefined) return yield* readPostFile(ctx, slug);
+	// A post that's gone or can't be read leaves the memo, which keeps only posts that read.
+	return yield* readPostFile(ctx, slug, memo).pipe(
+		Effect.tapError(() => Effect.sync(() => memo.delete(manifestPath(ctx, slug)))),
+	);
+});
+
+const readPostFile = Effect.fnUntraced(function* (ctx: Context, slug: string, memo?: PostMemo) {
 	const file = manifestPath(ctx, yield* existingPost(ctx, slug));
 	const text = yield* readText(file, "List posts with: post list");
-	const json = yield* Effect.try({
-		try: (): unknown => JSON.parse(text),
-		catch: (error) =>
-			unreadable(
-				ctx,
-				`${file} isn't JSON: ${error instanceof Error ? error.message : String(error)}`,
-				"restore it from a backup or version control",
-			),
-	});
-	// The exact decode first, so a post written by commands is decoded once, as `post list` needs.
-	return yield* decodeExactPost(json).pipe(
-		Effect.catch((exactError) =>
-			decodePost(json).pipe(
-				// It read without its unknown keys, so they're all that failed the exact decode.
-				Effect.tap((post) =>
-					Effect.sync(() => unknownKeysByPost.set(post, unknownKeysIn(exactError.issue))),
+	if (memo === undefined) return yield* decodePostText(ctx, file, text);
+	// The text, not the file's times: a same-size edit in place can keep them on a coarse clock.
+	const kept = memo.get(file);
+	if (kept !== undefined && kept.text === text) return kept.post;
+	// Every reader of the memo gets this same post, so none may change it for the others.
+	const post = deepFreeze(yield* decodePostText(ctx, file, text));
+	memo.set(file, { text, post });
+	return post;
+});
+
+/** Freezes `value` and everything in it. */
+const deepFreeze = <A>(value: A): A => {
+	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const child of Object.values(value)) deepFreeze(child);
+	}
+	return value;
+};
+
+/** The post in `file`'s `text`; a failure names the file and how to mend it. */
+const decodePostText = (ctx: Context, file: string, text: string) =>
+	Effect.gen(function* () {
+		const json = yield* Effect.try({
+			try: (): unknown => JSON.parse(text),
+			catch: (error) =>
+				unreadable(
+					ctx,
+					`${file} isn't JSON: ${error instanceof Error ? error.message : String(error)}`,
+					"restore it from a backup or version control",
 				),
-				Effect.mapError((error) =>
-					unreadable(
-						ctx,
-						`${file} is not a valid post file:\n${error.message}`,
-						"fix the fields named in the message, or undo the hand edit",
+		});
+		// The exact decode first, so a post written by commands is decoded once, as `post list` needs.
+		return yield* decodeExactPost(json).pipe(
+			Effect.catch((exactError) =>
+				decodePost(json).pipe(
+					// It read without its unknown keys, so they're all that failed the exact decode.
+					Effect.tap((post) =>
+						Effect.sync(() => unknownKeysByPost.set(post, unknownKeysIn(exactError.issue))),
+					),
+					Effect.mapError((error) =>
+						unreadable(
+							ctx,
+							`${file} is not a valid post file:\n${error.message}`,
+							"fix the fields named in the message, or undo the hand edit",
+						),
 					),
 				),
 			),
-		),
-	);
-});
+		);
+	});
 
 const writePost = (ctx: Context, slug: string, post: Post): Effect.Effect<void, ShortsError> =>
 	encodePost({ ...post, $schema: SCHEMA_URL }).pipe(
@@ -295,7 +326,9 @@ export const refuseArchived = (post: Post, command: string): Effect.Effect<void,
  * apart, with their error: one damaged post.json mustn't hide the others.
  */
 export const readPosts = Effect.fn("readPosts")(function* (ctx: Context) {
-	const [posts, unreadablePosts] = yield* Effect.partition(yield* listSlugs(ctx), (slug) =>
+	const slugs = yield* listSlugs(ctx);
+	yield* Effect.sync(() => forgetGonePosts(ctx, slugs));
+	const [posts, unreadablePosts] = yield* Effect.partition(slugs, (slug) =>
 		readPost(ctx, slug).pipe(
 			Effect.map((post) => ({ slug, post })),
 			Effect.mapError((error) => ({ slug, error })),
@@ -303,6 +336,20 @@ export const readPosts = Effect.fn("readPosts")(function* (ctx: Context) {
 	);
 	return { posts, unreadable: unreadablePosts };
 });
+
+/**
+ * Drops the memo's posts whose folders are gone: a page that shows a day or a stage reads only the
+ * posts listed now, so nothing else would ever drop them.
+ */
+const forgetGonePosts = (ctx: Context, slugs: ReadonlyArray<string>) => {
+	const memo = ctx.postMemo;
+	if (memo === undefined) return;
+	const listed = new Set(slugs.map((slug) => manifestPath(ctx, slug)));
+	const mine = minePath(ctx) + sep;
+	for (const file of memo.keys()) {
+		if (file.startsWith(mine) && !listed.has(file)) memo.delete(file);
+	}
+};
 
 /** Every post folder that holds a post.json, newest first (folder names start with a date). */
 export const listSlugs = (ctx: Context): Effect.Effect<ReadonlyArray<string>, ShortsError> => {
