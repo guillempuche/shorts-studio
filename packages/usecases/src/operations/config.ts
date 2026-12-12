@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
 import type { Job } from "@shorts-studio/domain/models";
 import { problemLines } from "@shorts-studio/domain/problems";
+import { installCommand } from "@shorts-studio/domain/release";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import {
 	CORES_PER_RENDER_SLOT,
@@ -42,6 +43,7 @@ import {
 import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
+import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";
 import { worldNames } from "../worlds.ts";
 import { worldProblems } from "./world.ts";
 
@@ -224,6 +226,26 @@ const syncedCheck = (name: string, dir: string, envName: string): ReadonlyArray<
 			detail: `${dir} is synced by ${service}: post locks and the spend ledger aren't safe to share between machines that way`,
 			fix: `Move it out of ${service} and set ${envName} to where it went, then set ${OUTBOX_SET_BY} to a folder in ${service} instead, which gets copies of drafts and finished posts. ${MCP_RESTART}`,
 		},
+	];
+};
+
+/**
+ * On the installed binary, whether a newer release is out, as the last background check found
+ * it. Read from the cache only: doctor never waits for the network.
+ */
+const updateCheck = (ctx: Context): ReadonlyArray<Check> => {
+	if (ctx.release === undefined) return [];
+	const { current, installDir } = ctx.release;
+	const latest = newerRelease(readUpdateState(updateFile(ctx.paths.cache)), current);
+	return [
+		latest === undefined
+			? { name: "update", status: "ok", detail: `${current} is the latest release known` }
+			: {
+					name: "update",
+					status: "warn",
+					detail: `shorts-studio ${latest} is out (this is ${current})`,
+					fix: `Run \`${installCommand(process.platform, installDir)}\`, then restart any agent running \`shorts-studio mcp serve\`.`,
+				},
 	];
 };
 
@@ -488,6 +510,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 	const text = (yield* Renderer).text;
 	const lookRows = yield* lookChecks(ctx, text);
 	return [
+		...updateCheck(ctx),
 		...settingsChecks(ctx),
 		folderCheck("data folder", ctx.paths.data, ctx.pathsFrom.data, "SHORTS_DATA_DIR"),
 		...syncedCheck("data folder", ctx.paths.data, "SHORTS_DATA_DIR"),

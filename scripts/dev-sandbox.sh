@@ -119,6 +119,8 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 	export SHORTS_DATA_DIR="$shorts_sandbox_dir/data" SHORTS_POSTS_DIR="$shorts_sandbox_dir/posts" \
 		SHORTS_CACHE_DIR="$shorts_sandbox_dir/cache" SHORTS_NOTES_DIR="$shorts_sandbox_dir/notes" \
 		SHORTS_OUTBOX_DIR="$shorts_sandbox_dir/outbox"
+	# Branch code never asks GitHub for releases; only the installed binary does anyway.
+	export SHORTS_NO_UPDATE_CHECK=1
 	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" "$SHORTS_NOTES_DIR" \
 		"$SHORTS_OUTBOX_DIR" || return 2
 

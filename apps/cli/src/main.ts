@@ -9,28 +9,59 @@ import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { exitCodeOf } from "@shorts-studio/domain/errors";
 import { mcpServerLayer } from "@shorts-studio/mcp/mcp";
 import { providersLayer } from "@shorts-studio/providers/index";
-import { makeContext } from "@shorts-studio/providers/node";
+import { isCompiledBinary, makeContext, resolvePaths } from "@shorts-studio/providers/node";
 import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { operations } from "@shorts-studio/usecases/operations/index";
+import { updateFile } from "@shorts-studio/usecases/update-check";
 import { Cause, Effect, Exit, Layer, Logger, Runtime } from "effect";
 import { CliError, Command } from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
 import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cli.ts";
 import { platform } from "./platform.ts";
+import {
+	installDirOf,
+	noticeAtExit,
+	recheckWhileRunning,
+	runCheck,
+	startCheckIfStale,
+	startDetachedCheck,
+	UPDATE_CHECK_CHILD,
+	updatesOn,
+} from "./update-notice.ts";
 import { watchCommand } from "./watch.ts";
 
 // The release bumps package.json alone (.release-it.json), so the CLI reads its version there.
 export const VERSION = pkg.version;
 
-const ctx = makeContext();
+const updateCheckFile = updateFile(resolvePaths(process.env).cache);
+
+// The detached update check (./update-notice.ts): ask GitHub, record the answer, and stop.
+if (process.env[UPDATE_CHECK_CHILD]) {
+	await runCheck(updateCheckFile, fetch, Date.now);
+	process.exit(0);
+}
+
+const checksUpdates = updatesOn(process.env, isCompiledBinary());
+// Reads one small file; the check itself runs apart, so no run waits for the network.
+if (checksUpdates) startCheckIfStale(updateCheckFile, Date.now(), startDetachedCheck);
+
+const installDir = installDirOf(process.execPath, process.platform, process.env);
+const ctx = checksUpdates
+	? { ...makeContext(), release: { current: VERSION, installDir } }
+	: makeContext();
 const ports = providersLayer(ctx);
 
 const mcp = Command.make("mcp").pipe(
 	Command.withDescription("Model Context Protocol server for AI agents"),
 	Command.withSubcommands([
-		Command.make("serve", {}, () => Layer.launch(mcpServerLayer(operations, ctx, VERSION))).pipe(
-			Command.withDescription("Serve every tool over stdio (point your MCP client here)"),
-		),
+		Command.make("serve", {}, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					if (checksUpdates) yield* recheckWhileRunning(updateCheckFile, startDetachedCheck);
+					return yield* Layer.launch(mcpServerLayer(operations, ctx, VERSION));
+				}),
+			),
+		).pipe(Command.withDescription("Serve every tool over stdio (point your MCP client here)")),
 	]),
 );
 
@@ -41,7 +72,21 @@ const json = jsonRequested(process.argv);
 const isUsageError = (error: unknown): boolean =>
 	CliError.isCliError(error) && (error._tag !== "ShowHelp" || error.errors.length > 0 || json);
 
+const servesMcp = process.argv[2] === "mcp";
+
 const teardown: Runtime.Teardown = (exit, onExit) => {
+	if (checksUpdates) {
+		noticeAtExit({
+			file: updateCheckFile,
+			current: VERSION,
+			now: Date.now(),
+			succeeded: Exit.isSuccess(exit),
+			programReads: json || servesMcp || !process.stderr.isTTY,
+			platform: process.platform,
+			installDir,
+			write: (text) => process.stderr.write(text),
+		});
+	}
 	if (Exit.isFailure(exit) && isUsageError(Cause.squash(exit.cause))) onExit(exitCodeOf("usage"));
 	else Runtime.defaultTeardown(exit, onExit);
 };

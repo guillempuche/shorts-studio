@@ -334,6 +334,15 @@ export interface Context {
 	readonly settingsIssues: ReadonlyArray<SettingsIssue>;
 	/** Settings that fell back to a default without stopping anything, such as TZ. Doctor warns. */
 	readonly settingsWarnings: ReadonlyArray<string>;
+	/**
+	 * The running version, set only on the installed binary with update checks on: doctor then
+	 * reports a newer release from the cache. Absent on source, Nix and sandbox runs.
+	 */
+	readonly release?: {
+		readonly current: string;
+		/** The binary's folder when it isn't the installer's default; the update command names it. */
+		readonly installDir?: string | undefined;
+	};
 	/** The `SHORTS_BRAND_*` variables set: they change brand.json, never a brand profile. */
 	readonly brandVariables: ReadonlyArray<string>;
 	/**

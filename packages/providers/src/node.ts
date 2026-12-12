@@ -326,7 +326,8 @@ const envOverrides = <S extends Schema.Codec<unknown, unknown>>(
 
 /**
  * `SHORTS_` variables that aren't settings: the folders, a provider's address
- * (`SHORTS_FAL_URL`), the installer's, and the dev sandbox's (`scripts/dev-sandbox.sh`).
+ * (`SHORTS_FAL_URL`), the installer's, the dev sandbox's (`scripts/dev-sandbox.sh`), and the
+ * update check's (apps/cli/src/update-notice.ts).
  */
 const NOT_SETTINGS = new Set([
 	"SHORTS_DATA_DIR",
@@ -336,6 +337,8 @@ const NOT_SETTINGS = new Set([
 	"SHORTS_VERSION",
 	"SHORTS_SANDBOX",
 	"SHORTS_SANDBOX_DIR",
+	"SHORTS_NO_UPDATE_CHECK",
+	"SHORTS_UPDATE_CHECK_CHILD",
 ]);
 const URL_VARIABLE = /^SHORTS_([A-Z0-9]+(?:_[A-Z0-9]+)*)_URL$/;
 
@@ -576,13 +579,17 @@ const capsFromOf = (
 /** Set by scripts/build-binary.ts inside the compiled binary, which is never a clone. */
 const BINARY_GLOBAL = "__shortsStudioBinary";
 
+/** Whether this is the compiled binary the installers put in place, not a source or Nix run. */
+export const isCompiledBinary = (): boolean =>
+	(globalThis as Record<string, unknown>)[BINARY_GLOBAL] === true;
+
 /**
  * Whether this code runs from a clone of the repository: its root, three folders above this
  * file, holds the flake and the CLI's entry. The Nix package copies no flake.nix, and the binary
  * says so itself, so neither counts.
  */
 const runsFromClone = (): boolean => {
-	if ((globalThis as Record<string, unknown>)[BINARY_GLOBAL] === true) return false;
+	if (isCompiledBinary()) return false;
 	const root = resolve(import.meta.dirname, "..", "..", "..");
 	return (
 		existsSync(join(root, "flake.nix")) && existsSync(join(root, "apps", "cli", "src", "main.ts"))
