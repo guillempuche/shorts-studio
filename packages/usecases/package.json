@@ -12,6 +12,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@passwordless-id/webauthn": "2.5.0",
     "@shorts-studio/domain": "workspace:*",
     "effect": "4.1.2"
   },
