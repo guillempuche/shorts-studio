@@ -6,7 +6,6 @@
 
 import { join } from "node:path";
 import type { ViaRecord } from "@shorts-studio/domain/decision";
-import { HOOK_LAYOUT } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	approvalOf,
@@ -15,6 +14,7 @@ import {
 	type Post,
 } from "@shorts-studio/domain/post";
 import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
+import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import { Effect, Result, Schema, Struct } from "effect";
 import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";

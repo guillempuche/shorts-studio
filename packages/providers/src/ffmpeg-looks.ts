@@ -9,18 +9,14 @@
 // another every dip: an `xfade` per crossfade held about 22 MB each until the end
 // (docs/research/render-memory.md).
 
+import { type Cut, type Glow, Grade, type Grain } from "@shorts-studio/domain/images/numbers";
+import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
-	type Cut,
 	cutsOf,
 	DRAFT_LOOK,
 	type Finish,
-	FRAME,
-	framesOf,
-	type Glow,
-	Grade,
-	type Grain,
 	type RenderBeat,
-} from "@shorts-studio/domain/direction";
+} from "@shorts-studio/domain/render/numbers";
 
 /** Frames `from` to `to`, both included. */
 export interface Range {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PREVIEW } from "./direction.ts";
 import { beatAtFrame, cellRect, frameAt, middleFrame, sheetGrid } from "./preview.ts";
+import { PREVIEW } from "./render/numbers.ts";
 
 describe("frameAt", () => {
 	it("should give the frame on screen at a time, in each accepted form", () => {

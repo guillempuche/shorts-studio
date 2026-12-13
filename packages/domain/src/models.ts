@@ -3,7 +3,7 @@
 // from a family a provider already handles needs no code.
 
 import { Schema, Struct } from "effect";
-import { IMAGE_SIZE } from "./direction.ts";
+import { IMAGE_SIZE } from "./images/numbers.ts";
 
 export const Job = Schema.Literals(["image", "transcribe", "clip", "voice", "music"]);
 export type Job = typeof Job.Type;

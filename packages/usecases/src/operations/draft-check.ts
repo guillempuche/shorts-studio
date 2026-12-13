@@ -4,9 +4,9 @@
 // edges, and emoji ASS can't draw. Exits 1 when it finds any.
 
 import type { EditedCaption } from "@shorts-studio/domain/caption-edits";
-import { FRAME } from "@shorts-studio/domain/direction";
 import { captionWhere } from "@shorts-studio/domain/draft-checks";
 import { failWithProblems } from "@shorts-studio/domain/errors";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";

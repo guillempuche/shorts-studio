@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { VOICE } from "@shorts-studio/domain/direction";
+import { VOICE } from "@shorts-studio/domain/audio/numbers";
 import { changesSinceApproval, type Post } from "@shorts-studio/domain/post";
+import { SPEECH } from "@shorts-studio/domain/story/numbers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context, LibraryVoice } from "../context.ts";
@@ -87,7 +88,7 @@ describe("audio voice", () => {
 
 		// THEN each line was spoken in its voice, the hook at its moment's speed
 		expect(maker.spoken.map((s) => [s.voiceId, s.speed])).toEqual([
-			["v-deep", VOICE.speedByMoment.hook],
+			["v-deep", SPEECH.speedByMoment.hook],
 			["v-bright", 1],
 		]);
 		// AND the pieces were joined with the pause, at the voice-over's loudness

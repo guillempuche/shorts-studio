@@ -6,10 +6,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
-import { FRAME, SLIDE_SIZES } from "@shorts-studio/domain/direction";
 import { emPerAssSize } from "@shorts-studio/domain/font-file";
 import { type Layout, SHIPPED_LAYOUTS, sizesOf } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
 import { hashOf } from "@shorts-studio/usecases/files";
 import { SAMPLE_TEXTS } from "@shorts-studio/usecases/operations/layout";

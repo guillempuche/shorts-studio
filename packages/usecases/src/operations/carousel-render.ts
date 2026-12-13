@@ -24,10 +24,10 @@ import {
 	currentCarouselReview,
 	type SlidePhoto,
 } from "@shorts-studio/domain/carousel";
-import { CENTRE, type Focus } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { CENTRE, type Focus } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";
 import {
 	aspectFor,

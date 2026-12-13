@@ -6,8 +6,10 @@
 // their own as JSON in the data folder's `layouts/`, checked by the same Schema.
 
 import { Schema } from "effect";
-import { CAPTION_LAYOUT, COVER, FRAME, HOOK_LAYOUT } from "./direction.ts";
 import type { FontRole } from "./look.ts";
+import { FRAME } from "./manifest/numbers.ts";
+import { CAPTION_LAYOUT, COVER } from "./render/numbers.ts";
+import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 /** Lines are this many font sizes apart, in every layout. */
 export const LINE_HEIGHT = 1.2;
@@ -278,7 +280,7 @@ const FONT: { readonly [Role in BoxRole]: FontRole } = {
 	body: "body",
 };
 
-/** Captions and the hook where ASS has always put them (direction.ts), in `style`. */
+/** Captions and the hook where ASS has always put them (render/numbers.ts), in `style`. */
 const captionLayout = (name: string, style: BoxStyle, description: string): Layout => ({
 	name,
 	kind: "caption",

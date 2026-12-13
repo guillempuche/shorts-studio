@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { CAPTION_LAYOUT, DEFAULT_LOOK, FRAME, HOOK_LAYOUT, SLIDE_SIZES } from "./direction.ts";
 import {
 	type Layout,
 	layoutShapeProblems,
@@ -7,6 +6,9 @@ import {
 	sizesOf,
 	stackRows,
 } from "./layouts.ts";
+import { FRAME } from "./manifest/numbers.ts";
+import { CAPTION_LAYOUT, DEFAULT_LOOK, SLIDE_SIZES } from "./render/numbers.ts";
+import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 const shipped = (name: string): Layout => {
 	const layout = SHIPPED_LAYOUTS.find((l) => l.name === name);

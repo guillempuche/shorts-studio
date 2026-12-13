@@ -6,12 +6,13 @@
 // Takumi build still renders with ASS, and reading a draft's look never starts it. Fonts come
 // from the job, already read by the use case: Takumi never looks a font up by name.
 
-import { FRAME, PREVIEW } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { emPerAssSize } from "@shorts-studio/domain/font-file";
 import { type Box, LINE_HEIGHT } from "@shorts-studio/domain/layouts";
 import type { FontRole } from "@shorts-studio/domain/look";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { cellRect } from "@shorts-studio/domain/preview";
+import { PREVIEW } from "@shorts-studio/domain/render/numbers";
 import {
 	type TextFrame,
 	type TextRun,

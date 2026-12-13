@@ -4,8 +4,8 @@
 // and start time, beats by number and start time.
 
 import { type EditedCaption, overLimits } from "./caption-edits.ts";
-import { CUT_MARGIN_SEC } from "./direction.ts";
 import { beatWhere, clockTime, type Problem, wordsWhere } from "./problems.ts";
+import { CUT_MARGIN_SEC } from "./render/numbers.ts";
 
 /** Where a caption is: its first and last word as the transcript numbers them, and its start. */
 export const captionWhere = (caption: EditedCaption): string =>

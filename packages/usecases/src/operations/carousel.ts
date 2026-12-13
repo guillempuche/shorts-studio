@@ -10,9 +10,9 @@ import {
 	type Slide,
 	SlideRole,
 } from "@shorts-studio/domain/carousel";
-import { CAROUSEL_LENGTH, Focus } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { CAROUSEL_LENGTH, Focus } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";
 import { aspectFor, carouselFor, carouselOf, planCarousel } from "../carousel-checks.ts";
 import {

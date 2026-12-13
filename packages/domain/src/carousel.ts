@@ -8,10 +8,10 @@
 
 import { Schema } from "effect";
 import { Decision, ViaFields } from "./decision.ts";
-import { CAROUSEL_LENGTH, Focus, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./direction.ts";
 import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import { Origin } from "./origin.ts";
 import type { Problem } from "./problems.ts";
+import { CAROUSEL_LENGTH, Focus, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./render/numbers.ts";
 
 export const CarouselPlatform = Schema.Literals(["instagram", "tiktok"]);
 export type CarouselPlatform = typeof CarouselPlatform.Type;

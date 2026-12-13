@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { CAPCUT_TARGET, CapcutDraft } from "@shorts-studio/domain/capcut-draft";
 import type { BeatClip } from "@shorts-studio/domain/clip";
-import { isClipBeat } from "@shorts-studio/domain/direction";
+import { isClipBeat } from "@shorts-studio/domain/render/numbers";
 import { Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

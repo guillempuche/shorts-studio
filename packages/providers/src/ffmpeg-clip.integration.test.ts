@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { framesAvailable, workingSize } from "@shorts-studio/domain/clip";
-import { DEFAULT_MOTION } from "@shorts-studio/domain/direction";
+import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { ClipTools, Renderer } from "@shorts-studio/usecases/ports";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

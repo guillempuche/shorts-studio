@@ -6,7 +6,6 @@
 // shadow, the accent for spoken words. Text only ever goes into text nodes, which Takumi never reads as markup.
 
 import type { CaptionStyle } from "@shorts-studio/domain/captions";
-import { CAPTION_LIMITS, FRAME, TEXT_MOTION } from "@shorts-studio/domain/direction";
 import {
 	BOX_PADDING,
 	type Box,
@@ -22,6 +21,9 @@ import {
 	stackHeight,
 } from "@shorts-studio/domain/layouts";
 import { cssColour, type ResolvedLook } from "@shorts-studio/domain/look";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
+import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
 import type { PicturePhoto } from "@shorts-studio/usecases/ports";
 import type { ContainerNode, Node, NodeMetadata } from "@takumi-rs/core";

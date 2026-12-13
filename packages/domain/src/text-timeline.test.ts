@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CaptionGroup } from "./captions.ts";
-import { TEXT_MOTION } from "./direction.ts";
+import { TEXT_MOTION } from "./render/numbers.ts";
 import { shownHook, textAt, textRuns, textTimeline } from "./text-timeline.ts";
 
 const caption = (start: number, end: number, words: ReadonlyArray<[string, number]>) =>

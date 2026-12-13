@@ -6,11 +6,12 @@
 // the draft needs a picture. Audio without words (music) falls back to an even grid.
 //
 // Once the agent has marked each beat's story moment, `planByMoment` re-cuts each stretch of
-// one moment with that moment's length range (src/domain/direction.ts).
+// one moment with that moment's length range (story/numbers.ts).
 
 import { Array as Arr, Number as N } from "effect";
-import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH, type Moment } from "./direction.ts";
+import type { Moment } from "./manifest/numbers.ts";
 import type { Word } from "./post.ts";
+import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /** Part of every beat plan's input hash: a change here makes existing plans stale. */
 export const PLANNER_VERSION = 2;

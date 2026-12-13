@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOOK } from "./direction.ts";
 import { assColour, cssColour, fullHex, Look, resolveLook } from "./look.ts";
+import { DEFAULT_LOOK } from "./render/numbers.ts";
 
 describe("resolveLook", () => {
 	it("should fill in every default when brand.json has no look", () => {

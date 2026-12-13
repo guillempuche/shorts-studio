@@ -18,13 +18,15 @@ import {
 	HookSource,
 	hookOf,
 } from "@shorts-studio/domain/cover";
-import { CENTRE, COVER, frameOf, HOOK_LAYOUT, TEXT_LIMITS } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
+import { frameOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { beatAtFrame, frameAt, middleFrame } from "@shorts-studio/domain/preview";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
+import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { coverLookOf } from "../covers.ts";

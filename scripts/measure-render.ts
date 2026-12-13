@@ -22,7 +22,8 @@ import {
 } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
-import type { MotionType, RenderBeat } from "../packages/domain/src/direction.ts";
+import type { MotionType } from "../packages/domain/src/manifest/numbers.ts";
+import type { RenderBeat } from "../packages/domain/src/render/numbers.ts";
 import { renderArgs, type TextInput } from "../packages/providers/src/ffmpeg-render.ts";
 import { legacyRenderArgs } from "../packages/providers/src/test/legacy-render.ts";
 import { runSlotJob, SLOT_JOBS, type SlotJob } from "../packages/providers/src/test/slot-jobs.ts";

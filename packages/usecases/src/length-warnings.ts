@@ -2,7 +2,6 @@
 // fixes it. The agent takes a step that's free and its own (a script before approval, music's
 // length); anything else is the user's call. Never a failure, so no exit code changes.
 
-import { VOICE } from "@shorts-studio/domain/direction";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import {
 	LengthWarning,
@@ -12,6 +11,7 @@ import {
 	targetPlatforms,
 } from "@shorts-studio/domain/platform-length";
 import { type Post, stageOf } from "@shorts-studio/domain/post";
+import { SPEECH } from "@shorts-studio/domain/story/numbers";
 import { Schema } from "effect";
 import { agentStep, userStep } from "./steps.ts";
 
@@ -74,7 +74,7 @@ export const lengthWarningLines = (
 ): ReadonlyArray<string> => (warnings ?? []).map((warning) => `${prefix}${overrunText(warning)}`);
 
 /** About how many words take `seconds` to say at the voices' own pace. */
-const wordsIn = (seconds: number): number => Math.ceil((seconds * VOICE.wordsPerMinute) / 60);
+const wordsIn = (seconds: number): number => Math.ceil((seconds * SPEECH.wordsPerMinute) / 60);
 
 // --- Fixes, by who can take them ------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 // Image generation on FAL, through its queue (fal-queue.ts).
 
-import { IMAGE_SIZE } from "@shorts-studio/domain/direction";
 import { failBecause, NotSent } from "@shorts-studio/domain/errors";
+import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
 import type { Model } from "@shorts-studio/domain/models";
 import {
 	type ImageAsk,

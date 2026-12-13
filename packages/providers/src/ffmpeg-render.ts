@@ -3,16 +3,14 @@
 // burned in, and the post's audio underneath, with any clip's own sound mixed under it.
 // 1080×1920 at 30 fps.
 
+import { MUSIC } from "@shorts-studio/domain/audio/numbers";
+import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
 	CLIP,
 	type ClipBeat,
-	FRAME,
-	frameOf,
-	framesOf,
 	isClipBeat,
-	MUSIC,
 	type RenderBeat,
-} from "@shorts-studio/domain/direction";
+} from "@shorts-studio/domain/render/numbers";
 import type { StillPicture } from "@shorts-studio/usecases/ports";
 import { filterPath } from "./ass-fonts.ts";
 import { extensionsOf, stillFinishStatements, worldLookStatements } from "./ffmpeg-looks.ts";

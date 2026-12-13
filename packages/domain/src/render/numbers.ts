@@ -1,97 +1,11 @@
-// Story direction: how long beats hold, how images move and how captions read, by story moment.
-//
-// Every number shorts-studio uses for these lives here. The evidence for each, and how strong
-// it is, is in docs/research/. How an agent picks moments is in the story-direction skill. Most
-// numbers are well-supported starting points, not values proven best for 60-second shorts.
+// How the draft is drawn: motion curves, the draft's looks, caption and hook layout, text
+// motion, previews, the brand look's defaults, slides, covers and clips. Evidence for every
+// number is in docs/research/.
 
 import { Number as N, Schema } from "effect";
-import type { CopyPlatform } from "./copy.ts";
-
-export const Moment = Schema.Literals([
-	"hook",
-	"setup",
-	"tension",
-	"twist",
-	"vulnerable",
-	"payoff",
-	"cta",
-]);
-export type Moment = typeof Moment.Type;
-
-export const MotionType = Schema.Literals([
-	"hold",
-	"push-slow",
-	"push-punch",
-	"pull-back",
-	"pan-right",
-	"pan-left",
-	"drift-up",
-	"drift-down",
-]);
-export type MotionType = typeof MotionType.Type;
-
-// --- Pacing (docs/research/pacing.md) -------------------------------------------------------
-
-export interface LengthRange {
-	readonly minSec: number;
-	readonly maxSec: number;
-}
-
-/**
- * Beat length per moment. Short in the hook, long in setup and vulnerable moments, shorter
- * through tension (the climax of film pacing), a long hold for the payoff and the CTA.
- */
-export const BEAT_LENGTH: Readonly<Record<Moment, LengthRange>> = {
-	hook: { minSec: 0.8, maxSec: 1.5 },
-	setup: { minSec: 2.5, maxSec: 4 },
-	tension: { minSec: 0.8, maxSec: 2 },
-	twist: { minSec: 1.5, maxSec: 4 },
-	vulnerable: { minSec: 4, maxSec: 6 },
-	payoff: { minSec: 2, maxSec: 3 },
-	cta: { minSec: 2, maxSec: 6 },
-};
-
-/** Beats with no moment yet: the phrase length `beat plan` cuts to. */
-export const DEFAULT_BEAT_LENGTH: LengthRange = { minSec: 1.5, maxSec: 3 };
-
-// --- Frame ---------------------------------------------------------------------------------
-
-/** Every draft and clip: vertical 1080×1920 at 30 frames per second. */
-export const FRAME = { width: 1080, height: 1920, fps: 30 } as const;
-
-/**
- * Images are made about 25% larger than the frame, in multiples of 16, so motion never reaches
- * an edge or needs upscaling past the image (docs/research/motion.md).
- */
-export const IMAGE_SIZE = { width: 1344, height: 2400 } as const;
-
-/**
- * The frame a time falls on: round(t·fps). Beats, captions, highlighted words and the hook all
- * start and end on frames counted this way, whichever renderer draws them.
- */
-export const frameOf = (seconds: number): number => Math.round(seconds * FRAME.fps);
-
-/**
- * How many frames a beat gets: round(end·fps) − round(start·fps). Counting from absolute times
- * means rounding errors never add up, so the pictures stay in sync with the audio.
- */
-export const framesOf = (beat: { readonly start: number; readonly end: number }): number =>
-	Math.max(1, frameOf(beat.end) - frameOf(beat.start));
-
-// --- A world's look in the draft -----------------------------------------------------------
-
-/** How much faster or slower a world's beats move than their moments: 0.5 is half the speed. */
-export const MOTION_SPEED = { minimum: 0.5, maximum: 2 } as const;
-
-export const Grade = Schema.Literals(["neutral", "warm-film", "cool", "faded", "mono"]);
-export type Grade = typeof Grade.Type;
-export const Grain = Schema.Literals(["fine", "heavy"]);
-export type Grain = typeof Grain.Type;
-export const Glow = Schema.Literals(["soft", "strong"]);
-export type Glow = typeof Glow.Type;
-/** How a beat is cut into from the beat before it. */
-export const Cut = Schema.Literals(["hard", "crossfade", "dip-white"]);
-export type Cut = typeof Cut.Type;
+import { Cut, Glow, Grade, Grain } from "../images/numbers.ts";
+import { FRAME, framesOf } from "../manifest/numbers.ts";
+import { HOOK_LAYOUT, Motion } from "../story/numbers.ts";
 
 /**
  * What a grade does: `eq`'s contrast and saturation, then `lutyuv`'s chroma offsets and a luma
@@ -134,30 +48,6 @@ export const DRAFT_LOOK: {
 	dipFrames: 5,
 };
 
-// --- Motion (docs/research/motion.md) ------------------------------------------------------
-
-export const Motion = Schema.Struct({
-	type: MotionType,
-	/** Zoom or travel speed, percent of the frame per second (calm 1–2.5, neutral 3–4). */
-	ratePctPerSec: Schema.Finite,
-	/** A world's motion speed, times the rate and travel; absent for 1, so older drafts keep theirs. */
-	speed: Schema.optionalKey(Schema.Finite),
-});
-export type Motion = typeof Motion.Type;
-
-/** Motion per moment; a beat's own `motion` replaces the type, keeping the moment's rate. */
-export const MOTION_BY_MOMENT: Readonly<Record<Moment, Motion>> = {
-	hook: { type: "push-punch", ratePctPerSec: 0 },
-	setup: { type: "push-slow", ratePctPerSec: 2.5 },
-	tension: { type: "push-slow", ratePctPerSec: 4 },
-	twist: { type: "push-punch", ratePctPerSec: 0 },
-	vulnerable: { type: "push-slow", ratePctPerSec: 1 },
-	payoff: { type: "pull-back", ratePctPerSec: 3 },
-	cta: { type: "drift-up", ratePctPerSec: 3 },
-};
-
-export const DEFAULT_MOTION: Motion = { type: "push-slow", ratePctPerSec: 2.5 };
-
 /**
  * How a beat's frames are finished: its world's grade, grain and glow. Absent when there's none,
  * and never `neutral`, which draws nothing.
@@ -167,6 +57,7 @@ export const Finish = Schema.Struct({
 	grain: Schema.optionalKey(Grain),
 	glow: Schema.optionalKey(Glow),
 });
+
 export type Finish = typeof Finish.Type;
 
 /** What any beat of a video may carry from its world: its finish, and how it's cut into. */
@@ -184,12 +75,15 @@ export const ImageBeat = Schema.Struct({
 	motion: Motion,
 	...WorldLook,
 });
+
 export type ImageBeat = typeof ImageBeat.Type;
 
 /** Upper bound on any zoom over one beat: more and stills look fake or soft. */
 export const MAX_ZOOM = 0.15;
+
 /** A punch-in reaches its zoom this fast, then holds. */
 export const PUNCH = { zoom: 0.12, seconds: 0.45 } as const;
+
 /** Zoom while panning or drifting, which sets how far the view can travel. */
 export const TRAVEL_ZOOM = { pan: 0.08, drift: 0.06 } as const;
 
@@ -213,6 +107,7 @@ export interface MotionCurve {
 }
 
 const CENTRED: Travel = { from: 0.5, to: 0.5 };
+
 /** Where pans and drifts start and end: never quite at the edge. */
 const NEAR = { start: 0.15, end: 0.85 } as const;
 
@@ -297,41 +192,6 @@ export const motionAt = (
 };
 
 /**
- * A beat's motion: its moment's, or the default without one. An override keeps that rate, except
- * a punch-in's 0 (its zoom is fixed), which would leave the new type still: it takes the default's.
- * A world's `speed` is kept with it, except 1, which moves as no speed does.
- */
-export const motionOf = (
-	moment: Moment | undefined,
-	override: MotionType | undefined,
-	speed: number | undefined = undefined,
-): Motion => {
-	const base = moment === undefined ? DEFAULT_MOTION : MOTION_BY_MOMENT[moment];
-	const motion =
-		override === undefined
-			? base
-			: {
-					type: override,
-					ratePctPerSec: base.ratePctPerSec > 0 ? base.ratePctPerSec : DEFAULT_MOTION.ratePctPerSec,
-				};
-	return speed === undefined || speed === 1 ? motion : { ...motion, speed };
-};
-
-// --- Captions (docs/research/captions.md) --------------------------------------------------
-
-export const CAPTION_LIMITS = {
-	maxWords: 4,
-	/** Two lines of about 25 characters in a vertical frame. */
-	maxChars: 42,
-	/** Reading speed cap (Netflix's children's rate, the stricter of the standards). */
-	maxCharsPerSec: 17,
-	minSec: 0.8,
-	maxSec: 1.6,
-	/** A pause this long between words ends a caption. */
-	pauseSec: 0.3,
-} as const;
-
-/**
  * Where text sits in a 1080×1920 frame, clear of every platform's interface: Reels keeps the
  * bottom 672 px and top 269 px, Shorts about 380 px top, and buttons take ~140 px on the right.
  */
@@ -341,24 +201,6 @@ export const CAPTION_LAYOUT = {
 	marginLeft: 90,
 	marginRight: 140,
 	fontSize: 80,
-} as const;
-
-export const HOOK_LAYOUT = {
-	/** Distance from the top to the hook title, below the top interface zone. */
-	marginTop: 420,
-	fontSize: 96,
-	minSec: 2,
-	maxSec: 3,
-	/** Reading time per word, the BBC rule of thumb. */
-	secPerWord: 0.3,
-	/**
-	 * Time to notice the title before reading it, added to its reading time. An estimate with no
-	 * source in docs/research yet; with the 2–3 s clamp it only lengthens hooks of 4–6 words.
-	 */
-	noticeSec: 1,
-	/** A hook short enough to read in its 2–3 seconds, and long enough to say something. */
-	minWords: 3,
-	maxWords: 7,
 } as const;
 
 /**
@@ -481,51 +323,11 @@ export const hookDuration = (title: string): number => {
 	});
 };
 
-// --- Platform length (docs/research/platform-length.md) -----------------------------------
-
-/**
- * How long a post may run on each platform, and what happens past it: YouTube no longer counts a
- * vertical video as a Short, Instagram stops recommending a Reel to new audiences, and TikTok's
- * app records no longer. Only warnings: the platforms change these without notice. `checked` is
- * the day each was read on the platform's own help page.
- */
-export const LengthMeaning = Schema.Literals(["short", "reach", "record"]);
-export type LengthMeaning = typeof LengthMeaning.Type;
-
-interface PlatformLength {
-	readonly maxSec: number;
-	/** What going past it costs: not a Short, no reach to new audiences, or no recording. */
-	readonly means: LengthMeaning;
-	readonly source: string;
-	/** The day it was read on the platform's help page, as YYYY-MM-DD. */
-	readonly checked: string;
-}
-
-export const PLATFORM_LENGTH = {
-	youtube: {
-		maxSec: 180,
-		means: "short",
-		source: "https://support.google.com/youtube/answer/10059070",
-		checked: "2026-12-06",
-	},
-	instagram: {
-		maxSec: 180,
-		means: "reach",
-		source: "https://help.instagram.com/2720958398006062",
-		checked: "2026-12-06",
-	},
-	tiktok: {
-		maxSec: 600,
-		means: "record",
-		source: "https://www.tiktok.com/support/faq_detail?id=7581821547946580492",
-		checked: "2026-12-06",
-	},
-} as const satisfies Readonly<Record<CopyPlatform, PlatformLength>>;
-
 // --- Clips -----------------------------------------------------------------------------------
 
 /** What a clip beat does with the clip's own sound: leave it out, or play it under the audio. */
 export const ClipSound = Schema.Literals(["mute", "under"]);
+
 export type ClipSound = typeof ClipSound.Type;
 
 const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
@@ -535,36 +337,10 @@ const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
  * centred, 1 at the right or bottom.
  */
 export const Focus = Schema.Struct({ x: unit, y: unit });
+
 export type Focus = typeof Focus.Type;
 
 export const CENTRE: Focus = { x: 0.5, y: 0.5 };
-
-/**
- * A voice-over: its loudness and how fast each story moment speaks, against the voice's own pace
- * (`wordsPerMinute`; docs/research/sound.md: faster on hooks, slower on reflective lines).
- */
-export const VOICE = {
-	/** The joined voice-over's loudness, in LUFS: the mix's target. */
-	lufs: -14,
-	/** Speed against the voice's own; a moment not named here speaks at its own pace. */
-	speedByMoment: { hook: 1.1, tension: 1.05, vulnerable: 0.9 } as Partial<Record<Moment, number>>,
-	/** The voices' own pace, for guessing a script's length before it's spoken. */
-	wordsPerMinute: 160,
-	/** The longest pause a script may ask for, in seconds: longer reads as a mistake. */
-	maxPauseSec: 3,
-} as const;
-
-/** Music: under a voice, or on its own, and how beats are cut on it (docs/research/sound.md). */
-export const MUSIC = {
-	/** A track on its own is set to the mix's loudness, in LUFS. */
-	lufs: -14,
-	/** A bed sits this far under the voice, in LU. */
-	underVoiceLu: 12,
-	/** How the bed ducks while the voice speaks: an ffmpeg sidechain compressor's settings. */
-	duck: { threshold: 0.05, ratio: 4, attackMs: 20, releaseMs: 300 },
-	/** A cut lands every so many musical beats, the fewest that make a beat long enough. */
-	beatsPerCut: [2, 4, 8],
-} as const;
 
 export const CLIP = {
 	/** A working copy keeps at most this much after its start: far longer than any beat. */
@@ -595,10 +371,12 @@ export const ClipBeat = Schema.Struct({
 	}),
 	...WorldLook,
 });
+
 export type ClipBeat = typeof ClipBeat.Type;
 
 /** What a beat of a video shows: a moving image or a clip. */
 export const RenderBeat = Schema.Union([ImageBeat, ClipBeat]);
+
 export type RenderBeat = typeof RenderBeat.Type;
 
 export const isClipBeat = (beat: RenderBeat): beat is ClipBeat => "clip" in beat;

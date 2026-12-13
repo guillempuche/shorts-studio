@@ -7,9 +7,10 @@
 // of the working copy.
 
 import { Schema } from "effect";
-import { CLIP, ClipSound, Focus, FRAME, frameOf, framesOf } from "./direction.ts";
+import { FRAME, frameOf, framesOf } from "./manifest/numbers.ts";
 import { Origin } from "./origin.ts";
 import type { Beat } from "./post.ts";
+import { CLIP, ClipSound, Focus } from "./render/numbers.ts";
 
 /** What `clip animate` made a clip from, so a new image of the beat shows it's out of date. */
 export const AiClip = Schema.Struct({

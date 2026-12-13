@@ -3,11 +3,13 @@
 //
 // Written twice from the same groups: ASS, burned into the draft by ffmpeg's `subtitles` filter
 // (libass), and SRT, the format CapCut desktop imports. Limits and placement come from
-// direction.ts; the evidence is in docs/research/captions.md.
+// story/numbers.ts and render/numbers.ts; the evidence is in docs/research/captions.md.
 
-import { CAPTION_LAYOUT, CAPTION_LIMITS, DEFAULT_LOOK, FRAME, HOOK_LAYOUT } from "./direction.ts";
 import { assColour } from "./look.ts";
+import { FRAME } from "./manifest/numbers.ts";
 import type { Word } from "./post.ts";
+import { CAPTION_LAYOUT, DEFAULT_LOOK } from "./render/numbers.ts";
+import { CAPTION_LIMITS, HOOK_LAYOUT } from "./story/numbers.ts";
 import { ASS_UNSAFE, type TimedCaption, textTimeline } from "./text-timeline.ts";
 
 export interface CaptionGroup {
@@ -35,7 +37,7 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
 	colours: { text: DEFAULT_LOOK.colours.text, accent: DEFAULT_LOOK.colours.accent },
 };
 
-/** The hook's size: as much larger than the captions as direction.ts says, at any text size. */
+/** The hook's size: as much larger than the captions as story/numbers.ts says, at any text size. */
 export const hookFontSize = (style: CaptionStyle): number =>
 	Math.round((style.fontSize * HOOK_LAYOUT.fontSize) / CAPTION_LAYOUT.fontSize);
 

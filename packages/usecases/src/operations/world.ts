@@ -4,8 +4,8 @@
 
 import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
-import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
+import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "@shorts-studio/domain/images/numbers";
 import { type Problem, problemLines } from "@shorts-studio/domain/problems";
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import {

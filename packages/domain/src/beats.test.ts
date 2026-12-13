@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planBeats, planByMoment, sectionsOf } from "./beats.ts";
-import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH } from "./direction.ts";
 import type { Word } from "./post.ts";
+import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /**
  * A steady speaker from `from` seconds: words of 0.3 s with 0.05 s between them, a sentence end

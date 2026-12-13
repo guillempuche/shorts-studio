@@ -1,12 +1,12 @@
-// A post's length against each platform's limit (`PLATFORM_LENGTH` in direction.ts). Only ever a
+// A post's length against each platform's limit (`PLATFORM_LENGTH` in publishing/numbers.ts). Only ever a
 // warning: a longer post is still a good long video, and the limits change without notice. Each
 // warning carries the step that fixes it, so an agent heals what's its to heal and tells the user
 // the rest.
 
 import { Schema } from "effect";
 import { CopyPlatform, PLATFORM_NAMES, type PostCopy, platformsOf } from "./copy.ts";
-import { LengthMeaning, PLATFORM_LENGTH } from "./direction.ts";
 import { NextStep } from "./next-step.ts";
+import { LengthMeaning, PLATFORM_LENGTH } from "./publishing/numbers.ts";
 
 /** A platform the post runs past, and by how much. */
 export const Overrun = Schema.Struct({

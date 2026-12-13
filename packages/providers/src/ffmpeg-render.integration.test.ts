@@ -7,15 +7,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	type ClipBeat,
-	FRAME,
-	framesOf,
-	type ImageBeat,
-	type Motion,
-	type MotionType,
-	type RenderBeat,
-} from "@shorts-studio/domain/direction";
+import { FRAME, framesOf, type MotionType } from "@shorts-studio/domain/manifest/numbers";
+import type { ClipBeat, ImageBeat, RenderBeat } from "@shorts-studio/domain/render/numbers";
+import type { Motion } from "@shorts-studio/domain/story/numbers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderArgs, type TextInput } from "./ffmpeg-render.ts";
 import { movingStills } from "./ffmpeg-stills.ts";

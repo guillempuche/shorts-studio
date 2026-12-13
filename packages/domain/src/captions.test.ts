@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_STYLE, fromSrt, groupCaptions, toAss, toSrt } from "./captions.ts";
-import { CAPTION_LAYOUT, CAPTION_LIMITS } from "./direction.ts";
 import type { Word } from "./post.ts";
+import { CAPTION_LAYOUT } from "./render/numbers.ts";
+import { CAPTION_LIMITS } from "./story/numbers.ts";
 
 /** A steady speaker: words of 0.3 s with 0.05 s between them. */
 const steadyWords = (count: number): Array<Word> =>

@@ -11,10 +11,10 @@ import {
 	SlideRole,
 	slideName,
 } from "@shorts-studio/domain/carousel";
-import { Focus } from "@shorts-studio/domain/direction";
 import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
+import { Focus } from "@shorts-studio/domain/render/numbers";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { readHistory } from "./history.ts";

@@ -6,8 +6,9 @@
 
 import { extname } from "node:path";
 import { workingSize } from "@shorts-studio/domain/clip";
-import { CLIP, FRAME } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { CLIP } from "@shorts-studio/domain/render/numbers";
 import {
 	type Check,
 	type ClipConversion,

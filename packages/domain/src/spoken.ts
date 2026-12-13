@@ -13,7 +13,8 @@
 // provider's emotion tag, sent as written. Headings and `<!-- notes -->` aren't read aloud.
 
 import { Result } from "effect";
-import { Moment, VOICE } from "./direction.ts";
+import { Moment } from "./manifest/numbers.ts";
+import { SPEECH } from "./story/numbers.ts";
 
 /** One run of speech, in one voice and moment, or a silence between them. */
 export type SpokenPart =
@@ -96,9 +97,9 @@ const partsOfLine = (line: string): Result.Result<ReadonlyArray<SpokenPart>, str
 			moment = argument;
 		} else {
 			const seconds = Number(argument.replace(/s$/u, ""));
-			if (!Number.isFinite(seconds) || seconds <= 0 || seconds > VOICE.maxPauseSec) {
+			if (!Number.isFinite(seconds) || seconds <= 0 || seconds > SPEECH.maxPauseSec) {
 				return Result.fail(
-					`[pause ${argument}] isn't a pause of up to ${VOICE.maxPauseSec} s, like [pause 0.6].`,
+					`[pause ${argument}] isn't a pause of up to ${SPEECH.maxPauseSec} s, like [pause 0.6].`,
 				);
 			}
 			endSpeech();
@@ -197,7 +198,7 @@ export const segmentsOf = (
 	return merged.flatMap((part): ReadonlyArray<SegmentOrPause> => {
 		if (part.kind === "pause") return [part];
 		const voice = part.voice ?? spoken.voice;
-		const speed = (part.moment === undefined ? undefined : VOICE.speedByMoment[part.moment]) ?? 1;
+		const speed = (part.moment === undefined ? undefined : SPEECH.speedByMoment[part.moment]) ?? 1;
 		return piecesOf(part.text, maxCharsOf(voice)).map((text) => ({
 			kind: "say",
 			voice,
@@ -218,6 +219,6 @@ export const spokenSeconds = (spoken: Spoken): number =>
 			.replaceAll(/\[[^\]]*\]/gu, " ")
 			.split(/\s+/u)
 			.filter((word) => word !== "").length;
-		const speed = (part.moment === undefined ? undefined : VOICE.speedByMoment[part.moment]) ?? 1;
-		return total + (words * 60) / (VOICE.wordsPerMinute * speed);
+		const speed = (part.moment === undefined ? undefined : SPEECH.speedByMoment[part.moment]) ?? 1;
+		return total + (words * 60) / (SPEECH.wordsPerMinute * speed);
 	}, 0);

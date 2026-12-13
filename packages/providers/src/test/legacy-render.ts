@@ -2,20 +2,18 @@
 // beat. Only the frame-identity test uses it, to prove the joined stills give the same frames.
 // Delete it with that test when a change means to alter the pictures.
 
+import { MUSIC } from "@shorts-studio/domain/audio/numbers";
+import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
 	CLIP,
 	type ClipBeat,
-	FRAME,
-	frameOf,
-	framesOf,
 	type ImageBeat,
 	isClipBeat,
-	type Motion,
-	MUSIC,
 	motionCurve,
 	type RenderBeat,
 	type Travel,
-} from "@shorts-studio/domain/direction";
+} from "@shorts-studio/domain/render/numbers";
+import type { Motion } from "@shorts-studio/domain/story/numbers";
 import { filterPath } from "../ass-fonts.ts";
 import type { TextInput } from "../ffmpeg-render.ts";
 

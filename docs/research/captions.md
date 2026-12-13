@@ -26,7 +26,7 @@ TikTok's ad advice is "5–10 words per second" of on-screen text. That contradi
 - Highlighting each word is an option (`captions.highlight` in config.json). It's off by default.
 - An optional hook title of 3–7 words shows in the upper safe band for the first few seconds (`script set --hook`).
 
-The numbers are in [`packages/domain/src/direction.ts`](../../packages/domain/src/direction.ts).
+The numbers are in [`story/numbers.ts`](../../packages/domain/src/story/numbers.ts) (`CAPTION_LIMITS`, `HOOK_LAYOUT`) and [`render/numbers.ts`](../../packages/domain/src/render/numbers.ts) (`CAPTION_LAYOUT`, `TEXT_MOTION`).
 
 ## Open questions
 

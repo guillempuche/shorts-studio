@@ -2,7 +2,7 @@
 // test helpers standing in for a post: what scripts/measure-render.ts measures to size the slots.
 
 import { groupCaptions } from "@shorts-studio/domain/captions";
-import type { RenderBeat } from "@shorts-studio/domain/direction";
+import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { ClipTools, Renderer } from "@shorts-studio/usecases/ports";
 import { foldersIn } from "@shorts-studio/usecases/test/context";
 import { draftTextWith } from "@shorts-studio/usecases/test/fonts";

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MUSIC, VOICE } from "@shorts-studio/domain/direction";
+import { MUSIC, VOICE } from "@shorts-studio/domain/audio/numbers";
 import { changesSinceApproval, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

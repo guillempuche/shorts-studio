@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { VOICE } from "@shorts-studio/domain/direction";
+import { VOICE } from "@shorts-studio/domain/audio/numbers";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { voiceAmount } from "@shorts-studio/domain/models";
 import type { Post } from "@shorts-studio/domain/post";

@@ -1,8 +1,8 @@
 // The words a person with no film words reads for story moments, motion and continuity: the one
-// place they live. `direction.ts` keeps the numbers. Types only from it, so whatever imports this
+// place they live. The `numbers.ts` files keep the numbers. Types only from it, so whatever imports this
 // table (the review page's view included) brings in no Effect.
 
-import type { Moment, MotionType } from "./direction.ts";
+import type { Moment, MotionType } from "./manifest/numbers.ts";
 
 export const MOMENT_WORDS: Readonly<Record<Moment, string>> = {
 	hook: "opening",
