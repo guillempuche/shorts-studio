@@ -3,9 +3,11 @@
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { FRAME, frameOf, motionAt, motionOf } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
+import { FRAME, frameOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { motionAt } from "@shorts-studio/domain/render/numbers";
+import { motionOf } from "@shorts-studio/domain/story/numbers";
 import type { DraftHints } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";

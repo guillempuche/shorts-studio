@@ -17,12 +17,12 @@ import {
 	slideSize,
 	upscaleOf,
 } from "@shorts-studio/domain/carousel";
-import { CENTRE } from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
 import type { Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
+import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect } from "effect";
 import { draftsOfSlides } from "./carousel-slides.ts";
 import type { Context } from "./context.ts";

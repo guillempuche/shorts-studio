@@ -14,16 +14,10 @@ import {
 	onFrame,
 	workingSize,
 } from "@shorts-studio/domain/clip";
-import {
-	CENTRE,
-	ClipSound,
-	type Focus,
-	FRAME,
-	frameOf,
-	framesOf,
-} from "@shorts-studio/domain/direction";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { type Beat, mapBeats, Origin, type Post } from "@shorts-studio/domain/post";
+import { CENTRE, ClipSound, type Focus } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep } from "../files.ts";

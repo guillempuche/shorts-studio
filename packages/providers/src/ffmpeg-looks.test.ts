@@ -1,4 +1,5 @@
-import { DEFAULT_MOTION, type RenderBeat } from "@shorts-studio/domain/direction";
+import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
+import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { describe, expect, it } from "vitest";
 import { extensionsOf, gradeFilters, inRanges, worldLookStatements } from "./ffmpeg-looks.ts";
 import { renderArgs } from "./ffmpeg-render.ts";

@@ -70,7 +70,17 @@ apps/cli   apps/mcp   apps/review-page
 ### 2. Breaking each two-way pair (Phase 0, in place)
 
 - **posts ↔ every context through post.ts:** All post.json sub-schemas move to `manifest` (decision 1). Contexts keep their behaviour and numbers.
-- **story ↔ render, images, audio, publishing through direction.ts:** Split `direction.ts` into `story/numbers`, `render/numbers` (FRAME, motion, layouts, cuts, previews, safe areas, cover), `images/numbers` (IMAGE_SIZE, grade, grain), `audio/numbers` (VOICE, MUSIC) and `publishing/numbers` (PLATFORM_LENGTH). Any numbers the schema needs, such as `frameOf`, go to `manifest`. `AGENTS.md`'s pointer to "every number" becomes a pointer to each context's `numbers.ts`.
+- **story ↔ render, images, audio, publishing through direction.ts:** split `direction.ts` into each context's `numbers.ts` under `packages/domain/src/`. Done in group 3:
+  - `manifest`: moments, motion types, `FRAME`, `frameOf`, `framesOf`.
+  - `story`: beat lengths, motion by moment, caption limits, the hook's layout and limits, `SPEECH` (a voice's pace) and `BEATS_PER_CUT`.
+  - `images`: `IMAGE_SIZE` and a world's grade, grain, glow, cut and motion speed.
+  - `render`: motion curves, the draft's look, caption layout, text motion, previews, the brand look's defaults, slides, covers and clips.
+  - `audio`: `VOICE` and `MUSIC` loudness.
+  - `publishing`: `PLATFORM_LENGTH`.
+
+  `VOICE` and `MUSIC` were split by field, so story keeps pace and audio keeps loudness. `captions.ts`, which writes ASS subtitles from the brand look, is render.
+
+  This removes only the numbers' share of these pairs. The rest comes from operations: `beat set` and `script set` work on images' prompts, characters and worlds, and on render's clips, and `caption-edits.ts` uses `captions.ts`. That share is undone where those operations move.
 - **story, images, render ↔ review through decider/`viaOf`:** `Via` and the decision schema are already post.json fields, so they go to `manifest`. Checking who decides (`requireUser`, the page decider) becomes a `Decider` service, defined in `kernel` and implemented by `review` and the app.
 - **images ↔ audio through `withImagesLock`:** Goes to `manifest`, beside the post's other locks.
 - **images ↔ render through `attempt`:** The `attempt` operation moves to `render`, which already depends on images and audio.

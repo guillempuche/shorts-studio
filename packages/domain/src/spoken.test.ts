@@ -1,7 +1,7 @@
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
-import { VOICE } from "./direction.ts";
 import { type Spoken, segmentsOf, spokenScript, spokenSeconds, voicesOf } from "./spoken.ts";
+import { SPEECH } from "./story/numbers.ts";
 
 /** The spoken form of `markdown`, failing the test when it can't be read. */
 const read = (markdown: string): Spoken => {
@@ -61,7 +61,7 @@ describe("spokenScript", () => {
 
 	it.each([
 		["a moment that isn't one", "[moment: climax] Now.", "isn't a story moment"],
-		["a pause that's too long", "Wait. [pause 9] Now.", `up to ${VOICE.maxPauseSec} s`],
+		["a pause that's too long", "Wait. [pause 9] Now.", `up to ${SPEECH.maxPauseSec} s`],
 		["a pause that isn't a number", "Wait. [pause long] Now.", "like [pause 0.6]"],
 		["a pause with no length", "Wait. [pause] Now.", "like [pause 0.6]"],
 	])("should refuse %s, saying why", (_, line, why) => {
@@ -100,7 +100,7 @@ describe("segmentsOf", () => {
 
 		// THEN the hook lines go together, faster; the other voice speaks at its own pace
 		expect(segments).toEqual([
-			{ kind: "say", voice: "deep-narrator", text: "One. Two.", speed: VOICE.speedByMoment.hook },
+			{ kind: "say", voice: "deep-narrator", text: "One. Two.", speed: SPEECH.speedByMoment.hook },
 			{ kind: "pause", seconds: 0.5 },
 			{ kind: "say", voice: "bright-young", text: "Three.", speed: 1 },
 		]);
@@ -131,7 +131,7 @@ describe("spokenSeconds", () => {
 
 	it("should take the voices' pace for plain words", () => {
 		// GIVEN as many words as the voices say in a minute
-		const words = Array.from({ length: VOICE.wordsPerMinute }, () => "word").join(" ");
+		const words = Array.from({ length: SPEECH.wordsPerMinute }, () => "word").join(" ");
 		// WHEN the script's length is estimated
 		// THEN it takes a minute
 		expect(spokenSeconds(read(`voice: narrator\n\n${words}`))).toBeCloseTo(60);
@@ -144,7 +144,7 @@ describe("spokenSeconds", () => {
 		// WHEN its length is estimated
 		const seconds = spokenSeconds(read(script));
 		// THEN it's the words at the hook's speed, plus the pause
-		const hookSpeed = VOICE.speedByMoment.hook ?? 1;
-		expect(seconds).toBeCloseTo((16 * 60) / (VOICE.wordsPerMinute * hookSpeed) + 2);
+		const hookSpeed = SPEECH.speedByMoment.hook ?? 1;
+		expect(seconds).toBeCloseTo((16 * 60) / (SPEECH.wordsPerMinute * hookSpeed) + 2);
 	});
 });

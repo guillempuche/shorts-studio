@@ -21,8 +21,8 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 
 ## 3. Phase 0: split direction.ts
 
-- [ ] 3.1 Split `packages/domain/src/direction.ts` into per-context number files (story, render, images, audio, publishing) and a `manifest` file for the numbers the schema needs (`frameOf`, moments, motion types). Rewrite the imports. Verified by `pnpm check-types` and `pnpm test` with no test changes beyond imports, and by `check-boundaries` dropping the story↔render, story↔images and story↔publishing pairs from the known set.
-- [ ] 3.2 Point `AGENTS.md`'s "every number" row and the story-direction skill at the new number files. Verified by `pnpm check-links` and `pnpm skills:sync`, with the pre-commit hook passing.
+- [x] 3.1 Split `packages/domain/src/direction.ts` into per-context number files (story, render, images, audio, publishing) and a `manifest` file for the numbers the schema needs (`frameOf`, moments, motion types). Rewrite the imports. Verified by `pnpm check-types` and `pnpm test` with no test changes beyond imports, and by `check-boundaries` dropping the crossings the numbers caused from the known list.
+- [x] 3.2 Point `AGENTS.md`'s "every number" row and the story-direction skill at the new number files. Verified by `pnpm check-links` and `pnpm skills:sync`, with the pre-commit hook passing.
 
 ## 4. Phase 0: post.json's schema and shared post functions
 

@@ -3,7 +3,7 @@
 // files, so a family named here must have a file (the data folder's `fonts/`, or a shipped one).
 
 import { Schema } from "effect";
-import { DEFAULT_LOOK, LOOK_LIMITS } from "./direction.ts";
+import { DEFAULT_LOOK, LOOK_LIMITS } from "./render/numbers.ts";
 
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
 	Schema.optionalKey(schema.annotate({ description }));

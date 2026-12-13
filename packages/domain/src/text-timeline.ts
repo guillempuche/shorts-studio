@@ -3,7 +3,8 @@
 // and Takumi show each caption from the same frame.
 
 import type { CaptionGroup } from "./captions.ts";
-import { frameOf, hookDuration, TEXT_MOTION } from "./direction.ts";
+import { frameOf } from "./manifest/numbers.ts";
+import { hookDuration, TEXT_MOTION } from "./render/numbers.ts";
 
 /**
  * Characters ASS reads as commands (braces start override tags, a backslash an escape) or can't

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_MOTION, FRAME } from "@shorts-studio/domain/direction";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { type DraftText, MediaTools } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { draftTextWith, sharedShippedFonts } from "@shorts-studio/usecases/test/fonts";

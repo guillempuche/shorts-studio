@@ -2,7 +2,8 @@
 // that frame falls in, and the grid of a sheet of beats. Pure, so the use case and the renderer
 // agree on every number.
 
-import { FRAME, frameOf, PREVIEW } from "./direction.ts";
+import { FRAME, frameOf } from "./manifest/numbers.ts";
+import { PREVIEW } from "./render/numbers.ts";
 
 /** How `--at` can be written. */
 export const AT_FORMS = "seconds (12.3), minutes and seconds (0:12.3) or a frame (370f)";

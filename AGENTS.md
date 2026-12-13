@@ -4,19 +4,19 @@ Rules for people and AI agents who work in this repository. Claude Code and Code
 
 ## Where things are
 
-| Topic                                               | Source                                                                                                                |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Commands, flags and outputs                         | `bin/shorts-studio --help`, `bin/shorts-studio schema show`, or MCP `tools/list`                                      |
-| Architecture, data model, exit codes, key decisions | [docs/architecture.md](docs/architecture.md)                                                                          |
-| Behaviour today (specs) and planned changes         | [openspec/](openspec/)                                                                                                |
-| Every number for pacing, motion and captions        | [packages/domain/src/direction.ts](packages/domain/src/direction.ts)                                                  |
-| The evidence behind those numbers                   | [docs/research/](docs/research/README.md)                                                                             |
-| Providers, keys and costs                           | [docs/providers.md](docs/providers.md)                                                                                |
-| Installing, keys, Claude Code and Codex setup       | [docs/getting-started.md](docs/getting-started.md)                                                                    |
-| Several changes at once, one worktree each          | [docs/worktrees.md](docs/worktrees.md)                                                                                |
-| Getting a change in, releasing                      | [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [release](.agents/skills/release/SKILL.md) skill    |
-| Vendored Effect source                              | [docs/vendors/README.md](docs/vendors/README.md)                                                                      |
-| The daily loop; directing beats                     | [make-shorts](.agents/skills/make-shorts/SKILL.md), [story-direction](.agents/skills/story-direction/SKILL.md) skills |
+| Topic                                               | Source                                                                                                                                                              |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commands, flags and outputs                         | `bin/shorts-studio --help`, `bin/shorts-studio schema show`, or MCP `tools/list`                                                                                    |
+| Architecture, data model, exit codes, key decisions | [docs/architecture.md](docs/architecture.md)                                                                                                                        |
+| Behaviour today (specs) and planned changes         | [openspec/](openspec/)                                                                                                                                              |
+| Every number for pacing, motion and captions        | Each context's `numbers.ts` in `packages/domain/src/`, mostly [story's](packages/domain/src/story/numbers.ts) and [render's](packages/domain/src/render/numbers.ts) |
+| The evidence behind those numbers                   | [docs/research/](docs/research/README.md)                                                                                                                           |
+| Providers, keys and costs                           | [docs/providers.md](docs/providers.md)                                                                                                                              |
+| Installing, keys, Claude Code and Codex setup       | [docs/getting-started.md](docs/getting-started.md)                                                                                                                  |
+| Several changes at once, one worktree each          | [docs/worktrees.md](docs/worktrees.md)                                                                                                                              |
+| Getting a change in, releasing                      | [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [release](.agents/skills/release/SKILL.md) skill                                                  |
+| Vendored Effect source                              | [docs/vendors/README.md](docs/vendors/README.md)                                                                                                                    |
+| The daily loop; directing beats                     | [make-shorts](.agents/skills/make-shorts/SKILL.md), [story-direction](.agents/skills/story-direction/SKILL.md) skills                                               |
 
 ## Setup
 

@@ -21,7 +21,7 @@ import { BeatClip } from "./clip.ts";
 import { PostCopy } from "./copy.ts";
 import { Covers } from "./cover.ts";
 import { Decision, Via, ViaFields } from "./decision.ts";
-import { frameOf, Moment, MotionType } from "./direction.ts";
+import { frameOf, Moment, MotionType } from "./manifest/numbers.ts";
 import { Mode } from "./mode.ts";
 import { Origin } from "./origin.ts";
 import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
@@ -212,7 +212,7 @@ export const Beat = Schema.Struct({
 	start: Schema.Finite,
 	end: Schema.Finite,
 	text: Schema.String,
-	/** The story moment: sets the beat's length range and default motion (direction.ts). */
+	/** The story moment: sets the beat's length range and default motion (story/numbers.ts). */
 	moment: Schema.optionalKey(Moment),
 	/** Replaces the moment's motion type. */
 	motion: Schema.optionalKey(MotionType),

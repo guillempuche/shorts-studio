@@ -4,9 +4,9 @@
 // Instagram's grid cuts.
 
 import { readFileSync } from "node:fs";
-import { COVER } from "@shorts-studio/domain/direction";
 import { type Box, drawnRows, type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
+import { COVER } from "@shorts-studio/domain/render/numbers";
 import { hashOf } from "@shorts-studio/usecases/files";
 import type { PictureJob, TextFonts } from "@shorts-studio/usecases/ports";
 import { Effect } from "effect";

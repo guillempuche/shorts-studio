@@ -11,7 +11,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type AiClip, aiClipFit, type BeatClip, lengthFor } from "@shorts-studio/domain/clip";
-import { CENTRE, FRAME, framesOf } from "@shorts-studio/domain/direction";
 import {
 	fail,
 	failBecause,
@@ -20,6 +19,7 @@ import {
 	RequestGone,
 	type ShortsError,
 } from "@shorts-studio/domain/errors";
+import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
 	type Beat,
 	type ClipRequest,
@@ -28,6 +28,7 @@ import {
 	type Post,
 	savedMediaOf,
 } from "@shorts-studio/domain/post";
+import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep, hashOf } from "../files.ts";

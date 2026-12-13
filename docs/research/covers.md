@@ -13,6 +13,6 @@ The still each platform shows before a short plays, and the part of it a profile
 
 ## What shorts-studio does with it
 
-- `cover render` draws at 1080×1920 (`COVER` in [`direction.ts`](../../packages/domain/src/direction.ts)).
+- `cover render` draws at 1080×1920 (`COVER` in [`render/numbers.ts`](../../packages/domain/src/render/numbers.ts)).
 - For Instagram the hook's text must lie inside the centred 1080×1440, or `cover render` refuses and says by how many pixels. For TikTok the same check only warns, since its crop is less certain. YouTube has no check.
 - Both grid numbers are the weakest here: check them in the apps when they change their grids.

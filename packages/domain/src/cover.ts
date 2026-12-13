@@ -5,11 +5,11 @@
 
 import { Schema } from "effect";
 import { CopyPlatform, PLATFORM_NAMES } from "./copy.ts";
-import { COVER, Finish } from "./direction.ts";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
 import type { Problem } from "./problems.ts";
+import { COVER, Finish } from "./render/numbers.ts";
 
 /** Covers are for the platforms that have copy: each takes its own hook. */
 export const CoverPlatform = CopyPlatform;

@@ -17,5 +17,5 @@ Slide sizes and the parts of a slide each app covers with its own buttons and te
 ## What shorts-studio does with it
 
 - Slides are drawn at 1080×1920 for TikTok, and at 1080×1350 (`--aspect 4:5`) or 1080×1440 (`--aspect 3:4`) for Instagram (`SLIDE_SIZES`, `slideSize`).
-- `SAFE_AREAS` in [`direction.ts`](../../packages/domain/src/direction.ts) holds TikTok's template numbers and nothing for Instagram. `carousel check` warns about text that can reach those edges and never refuses it: where the text goes is the brand's choice.
+- `SAFE_AREAS` in [`render/numbers.ts`](../../packages/domain/src/render/numbers.ts) holds TikTok's template numbers and nothing for Instagram. `carousel check` warns about text that can reach those edges and never refuses it: where the text goes is the brand's choice.
 - The TikTok numbers are the weakest here. Reading the template files ourselves would make them first-hand; they change when the app does.

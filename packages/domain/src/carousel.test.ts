@@ -11,8 +11,8 @@ import {
 	slideSize,
 	upscaleOf,
 } from "./carousel.ts";
-import { DEFAULT_LOOK } from "./direction.ts";
 import { type Layout, SHIPPED_LAYOUTS } from "./layouts.ts";
+import { DEFAULT_LOOK } from "./render/numbers.ts";
 
 const photoOf: PhotoOfLayout = (name) =>
 	SHIPPED_LAYOUTS.find((layout) => layout.name === name && layout.kind === "slide")?.photo;

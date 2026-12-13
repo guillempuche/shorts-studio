@@ -4,7 +4,7 @@
 
 import { Schema } from "effect";
 import type { WorldReference } from "./characters.ts";
-import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "./direction.ts";
+import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "./images/numbers.ts";
 
 /** Lowercase letters, digits and dashes, so it is a safe file name on every file system. */
 export const WorldName = Schema.String.check(

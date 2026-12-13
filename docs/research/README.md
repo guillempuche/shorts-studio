@@ -1,6 +1,6 @@
 # Research: how pacing, motion, sound and text shape a short video's story
 
-This is the evidence behind shorts-studio's story-direction defaults. Each note lists rules, how strong the evidence for each one is, and where it comes from. The numbers the code uses live in [`packages/domain/src/direction.ts`](../../packages/domain/src/direction.ts). The [story-direction skill](../../.agents/skills/story-direction/SKILL.md) shows how an agent applies them.
+This is the evidence behind shorts-studio's story-direction defaults. Each note lists rules, how strong the evidence for each one is, and where it comes from. The numbers the code uses live in each context's `numbers.ts` under `packages/domain/src/`: [story](../../packages/domain/src/story/numbers.ts) (pacing, motion by moment, captions, voice pace), [render](../../packages/domain/src/render/numbers.ts) (drawing), [images](../../packages/domain/src/images/numbers.ts), [audio](../../packages/domain/src/audio/numbers.ts), [publishing](../../packages/domain/src/publishing/numbers.ts), and [manifest](../../packages/domain/src/manifest/numbers.ts) (moments, motion types, frames). The [story-direction skill](../../.agents/skills/story-direction/SKILL.md) shows how an agent applies them.
 
 | Note                                     | Covers                                                                                        |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------- |

@@ -12,7 +12,8 @@ import {
 	type CaptionStyle,
 	DEFAULT_CAPTION_STYLE,
 } from "@shorts-studio/domain/captions";
-import { DEFAULT_MOTION, FRAME } from "@shorts-studio/domain/direction";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
 import { type DraftText, Renderer } from "@shorts-studio/usecases/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";

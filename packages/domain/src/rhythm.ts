@@ -4,7 +4,8 @@
 // never after it: sound that runs ahead of the picture is noticed sooner than sound behind it.
 
 import type { BeatSpan } from "./beats.ts";
-import { DEFAULT_BEAT_LENGTH, FRAME, MUSIC } from "./direction.ts";
+import { FRAME } from "./manifest/numbers.ts";
+import { BEATS_PER_CUT, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /** The steadiest tempos a detector reports reliably, as seconds between beats (40–240 BPM). */
 const PERIOD = { min: 0.25, max: 1.5 } as const;
@@ -42,8 +43,8 @@ export const beatsOnRhythm = (
 	const first = times[0];
 	if (period === undefined || first === undefined) return undefined;
 	const perCut =
-		MUSIC.beatsPerCut.find((n) => n * period >= DEFAULT_BEAT_LENGTH.minSec) ??
-		MUSIC.beatsPerCut.at(-1) ??
+		BEATS_PER_CUT.find((n) => n * period >= DEFAULT_BEAT_LENGTH.minSec) ??
+		BEATS_PER_CUT.at(-1) ??
 		4;
 	const step = perCut * period;
 	const snapped = (target: number) => {

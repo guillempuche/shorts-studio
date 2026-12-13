@@ -10,8 +10,8 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { FRAME, PREVIEW } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
+import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import {
 	beatAtFrame,
@@ -23,6 +23,7 @@ import {
 	sheetsOf,
 } from "@shorts-studio/domain/preview";
 import { beatWhere, clockTime } from "@shorts-studio/domain/problems";
+import { PREVIEW } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Stream } from "effect";
 import type { Context } from "../context.ts";
 import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";

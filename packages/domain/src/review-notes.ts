@@ -5,7 +5,7 @@
 
 import { Schema } from "effect";
 import { CarouselPlatform } from "./carousel.ts";
-import { FRAME, frameOf } from "./direction.ts";
+import { FRAME, frameOf } from "./manifest/numbers.ts";
 import { frameAt, framesIn } from "./preview.ts";
 
 /** A beat as a draft showed it: its number, its first and last frame, and its words. */

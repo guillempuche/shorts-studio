@@ -12,11 +12,13 @@
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { MUSIC } from "@shorts-studio/domain/audio/numbers";
 import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
-import { cutsOf, FRAME, framesOf, MUSIC, type RenderBeat } from "@shorts-studio/domain/direction";
 import { fail } from "@shorts-studio/domain/errors";
+import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { cutsOf, type RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect, Schema } from "effect";
 import {

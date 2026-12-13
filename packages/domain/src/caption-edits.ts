@@ -9,8 +9,8 @@
 
 import { Schema } from "effect";
 import { type CaptionGroup, textOf, timeGroups, wordGroups } from "./captions.ts";
-import { CAPTION_LIMITS } from "./direction.ts";
 import type { Word } from "./post.ts";
+import { CAPTION_LIMITS } from "./story/numbers.ts";
 
 /** A transcript word with its number in the transcript, from 0, which edits never change. */
 export interface IndexedWord extends Word {

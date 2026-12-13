@@ -22,7 +22,7 @@ Cutting to music, voice speed, pauses, and mixing. See [README.md](README.md) fo
 
 ## What shorts-studio does with it
 
-The numbers live in [`packages/domain/src/direction.ts`](../../packages/domain/src/direction.ts) (`VOICE`, `MUSIC`).
+The numbers live in [`audio/numbers.ts`](../../packages/domain/src/audio/numbers.ts) (`VOICE` and `MUSIC` loudness) and [`story/numbers.ts`](../../packages/domain/src/story/numbers.ts) (`SPEECH`, a voice's pace by moment, and `BEATS_PER_CUT`).
 
 - With music, beats cut every 2, 4 or 8 musical beats, the fewest that make an image last at least 1.5 s, so each lasts about 2 s at 100–120 BPM. Cuts land on a whole frame at or just before the beat, never after it.
 - Voices speak at their own pace (about 160 words per minute), 10 % faster on hooks and 10 % slower on vulnerable lines. A pause is silence put in between the pieces.

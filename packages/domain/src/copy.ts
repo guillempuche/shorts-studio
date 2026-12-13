@@ -7,7 +7,7 @@
 // (docs/research/platform-copy.md), and a refusal on a stale number would block a posting day.
 
 import { Schema } from "effect";
-import { HOOK_LAYOUT } from "./direction.ts";
+import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 export const CopyPlatform = Schema.Literals(["instagram", "tiktok", "youtube"]);
 export type CopyPlatform = typeof CopyPlatform.Type;

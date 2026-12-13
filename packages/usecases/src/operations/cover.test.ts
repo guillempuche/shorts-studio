@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CENTRE } from "@shorts-studio/domain/direction";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

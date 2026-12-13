@@ -4,7 +4,6 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SLIDE_SIZES } from "@shorts-studio/domain/direction";
 import { fail, failWithProblems } from "@shorts-studio/domain/errors";
 import {
 	type BoxRole,
@@ -15,6 +14,7 @@ import {
 } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";
 import { fileStep } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
@@ -25,7 +25,7 @@ import { LayoutDrawer, type PictureJob } from "../ports.ts";
 /**
  * The longest text each box is meant to hold, in scripts that break lines differently: Latin
  * with wide letters, a long German compound, Japanese (no spaces) and Arabic (right to left).
- * Titles and bodies are at carousel's limits (direction.ts TEXT_LIMITS), captions at theirs.
+ * Titles and bodies are at carousel's limits (TEXT_LIMITS in render/numbers.ts), captions at theirs.
  */
 export const SAMPLE_TEXTS: ReadonlyArray<{
 	readonly script: string;

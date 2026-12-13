@@ -16,7 +16,7 @@ Read in December 2026. Evidence strength as in the [README](README.md).
 
 **How characters are counted** isn't documented by any of them. `copy set` counts graphemes, the characters a reader sees, so an emoji with a skin tone counts once. A platform that counts code units instead would allow a little less, which is one more reason these are warnings.
 
-**A cover's hook** is held to the same 3–7 words as the draft's hook title (`HOOK_LAYOUT` in [`direction.ts`](../../packages/domain/src/direction.ts), evidence in [captions.md](captions.md)).
+**A cover's hook** is held to the same 3–7 words as the draft's hook title (`HOOK_LAYOUT` in [`story/numbers.ts`](../../packages/domain/src/story/numbers.ts), evidence in [captions.md](captions.md)).
 
 ## Sources
 

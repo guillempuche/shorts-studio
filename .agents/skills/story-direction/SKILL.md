@@ -7,7 +7,7 @@ compatibility: Any agent with the shorts-studio CLI or its MCP server.
 
 # Story direction
 
-How to direct a post's beats. The numbers each choice sets (beat lengths, motion speeds, caption limits) live in [packages/domain/src/direction.ts](https://github.com/guillempuche/shorts-studio/blob/main/packages/domain/src/direction.ts); why, and how strong the evidence is, is in [docs/research](https://github.com/guillempuche/shorts-studio/blob/main/docs/research/README.md). Treat both as starting points: none of the evidence measured 60-second vertical videos.
+How to direct a post's beats. The numbers each choice sets (beat lengths, motion speeds, caption limits) live in [story's numbers](https://github.com/guillempuche/shorts-studio/blob/main/packages/domain/src/story/numbers.ts) (beat lengths, motion by moment, caption limits, voice pace) and [render's](https://github.com/guillempuche/shorts-studio/blob/main/packages/domain/src/render/numbers.ts) (how motion and text are drawn); why, and how strong the evidence is, is in [docs/research](https://github.com/guillempuche/shorts-studio/blob/main/docs/research/README.md). Treat both as starting points: none of the evidence measured 60-second vertical videos.
 
 ## The steps
 
