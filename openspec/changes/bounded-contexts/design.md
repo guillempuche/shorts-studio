@@ -1,0 +1,163 @@
+# Design
+
+## Context
+
+See proposal.md for why. Today: `packages/domain` (pure rules, already browser-safe, no `node:` imports), `packages/usecases` (operations, ports, the store, the review page's server logic), `packages/providers` (adapters) and `apps/{cli,mcp,review-page}`. Every file was assigned to a context, and imports were counted between contexts (December 2026, at `0a631c922`). Findings:
+
+- **19 two-way pairs of contexts.** posts↔render (20 imports one way, 52 back), posts↔images (18/40), story↔render (5/42), render↔review (3/16), images↔review (2/8) and 14 smaller ones.
+- **`domain/post.ts` composes sub-schemas from 8 contexts**, and 5 of those import `Post` back.
+- **`domain/direction.ts`** holds the numbers of story, render, images, audio and publishing (55 imports).
+- **The plumbing imports business types.** `usecases/context.ts` imports the review decider, the brand look, model settings and world names, and `usecases/ports.ts` names types from six contexts.
+- **Imported almost everywhere:** `operations/post.ts` (`nextOf`) by 33 files, and `review-page/decider.ts` (`viaOf`) by 10.
+- **The page's imports:** it imports `usecases` types, and one runtime function, `usd`.
+- **Three files fit no context:** brand profiles, the update check, and `doctor`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Dependencies run one way at every step, and the final graph has no cycle.
+- Every PR keeps the CLI, MCP and the binary working, with tests and gates green.
+- Behaviour stays the same everywhere except the review page's handling of a reply it can't decode.
+
+**Non-Goals:**
+
+- Rewriting operations' logic.
+- Changing post.json's format.
+- Splitting `apps/cli`'s command tree by context.
+- Converting the plumbing part of `Context` (paths, clock, log, terminal, machine) into separate services; see Decision 5.
+
+## Decisions
+
+### 1. The map: two bottom packages, nine contexts, one composition package
+
+```
+apps/cli   apps/mcp   apps/review-page
+     \        /              |
+      app  ───────────► review-contract
+       |                     |
+ review ─► publishing ─► render ─► images ─┐
+                           │  └──► audio ──┤
+                           └──────────────►┴─► story ─► posts ─► spending ─► brand ─┐
+ media (ffmpeg, FAL queue, processes) ◄── audio, images, render                      │
+                                                                                     ▼
+                                                     manifest (post.json shared kernel)
+                                                                                     ▼
+                                                     kernel (plumbing)
+```
+
+| Package           | Holds                                                                                                                                                                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel`          | Errors, the operation shape and registry types, the plumbing `Context`, files, locks, slots, days, plain words, `closest`, tool lookup, processes, keys                                                                                        |
+| `manifest`        | The whole post.json schema (every sub-schema, today in 15 domain files), the store (`readPost`, `updatePost`), history, `stageOf`, freshness, `nextOf`, `Via`/decisions, `withImagesLock`. These are pure functions of a post, or locks on it. |
+| `review-contract` | The review page's `HttpApi`: groups, endpoints, schemas and errors. It depends only on `effect` and `manifest`'s schemas, and stays browser-safe.                                                                                              |
+| `brand`           | Brand profiles and brand files                                                                                                                                                                                                                 |
+| `spending`        | Ledger, caps, money, prices, models, paid requests                                                                                                                                                                                             |
+| `posts`           | Post create, show, list, fork, report, note export and lifecycle                                                                                                                                                                               |
+| `story`           | Script, beats, rhythm, spoken words, caption text, story numbers                                                                                                                                                                               |
+| `audio`           | Source import and download, voice, music, transcription                                                                                                                                                                                        |
+| `images`          | Prompts, worlds, characters, image attempts, image looks                                                                                                                                                                                       |
+| `media`           | Adapters shared by audio, images and render: ffmpeg's media tools, the FAL queue, process helpers                                                                                                                                              |
+| `render`          | Draft, captions burn-in, fonts, layouts, looks, previews, covers, carousels, clips, CapCut; the `attempt` operation (it spans image, audio and clip attempts, and render is the highest context it needs)                                      |
+| `publishing`      | Copy, outbox, platform lengths, stats                                                                                                                                                                                                          |
+| `review`          | Inbox, page server logic, decisions applied, notes, passkeys, signatures, `review wait`, the notifier                                                                                                                                          |
+| `app`             | The registry that both the CLI and MCP mount (it composes every context's operations), the providers layer, `doctor`, the update check. Shared by `apps/cli` and `apps/mcp`, which keep only their transport.                                  |
+
+**Why `app` is a package:** the operation registry and the providers layer are today in `usecases` and `providers`, and both apps need them. The parity test (one operation, both surfaces) needs one registry. Putting it in `apps/cli` would make `apps/mcp` depend on the CLI app. This is how "release and setup stay in the apps" is carried out.
+
+**Order between contexts:** brand < spending < posts < story < audio, images < render < publishing < review. Publishing sits below review, because review imports publishing twice and publishing never imports review.
+
+### 2. Breaking each two-way pair (Phase 0, in place)
+
+- **posts ↔ every context through post.ts:** All post.json sub-schemas move to `manifest` (decision 1). Contexts keep their behaviour and numbers.
+- **story ↔ render, images, audio, publishing through direction.ts:** Split `direction.ts` into `story/numbers`, `render/numbers` (FRAME, motion, layouts, cuts, previews, safe areas, cover), `images/numbers` (IMAGE_SIZE, grade, grain), `audio/numbers` (VOICE, MUSIC) and `publishing/numbers` (PLATFORM_LENGTH). Any numbers the schema needs, such as `frameOf`, go to `manifest`. `AGENTS.md`'s pointer to "every number" becomes a pointer to each context's `numbers.ts`.
+- **story, images, render ↔ review through decider/`viaOf`:** `Via` and the decision schema are already post.json fields, so they go to `manifest`. Checking who decides (`requireUser`, the page decider) becomes a `Decider` service, defined in `kernel` and implemented by `review` and the app.
+- **images ↔ audio through `withImagesLock`:** Goes to `manifest`, beside the post's other locks.
+- **images ↔ render through `attempt`:** The `attempt` operation moves to `render`, which already depends on images and audio.
+- **render ↔ publishing through cover→copy and carousel→ai-parts:** `PostCopy` and `AiLabel` are post.json fields, so they go to `manifest`. Publishing then depends on render one way only.
+- **render ↔ review through carousel→decision and review-notes→carousel/preview:** The decision and the notes are post.json fields, so they go to `manifest`.
+- **story ↔ audio through `TRANSCRIPT_FILE`:** It's a post-folder file name, so it goes to `manifest`.
+- **kernel → business:** `context.ts`'s business fields leave (decision 5). `ports.ts` splits so each context declares its own ports, and the kernel keeps only `Check`, `ProviderInfo` and `OwnModels`. `plain-words.ts` takes its one type from story as a parameter. `slots.ts`'s post-store import becomes a post-path function in kernel.
+- **freshness → models (type-only):** Freshness compares stored fingerprints. The model type it needs moves to `manifest` with the other post.json fields.
+
+Phase 0 adds `scripts/check-boundaries.ts`, run by `pnpm check`. It reads a `contexts.json` that maps folders and files to contexts, builds the import graph with TypeScript's module resolution, and fails on cycles and upward edges. Each Phase 0 PR breaks some pairs and lowers the check's list of known pairs, until it allows none. In Phase 1, package boundaries take over the same checks, and the script keeps only the cycle and layer checks.
+
+### 3. Package shape and enforcement
+
+Each context package has `src/domain/`, `src/application/` (operations, ports, use cases), `src/infra/` (adapters) and `src/index.ts`, plus `src/test/` for its shared fakes.
+
+- **Public face:** its package.json has `"exports": { ".": "./src/index.ts" }`, plus `"./test": "./src/test/index.ts"` for other packages' tests. Any other path fails to resolve.
+- **Declared dependencies:** pnpm's isolated node_modules refuses packages a package doesn't declare.
+- **The check:** `check-boundaries.ts` reads every package.json and fails on cycles and on any dependency against the order of decision 1.
+- **Tests:** the biome rule that keeps `src/test/` out of production code applies per package, unchanged.
+
+Alternative considered: dependency-cruiser. It's a new dependency that does what pnpm and package exports already enforce. The repository prefers small scripts, like `check-links.ts`.
+
+### 4. `media` holds the shared adapters
+
+ffmpeg implements `MediaTools` (mostly audio) and the renderer (render). The FAL queue serves both images and clips. Splitting them would copy process handling and queue resumption. `media` holds `infra` only: no operations, no domain rules. Each context declares its own port and `media` implements it.
+
+### 5. `Context`: business fields become services, plumbing stays one value
+
+`Context`'s business fields become Effect services owned by their contexts and provided by `app`:
+
+| Field          | Becomes         | Owned by                                    |
+| -------------- | --------------- | ------------------------------------------- |
+| `decider`      | `Decider`       | `kernel` interface, `review` implementation |
+| `look`         | `BrandLook`     | `render`                                    |
+| model settings | `ModelSettings` | `spending`                                  |
+| world defaults | `WorldDefaults` | `images`                                    |
+| brand profile  | `BrandProfile`  | `brand`                                     |
+
+The rest (paths, clock, log, config text, interactive and agent shell, machine id, process start, memory, cores, secrets) stays one plumbing value in `kernel`. Every operation uses most of it, so splitting it would add a dozen services to every signature and change nothing about the boundaries.
+
+Alternative considered: converting all of `Context` into services. It touches about 200 files a second time, for no gain in boundaries.
+
+### 6. `review-contract`: an Effect HttpApi, typed end to end
+
+- **Groups:** `posts` (list and one post), `checks`, `notes` (draft and slide), `deciding` (challenge, submit, enrol), `events` (the change stream as `HttpApiSchema.StreamSse` with a `PostChange` schema) and `files`.
+  - `files` is declared with raw handlers (`HttpApiBuilder` `handleRaw`, `docs/vendors/effect/packages/effect/src/http-api/HttpApiBuilder.ts:394`), since it serves byte ranges and immutable picture caching. The page reaches it through plain URLs.
+- **Token prefix:** applied with the group `prefix` (`HttpApiGroup.ts:84`).
+- **The guard** (Host, token, Origin, no preflight, the strict security headers) becomes an `HttpApiMiddleware`, with the same responses and tests as today.
+- **Errors:** today's `ShortsError` report shape becomes the contract's error schema, so refusals keep their messages.
+- **The page:**
+  - It builds `HttpApiClient.make(api, { baseUrl: "." })` (`HttpApiClient.ts:614`) on `FetchHttpClient.layer` (`effect/http/FetchHttpClient.ts:254`).
+  - It consumes the change stream through the same client, as a typed SSE stream, and reconnects with `Stream.retry` and an exponential `Schedule` capped at 5 s. Each reconnection counts as a change, as `api.ts` does today.
+  - The React parts keep their state. Only `api.ts` and `posts.ts` change from `fetch` and casts to the client.
+- **A decode failure:** shows "This page doesn't understand what review serve answered (<field>). Reload the page." in the card or status line. The confirm bar is disabled until a reload.
+- **Stored choices** in sessionStorage are decoded with the contract's `Choices` schema, falling back to none.
+- **`usd`** moves to `spending`'s domain, and the contract re-exports it as a formatting function the page may use.
+
+Alternative considered: keeping `EventSource` for the stream. It reconnects natively, but leaves a second, untyped path. The Effect stream's retry is a few lines, and it stops with its fiber.
+
+Measured bundle cost: `HttpApiClient` with Schema adds 57.6 KB gzipped to React's 67.8 KB. No `eval` or `new Function`, so it fits the strict CSP. The page's size is printed by `build.ts` since #66.
+
+### 7. Moves keep history
+
+Each Phase 1 PR moves files with `git mv` and rewrites imports with a codemod script kept in `scripts/` until the last step. It changes logic only where decision 5 or 6 requires. Tests move beside their modules.
+
+## Risks / Trade-offs
+
+- **[Every step conflicts with open branches.]**
+  - Each step's PR is merged quickly.
+  - The step's OpenSpec task names the open branches to rebase.
+  - `fal-safety-flag` and `renderer-text-layers` should land before Phase 0.
+- **[`manifest` grows into a big shared package that every context touches.]**
+  - It holds only schemas, pure functions of a post, and the store.
+  - Behaviour stays in contexts; the check rejects `manifest` importing any context.
+- **[The Nix package or the Bun binary breaks on a new workspace package.]** Every step runs `nix build` and CI's binary smoke test before merge. `flake.nix`'s `pnpmDeps` hash is refreshed in the same PR.
+- **[The change stream's retry differs from EventSource's.]** A routes test and a page test cover reconnection: a dropped stream reloads every post once.
+- **[A codemod rewrites an import wrongly.]** Types and tests catch most. `check-boundaries` catches the rest, and the PR's verification walks the CLI and MCP flows.
+- **[About 13 PRs of mostly moved code is a long migration.]** Every step leaves `main` consistent and shippable, so the work can pause after any step.
+
+## Migration Plan
+
+1. **Phase 0, in place, about 6 PRs:**
+   - `check-boundaries.ts` with the known pairs;
+   - split `direction.ts`;
+   - post.json schemas, `Via`, locks and `nextOf` toward the future `manifest` folder;
+   - `Context`'s business fields into services, and per-context ports;
+   - `attempt` toward render;
+   - the remaining pairs, until none are allowed.
+2. **Phase 1, one PR per package:** kernel, manifest, review-contract (with the page and server on HttpApi), brand, spending, posts, story, audio, images, media, render, publishing, review, then `app`. The last PR removes `packages/domain`, `packages/usecases` and `packages/providers`.
+3. **Rollback:** each step is one squash-merged PR, so reverting it restores the previous layout. The review-contract step can be reverted alone; the page then returns to `fetch` and casts.
