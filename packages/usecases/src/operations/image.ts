@@ -25,16 +25,16 @@ import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/worl
 import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";
 import { readHistory } from "../history.ts";
 import { avoidRouteOf, fitsBeat, type SentWorld, sentWorldOf } from "../image-look.ts";
+import { imageInputHash, rerolledSeed, seedOf } from "../images/freshness.ts";
 import { beatsOfPost } from "../inputs.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
 import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
-import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { agentStep } from "../steps.ts";
 import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import { clipRequestHeld } from "./clip.ts";
@@ -53,7 +53,6 @@ import {
 	STEP_ASIDE_WORDS,
 	type Step,
 	sendableBy,
-	withImagesLock,
 } from "./image-requests.ts";
 import { checkTryable, planTries, type TryOf } from "./image-try.ts";
 import { keptOff, NextFields, nextAfterDryRun, nextOf } from "./post.ts";

@@ -21,23 +21,22 @@ import { beatHintsOf, hasHints } from "../draft-hints.ts";
 import { cheapProblems, checkedBeats } from "../draft-problems.ts";
 import { fileHash, renameIntoPlace, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
-import {
-	captionStyle,
-	draftInputHash,
-	draftLook,
-	type Freshness,
-	freshnessOf,
-	keepsReviewedDraft,
-	lookOf,
-	ownInputsMatch,
-} from "../freshness.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
+import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
 import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import {
+	captionStyle,
+	draftInputHash,
+	draftLook,
+	keepsReviewedDraft,
+	lookOf,
+	ownInputsMatch,
+} from "../render/freshness.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { flaggedFix, NextFields, nextOf, nextStep } from "./post.ts";

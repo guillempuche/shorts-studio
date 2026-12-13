@@ -10,9 +10,8 @@ import type { Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { AttemptHistory, MediaTools } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
-import { withImagesLock } from "./image-requests.ts";
 
 /** Where an attempt goes back to: the post's audio, or the bed under its voice. */
 export const slotOf = (attempt: AttemptLine): "audio" | "bed" =>

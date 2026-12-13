@@ -39,10 +39,10 @@ import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { CoverStates, coverStates } from "../covers.ts";
 import { daysNow, isDay } from "../days.ts";
-import { type Freshness, freshnessOf, keepsReviewedDraft, UP_TO_DATE } from "../freshness.ts";
 import { readHistory } from "../history.ts";
 import type { Budget } from "../ledger.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
+import { type Freshness, freshnessOf, UP_TO_DATE } from "../manifest/freshness.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { Brands } from "../ports.ts";
@@ -56,6 +56,7 @@ import {
 	unknownKeysFix,
 	unknownKeysOf,
 } from "../post-store.ts";
+import { keepsReviewedDraft } from "../render/freshness.ts";
 import { agentNote, agentStep, BEAT_ITEM, definedArgs, userStep } from "../steps.ts";
 import { worldsFolder } from "../world-files.ts";
 import { knownWorld, worldNames, worldStates } from "../worlds.ts";

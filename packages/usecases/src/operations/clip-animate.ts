@@ -50,11 +50,11 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { ClipMaker, type ClipMedia, ClipTools } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { type InRenderSlot, withRender, withRequestSlot } from "../slots.ts";
 import { agentStep, cliOf, userStep } from "../steps.ts";
 import { beatOf, CLIPS_DIR, ensureWorkingCopy, fetchClipCommand, workingCopyOf } from "./clip.ts";
-import { fetchSavedFix, withCommand, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix, withCommand } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 type Maker = ClipMaker["Service"];

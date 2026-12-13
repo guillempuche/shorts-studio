@@ -21,18 +21,27 @@ import { Effect, Schema, Struct } from "effect";
 import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
-import { freshnessOf, planInputHash, recutInputHash } from "../freshness.ts";
 import { avoidRouteOf } from "../image-look.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { freshnessOf } from "../manifest/freshness.ts";
 import { modelNameFor, modelsFor } from "../models.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import { ImageMaker, RhythmFinder } from "../ports.ts";
-import { postDir, readPost, refuseArchived, unknownKeysOf, updatePost } from "../post-store.ts";
+import {
+	postDir,
+	readPost,
+	refuseArchived,
+	TRANSCRIPT_FILE,
+	unknownKeysOf,
+	updatePost,
+	withImagesLock,
+} from "../post-store.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
+import { planInputHash, recutInputHash } from "../story/freshness.ts";
 import { knownWorld } from "../worlds.ts";
-import { readTranscript, TRANSCRIPT_FILE } from "./audio.ts";
+import { readTranscript } from "./audio.ts";
 import { clipRequestHeld } from "./clip.ts";
-import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** The words to cut beats from: none for music, or before there's a transcript. */

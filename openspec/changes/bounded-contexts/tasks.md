@@ -30,7 +30,7 @@ It applies the clear wins, and its judgment calls and rejected options go in the
   - copy, AI label, decisions and `Via`, review notes, carousel, covers, clips, characters, worlds, safety flags, stats, caption edits, origin, mode;
   - `Post` composes them from there.
   - Verified by `pnpm schemas` producing the same `schemas/post.schema.json` (no diff), and by `check-boundaries` dropping the posts↔* pairs that ran through `post.ts`.
-- [ ] 4.2 Turn freshness into contributed checks (the user's choice on 2026-12-13):
+- [x] 4.2 Turn freshness into contributed checks (the user's choice on 2026-12-13):
   - `manifest` declares a `Freshness` Effect service: an output's fingerprint, and whether it's out of date and why.
   - Each context implements the check for its own outputs: images for image fingerprints, audio for the voice-over and music, render for the draft, covers and slides. `app` merges them into one layer.
   - `stageOf` and `nextOf` stay pure functions of a post in `manifest`, and ask the service.

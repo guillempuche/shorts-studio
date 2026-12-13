@@ -36,9 +36,9 @@ import { Effect } from "effect";
 import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
-import { imageInputHash, seedOf } from "../freshness.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
+import { imageInputHash, seedOf } from "../images/freshness.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 
@@ -46,7 +46,7 @@ import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../ports.ts";
-import { postDir, readPost, updatePost, withPostFileLock } from "../post-store.ts";
+import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { nextOf } from "./post.ts";
@@ -74,18 +74,6 @@ export const beatsNamed = (beats: ReadonlyArray<number>): string =>
 
 export const withBeat = (post: Post, index: number, change: (beat: Beat) => Beat): Post =>
 	mapBeats(post, (b) => (b.index === index ? change(b) : b));
-
-/**
- * Runs `use` holding the post's `images.lock`, so one run at a time makes a post's images and two
- * can't both pay for one beat. It's taken before post.json's or the ledger's lock, never while
- * holding them, so the three can't deadlock.
- */
-export const withImagesLock = <A, E, R>(
-	ctx: Context,
-	slug: string,
-	command: string,
-	use: Effect.Effect<A, E, R>,
-) => withPostFileLock(ctx, slug, "images.lock", command, use);
 
 /** A saved request sent by `--try` with the beat's next seed, so fetching it needs `--reroll`. */
 const triedRerolled = (slug: string, beat: Beat): boolean =>

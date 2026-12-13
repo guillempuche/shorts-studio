@@ -1,7 +1,8 @@
 // The part of safety-flag's schema that post.json stores, kept with the manifest so every context
 // that reads a post can decode it. The rules that use it stay in safety-flag.ts.
 
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
+import type { Beat } from "../post.ts";
 import { ContinuityStepAside, Reference } from "./characters.ts";
 
 export const BeatFlag = Schema.Struct({
@@ -19,3 +20,6 @@ export const BeatFlag = Schema.Struct({
 });
 
 export type BeatFlag = typeof BeatFlag.Type;
+
+/** A beat without its recorded flag. */
+export const withoutFlag = (beat: Beat): Beat => Struct.omit(beat, ["flagged"]);

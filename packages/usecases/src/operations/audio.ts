@@ -16,12 +16,10 @@ import { chooseModel, costOf } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { Transcriber } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, TRANSCRIPT_FILE, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
-
-export const TRANSCRIPT_FILE = "transcript.json";
 
 /** The post's transcript, checked against its Schema. A damaged file says how to redo it. */
 export const readTranscript = (ctx: Context, slug: string) =>

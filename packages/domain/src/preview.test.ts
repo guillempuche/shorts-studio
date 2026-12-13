@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { beatAtFrame, cellRect, frameAt, middleFrame, sheetGrid } from "./preview.ts";
+import { frameAt } from "./manifest/frames.ts";
+import { beatAtFrame, cellRect, middleFrame, sheetGrid } from "./preview.ts";
 import { PREVIEW } from "./render/numbers.ts";
 
 describe("frameAt", () => {

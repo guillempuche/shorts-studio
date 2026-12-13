@@ -7,7 +7,7 @@ import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/c
 import type { Carousel, CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import type { Post } from "@shorts-studio/domain/post";
-import type { CarouselFreshness } from "./carousel-checks.ts";
+import type { CarouselFreshness } from "./manifest/freshness.ts";
 import { agentNote, agentStep, userStep } from "./steps.ts";
 
 /** A post that's only a carousel: no script, audio or beats, so no video steps either. */

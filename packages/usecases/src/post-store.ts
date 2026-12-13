@@ -365,3 +365,18 @@ export const listSlugs = (ctx: Context): Effect.Effect<ReadonlyArray<string>, Sh
 		`Check that ${dir} is a folder you can read.`,
 	);
 };
+
+/** The post's transcript, beside its post.json. */
+export const TRANSCRIPT_FILE = "transcript.json";
+
+/**
+ * Runs `use` holding the post's `images.lock`, so one run at a time makes a post's images and two
+ * can't both pay for one beat. It's taken before post.json's or the ledger's lock, never while
+ * holding them, so the three can't deadlock.
+ */
+export const withImagesLock = <A, E, R>(
+	ctx: Context,
+	slug: string,
+	command: string,
+	use: Effect.Effect<A, E, R>,
+) => withPostFileLock(ctx, slug, "images.lock", command, use);

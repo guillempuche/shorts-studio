@@ -18,8 +18,8 @@ import { Effect } from "effect";
 import { carouselOf } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
 import { NO_HINTS } from "../draft-hints.ts";
-import { ownInputsMatch } from "../freshness.ts";
 import { refuseArchived, updatePost } from "../post-store.ts";
+import { ownInputsMatch } from "../render/freshness.ts";
 
 /**
  * The beats the post's draft showed. A draft rendered before drafts recorded them showed today's

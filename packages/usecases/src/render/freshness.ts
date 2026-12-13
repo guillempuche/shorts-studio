@@ -1,0 +1,234 @@
+// Whether a post's draft, clips and carousel still match its inputs: what the draft is made from,
+// its look, and render's share of the post's freshness. Part of the Freshness service
+// (manifest/freshness.ts).
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { MUSIC } from "@shorts-studio/domain/audio/numbers";
+import { editsFor } from "@shorts-studio/domain/caption-edits";
+import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import { coversBeat } from "@shorts-studio/domain/clip";
+import type { Layout } from "@shorts-studio/domain/layouts";
+import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
+import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
+import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
+import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
+import { Effect } from "effect";
+import { carouselFreshness } from "../carousel-checks.ts";
+import type { Context } from "../context.ts";
+import {
+	type BeatHints,
+	hasHints,
+	type KnownHints,
+	knownHintsOf,
+	NO_HINTS,
+} from "../draft-hints.ts";
+import { hashOf } from "../files.ts";
+import { lookFontsHash } from "../fonts.ts";
+import { captionLayoutOf } from "../layouts.ts";
+import type { ClipWhy, Freshness } from "../manifest/freshness.ts";
+import { Renderer, type TextRenderer } from "../ports.ts";
+import { postDir } from "../post-store.ts";
+
+/** How captions look and read: the brand's look, and whether words light up as they're spoken. */
+export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.brand.look)) => {
+	const style: CaptionStyle = {
+		font: look.fonts.captions,
+		fontSize: look.textSize,
+		highlight: ctx.config.captions?.highlight ?? DEFAULT_CAPTION_STYLE.highlight,
+		colours: { text: look.colours.text, accent: look.colours.accent },
+	};
+	return style;
+};
+
+/** The caption edits made on the post's transcript as post.json records it; none otherwise. */
+export const appliedEdits = (post: Post) =>
+	editsFor(post.captionEdits, post.transcript?.hash ?? "");
+
+/**
+ * The post's own inputs to its draft: audio, transcript, beats, images, clips, each beat's world
+ * draft hints, hook and music bed, plus the video renderer's version. Hashed as named fields, so a
+ * later input (a clip, a caption fix, a hint) that an older post doesn't have leaves its hash as it
+ * was. What `capcut export` checks.
+ */
+export const draftInputHash = (post: Post, videoVersion: number, hints: BeatHints): string =>
+	hashOf({
+		audio: post.audio?.hash,
+		audioKind: post.audio?.kind,
+		transcript: post.transcript?.hash,
+		beats: (post.beats?.items ?? []).map((b, i) => ({
+			start: b.start,
+			end: b.end,
+			image: b.image?.hash,
+			moment: b.moment,
+			motion: b.motion,
+			clip: b.clip && {
+				hash: b.clip.hash,
+				sourceHash: b.clip.sourceHash,
+				from: b.clip.from,
+				focus: b.clip.focus,
+				sound: b.clip.sound,
+				hold: b.clip.hold,
+				origin: b.clip.origin,
+			},
+			// Undefined, so left out of the JSON, for a beat without hints.
+			draft: hints[i],
+		})),
+		hook: post.script?.hook,
+		// With how it's mixed: a new level or ducking makes another draft.
+		music: post.music && {
+			hash: post.music.hash,
+			underVoiceLu: MUSIC.underVoiceLu,
+			duck: MUSIC.duck,
+		},
+		// Absent when no edit applies, so a post without edits keeps the hash it had.
+		captionEdits: appliedEdits(post),
+		videoVersion,
+	});
+
+/**
+ * The hash drafts recorded before the look was split from the post's own inputs, which mixed
+ * both. Kept so their approvals still export. The caption defaults and renderer version are
+ * those of that time, written out, so a new default font can't change it.
+ */
+export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
+	hashOf(
+		post.audio?.hash,
+		post.audio?.kind,
+		post.transcript?.hash,
+		(post.beats?.items ?? []).map((b) => [b.start, b.end, b.image?.hash, b.moment, b.motion]),
+		post.script?.hook,
+		{ font: "Arial", fontSize: 80, highlight: ctx.config.captions?.highlight ?? false },
+		// RENDERER_VERSION at the time.
+		2,
+	);
+
+/**
+ * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
+ * the look split was rendered before clips, music beds and hints existed, so any means it's out of
+ * date: its older hash can't see them. While a world can't be read (`unknown`), a draft rendered
+ * without hints is judged without them: a world can only have changed one rendered with them.
+ */
+export const ownInputsMatch = (
+	ctx: Context,
+	post: Post,
+	videoVersion: number,
+	known: KnownHints,
+): boolean => {
+	const draft = post.draft;
+	if (draft === undefined) return false;
+	if (known === "unknown" && draft.hinted === true) return false;
+	const hints = known === "unknown" ? NO_HINTS : known;
+	if (draft.look !== undefined)
+		return draft.inputHash === draftInputHash(post, videoVersion, hints);
+	// Its older hash can see neither clips, music beds, caption edits nor hints, all of which came later.
+	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
+	return (
+		!hasClips &&
+		!hasHints(hints) &&
+		post.music === undefined &&
+		appliedEdits(post) === undefined &&
+		draft.inputHash === legacyDraftInputHash(ctx, post)
+	);
+};
+
+/**
+ * Whether a reviewed draft keeps its review when only its look changed. A fix request can be the
+ * new look itself, so it renders, unless the draft predates the look and its notes are still open.
+ */
+export const keepsReviewedDraft = (post: Post): boolean => {
+	const review = currentReview(post);
+	return review !== undefined && (review.decision !== "fix" || post.draft?.look === undefined);
+};
+
+/** How a draft's text looks: what draws it, that renderer's version, and one hash of the look. */
+export type DraftLook = NonNullable<NonNullable<Post["draft"]>["look"]>;
+
+/** What a draft's look is hashed from. */
+export interface LookInputs {
+	readonly text: TextRenderer;
+	readonly textVersion: string;
+	readonly style: CaptionStyle;
+	/** The caption layout, or `unavailable` when it can't be drawn. */
+	readonly layout: Layout | "unavailable";
+	/** One hash of every font file's bytes, or `unavailable` when one is missing. */
+	readonly fonts: string;
+}
+
+/** The look of text drawn from `inputs`. Only Takumi animates text, so only its look has motion. */
+export const lookOf = (inputs: LookInputs): DraftLook => ({
+	text: inputs.text,
+	textVersion: inputs.textVersion,
+	hash: hashOf({
+		...inputs,
+		captionLimits: CAPTION_LIMITS,
+		...(inputs.text === "takumi" ? { textMotion: TEXT_MOTION } : {}),
+	}),
+});
+
+/**
+ * The look drafts get now. A text renderer that won't load, a font with no file or a layout that
+ * can't be drawn reads as `unavailable`, never failing: `post show` must still work.
+ */
+export const draftLook = (ctx: Context) =>
+	Effect.gen(function* () {
+		const renderer = yield* Renderer;
+		const look = resolveLook(ctx.brand.look);
+		const unavailable = () => "unavailable" as const;
+		return lookOf({
+			text: renderer.text,
+			textVersion: yield* renderer.textVersion.pipe(Effect.orElseSucceed(unavailable)),
+			style: captionStyle(ctx, look),
+			layout: yield* captionLayoutOf(ctx, look, renderer.text).pipe(
+				Effect.orElseSucceed(unavailable),
+			),
+			fonts: yield* lookFontsHash(ctx, look).pipe(Effect.orElseSucceed(unavailable)),
+		});
+	});
+
+export const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
+	const clip = beat.clip;
+	if (clip === undefined) return undefined;
+	if (!existsSync(join(postDir(ctx, post.slug), clip.file))) return "file-gone";
+	if (!coversBeat(clip, beat)) return "too-short";
+	// A beat re-cut with no image yet keeps its clip: it still shows the image it was made from.
+	const image = beat.image?.hash;
+	return clip.ai !== undefined && image !== undefined && image !== clip.ai.image
+		? "image-changed"
+		: undefined;
+};
+
+/**
+ * Render's share of a post's freshness: the clips that can't be shown as they are, the AI clips
+ * paid for and not on their beat yet, what `draft render` and `capcut export` would see, and each
+ * rendered platform of the carousel.
+ */
+export const renderFreshness = (ctx: Context, post: Post) =>
+	Effect.gen(function* () {
+		const renderer = yield* Renderer;
+		const look = yield* draftLook(ctx);
+		const hints = yield* knownHintsOf(ctx, post);
+		const beats = post.beats?.items ?? [];
+		const clips = beats.flatMap((beat) => {
+			const why = clipWhy(ctx, post, beat);
+			return why === undefined ? [] : [{ beat: beat.index, why }];
+		});
+		const draft = post.draft;
+		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion, hints);
+		const draftFreshness = (): Freshness["draft"] => {
+			if (draft === undefined) return "none";
+			if (!exportMatches || !existsSync(join(postDir(ctx, post.slug), draft.file))) return "stale";
+			return draft.look?.hash === look.hash ? "current" : "look";
+		};
+		const share: Pick<
+			Freshness,
+			"clips" | "clipRequests" | "draft" | "exportMatches" | "carousel"
+		> = {
+			clips,
+			clipRequests: beats.flatMap((beat) => (beat.clipRequest === undefined ? [] : [beat.index])),
+			draft: draftFreshness(),
+			exportMatches,
+			carousel: yield* carouselFreshness(ctx, post),
+		};
+		return share;
+	});

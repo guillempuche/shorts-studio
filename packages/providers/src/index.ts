@@ -2,6 +2,7 @@
 // and adding one line to the list for each job it does.
 
 import { fail } from "@shorts-studio/domain/errors";
+import { freshnessChecksLayer } from "@shorts-studio/usecases/freshness-checks";
 import {
 	type Check,
 	ClipMaker,
@@ -137,27 +138,32 @@ const musicMakerLayer = (name: string): ProviderLayer<MusicMaker> => {
 
 /** Every port, each from the provider the settings choose. */
 export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
-	withEnv(
-		Layer.mergeAll(
-			transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
-			imageMakerLayer(ctx.config.image?.provider ?? "fal"),
-			clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
-			voiceMakerLayer(ctx.config.voice?.provider ?? "elevenlabs"),
-			musicMakerLayer(ctx.config.music?.provider ?? "elevenlabs"),
-			aubioLayer,
-			ffmpegLayer,
-			ffmpegClipLayer,
-			ffmpegRendererLayer,
-			ytDlpLayer,
-			historyFilesLayer,
-			shippedFontsLayer,
-			layoutDrawerLayer,
-			googleFontsLayer,
-			notesFolderLayer,
-			outboxFolderLayer,
-			capcutAppLayer,
-			brandFilesLayer,
-			notifierLayer,
+	// Freshness reads the history and the renderers, so it's built on top of the ports it checks.
+	freshnessChecksLayer.pipe(
+		Layer.provideMerge(
+			withEnv(
+				Layer.mergeAll(
+					transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
+					imageMakerLayer(ctx.config.image?.provider ?? "fal"),
+					clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
+					voiceMakerLayer(ctx.config.voice?.provider ?? "elevenlabs"),
+					musicMakerLayer(ctx.config.music?.provider ?? "elevenlabs"),
+					aubioLayer,
+					ffmpegLayer,
+					ffmpegClipLayer,
+					ffmpegRendererLayer,
+					ytDlpLayer,
+					historyFilesLayer,
+					shippedFontsLayer,
+					layoutDrawerLayer,
+					googleFontsLayer,
+					notesFolderLayer,
+					outboxFolderLayer,
+					capcutAppLayer,
+					brandFilesLayer,
+					notifierLayer,
+				),
+				ctx,
+			),
 		),
-		ctx,
 	);

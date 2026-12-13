@@ -163,6 +163,15 @@ Instead `manifest` declares a `Freshness` service, and each context provides the
 
 Alternative considered: moving freshness and `nextOf` up into `app`, and giving operations access through a service. It's a smaller change, but one module would stay coupled to every context's inputs.
 
+Done in group 4.2:
+- `manifest/freshness.ts` holds the `Freshness` record, `FreshnessChecks` and `freshnessOf`.
+- `audio`, `story`, `images` and `render` each have a `usecases/src/<context>/freshness.ts` with their share and the input hashes they own.
+- `freshness-checks.ts` (`app`) builds the layer. It spreads each share into one `Freshness`, so a field nobody fills is a type error.
+- `FreshnessChecks` joined `Ports`, since operations may need only ports; task 5.2 splits `Ports` by context anyway.
+- `nextOf` stays in posts: every context that uses it sits above posts.
+- Also moved into `manifest`: `withImagesLock` and `TRANSCRIPT_FILE` (beside the store), `withoutFlag`, and the frame-timing helpers (`frameAt`, `framesIn`) that the review notes use.
+- After this, `manifest` imports nothing from the contexts above it. Known crossings: 30 → 24.
+
 ## Risks / Trade-offs
 
 - **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.

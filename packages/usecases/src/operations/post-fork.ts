@@ -18,14 +18,14 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { daysNow } from "../days.ts";
 import { copyInto } from "../files.ts";
-import { seedOf } from "../freshness.ts";
 import { attemptFile, clipAttemptFile, newAttemptId, readHistory } from "../history.ts";
+import { seedOf } from "../images/freshness.ts";
 import { defineOperation, p } from "../operation.ts";
 import { AttemptHistory } from "../ports.ts";
-import { createPost, postDir, readPost } from "../post-store.ts";
+import { createPost, postDir, readPost, withImagesLock } from "../post-store.ts";
 import { agentStep, definedArgs } from "../steps.ts";
 import { knownWorld } from "../worlds.ts";
-import { withImagesLock } from "./image-requests.ts";
+
 import { NextFields, newSlug, nextOf } from "./post.ts";
 
 /** A copied file: where it is in the source's folder, and where it goes in the fork's. */

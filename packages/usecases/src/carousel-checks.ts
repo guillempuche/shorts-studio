@@ -31,6 +31,7 @@ import type { Context } from "./context.ts";
 import { fileHash, hashOf } from "./files.ts";
 import { loadTextFonts, lookFontsHash } from "./fonts.ts";
 import { loadLayouts } from "./layouts.ts";
+import type { CarouselFreshness } from "./manifest/freshness.ts";
 import { LayoutDrawer, type TextFonts } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 
@@ -83,14 +84,6 @@ export const carouselLook = (ctx: Context, carousel: Carousel) =>
 		const fonts = yield* lookFontsHash(ctx, look);
 		return lookHashOf(drawer.version, look, [...layouts.values()], fonts);
 	}).pipe(Effect.orElseSucceed(() => "unavailable"));
-
-/** Whether one platform's render still stands. */
-export interface CarouselFreshness {
-	/** Drawn from the slides as they are now, at its size, and every picture still there. */
-	readonly matches: boolean;
-	/** The slides would be drawn in another look now: before a review, they render again. */
-	readonly lookChanged: boolean;
-}
 
 /** Each rendered platform's freshness. A look that can't be worked out never counts as changed. */
 export const carouselFreshness = (ctx: Context, post: Post) =>

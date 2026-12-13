@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type Post, Stage, stageOf } from "@shorts-studio/domain/post";
 import { DateTime, Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { type Freshness, UP_TO_DATE } from "../freshness.ts";
+import { type Freshness, UP_TO_DATE } from "../manifest/freshness.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
