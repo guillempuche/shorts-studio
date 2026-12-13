@@ -80,7 +80,14 @@ apps/cli   apps/mcp   apps/review-page
 - **kernel → business:** `context.ts`'s business fields leave (decision 5). `ports.ts` splits so each context declares its own ports, and the kernel keeps only `Check`, `ProviderInfo` and `OwnModels`. `plain-words.ts` takes its one type from story as a parameter. `slots.ts`'s post-store import becomes a post-path function in kernel.
 - **freshness → models (type-only):** Freshness compares stored fingerprints. The model type it needs moves to `manifest` with the other post.json fields.
 
-Phase 0 adds `scripts/check-boundaries.ts`, run by `pnpm check`. It reads a `contexts.json` that maps folders and files to contexts, builds the import graph with TypeScript's module resolution, and fails on cycles and upward edges. Each Phase 0 PR breaks some pairs and lowers the check's list of known pairs, until it allows none. In Phase 1, package boundaries take over the same checks, and the script keeps only the cycle and layer checks.
+Phase 0 adds `scripts/check-boundaries.ts`, run by `pnpm check`. It reads `contexts.json`, which maps every source file or folder to a context and says which contexts each context may depend on, directly or through others. It parses each file's imports, both relative and `@shorts-studio/<package>/<path>`, and fails on:
+
+- an import into a context its own context may not reach;
+- a file that belongs to no context;
+- a cycle in the allowed dependencies;
+- a known crossing that no longer happens.
+
+Known crossings are listed one direction each (`story -> render`), which is finer than pairs: undoing one direction of a pair shows on its own. Each Phase 0 PR removes entries, until none are left. In Phase 1, package boundaries take over the same checks, and the script keeps only the layer check.
 
 ### 3. Package shape and enforcement
 
@@ -137,6 +144,8 @@ Measured bundle cost: `HttpApiClient` with Schema adds 57.6 KB gzipped to React'
 Each Phase 1 PR moves files with `git mv` and rewrites imports with a codemod script kept in `scripts/` until the last step. It changes logic only where decision 5 or 6 requires. Tests move beside their modules.
 
 ## Risks / Trade-offs
+
+- **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.
 
 - **[Every step conflicts with open branches.]**
   - Each step's PR is merged quickly.
