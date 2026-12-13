@@ -1,4 +1,5 @@
-// A brand profile's name: the folder `brands/<name>/` in the data folder, and what a post records.
+// The part of brand-name's schema that post.json stores, kept with the manifest so every context
+// that reads a post can decode it. The rules that use it stay in brand-name.ts.
 
 import { Schema } from "effect";
 
@@ -15,4 +16,5 @@ export const BrandName = Schema.String.check(
 			"a brand's name is lowercase letters, digits and dashes, such as north-studio, and not default",
 	}),
 ).annotate({ description: "A brand profile in the data folder's brands/<name>/brand.json." });
+
 export type BrandName = typeof BrandName.Type;

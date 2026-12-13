@@ -7,11 +7,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
-	type Aspect,
-	type Carousel,
-	type CarouselPlatform,
 	carouselProblems,
-	type Slide,
 	safeAreaProblems,
 	slideName,
 	slideSize,
@@ -20,6 +16,12 @@ import {
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
+import type {
+	Aspect,
+	Carousel,
+	CarouselPlatform,
+	Slide,
+} from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";

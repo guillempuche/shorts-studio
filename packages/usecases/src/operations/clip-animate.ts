@@ -10,7 +10,7 @@
 
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type AiClip, aiClipFit, type BeatClip, lengthFor } from "@shorts-studio/domain/clip";
+import { aiClipFit, lengthFor } from "@shorts-studio/domain/clip";
 import {
 	fail,
 	failBecause,
@@ -19,6 +19,7 @@ import {
 	RequestGone,
 	type ShortsError,
 } from "@shorts-studio/domain/errors";
+import type { AiClip, BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
 	type Beat,

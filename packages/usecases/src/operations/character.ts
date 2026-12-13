@@ -9,13 +9,13 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-	CharacterName,
 	characterNameOf,
 	MAX_PICTURES_PER_CHARACTER,
 	MAX_TRAITS_CHARS,
 	REFERENCE_LONG_SIDE,
 } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { CharacterName } from "@shorts-studio/domain/manifest/characters";
 import { Effect, Schema } from "effect";
 import {
 	characterFolder,

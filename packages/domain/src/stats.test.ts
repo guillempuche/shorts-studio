@@ -1,7 +1,8 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { Reading } from "./manifest/stats.ts";
 import { Post } from "./post.ts";
-import { latestReading, Reading, withReading } from "./stats.ts";
+import { latestReading, withReading } from "./stats.ts";
 
 const decodeReading = Schema.decodeUnknownResult(Reading);
 const decodeExactPost = Schema.decodeUnknownResult(Post, { onExcessProperty: "error" });

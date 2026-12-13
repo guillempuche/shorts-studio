@@ -3,14 +3,10 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type CoverPlatform,
-	CoverStale,
-	type Covers,
-	coverStaleness,
-} from "@shorts-studio/domain/cover";
+import { type CoverPlatform, CoverStale, coverStaleness } from "@shorts-studio/domain/cover";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
+import type { Covers } from "@shorts-studio/domain/manifest/cover";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";

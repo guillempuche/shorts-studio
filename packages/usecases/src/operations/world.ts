@@ -5,7 +5,9 @@
 import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
-import { Cut, Glow, Grade, Grain, MOTION_SPEED } from "@shorts-studio/domain/images/numbers";
+import { Cut, MOTION_SPEED } from "@shorts-studio/domain/images/numbers";
+import { Glow, Grade, Grain } from "@shorts-studio/domain/manifest/looks";
+import { WorldName } from "@shorts-studio/domain/manifest/world";
 import { type Problem, problemLines } from "@shorts-studio/domain/problems";
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import {
@@ -14,7 +16,6 @@ import {
 	MAX_PICTURES_PER_WORLD,
 	MAX_SCENES_PER_WORLD,
 	type World,
-	WorldName,
 } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";

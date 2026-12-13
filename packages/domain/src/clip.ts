@@ -6,53 +6,11 @@
 // enough for a 1080×1920 crop, starting at the clip's start. Everything after that counts frames
 // of the working copy.
 
-import { Schema } from "effect";
+import type { ClipSound } from "./manifest/beat-media.ts";
+import type { BeatClip } from "./manifest/clip.ts";
 import { FRAME, frameOf, framesOf } from "./manifest/numbers.ts";
-import { Origin } from "./origin.ts";
 import type { Beat } from "./post.ts";
-import { CLIP, ClipSound, Focus } from "./render/numbers.ts";
-
-/** What `clip animate` made a clip from, so a new image of the beat shows it's out of date. */
-export const AiClip = Schema.Struct({
-	provider: Schema.String,
-	model: Schema.String,
-	/** The motion prompt it was asked with. */
-	prompt: Schema.String,
-	/** The hash of the beat's image it was made from. */
-	image: Schema.String,
-	/** Its line in the post's history.jsonl. */
-	attempt: Schema.String,
-	/** The length the model was asked for, in seconds: what was paid for. */
-	askedSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-	/** Its image, model, prompt and length: the same again is already made. */
-	inputHash: Schema.String,
-});
-export type AiClip = typeof AiClip.Type;
-
-export const BeatClip = Schema.Struct({
-	/** The working copy, relative to the post folder. */
-	file: Schema.String,
-	/** The working copy's hash. */
-	hash: Schema.String,
-	/** The original file's hash: with the start, it names the working copy. */
-	sourceHash: Schema.String,
-	/** The original file's name, for messages. */
-	source: Schema.String,
-	/** Where in the original the clip starts, in seconds, on a whole frame. */
-	from: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-	/** How many frames the working copy has. */
-	frames: Schema.Int,
-	/** Whether the working copy has sound at all. */
-	hasSound: Schema.Boolean,
-	focus: Focus,
-	sound: ClipSound,
-	/** Keep the last frame still for the rest of a beat longer than the clip. */
-	hold: Schema.optionalKey(Schema.Boolean),
-	origin: Origin,
-	/** Made by `clip animate` from the beat's image. A clip imported with origin `ai` has none. */
-	ai: Schema.optionalKey(AiClip),
-});
-export type BeatClip = typeof BeatClip.Type;
+import { CLIP } from "./render/numbers.ts";
 
 /** `seconds` on the frame it falls on, so a start always lands on a whole frame. */
 export const onFrame = (seconds: number): number => frameOf(seconds) / FRAME.fps;

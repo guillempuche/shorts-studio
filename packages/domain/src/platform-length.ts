@@ -4,7 +4,8 @@
 // the rest.
 
 import { Schema } from "effect";
-import { CopyPlatform, PLATFORM_NAMES, type PostCopy, platformsOf } from "./copy.ts";
+import { CopyPlatform, PLATFORM_NAMES, platformsOf } from "./copy.ts";
+import type { PostCopy } from "./manifest/copy.ts";
 import { NextStep } from "./next-step.ts";
 import { LengthMeaning, PLATFORM_LENGTH } from "./publishing/numbers.ts";
 

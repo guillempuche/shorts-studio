@@ -5,16 +5,15 @@
 
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { CharacterFile, decodeCharacterFile } from "@shorts-studio/domain/characters";
+import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	approvedPicturesOf,
-	CharacterFile,
 	CharacterName,
 	type CharacterReference,
-	decodeCharacterFile,
 	type Reference,
 	type WorldReference,
-} from "@shorts-studio/domain/characters";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+} from "@shorts-studio/domain/manifest/characters";
 import { namedCharacters, type Post } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";

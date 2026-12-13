@@ -2,18 +2,16 @@
 // a table, a spreadsheet or a note, so the user can compare posts by stage and experiment.
 
 import { Schema } from "effect";
-import { AiLabel, Platform, type Post, Stage } from "./post.ts";
 import {
 	COUNTS,
-	isRate,
-	latestReading,
-	METRIC_COLUMN,
 	METRICS,
 	type Metric,
 	type Reading,
 	ReadingDay,
 	ReadingNumbers,
-} from "./stats.ts";
+} from "./manifest/stats.ts";
+import { AiLabel, Platform, type Post, Stage } from "./post.ts";
+import { isRate, latestReading, METRIC_COLUMN } from "./stats.ts";
 
 /** What a post's history and the spend ledger say about it, read by the use case. */
 export interface PostFacts {

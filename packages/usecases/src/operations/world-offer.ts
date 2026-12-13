@@ -13,10 +13,10 @@
 
 import { join } from "node:path";
 import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
-import type { WorldReference } from "@shorts-studio/domain/characters";
 import { fail } from "@shorts-studio/domain/errors";
+import type { WorldReference } from "@shorts-studio/domain/manifest/characters";
+import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import type { WorldName } from "@shorts-studio/domain/world";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, seedOf } from "../freshness.ts";

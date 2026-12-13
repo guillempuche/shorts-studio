@@ -1,7 +1,8 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { issueLine } from "./errors.ts";
-import { avoidPhrase, decodeWorld, hintsOfWorld, WorldName, worldNameOf } from "./world.ts";
+import { WorldName, worldNameOf } from "./manifest/world.ts";
+import { avoidPhrase, decodeWorld, hintsOfWorld } from "./world.ts";
 
 const isWorldName = Schema.is(WorldName);
 

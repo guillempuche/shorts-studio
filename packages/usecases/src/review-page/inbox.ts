@@ -5,11 +5,11 @@
 
 import { join } from "node:path";
 import { attemptsOf, type HistoryLine, offersOf, verdictsOf } from "@shorts-studio/domain/attempts";
-import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { reportOf, type ShortsError } from "@shorts-studio/domain/errors";
+import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
+import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
 import type { DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
-import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";

@@ -2,8 +2,8 @@
 // short and how many posts use it, so a person or an agent can tell which brand a post is for.
 
 import { join } from "node:path";
-import { DEFAULT_BRAND } from "@shorts-studio/domain/brand-name";
 import { resolveLook } from "@shorts-studio/domain/look";
+import { DEFAULT_BRAND } from "@shorts-studio/domain/manifest/brand-name";
 import { Effect, Schema } from "effect";
 import { type Brand, type Context, SettingsIssue } from "../context.ts";
 import { defineOperation } from "../operation.ts";

@@ -16,6 +16,7 @@ import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { captionOf, lengthOf, platformsOf, warningsOf } from "@shorts-studio/domain/copy";
 import type { Via } from "@shorts-studio/domain/decision";
 import { ErrorReport, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
+import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import { beatCalled, beatWords } from "@shorts-studio/domain/plain-words";
@@ -30,7 +31,6 @@ import {
 import { noteLine } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
-import type { WorldName } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";

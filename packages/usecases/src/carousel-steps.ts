@@ -3,12 +3,8 @@
 // request. Approving stays the user's: their step names the render they look at.
 
 import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/domain/ai-parts";
-import {
-	type Carousel,
-	type CarouselPlatform,
-	carouselStatusOf,
-	currentCarouselReview,
-} from "@shorts-studio/domain/carousel";
+import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/carousel";
+import type { Carousel, CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import type { Post } from "@shorts-studio/domain/post";
 import type { CarouselFreshness } from "./carousel-checks.ts";

@@ -6,9 +6,9 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
 import { fail, issueLine, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
+import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { Slug } from "@shorts-studio/domain/post";
 import { NoteText } from "@shorts-studio/domain/review-notes";
 import type { Context } from "@shorts-studio/usecases/context";

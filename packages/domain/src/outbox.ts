@@ -2,9 +2,9 @@
 // draft waits for the user's review, `ready/<slug>/` once something is approved to post. The
 // outbox is only copies, so it's never stored: any command can put it back in step.
 
-import type { CarouselPlatform } from "./carousel.ts";
 import { copyMarkdown } from "./copy.ts";
 import { CoverPlatform } from "./cover.ts";
+import type { CarouselPlatform } from "./manifest/carousel.ts";
 import { currentReview, type Post } from "./post.ts";
 
 /** A file of the post's, relative to its folder, with its recorded hash; or text written as is. */

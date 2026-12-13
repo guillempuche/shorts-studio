@@ -5,10 +5,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { CharacterName } from "@shorts-studio/domain/characters";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
+import { CharacterName } from "@shorts-studio/domain/manifest/characters";
+import { WorldName } from "@shorts-studio/domain/manifest/world";
 import { Slug } from "@shorts-studio/domain/post";
-import { WorldName } from "@shorts-studio/domain/world";
 import { characterFolder, pictureFileName } from "@shorts-studio/usecases/characters";
 import type { Context } from "@shorts-studio/usecases/context";
 import { readHistory } from "@shorts-studio/usecases/history";

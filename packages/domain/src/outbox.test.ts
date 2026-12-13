@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Carousel } from "./carousel.ts";
+import type { Carousel } from "./manifest/carousel.ts";
 import { type OutboxContents, outboxOf } from "./outbox.ts";
 import type { Post } from "./post.ts";
 

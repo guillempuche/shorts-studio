@@ -4,8 +4,9 @@
 // of that post, by any of those commands or `outbox sync`, puts it right.
 
 import { join } from "node:path";
-import { CarouselPlatform, carouselStatusOf } from "@shorts-studio/domain/carousel";
+import { carouselStatusOf } from "@shorts-studio/domain/carousel";
 import type { ShortsError } from "@shorts-studio/domain/errors";
+import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import {
 	OUTBOX_FOLDERS,
 	type OutboxContents,

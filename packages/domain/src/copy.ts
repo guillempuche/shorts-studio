@@ -7,40 +7,11 @@
 // (docs/research/platform-copy.md), and a refusal on a stale number would block a posting day.
 
 import { Schema } from "effect";
+import { Hashtag, type PostCopy, type YoutubeCopy } from "./manifest/copy.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 export const CopyPlatform = Schema.Literals(["instagram", "tiktok", "youtube"]);
 export type CopyPlatform = typeof CopyPlatform.Type;
-
-/** A hashtag without its `#`: letters, marks, digits and underscores, as the platforms link them. */
-export const Hashtag = Schema.String.check(
-	Schema.isPattern(/^[\p{L}\p{M}\p{N}_]+$/u, {
-		message: "a hashtag is one word of letters, digits and _, stored without its #",
-	}),
-);
-
-const sharedFields = {
-	/** The cover's text; the `cover` change reads it. Not the draft's title (`script.hook`). */
-	hook: Schema.optionalKey(Schema.String),
-	description: Schema.optionalKey(Schema.String),
-	hashtags: Schema.optionalKey(Schema.Array(Hashtag)),
-	/** The call to action, pasted after the description. */
-	cta: Schema.optionalKey(Schema.String),
-};
-
-const SocialCopy = Schema.Struct(sharedFields);
-const YoutubeCopy = Schema.Struct({
-	/** The Short's title, which YouTube asks for on upload. */
-	title: Schema.optionalKey(Schema.String),
-	...sharedFields,
-});
-
-export const PostCopy = Schema.Struct({
-	instagram: Schema.optionalKey(SocialCopy),
-	tiktok: Schema.optionalKey(SocialCopy),
-	youtube: Schema.optionalKey(YoutubeCopy),
-});
-export type PostCopy = typeof PostCopy.Type;
 
 /** One platform's copy, whichever it is: YouTube's fields are a superset of the others'. */
 export type PlatformCopy = typeof YoutubeCopy.Type;

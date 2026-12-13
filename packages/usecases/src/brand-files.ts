@@ -2,9 +2,9 @@
 // the file layer and the use-case tests' fake so both say the same.
 
 import { join } from "node:path";
-import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { closest } from "@shorts-studio/domain/closest";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { agentStep, userStep } from "./steps.ts";
 

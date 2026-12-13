@@ -9,8 +9,8 @@
 // new keys and literals, so lines already written still read.
 
 import { Schema } from "effect";
-import { ContinuityStepAside, Reference } from "./characters.ts";
 import { ViaFields } from "./decision.ts";
+import { ContinuityStepAside, Reference } from "./manifest/characters.ts";
 import { currentReview, type Post } from "./post.ts";
 
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */

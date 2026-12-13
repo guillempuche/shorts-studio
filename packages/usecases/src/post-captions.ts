@@ -5,13 +5,9 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type CaptionEdits,
-	type EditedCaption,
-	editedCaptions,
-	editsFor,
-} from "@shorts-studio/domain/caption-edits";
+import { type EditedCaption, editedCaptions, editsFor } from "@shorts-studio/domain/caption-edits";
 import { fail } from "@shorts-studio/domain/errors";
+import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
 import { type Post, Transcript, type Word } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";

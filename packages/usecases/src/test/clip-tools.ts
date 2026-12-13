@@ -2,8 +2,9 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { type BeatClip, framesAvailable } from "@shorts-studio/domain/clip";
+import { framesAvailable } from "@shorts-studio/domain/clip";
 import { fail } from "@shorts-studio/domain/errors";
+import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { Effect } from "effect";
 import type { Check, ClipConversion, ClipProbe, ClipTools, PictureSize } from "../ports.ts";
 import { fakeVideoSeconds } from "./clip-maker.ts";

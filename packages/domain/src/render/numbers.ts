@@ -3,7 +3,9 @@
 // number is in docs/research/.
 
 import { Number as N, Schema } from "effect";
-import { Cut, Glow, Grade, Grain } from "../images/numbers.ts";
+import { Cut } from "../images/numbers.ts";
+import { ClipSound, Finish, Focus } from "../manifest/beat-media.ts";
+import type { Glow, Grade, Grain } from "../manifest/looks.ts";
 import { FRAME, framesOf } from "../manifest/numbers.ts";
 import { HOOK_LAYOUT, Motion } from "../story/numbers.ts";
 
@@ -47,18 +49,6 @@ export const DRAFT_LOOK: {
 	crossfadeFrames: 9,
 	dipFrames: 5,
 };
-
-/**
- * How a beat's frames are finished: its world's grade, grain and glow. Absent when there's none,
- * and never `neutral`, which draws nothing.
- */
-export const Finish = Schema.Struct({
-	grade: Schema.optionalKey(Grade),
-	grain: Schema.optionalKey(Grain),
-	glow: Schema.optionalKey(Glow),
-});
-
-export type Finish = typeof Finish.Type;
 
 /** What any beat of a video may carry from its world: its finish, and how it's cut into. */
 const WorldLook = {
@@ -322,23 +312,6 @@ export const hookDuration = (title: string): number => {
 		maximum: HOOK_LAYOUT.maxSec,
 	});
 };
-
-// --- Clips -----------------------------------------------------------------------------------
-
-/** What a clip beat does with the clip's own sound: leave it out, or play it under the audio. */
-export const ClipSound = Schema.Literals(["mute", "under"]);
-
-export type ClipSound = typeof ClipSound.Type;
-
-const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
-
-/**
- * Where a clip's 1080×1920 crop sits, like a motion's view: 0 at the left or top edge, 0.5
- * centred, 1 at the right or bottom.
- */
-export const Focus = Schema.Struct({ x: unit, y: unit });
-
-export type Focus = typeof Focus.Type;
 
 export const CENTRE: Focus = { x: 0.5, y: 0.5 };
 

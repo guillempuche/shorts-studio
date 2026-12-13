@@ -6,9 +6,10 @@
 // file, never stored: see `stageOf`.
 
 import { Schema, Struct } from "effect";
-import { BrandName } from "./brand-name.ts";
-import { CaptionEdits } from "./caption-edits.ts";
-import { Carousel } from "./carousel.ts";
+import { Decision, Via, ViaFields } from "./decision.ts";
+import { BrandName } from "./manifest/brand-name.ts";
+import { CaptionEdits } from "./manifest/caption-edits.ts";
+import { Carousel } from "./manifest/carousel.ts";
 import {
 	ApprovedPictures,
 	CharacterName,
@@ -16,18 +17,22 @@ import {
 	Reference,
 	type Reference as ReferenceType,
 	referencesOf,
-} from "./characters.ts";
-import { BeatClip } from "./clip.ts";
-import { PostCopy } from "./copy.ts";
-import { Covers } from "./cover.ts";
-import { Decision, Via, ViaFields } from "./decision.ts";
+} from "./manifest/characters.ts";
+import { BeatClip } from "./manifest/clip.ts";
+import { PostCopy } from "./manifest/copy.ts";
+import { Covers } from "./manifest/cover.ts";
 import { frameOf, Moment, MotionType } from "./manifest/numbers.ts";
+import { BeatFlag } from "./manifest/safety-flag.ts";
+import { Reading } from "./manifest/stats.ts";
+import {
+	ApprovedWorldPictures,
+	WorldName,
+	worldNameOf,
+	worldReferencesOf,
+} from "./manifest/world.ts";
 import { Mode } from "./mode.ts";
 import { Origin } from "./origin.ts";
 import { DraftBeat, ReviewedNote, replaceWaiting, WaitingNotes } from "./review-notes.ts";
-import { BeatFlag } from "./safety-flag.ts";
-import { Reading } from "./stats.ts";
-import { ApprovedWorldPictures, WorldName, worldNameOf, worldReferencesOf } from "./world.ts";
 
 export const MANIFEST_VERSION = 1;
 export const SCHEMA_URL =

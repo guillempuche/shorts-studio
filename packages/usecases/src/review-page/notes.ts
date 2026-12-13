@@ -3,8 +3,8 @@
 // refused when that draft or render is no longer the post's: the page loads the new one instead.
 
 import { randomUUID } from "node:crypto";
-import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { type Post, withWaitingNotes } from "@shorts-studio/domain/post";
 import {
 	type DraftBeat,

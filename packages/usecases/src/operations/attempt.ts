@@ -18,8 +18,8 @@ import {
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
-import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash } from "../freshness.ts";
