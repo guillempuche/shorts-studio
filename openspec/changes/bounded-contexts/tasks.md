@@ -2,14 +2,22 @@
 
 Each numbered group is one pull request. Every group ends green on `pnpm check && pnpm check-types && pnpm test && pnpm check-links`, `openspec validate --all --strict` and `nix build`, and is walked with the verify skill when it touches a command's code path. Each group updates the docs that name the paths it moves (`docs/architecture.md`, `AGENTS.md`, `CONTRIBUTING.md`, the skills, then `pnpm skills:sync`).
 
+Before its commit, each group's diff also gets an Effect review against the installed `effect` (the lockfile's version), citing its source by file:line. The review:
+
+- looks for helpers Effect already has, Schema for every outside input, and `Effect.gen` or `Effect.fn` where they read better;
+- reads every effect release since the installed one and recommends a version bump only as its own step;
+- flags each unstable API.
+
+It applies the clear wins, and its judgment calls and rejected options go in the PR's review guide.
+
 ## 1. Before Phase 0
 
-- [ ] 1.1 List the open branches and OpenSpec changes that touch `packages/`, and agree with the user which land first (`fal-safety-flag`, `renderer-text-layers`). Done when the list and the order are recorded in this change's design under Risks.
+- [x] 1.1 List the open branches and OpenSpec changes that touch `packages/`, and agree with the user which land first (`fal-safety-flag`, `renderer-text-layers`). Done when the list and the order are recorded in this change's design under Risks.
 
 ## 2. Phase 0: the boundaries check
 
-- [ ] 2.1 Add `contexts.json`, mapping every non-test file of `packages/` and `apps/` to a context (kernel, manifest, brand, spending, posts, story, audio, images, media, render, publishing, review, app). Add `scripts/check-boundaries.ts`, which builds the import graph and fails on a cycle or an upward edge between contexts, except a listed set of known pairs. Run it from `pnpm check`. Verified by its own tests: a fixture with a cycle fails and names both contexts and one import; a fixture within the order passes; an unmapped file fails, naming it.
-- [ ] 2.2 Record today's two-way pairs as the known set, so the check passes on `main`. Verified by `pnpm check` passing, and by removing one entry making it fail.
+- [x] 2.1 Add `contexts.json`, mapping every non-test file of `packages/` and `apps/` to a context (kernel, manifest, brand, spending, posts, story, audio, images, media, render, publishing, review, app). Add `scripts/check-boundaries.ts`, which builds the import graph and fails on a cycle or an upward edge between contexts, except a listed set of known pairs. Run it from `pnpm check`. Verified by its own tests: a fixture with a cycle fails and names both contexts and one import; a fixture within the order passes; an unmapped file fails, naming it.
+- [x] 2.2 Record today's crossings as the known list, one direction each, so the check passes on `main`. Verified by `pnpm check` passing, and by removing one entry making it fail.
 
 ## 3. Phase 0: split direction.ts
 

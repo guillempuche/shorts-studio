@@ -30,6 +30,14 @@ How shorts-studio is built, and why. [README.md](../README.md) says what it does
 
 The arrows are package dependencies, and they point inward. `domain` depends on nothing but Effect. `usecases` depends on `domain`. `providers` depends on both, because it implements the ports `usecases` declares. Only the apps see everything. Each package lists the packages it may import, so pnpm refuses an import that points the wrong way.
 
+Inside those packages, every source file also belongs to one bounded context: kernel, manifest, brand, spending, posts, story, audio, images, media, render, publishing, review, app, or the apps. [`contexts.json`](../contexts.json) maps each file, and lists which contexts each context may depend on. `pnpm check` runs `scripts/check-boundaries.ts`, which fails when:
+
+- an import crosses into a context its own context may not depend on;
+- a source file belongs to no context;
+- a crossing listed as known no longer happens.
+
+Crossings that exist today are listed as `known` until they're undone. The list only shrinks. The plan, and how each crossing is undone, is the `bounded-contexts` change in `openspec/changes/`.
+
 ### One operation for both the CLI and MCP
 
 Every command is an `Operation` in `packages/usecases/src/operations/`, listed in `operations/index.ts`. Its parameters are declared with `p.*` (`packages/usecases/src/operation.ts`). That one declaration gives both the CLI flag (kebab-case) and the MCP tool field (camelCase). `apps/cli` turns the list into `noun verb` commands, and `apps/mcp` turns it into `noun_verb` tools. Operations whose `surface` is `cli-only`, such as approving a script, are not offered over MCP. A test lists the MCP tools through Effect's in-memory client and checks that they match the list.
