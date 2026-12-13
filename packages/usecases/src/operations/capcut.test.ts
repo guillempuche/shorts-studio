@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPCUT_TARGET, CapcutDraft } from "@shorts-studio/domain/capcut-draft";
-import type { BeatClip } from "@shorts-studio/domain/clip";
+import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { isClipBeat } from "@shorts-studio/domain/render/numbers";
 import { Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";

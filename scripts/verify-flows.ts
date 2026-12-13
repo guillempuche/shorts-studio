@@ -88,7 +88,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "brands",
 		paths: [
-			"packages/domain/src/brand-name.ts",
+			"packages/domain/src/manifest/brand-name.ts",
 			"packages/usecases/src/brand-files.ts",
 			"packages/usecases/src/post-brand.ts",
 			"packages/usecases/src/operations/brand.ts",

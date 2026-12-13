@@ -1,7 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-	type CaptionEdits,
 	CaptionText,
 	captionOf,
 	editedCaptions,
@@ -9,13 +8,13 @@ import {
 	NO_EDITS,
 	overLimits,
 	staleEdits,
-	WordEdit,
 	withBreak,
 	withJoin,
 	withWordEdit,
 } from "./caption-edits.ts";
 import { groupCaptions } from "./captions.ts";
 import { schemaIssues } from "./errors.ts";
+import { type CaptionEdits, WordEdit } from "./manifest/caption-edits.ts";
 import type { Word } from "./post.ts";
 
 /** A steady speaker: short words of 0.3 s with 0.05 s between them, so captions hold four. */

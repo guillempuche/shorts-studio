@@ -9,18 +9,11 @@ import { dirname, join, posix } from "node:path";
 import { textProblems } from "@shorts-studio/domain/carousel";
 import { clipsFromOthers } from "@shorts-studio/domain/clip";
 import { PLATFORM_NAMES } from "@shorts-studio/domain/copy";
-import {
-	type Cover,
-	CoverPicture,
-	CoverPlatform,
-	GRID_AREA,
-	gridProblems,
-	HookSource,
-	hookOf,
-} from "@shorts-studio/domain/cover";
+import { CoverPlatform, GRID_AREA, gridProblems, hookOf } from "@shorts-studio/domain/cover";
 import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
+import { type Cover, CoverPicture, HookSource } from "@shorts-studio/domain/manifest/cover";
 import { frameOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { beatAtFrame, frameAt, middleFrame } from "@shorts-studio/domain/preview";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { characterNameOf, referencesOf, sameReferences } from "./characters.ts";
+import { characterNameOf, sameReferences } from "./characters.ts";
+import { referencesOf } from "./manifest/characters.ts";
 
 describe("referencesOf", () => {
 	it("should send each named character's approved pictures in one order, whatever the beat's", () => {

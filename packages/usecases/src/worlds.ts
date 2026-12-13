@@ -7,16 +7,11 @@ import { basename } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { closest } from "@shorts-studio/domain/closest";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
+import { WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { type Post, worldsInUse } from "@shorts-studio/domain/post";
 import { unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
-import {
-	decodeWorld,
-	type World,
-	WorldName,
-	World as WorldSchema,
-	worldNameOf,
-} from "@shorts-studio/domain/world";
+import { decodeWorld, type World, World as WorldSchema } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import { type CharacterPicture, entriesOf, pictureFileName, picturesIn } from "./characters.ts";
 import type { Context } from "./context.ts";

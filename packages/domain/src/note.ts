@@ -8,9 +8,10 @@
 import { Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
+import { METRICS } from "./manifest/stats.ts";
 import type { Platform, Post } from "./post.ts";
 import { type ReportRow, URL_PLATFORMS } from "./report.ts";
-import { METRIC_COLUMN, METRICS } from "./stats.ts";
+import { METRIC_COLUMN } from "./stats.ts";
 
 export const MARKER_KEY = "shorts-studio";
 export const MARKER_VALUE = "generated";

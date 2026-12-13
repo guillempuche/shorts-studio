@@ -7,8 +7,8 @@ import {
 	copyWarnings,
 	lengthOf,
 	type PlatformCopy,
-	PostCopy,
 } from "./copy.ts";
+import { PostCopy } from "./manifest/copy.ts";
 
 describe("PostCopy", () => {
 	it("should say what a hashtag is when a hand edit stores one with #", () => {

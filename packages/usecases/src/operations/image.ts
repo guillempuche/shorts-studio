@@ -21,8 +21,8 @@ import {
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
-import { type WorldName, worldNameOf } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { imageInputHash, rerolledSeed, seedOf } from "../freshness.ts";

@@ -2,12 +2,12 @@
 // keys, the clock and the log. Plain values only; outside services and tools are ports
 // (ports.ts), so a fork swaps a provider without touching a use case.
 
-import type { BrandName } from "@shorts-studio/domain/brand-name";
 import { Look } from "@shorts-studio/domain/look";
+import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
+import { WorldName } from "@shorts-studio/domain/manifest/world";
 import { Mode } from "@shorts-studio/domain/mode";
 import { ModelSettings } from "@shorts-studio/domain/models";
 import type { Post } from "@shorts-studio/domain/post";
-import { WorldName } from "@shorts-studio/domain/world";
 import { type DateTime, type Redacted, Schema } from "effect";
 import type { PageDecider } from "./review-page/decider.ts";
 

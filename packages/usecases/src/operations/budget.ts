@@ -5,8 +5,8 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_BRAND } from "@shorts-studio/domain/brand-name";
 import { fail } from "@shorts-studio/domain/errors";
+import { DEFAULT_BRAND } from "@shorts-studio/domain/manifest/brand-name";
 import { Effect, Schema } from "effect";
 import { CapsFrom, type Context, capSetBy, SettingsIssue } from "../context.ts";
 import { daysNow, type LocalDays } from "../days.ts";

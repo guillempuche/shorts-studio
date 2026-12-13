@@ -6,10 +6,12 @@
 // its prompt, its seed and its approved pictures. A new style, world text or model never makes a
 // paid image be paid for again: `--reroll` and `--try` do that, when the user asks.
 
-import { ownerOf, type Reference, sameReferences } from "@shorts-studio/domain/characters";
+import { ownerOf, sameReferences } from "@shorts-studio/domain/characters";
+import type { Reference } from "@shorts-studio/domain/manifest/characters";
+import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Beat } from "@shorts-studio/domain/post";
-import { avoidPhrase, type WorldName } from "@shorts-studio/domain/world";
+import { avoidPhrase } from "@shorts-studio/domain/world";
 import type { Context } from "./context.ts";
 import type { UsableWorld } from "./worlds.ts";
 

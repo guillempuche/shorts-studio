@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
+import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { NextStep } from "@shorts-studio/domain/next-step";
-import type { WorldName } from "@shorts-studio/domain/world";
 import { Effect, Option, Schema } from "effect";
 import type { Context } from "../context.ts";
 import {

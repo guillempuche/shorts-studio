@@ -26,11 +26,16 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 
 ## 4. Phase 0: post.json's schema and shared post functions
 
-- [ ] 4.1 Move every post.json sub-schema to one `manifest` folder in `packages/domain`:
+- [x] 4.1 Move every post.json sub-schema to one `manifest` folder in `packages/domain`:
   - copy, AI label, decisions and `Via`, review notes, carousel, covers, clips, characters, worlds, safety flags, stats, caption edits, origin, mode;
   - `Post` composes them from there.
   - Verified by `pnpm schemas` producing the same `schemas/post.schema.json` (no diff), and by `check-boundaries` dropping the posts↔* pairs that ran through `post.ts`.
-- [ ] 4.2 Move `stageOf`, freshness, `nextOf`, `withImagesLock` and `TRANSCRIPT_FILE` to the `manifest` folder in `usecases`, beside `post-store` and history. Verified by `pnpm test`, and by `check-boundaries` dropping images↔audio, story↔audio and the pairs through `operations/post.ts`.
+- [ ] 4.2 Turn freshness into contributed checks (the user's choice on 2026-12-13):
+  - `manifest` declares a `Freshness` Effect service: an output's fingerprint, and whether it's out of date and why.
+  - Each context implements the check for its own outputs: images for image fingerprints, audio for the voice-over and music, render for the draft, covers and slides. `app` merges them into one layer.
+  - `stageOf` and `nextOf` stay pure functions of a post in `manifest`, and ask the service.
+  - `withImagesLock` and `TRANSCRIPT_FILE` move to `manifest` beside the store.
+  - Verified by `pnpm test` with no change in what any command reports as stale or next, and by `check-boundaries` dropping every `manifest -> *` crossing through freshness.
 
 ## 5. Phase 0: Context services and ports per context
 

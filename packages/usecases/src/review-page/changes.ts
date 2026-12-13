@@ -5,8 +5,8 @@
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
+import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import { type Duration, Effect, Schedule, Stream } from "effect";
 import type { Context } from "../context.ts";

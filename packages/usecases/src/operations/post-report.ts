@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { fail } from "@shorts-studio/domain/errors";
+import { Metric } from "@shorts-studio/domain/manifest/stats";
 import { Platform, type Post, Stage, stageOf, worldsInUse } from "@shorts-studio/domain/post";
 import {
 	type PostFacts,
@@ -15,7 +16,7 @@ import {
 	toCsv,
 	toMarkdownTable,
 } from "@shorts-studio/domain/report";
-import { isRate, latestReading, Metric } from "@shorts-studio/domain/stats";
+import { isRate, latestReading } from "@shorts-studio/domain/stats";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { dayFlag, daysBetween, localDayOf } from "../days.ts";

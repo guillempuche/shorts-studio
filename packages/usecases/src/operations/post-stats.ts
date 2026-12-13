@@ -5,8 +5,9 @@
 // days later. They describe the post rather than change it, so `post report` can compare posts.
 
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { METRICS, type Metric, Reading } from "@shorts-studio/domain/manifest/stats";
 import { Platform, type Post, type PublishedEntry } from "@shorts-studio/domain/post";
-import { METRICS, type Metric, Reading, withReading } from "@shorts-studio/domain/stats";
+import { withReading } from "@shorts-studio/domain/stats";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { dayFlag, daysNow, localDayOf } from "../days.ts";

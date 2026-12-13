@@ -6,12 +6,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { fail, issueLine } from "@shorts-studio/domain/errors";
-import {
-	decodeWorld,
-	MAX_PICTURES_PER_WORLD,
-	type World,
-	WorldName,
-} from "@shorts-studio/domain/world";
+import { WorldName } from "@shorts-studio/domain/manifest/world";
+import { decodeWorld, MAX_PICTURES_PER_WORLD, type World } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, readText, writeFileAtomic } from "../files.ts";

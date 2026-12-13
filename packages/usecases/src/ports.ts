@@ -3,16 +3,17 @@
 // more of them. Settings choose the layer, so a use case never names a provider.
 
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
-import type { BrandName } from "@shorts-studio/domain/brand-name";
 import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
 import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
 import type { FontFace } from "@shorts-studio/domain/font-file";
 import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
 import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
+import type { Finish, Focus } from "@shorts-studio/domain/manifest/beat-media";
+import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
 import type { SheetGrid } from "@shorts-studio/domain/preview";
-import type { Finish, Focus, RenderBeat } from "@shorts-studio/domain/render/numbers";
+import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { Context, type Effect } from "effect";
 import type { Brand, KeySpec, SettingsIssue } from "./context.ts";
 

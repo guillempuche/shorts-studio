@@ -1,6 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { CaptionEdits } from "./caption-edits.ts";
+import { CaptionEdits } from "./manifest/caption-edits.ts";
 import { type UnknownKey, unknownKeyLine, unknownKeysIn } from "./unknown-keys.ts";
 
 const Thing = Schema.Struct({

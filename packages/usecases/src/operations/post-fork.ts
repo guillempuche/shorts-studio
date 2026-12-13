@@ -10,8 +10,8 @@
 import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
-import type { BeatClip } from "@shorts-studio/domain/clip";
 import { fail } from "@shorts-studio/domain/errors";
+import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { modeOf } from "@shorts-studio/domain/mode";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";

@@ -1,11 +1,8 @@
 // Each platform's rendered slides as the review page shows them, with whether the render still
 // matches the slides: a post's card shows them, and its inbox entry asks for their review.
 
-import {
-	CarouselPlatform,
-	type CarouselStatus,
-	carouselStatusOf,
-} from "@shorts-studio/domain/carousel";
+import { type CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
+import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import { carouselInputHash } from "../carousel-checks.ts";
 

@@ -1,7 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-	BeatClip,
 	carryClips,
 	clipsFromOthers,
 	coversBeat,
@@ -11,6 +10,7 @@ import {
 	soundOf,
 	workingSize,
 } from "./clip.ts";
+import { BeatClip } from "./manifest/clip.ts";
 import type { Beat } from "./post.ts";
 
 const clip = (fields: Partial<BeatClip> = {}): BeatClip => ({

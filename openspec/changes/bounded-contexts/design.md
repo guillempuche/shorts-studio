@@ -70,6 +70,8 @@ apps/cli   apps/mcp   apps/review-page
 ### 2. Breaking each two-way pair (Phase 0, in place)
 
 - **posts ↔ every context through post.ts:** All post.json sub-schemas move to `manifest` (decision 1). Contexts keep their behaviour and numbers.
+
+  Done in group 4.1: the schema part of ten mixed files moved into `packages/domain/src/manifest/` (`characters.ts`, `world.ts`, `safety-flag.ts`, `caption-edits.ts`, `carousel.ts`, `clip.ts`, `copy.ts`, `cover.ts`, `stats.ts`, `brand-name.ts`, `looks.ts` and `beat-media.ts`). The rules that use those schemas stayed in their own files. `decision.ts`, `review-notes.ts`, `origin.ts` and `mode.ts` were already manifest's and stay where they are until Phase 1. Known crossings: 34 → 30.
 - **story ↔ render, images, audio, publishing through direction.ts:** split `direction.ts` into each context's `numbers.ts` under `packages/domain/src/`. Done in group 3:
   - `manifest`: moments, motion types, `FRAME`, `frameOf`, `framesOf`.
   - `story`: beat lengths, motion by moment, caption limits, the hook's layout and limits, `SPEECH` (a voice's pace) and `BEATS_PER_CUT`.
@@ -152,6 +154,14 @@ Measured bundle cost: `HttpApiClient` with Schema adds 57.6 KB gzipped to React'
 ### 7. Moves keep history
 
 Each Phase 1 PR moves files with `git mv` and rewrites imports with a codemod script kept in `scripts/` until the last step. It changes logic only where decision 5 or 6 requires. Tests move beside their modules.
+
+### 8. Freshness: contributed checks, not one module
+
+Freshness fingerprints every output from every context's inputs (story's caption limits, images' looks, audio's loudness, render's layouts and fonts, spending's models). Moving it into `manifest`, as first planned, would have made manifest depend on every context.
+
+Instead `manifest` declares a `Freshness` service, and each context provides the check for its own outputs. `app` merges them into one layer, the providers layer's pattern, and `nextOf` and `stageOf` ask the service. The user chose this on 2026-12-13.
+
+Alternative considered: moving freshness and `nextOf` up into `app`, and giving operations access through a service. It's a smaller change, but one module would stay coupled to every context's inputs.
 
 ## Risks / Trade-offs
 

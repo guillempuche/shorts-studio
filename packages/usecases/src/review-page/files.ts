@@ -5,8 +5,8 @@
 
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
-import type { CarouselPlatform } from "@shorts-studio/domain/carousel";
 import type { CoverPlatform } from "@shorts-studio/domain/cover";
+import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 
 /** Where `draft preview --sheet` leaves the strip of beats. */

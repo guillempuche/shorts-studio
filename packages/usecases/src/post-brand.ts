@@ -4,8 +4,8 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { BrandName } from "@shorts-studio/domain/brand-name";
 import { issueLine } from "@shorts-studio/domain/errors";
+import { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { Slug } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";

@@ -7,7 +7,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import {
-	type BeatClip,
 	coversBeat,
 	framesAvailable,
 	latestStartFor,
@@ -15,9 +14,11 @@ import {
 	workingSize,
 } from "@shorts-studio/domain/clip";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { ClipSound, type Focus } from "@shorts-studio/domain/manifest/beat-media";
+import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { type Beat, mapBeats, Origin, type Post } from "@shorts-studio/domain/post";
-import { CENTRE, ClipSound, type Focus } from "@shorts-studio/domain/render/numbers";
+import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep } from "../files.ts";

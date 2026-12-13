@@ -15,19 +15,22 @@ import {
 } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import {
+	CarouselStatus,
+	carouselStatusOf,
+	currentCarouselReview,
+} from "@shorts-studio/domain/carousel";
+import { fail, failWithProblems } from "@shorts-studio/domain/errors";
+import type { Focus } from "@shorts-studio/domain/manifest/beat-media";
+import {
 	Aspect,
 	type Carousel,
 	CarouselPlatform,
 	type CarouselRender,
-	CarouselStatus,
-	carouselStatusOf,
-	currentCarouselReview,
 	type SlidePhoto,
-} from "@shorts-studio/domain/carousel";
-import { fail, failWithProblems } from "@shorts-studio/domain/errors";
+} from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
-import { CENTRE, type Focus } from "@shorts-studio/domain/render/numbers";
+import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";
 import {
 	aspectFor,

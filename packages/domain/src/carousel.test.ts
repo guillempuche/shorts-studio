@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	type Carousel,
-	type CarouselRender,
 	carouselProblems,
 	carouselStatusOf,
 	charactersOf,
@@ -12,6 +10,7 @@ import {
 	upscaleOf,
 } from "./carousel.ts";
 import { type Layout, SHIPPED_LAYOUTS } from "./layouts.ts";
+import type { Carousel, CarouselRender } from "./manifest/carousel.ts";
 import { DEFAULT_LOOK } from "./render/numbers.ts";
 
 const photoOf: PhotoOfLayout = (name) =>

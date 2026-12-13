@@ -5,16 +5,14 @@
 import {
 	carouselProblems,
 	type PhotoOfLayout,
-	type Slide,
 	type SlideDraft,
-	type SlidePhoto,
-	SlideRole,
 	slideName,
 } from "@shorts-studio/domain/carousel";
 import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { Focus } from "@shorts-studio/domain/manifest/beat-media";
+import { type Slide, type SlidePhoto, SlideRole } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
-import { Focus } from "@shorts-studio/domain/render/numbers";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { readHistory } from "./history.ts";

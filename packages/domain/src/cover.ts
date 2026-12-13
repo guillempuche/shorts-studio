@@ -6,52 +6,16 @@
 import { Schema } from "effect";
 import { CopyPlatform, PLATFORM_NAMES } from "./copy.ts";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
+import type { Finish } from "./manifest/beat-media.ts";
+import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
 import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
 import type { Problem } from "./problems.ts";
-import { COVER, Finish } from "./render/numbers.ts";
+import { COVER } from "./render/numbers.ts";
 
 /** Covers are for the platforms that have copy: each takes its own hook. */
 export const CoverPlatform = CopyPlatform;
 export type CoverPlatform = typeof CoverPlatform.Type;
-
-/** Where a cover's hook came from, in the order `hookOf` looks. */
-export const HookSource = Schema.Literals(["text", "copy", "script"]);
-export type HookSource = typeof HookSource.Type;
-
-/** The picture under a cover's hook: a beat's image or clip, never the rendered draft. */
-export const CoverPicture = Schema.Struct({
-	beat: Schema.Int,
-	/** The draft's frame it was taken at (`--at`); missing for the beat's picture as it is. */
-	frame: Schema.optionalKey(Schema.Int),
-	kind: Schema.Literals(["image", "clip"]),
-	/** The image's or clip's hash when the cover was drawn. */
-	sourceHash: Schema.String,
-	/** Its world's grade, grain and glow when the cover was drawn; none, or a cover from before. */
-	finish: Schema.optionalKey(Finish),
-});
-export type CoverPicture = typeof CoverPicture.Type;
-
-export const Cover = Schema.Struct({
-	/** Relative to the post folder: `covers/<platform>.png`. */
-	file: Schema.String,
-	hash: Schema.String,
-	hook: Schema.String,
-	hookFrom: HookSource,
-	picture: CoverPicture,
-	layout: Schema.String,
-	/** How the text was drawn: the drawer, the look, the layout and the font files. */
-	look: Schema.String,
-	at: Schema.String,
-});
-export type Cover = typeof Cover.Type;
-
-export const Covers = Schema.Struct({
-	instagram: Schema.optionalKey(Cover),
-	tiktok: Schema.optionalKey(Cover),
-	youtube: Schema.optionalKey(Cover),
-});
-export type Covers = typeof Covers.Type;
 
 /** Text as one line: line breaks and runs of spaces become one space; empty is none. */
 const oneLine = (text: string | undefined): string | undefined => {

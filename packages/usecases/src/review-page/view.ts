@@ -6,6 +6,7 @@
 import { type AttemptLine, attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
 import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
+import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Mode, modeOf } from "@shorts-studio/domain/mode";
 import {
 	CLIP_WORDS,
@@ -17,7 +18,6 @@ import {
 import { type Beat, type Post, type Stage, stageOf } from "@shorts-studio/domain/post";
 import type { DraftBeat, DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
-import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";

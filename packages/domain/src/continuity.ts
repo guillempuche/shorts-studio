@@ -2,9 +2,9 @@
 // reference picture. The user approves the link (`continues`), not the picture, so a new image on
 // the earlier beat puts the later one out of date through the references, like any other.
 
-import type { BeatReference, ContinuityStepAside, Reference } from "./characters.ts";
+import type { BeatReference, ContinuityStepAside, Reference } from "./manifest/characters.ts";
+import { type WorldName, worldNameOf } from "./manifest/world.ts";
 import { type Beat, type Post, referencesIn } from "./post.ts";
-import { type WorldName, worldNameOf } from "./world.ts";
 
 /**
  * Why a continuing beat can't be sent the image before it, known from the post alone:

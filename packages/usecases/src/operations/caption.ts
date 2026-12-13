@@ -7,7 +7,6 @@
 // --decision fix` is how the user reopens it.
 
 import {
-	type CaptionEdits,
 	CaptionText,
 	captionOf,
 	type EditedCaption,
@@ -21,6 +20,7 @@ import {
 } from "@shorts-studio/domain/caption-edits";
 import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/draft-checks";
 import { fail, type ShortsError, schemaIssues } from "@shorts-studio/domain/errors";
+import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
 import { currentReview, type Post, type Word } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { Effect, Schema, Struct } from "effect";

@@ -7,11 +7,7 @@
 // and no command drops a saved request before it's fetched.
 
 import { join } from "node:path";
-import {
-	type ContinuityStepAside,
-	MAX_REFERENCE_BYTES,
-	type Reference,
-} from "@shorts-studio/domain/characters";
+import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import {
 	fail,
@@ -22,6 +18,8 @@ import {
 	type Said,
 	type ShortsError,
 } from "@shorts-studio/domain/errors";
+import type { ContinuityStepAside, Reference } from "@shorts-studio/domain/manifest/characters";
+import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
 import {
 	type Beat,
@@ -34,7 +32,6 @@ import {
 	savedMediaOf,
 	withoutPending,
 } from "@shorts-studio/domain/post";
-import { worldNameOf } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";

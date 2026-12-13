@@ -12,11 +12,11 @@ import {
 	cleanHashtags,
 	copyMarkdown,
 	type PlatformCopy,
-	type PostCopy,
 	platformsOf,
 	warningsOf,
 } from "@shorts-studio/domain/copy";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import type { PostCopy } from "@shorts-studio/domain/manifest/copy";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";

@@ -2,17 +2,18 @@
 // carousel, changes one slide, checks every slide at a platform's size, or drops the carousel.
 // Rendering and the user's review are in `carousel-render.ts` and `carousel-review.ts`.
 
+import { carouselProblems } from "@shorts-studio/domain/carousel";
+import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
+import { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import {
 	Aspect,
 	type Carousel,
 	CarouselPlatform,
-	carouselProblems,
 	type Slide,
 	SlideRole,
-} from "@shorts-studio/domain/carousel";
-import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
+} from "@shorts-studio/domain/manifest/carousel";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
-import { CAROUSEL_LENGTH, Focus } from "@shorts-studio/domain/render/numbers";
+import { CAROUSEL_LENGTH } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";
 import { aspectFor, carouselFor, carouselOf, planCarousel } from "../carousel-checks.ts";
 import {

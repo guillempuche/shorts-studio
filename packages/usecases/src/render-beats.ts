@@ -2,8 +2,9 @@
 // with its world's finish and cut.
 
 import { soundOf } from "@shorts-studio/domain/clip";
+import type { Finish } from "@shorts-studio/domain/manifest/beat-media";
 import type { Beat } from "@shorts-studio/domain/post";
-import type { Finish, RenderBeat } from "@shorts-studio/domain/render/numbers";
+import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import type { DraftHints } from "@shorts-studio/domain/world";
 

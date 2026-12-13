@@ -4,7 +4,7 @@
 // review takes them in: `post review` for the draft, `carousel review` for one platform's slides.
 
 import { Schema } from "effect";
-import { CarouselPlatform } from "./carousel.ts";
+import { CarouselPlatform } from "./manifest/carousel.ts";
 import { FRAME, frameOf } from "./manifest/numbers.ts";
 import { frameAt, framesIn } from "./preview.ts";
 

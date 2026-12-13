@@ -3,7 +3,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Carousel } from "@shorts-studio/domain/carousel";
+import type { Carousel } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, type Layer } from "effect";
 import type { Context } from "../context.ts";
