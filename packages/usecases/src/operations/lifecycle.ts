@@ -43,12 +43,19 @@ import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../
 import { defineOperation, type InputOf, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { MediaTools } from "../ports.ts";
-import { postDir, readPost, refuseArchived, refuseUnknownKeys, updatePost } from "../post-store.ts";
+import {
+	postDir,
+	readPost,
+	refuseArchived,
+	refuseUnknownKeys,
+	updatePost,
+	withImagesLock,
+} from "../post-store.ts";
 import { notesSignedFor, viaOf } from "../review-page/decider.ts";
 import { draftNoteAt } from "../review-page/notes.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { clipRequestHeld } from "./clip.ts";
-import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 /** `"3:too dark;5:wrong face"` → per-beat notes. */

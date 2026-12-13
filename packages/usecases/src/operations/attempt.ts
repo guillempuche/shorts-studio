@@ -22,8 +22,8 @@ import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { imageInputHash } from "../freshness.ts";
 import { makeCurrent, readHistory } from "../history.ts";
+import { imageInputHash } from "../images/freshness.ts";
 import { confirmByUser, requireUser } from "../inputs.ts";
 import {
 	audioLengthWarnings,
@@ -39,6 +39,7 @@ import {
 	readPosts,
 	refuseArchived,
 	updatePost,
+	withImagesLock,
 	withPostLock,
 } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
@@ -46,7 +47,7 @@ import { agentStep, userStep } from "../steps.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
 import { clipRequestHeld } from "./clip.ts";
 import { pickClip } from "./clip-pick.ts";
-import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** An id the post's history doesn't hold: the fix shows the attempts it does. */

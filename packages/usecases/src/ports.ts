@@ -16,6 +16,7 @@ import type { SheetGrid } from "@shorts-studio/domain/preview";
 import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { Context, type Effect } from "effect";
 import type { Brand, KeySpec, SettingsIssue } from "./context.ts";
+import type { FreshnessChecks } from "./manifest/freshness.ts";
 
 /** One row of `doctor`: a tool or key, whether it works, and how to fix it. */
 export interface Check {
@@ -704,4 +705,5 @@ export type Ports =
 	| Outbox
 	| CapcutApp
 	| Brands
-	| Notifier;
+	| Notifier
+	| FreshnessChecks;

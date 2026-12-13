@@ -14,9 +14,10 @@ import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
 import { type Cover, CoverPicture, HookSource } from "@shorts-studio/domain/manifest/cover";
+import { frameAt } from "@shorts-studio/domain/manifest/frames";
 import { frameOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { beatAtFrame, frameAt, middleFrame } from "@shorts-studio/domain/preview";
+import { beatAtFrame, middleFrame } from "@shorts-studio/domain/preview";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";

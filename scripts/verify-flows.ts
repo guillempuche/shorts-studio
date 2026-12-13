@@ -139,6 +139,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/domain/src/caption-edits.ts",
 			"packages/domain/src/draft-checks.ts",
 			"packages/domain/src/preview.ts",
+			"packages/domain/src/manifest/frames.ts",
 			"packages/domain/src/problems.ts",
 			"packages/usecases/src/post-captions.ts",
 			"packages/usecases/src/draft-problems.ts",

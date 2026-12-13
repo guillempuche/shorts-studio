@@ -19,16 +19,16 @@ import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { imageInputHash, seedOf } from "../freshness.ts";
 import { makeCurrent, readHistory } from "../history.ts";
 import { sentWorldOf } from "../image-look.ts";
+import { imageInputHash, seedOf } from "../images/freshness.ts";
 import { confirmByUser, requireUser } from "../inputs.ts";
 import { Budget, budgetFor } from "../ledger.ts";
 import { chooseModel, modelsFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { AttemptHistory, ImageMaker } from "../ports.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
@@ -41,7 +41,6 @@ import {
 	requestCost,
 	runPlan,
 	type Step,
-	withImagesLock,
 } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 

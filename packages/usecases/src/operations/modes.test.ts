@@ -6,7 +6,7 @@ import type { Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { UP_TO_DATE } from "../freshness.ts";
+import { UP_TO_DATE } from "../manifest/freshness.ts";
 import { readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";

@@ -2,7 +2,7 @@
 // and next steps share. An AI clip's fix makes it again with `clip animate`.
 
 import type { Beat } from "@shorts-studio/domain/post";
-import type { ClipWhy, Freshness } from "./freshness.ts";
+import type { ClipWhy, Freshness } from "./manifest/freshness.ts";
 import { cliOf } from "./steps.ts";
 
 /** The `clip import` that puts a beat's clip back, with what it was imported with. */

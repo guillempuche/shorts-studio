@@ -11,9 +11,9 @@ import { attemptFile, newAttemptId, recordAttempt } from "../history.ts";
 import { headOf, imageFormatOf } from "../image-format.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived } from "../post-store.ts";
+import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { refuseClipRequest } from "./clip.ts";
-import { fetchSavedFix, withImagesLock } from "./image-requests.ts";
+import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 export const imageImport = defineOperation({

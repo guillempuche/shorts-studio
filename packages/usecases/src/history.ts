@@ -6,8 +6,8 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import type { AttemptLine, HistoryLine } from "@shorts-studio/domain/attempts";
+import { withoutFlag } from "@shorts-studio/domain/manifest/safety-flag";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
-import { withoutFlag } from "@shorts-studio/domain/safety-flag";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";

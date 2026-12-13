@@ -16,6 +16,7 @@ import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
 import { Effect, Latch, Layer } from "effect";
 import type { KeySpec } from "../context.ts";
+import { freshnessChecksLayer } from "../freshness-checks.ts";
 import {
 	AttemptHistory,
 	type AudioJoin,
@@ -468,26 +469,30 @@ export const fakePorts = (
 		readonly notifier?: Notifier["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
-	Layer.mergeAll(
-		Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
-		Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
-		Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
-		Layer.succeed(VoiceMaker, services.voiceMaker ?? fakeVoiceMaker()),
-		Layer.succeed(MusicMaker, services.musicMaker ?? fakeMusicMaker()),
-		Layer.succeed(RhythmFinder, services.rhythmFinder ?? fakeRhythmFinder()),
-		Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
-		Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
-		Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
-		Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
-		Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
-		Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
-		Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
-		Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
-		Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
-		Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
-		Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
-		Layer.succeed(Brands, services.brands ?? fakeBrands()),
-		Layer.succeed(Notifier, services.notifier ?? fakeNotifier()),
+	freshnessChecksLayer.pipe(
+		Layer.provideMerge(
+			Layer.mergeAll(
+				Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
+				Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
+				Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
+				Layer.succeed(VoiceMaker, services.voiceMaker ?? fakeVoiceMaker()),
+				Layer.succeed(MusicMaker, services.musicMaker ?? fakeMusicMaker()),
+				Layer.succeed(RhythmFinder, services.rhythmFinder ?? fakeRhythmFinder()),
+				Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
+				Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
+				Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
+				Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
+				Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
+				Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
+				Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
+				Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
+				Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
+				Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
+				Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
+				Layer.succeed(Brands, services.brands ?? fakeBrands()),
+				Layer.succeed(Notifier, services.notifier ?? fakeNotifier()),
+			),
+		),
 	);
 
 /** Runs a use case with the given ports (in-memory fakes by default). */

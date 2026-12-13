@@ -6,19 +6,12 @@ import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
 import { type BeatHints, beatHintsOf, hasHints, NO_HINTS } from "./draft-hints.ts";
 import { hashOf } from "./files.ts";
-import {
-	draftInputHash,
-	draftLook,
-	freshnessOf,
-	imageInputHash,
-	legacyDraftInputHash,
-	planInputHash,
-	recutInputHash,
-	seedOf,
-	UP_TO_DATE,
-} from "./freshness.ts";
+import { imageInputHash, seedOf } from "./images/freshness.ts";
+import { freshnessOf, UP_TO_DATE } from "./manifest/freshness.ts";
 import { Renderer, ShippedFonts } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { draftInputHash, draftLook, legacyDraftInputHash } from "./render/freshness.ts";
+import { planInputHash, recutInputHash } from "./story/freshness.ts";
 import { beatClip } from "./test/clip-tools.ts";
 import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";

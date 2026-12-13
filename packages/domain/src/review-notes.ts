@@ -5,8 +5,8 @@
 
 import { Schema } from "effect";
 import { CarouselPlatform } from "./manifest/carousel.ts";
+import { frameAt, framesIn } from "./manifest/frames.ts";
 import { FRAME, frameOf } from "./manifest/numbers.ts";
-import { frameAt, framesIn } from "./preview.ts";
 
 /** A beat as a draft showed it: its number, its first and last frame, and its words. */
 export const DraftBeat = Schema.Struct({

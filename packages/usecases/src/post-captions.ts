@@ -12,8 +12,8 @@ import { type Post, Transcript, type Word } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { hashBytes, readText } from "./files.ts";
-import { TRANSCRIPT_FILE } from "./operations/audio.ts";
-import { postDir } from "./post-store.ts";
+
+import { postDir, TRANSCRIPT_FILE } from "./post-store.ts";
 
 /** The transcript and the hash of the bytes it was read from, as `fileHash` would give it. */
 export const readTranscriptWithHash = Effect.fnUntraced(function* (ctx: Context, slug: string) {
