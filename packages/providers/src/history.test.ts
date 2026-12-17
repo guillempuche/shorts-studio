@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import type { ShortsError } from "@shorts-studio/domain/errors";
-import { AttemptHistory } from "@shorts-studio/usecases/ports";
+import { AttemptHistory } from "@shorts-studio/usecases/manifest/ports";
 import { historyContract } from "@shorts-studio/usecases/test/history.contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

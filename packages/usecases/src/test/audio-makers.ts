@@ -3,7 +3,6 @@
 
 import type { Model } from "@shorts-studio/domain/models";
 import { Effect } from "effect";
-import type { KeySpec } from "../context.ts";
 import type {
 	ComposeJob,
 	FoundVoice,
@@ -11,7 +10,8 @@ import type {
 	RhythmFinder,
 	SpeakJob,
 	VoiceMaker,
-} from "../ports.ts";
+} from "../audio/ports.ts";
+import type { KeySpec } from "../run-context.ts";
 import { paidCallFailure } from "./fakes.ts";
 
 /** How a fake paid call answers: with audio, or refused, dropped or never sent. */

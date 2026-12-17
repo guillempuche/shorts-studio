@@ -14,8 +14,8 @@ import { hintOf, knownHintsOf } from "./draft-hints.ts";
 import { fileHash, hashOf } from "./files.ts";
 import { lookFontsHash } from "./fonts.ts";
 import { layoutNamed } from "./layouts.ts";
-import { LayoutDrawer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { LayoutDrawer } from "./render/ports.ts";
 import { finishOf } from "./render-beats.ts";
 
 /** How a cover in `layout` is drawn now: the drawer, the look and its font files. */

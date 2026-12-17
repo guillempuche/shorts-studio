@@ -39,11 +39,11 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 
 ## 5. Phase 0: Context services and ports per context
 
-- [ ] 5.1 Replace `Context`'s business fields with Effect services, each provided by the CLI and MCP setup: `Decider` (interface in kernel; the review page's decider and the terminal check implement it), `BrandLook`, `ModelSettings`, `WorldDefaults` and `BrandProfile`. Verified by:
+- [x] 5.1 Replace `Context`'s business fields with Effect services, each provided by the CLI and MCP setup: `Decider` (interface in kernel; the review page's decider and the terminal check implement it), `BrandLook`, `ModelSettings`, `WorldDefaults` and `BrandProfile`. Verified by:
   - the existing `requireUser` and decider tests passing unchanged in behaviour (an agent's shell is still refused; the page's signed decider still works);
   - `pnpm test`;
   - `check-boundaries` dropping kernel→review, kernel→render, kernel→spending, kernel→images and kernel→brand.
-- [ ] 5.2 Split `usecases/src/ports.ts` so each context declares its ports in its own folder, leaving `Check`, `ProviderInfo` and `OwnModels` in kernel. Make `plain-words` take its story type as a parameter, and `slots` use a kernel post-path function. Verified by `check-boundaries` allowing no kernel→* edges, and by the providers' contract tests passing.
+- [x] 5.2 Split `usecases/src/ports.ts` so each context declares its ports in its own folder, leaving `Check`, `ProviderInfo` and `OwnModels` in kernel. Make `plain-words` take its story type as a parameter, and `slots` use a kernel post-path function. Verified by `check-boundaries` allowing no kernel→* edges, and by the providers' contract tests passing.
 
 ## 6. Phase 0: the remaining pairs
 

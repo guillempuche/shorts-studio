@@ -3,12 +3,8 @@
 import { failBecause, NotSent } from "@shorts-studio/domain/errors";
 import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
 import type { Model } from "@shorts-studio/domain/models";
-import {
-	type ImageAsk,
-	ImageMaker,
-	type ImageMedia,
-	type QueuedRequest,
-} from "@shorts-studio/usecases/ports";
+import { type ImageAsk, ImageMaker, type ImageMedia } from "@shorts-studio/usecases/images/ports";
+import type { QueuedRequest } from "@shorts-studio/usecases/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";
 import { FAL, FAL_KEY, falQueue, jpegDataUri, type WaitLimit, withoutMedia } from "./fal-queue.ts";

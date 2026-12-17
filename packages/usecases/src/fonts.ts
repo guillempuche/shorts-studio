@@ -13,7 +13,7 @@ import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
 import { Effect, Result } from "effect";
 import { brandFileOf, type Context } from "./context.ts";
 import { hashBytes, hashOf } from "./files.ts";
-import { type FontFile, ShippedFonts, type TextFonts } from "./ports.ts";
+import { type FontFile, ShippedFonts, type TextFonts } from "./render/ports.ts";
 
 export const FONT_EXTENSIONS: ReadonlySet<string> = new Set([".ttf", ".otf"]);
 

@@ -16,8 +16,8 @@ import type { Beat, Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import type { Context } from "./context.ts";
-import type { TextRenderer } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import type { TextRenderer } from "./render/ports.ts";
 
 /** What a beat shows, as far as its files go: its clip when it has one, else its image. */
 const pictureOf = (dir: string, beat: Beat): CheckedBeat["picture"] => {

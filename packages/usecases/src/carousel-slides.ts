@@ -17,8 +17,9 @@ import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { readHistory } from "./history.ts";
 import { loadLayouts } from "./layouts.ts";
+import type { AttemptHistory } from "./manifest/ports.ts";
 import { closedStruct } from "./operation.ts";
-import type { AttemptHistory, ClipTools } from "./ports.ts";
+import type { ClipTools } from "./render/ports.ts";
 import { type ResolvedPhoto, resolveSlidePhoto, SlideImage } from "./slide-photos.ts";
 
 /** What the agent writes for one slide. Loose on purpose: `run` names every slide that's wrong. */

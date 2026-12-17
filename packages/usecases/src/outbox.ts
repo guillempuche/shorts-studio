@@ -20,8 +20,8 @@ import type { Context } from "./context.ts";
 import { hashBytes } from "./files.ts";
 import { busyPost, MCP_WAIT_MS, withLock } from "./lock.ts";
 import { outboxDirOf } from "./outbox-dir.ts";
-import { type MirroredFile, Outbox } from "./ports.ts";
 import { postDir, readPost } from "./post-store.ts";
+import { type MirroredFile, Outbox } from "./publishing/ports.ts";
 
 /** The optional output field, spread into an operation's output struct. */
 export const OutboxField = {

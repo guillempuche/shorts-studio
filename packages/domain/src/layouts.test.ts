@@ -6,8 +6,9 @@ import {
 	sizesOf,
 	stackRows,
 } from "./layouts.ts";
+import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
 import { FRAME } from "./manifest/numbers.ts";
-import { CAPTION_LAYOUT, DEFAULT_LOOK, SLIDE_SIZES } from "./render/numbers.ts";
+import { CAPTION_LAYOUT, SLIDE_SIZES } from "./render/numbers.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 const shipped = (name: string): Layout => {

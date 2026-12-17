@@ -5,8 +5,9 @@ import { writeFileSync } from "node:fs";
 import { fail, failBecause, RequestEnded, RequestGone } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import { Effect, Latch } from "effect";
-import type { KeySpec } from "../context.ts";
-import type { ClipAsk, ClipMaker, QueuedRequest } from "../ports.ts";
+import type { QueuedRequest } from "../ports.ts";
+import type { ClipAsk, ClipMaker } from "../render/ports.ts";
+import type { KeySpec } from "../run-context.ts";
 import { paidCallFailure } from "./fakes.ts";
 
 /** The first line of a fake video, then its length in seconds. */

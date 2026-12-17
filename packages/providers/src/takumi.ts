@@ -26,7 +26,7 @@ import {
 	type PictureJob,
 	type SheetJob,
 	type TextFonts,
-} from "@shorts-studio/usecases/ports";
+} from "@shorts-studio/usecases/render/ports";
 import type { MeasuredNode } from "@takumi-rs/core";
 import { Context, Effect, Layer, Schedule, Stream } from "effect";
 import {

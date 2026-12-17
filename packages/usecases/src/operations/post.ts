@@ -32,6 +32,7 @@ import { noteLine } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
 import { Effect, Result, Schema } from "effect";
+import { Brands } from "../brand/ports.ts";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
 import { characterStates } from "../characters.ts";
@@ -45,7 +46,6 @@ import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../
 import { type Freshness, freshnessOf, UP_TO_DATE } from "../manifest/freshness.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
-import { Brands } from "../ports.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
 import {
 	createPost,

@@ -4,12 +4,14 @@
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
-import type { Context, KeySpec } from "../context.ts";
+
+import type { Context } from "../context.ts";
 import { requireKey } from "../inputs.ts";
 import { settingsRefusal } from "../ledger.ts";
 import type { RunMode } from "../operation.ts";
 import { MediaTools } from "../ports.ts";
 import { updatePost } from "../post-store.ts";
+import type { KeySpec } from "../run-context.ts";
 import { userStep } from "../steps.ts";
 import { SILENT_DB } from "./source.ts";
 

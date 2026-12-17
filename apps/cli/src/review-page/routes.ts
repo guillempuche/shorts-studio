@@ -11,10 +11,11 @@ import { fail, issueLine, reportOf, type ShortsError } from "@shorts-studio/doma
 import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { Slug } from "@shorts-studio/domain/post";
 import { NoteText } from "@shorts-studio/domain/review-notes";
+import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
 import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
-import { Notifier, type Ports } from "@shorts-studio/usecases/ports";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
+import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { watchChanges } from "@shorts-studio/usecases/review-page/changes";
 import { type ServedFile, servedFileOf } from "@shorts-studio/usecases/review-page/files";

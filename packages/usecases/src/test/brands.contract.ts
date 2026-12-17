@@ -5,8 +5,8 @@ import type { ShortsError } from "@shorts-studio/domain/errors";
 import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import type { Brands } from "../brand/ports.ts";
 import type { Brand } from "../context.ts";
-import type { Brands } from "../ports.ts";
 
 export interface BrandsHarness {
 	/** A source holding these profiles, and the data folder they're in. */

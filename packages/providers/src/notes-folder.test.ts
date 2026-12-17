@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NotesFolder } from "@shorts-studio/usecases/ports";
+import { NotesFolder } from "@shorts-studio/usecases/posts/ports";
 import { notesFolderContract } from "@shorts-studio/usecases/test/notes-folder.contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

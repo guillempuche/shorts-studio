@@ -2,12 +2,13 @@ import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { type ErrorCode, fail } from "@shorts-studio/domain/errors";
+import type { Ports } from "@shorts-studio/usecases/app-ports";
+import { commandPath } from "@shorts-studio/usecases/command-names";
 import type { Context } from "@shorts-studio/usecases/context";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
-import { commandPath, defineOperation, type Operation, p } from "@shorts-studio/usecases/operation";
+import { defineOperation, p } from "@shorts-studio/usecases/operation";
 import { configCheck } from "@shorts-studio/usecases/operations/config";
-import { operations } from "@shorts-studio/usecases/operations/index";
-import type { Ports } from "@shorts-studio/usecases/ports";
+import { type AppOperation, operations } from "@shorts-studio/usecases/operations/index";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { BROKEN_CONFIG, testContext } from "@shorts-studio/usecases/test/context";
@@ -58,7 +59,7 @@ const runCli = (
 	ctx: Context,
 	argv: ReadonlyArray<string>,
 	ports: Layer.Layer<Ports> = fakePorts(),
-	ops: ReadonlyArray<Operation> = operations,
+	ops: ReadonlyArray<AppOperation> = operations,
 ): Promise<{
 	readonly ok: boolean;
 	readonly exitCode: number;
@@ -78,7 +79,7 @@ const runCli = (
 	);
 
 /** The CLI with these operations, as main.ts builds it, less `mcp serve`. */
-const cli = (ctx: Context, ops: ReadonlyArray<Operation>) =>
+const cli = (ctx: Context, ops: ReadonlyArray<AppOperation>) =>
 	Command.runWith(
 		root.pipe(
 			Command.withSubcommands([
@@ -105,7 +106,7 @@ const interruptCli = (
 	argv: ReadonlyArray<string>,
 	ports: Layer.Layer<Ports>,
 	ready: () => boolean,
-	ops: ReadonlyArray<Operation> = operations,
+	ops: ReadonlyArray<AppOperation> = operations,
 ): Promise<{ readonly exitCode: number; readonly out: string; readonly err: string }> =>
 	Effect.runPromise(
 		Effect.gen(function* () {

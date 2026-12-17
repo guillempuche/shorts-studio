@@ -2,11 +2,12 @@
 // their prices and how long ago each price was checked. Prices change without notice, so `doctor`
 // warns when the one in use wasn't checked for a while.
 
-import { Job, Unit } from "@shorts-studio/domain/models";
+import { Job, Unit } from "@shorts-studio/domain/manifest/model-settings";
 import { Effect, Schema } from "effect";
 import { SettingsIssue } from "../context.ts";
 import { daysBetween, daysNow } from "../days.ts";
-import { jobOffers, modelNameFor, readModels, STALE_PRICE_DAYS } from "../models.ts";
+import { jobOffers } from "../job-offers.ts";
+import { modelNameFor, readModels, STALE_PRICE_DAYS } from "../models.ts";
 import { defineOperation } from "../operation.ts";
 
 const ModelRow = Schema.Struct({

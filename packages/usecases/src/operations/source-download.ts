@@ -19,6 +19,7 @@ import { audioAmount } from "@shorts-studio/domain/models";
 import { NextStep } from "@shorts-studio/domain/next-step";
 import { Kind, Origin, Transcript } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import { Downloader, Transcriber } from "../audio/ports.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, fileStep, readText, writeFileAtomic, writeJsonFile } from "../files.ts";
 import { checkLanguage, inputFile, requireKey } from "../inputs.ts";
@@ -26,7 +27,7 @@ import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../led
 import { chooseModel, costOf } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { Downloader, MediaTools, Transcriber } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";

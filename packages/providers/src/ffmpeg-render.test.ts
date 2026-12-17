@@ -1,6 +1,6 @@
 import type { ClipBeat } from "@shorts-studio/domain/render/numbers";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
-import type { StillPicture } from "@shorts-studio/usecases/ports";
+import type { StillPicture } from "@shorts-studio/usecases/render/ports";
 import { describe, expect, it } from "vitest";
 import { NO_PICTURE_COLOUR, renderArgs, stillArgs } from "./ffmpeg-render.ts";
 

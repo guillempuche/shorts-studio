@@ -14,6 +14,7 @@ import { fail } from "@shorts-studio/domain/errors";
 import { musicAmount } from "@shorts-studio/domain/models";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import { MusicMaker } from "../audio/ports.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, hashOf, writeFileAtomic } from "../files.ts";
 import { audioAttemptFile, recordPostAttempt } from "../history.ts";
@@ -28,11 +29,10 @@ import {
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools, MusicMaker } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
-
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 

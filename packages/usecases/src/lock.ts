@@ -5,8 +5,8 @@
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Clock, Data, Effect, Schedule } from "effect";
-import type { Context } from "./context.ts";
 import { fromOtherMachine, type LockHolder, type OtherHost, takeLock } from "./files.ts";
+import type { RunContext } from "./run-context.ts";
 
 /** How long a command waits for a lock that another command holds. */
 export const LOCK_WAIT_MS = 10_000;
@@ -30,10 +30,10 @@ export interface LockOptions {
 	 * When a process started. Without it, a lock whose process number went to another program
 	 * stays busy until the wait runs out, and the busy error says which file to delete.
 	 */
-	readonly processStartedAt?: Context["processStartedAt"];
+	readonly processStartedAt?: RunContext["processStartedAt"];
 	/** What a lock taken on another machine means; see `OtherHost`. Busy by default. */
 	readonly otherHost?: OtherHost;
-	/** This machine's id (`Context.machineId`): without it, every lock counts as this machine's. */
+	/** This machine's id (`RunContext.machineId`): without it, every lock counts as this machine's. */
 	readonly machine?: string;
 	/** Recorded with the holder, so a command waiting for a slot can name the post. */
 	readonly post?: string;

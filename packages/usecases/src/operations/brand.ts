@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { resolveLook } from "@shorts-studio/domain/look";
 import { DEFAULT_BRAND } from "@shorts-studio/domain/manifest/brand-name";
 import { Effect, Schema } from "effect";
+import { Brands } from "../brand/ports.ts";
 import { type Brand, type Context, SettingsIssue } from "../context.ts";
 import { defineOperation } from "../operation.ts";
-import { Brands } from "../ports.ts";
 import { readPosts } from "../post-store.ts";
 
 const BrandSummary = Schema.Struct({

@@ -3,7 +3,7 @@
 
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
-import type { NotesFolder } from "../ports.ts";
+import type { NotesFolder } from "../posts/ports.ts";
 
 export type FakeNotesFolder = NotesFolder["Service"] & {
 	/** Each folder's notes, by slug. A folder is there once a test adds it. */

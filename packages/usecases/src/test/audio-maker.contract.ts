@@ -5,7 +5,8 @@
 import { Model, musicAmount, price, voiceAmount } from "@shorts-studio/domain/models";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { MusicMaker, OwnModels, VoiceMaker } from "../ports.ts";
+import type { MusicMaker, VoiceMaker } from "../audio/ports.ts";
+import type { OwnModels } from "../spending/ports.ts";
 import { defaultModelOf } from "./models.ts";
 
 /** How the provider's service answers every paid request. */

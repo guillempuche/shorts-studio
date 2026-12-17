@@ -9,14 +9,12 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fail, type Reason, type ShortsError } from "@shorts-studio/domain/errors";
-import { Unit } from "@shorts-studio/domain/models";
+import { Unit } from "@shorts-studio/domain/manifest/model-settings";
 import { Effect, Schema } from "effect";
 import {
 	type Context,
 	capSetBy,
 	DEFAULT_CAPS,
-	type KeySpec,
-	MCP_RESTART,
 	type SettingsIssue,
 	settingsIssueLine,
 } from "./context.ts";
@@ -25,6 +23,7 @@ import { appendText, ensureDir, type JsonLines, readJsonLines } from "./files.ts
 import { requireKey } from "./inputs.ts";
 import { lockBusy, withLock } from "./lock.ts";
 import { roundUsd, usd, usdOf } from "./money.ts";
+import { type KeySpec, MCP_RESTART } from "./run-context.ts";
 import { agentStep, userStep } from "./steps.ts";
 
 /**

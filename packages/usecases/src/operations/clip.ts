@@ -24,8 +24,8 @@ import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { type ClipProbe, ClipTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { type ClipProbe, ClipTools } from "../render/ports.ts";
 import { withRender } from "../slots.ts";
 import { NextFields, nextOf } from "./post.ts";
 

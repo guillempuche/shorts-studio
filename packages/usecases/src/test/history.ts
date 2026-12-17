@@ -4,7 +4,7 @@
 
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import { Effect } from "effect";
-import type { AttemptHistory } from "../ports.ts";
+import type { AttemptHistory } from "../manifest/ports.ts";
 
 export type FakeHistory = AttemptHistory["Service"] & {
 	/** Every post folder's lines, in the order they were added. */

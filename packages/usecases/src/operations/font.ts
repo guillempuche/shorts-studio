@@ -23,7 +23,7 @@ import { fileStep } from "../files.ts";
 import { faceKey, familiesOf, fontLibrary, fontsFolder, missingFamilies } from "../fonts.ts";
 import { lockBusy, withLock } from "../lock.ts";
 import { defineOperation, p } from "../operation.ts";
-import { FontDownloader } from "../ports.ts";
+import { FontDownloader } from "../render/ports.ts";
 
 /** The weights `--google` downloads unless `--weights` says: what captions and body text use. */
 const DEFAULT_WEIGHTS = [400, 700] as const;

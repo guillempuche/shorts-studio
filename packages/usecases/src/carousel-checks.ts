@@ -32,8 +32,8 @@ import { fileHash, hashOf } from "./files.ts";
 import { loadTextFonts, lookFontsHash } from "./fonts.ts";
 import { loadLayouts } from "./layouts.ts";
 import type { CarouselFreshness } from "./manifest/freshness.ts";
-import { LayoutDrawer, type TextFonts } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { LayoutDrawer, type TextFonts } from "./render/ports.ts";
 
 /** A slide's own inputs: what it says, how it's laid out, which picture and where it's cropped. */
 const ownInputsOf = (slide: Slide) => ({

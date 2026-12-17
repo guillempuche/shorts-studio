@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { fileStep } from "./files.ts";
 import { nextStep } from "./operations/post.ts";
-import type { StillPicture } from "./ports.ts";
+import type { StillPicture } from "./render/ports.ts";
 import { finishOf } from "./render-beats.ts";
 
 /**

@@ -19,8 +19,8 @@ import { Effect, Schema } from "effect";
 import { readLedger } from "../ledger.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
-import { NotesFolder } from "../ports.ts";
 import { readPost } from "../post-store.ts";
+import { NotesFolder } from "../posts/ports.ts";
 import { NextFields, nextOf } from "./post.ts";
 import { factsOf } from "./post-report.ts";
 

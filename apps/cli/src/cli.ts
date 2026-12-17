@@ -10,6 +10,7 @@
 
 import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage, stageOf } from "@shorts-studio/domain/post";
+import { commandPath, flagName } from "@shorts-studio/usecases/command-names";
 import {
 	afterDryRun,
 	confirmationError,
@@ -23,15 +24,10 @@ import {
 	settingsIssueLine,
 } from "@shorts-studio/usecases/context";
 import { daysNow, isDay } from "@shorts-studio/usecases/days";
-import {
-	commandPath,
-	flagName,
-	type Operation,
-	p,
-	type RunMode,
-} from "@shorts-studio/usecases/operation";
+import { p, type RunMode } from "@shorts-studio/usecases/operation";
 import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
+import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { contextForInput } from "@shorts-studio/usecases/post-brand";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { cliOf } from "@shorts-studio/usecases/steps";
@@ -242,7 +238,7 @@ export const parallelFlag = {
  * Whether every run of `op` takes a value that belongs to one post: a required one, or every
  * parameter but `post` being one, as script set's text or file.
  */
-const onlyOnePost = (op: Operation): boolean => {
+const onlyOnePost = (op: AppOperation): boolean => {
 	const perPost = op.perPost ?? [];
 	const others = Object.keys(op.params).filter((key) => key !== "post");
 	return (
@@ -255,7 +251,7 @@ const onlyOnePost = (op: Operation): boolean => {
 const MAKES_A_POST = new Set(["post_create", "post_fork"]);
 
 /** A command acting on one existing post (a required `post`) can run on several. */
-export const isBatchable = (op: Operation): boolean =>
+export const isBatchable = (op: AppOperation): boolean =>
 	op.params["post"] !== undefined &&
 	op.params["post"].optional !== true &&
 	!MAKES_A_POST.has(op.name);
@@ -283,7 +279,7 @@ export const slugsOf = (post: string | undefined): ReadonlyArray<string> => [
  * several even when one matches: the post wasn't named.
  */
 export const refusePerPost = (
-	op: Operation,
+	op: AppOperation,
 	input: Readonly<Record<string, unknown>> & Selection,
 	label: string,
 ) => {
@@ -381,7 +377,7 @@ export const postsMatching = Effect.fn("postsMatching")(function* (
  * picks them up without paying again, as long as `--reroll` doesn't pick new seeds; any other paid
  * call cut off stays counted.
  */
-const interruptedError = (op: Operation, label: string) => {
+const interruptedError = (op: AppOperation, label: string) => {
 	const again = `Run the same ${label} command again to pick up where it stopped.`;
 	const paid =
 		op.params["reroll"] !== undefined
@@ -442,7 +438,7 @@ export const batchError = (
 
 /** The command that ran, on `posts` only, with the same flags. */
 const againFor =
-	(op: Operation, input: Readonly<Record<string, unknown>>, shared: SharedFlags) =>
+	(op: AppOperation, input: Readonly<Record<string, unknown>>, shared: SharedFlags) =>
 	(posts: ReadonlyArray<string>): string => {
 		const args: Record<string, string | boolean> = { post: posts.join(",") };
 		for (const key of Object.keys(op.params)) {
@@ -543,7 +539,7 @@ interface SharedFlags {
  * One operation as a command, under `name` when it's a top-level alias. An operation on one post
  * also takes the batch flags, and `--parallel` when it never asks the user.
  */
-const leaf = (op: Operation, ctx: Context, name?: string) => {
+const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 	// What the user typed, so `doctor` reports itself as `doctor` here and in a usage error.
 	const label = name ?? commandPath(op.name).join(" ");
 	const batchable = isBatchable(op);
@@ -821,11 +817,11 @@ const NOUNS: Record<string, string> = {
  * operations under their noun, such as `review passkey`, which only the user's terminal runs.
  */
 export const nounCommands = <Extra extends Command.Command.SubcommandEntry = never>(
-	operations: ReadonlyArray<Operation>,
+	operations: ReadonlyArray<AppOperation>,
 	ctx: Context,
 	extra: Readonly<Record<string, ReadonlyArray<Extra>>> = {},
 ) => {
-	const groups = new Map<string, Array<Operation>>();
+	const groups = new Map<string, Array<AppOperation>>();
 	for (const op of operations) {
 		const [noun] = commandPath(op.name);
 		groups.set(noun, [...(groups.get(noun) ?? []), op]);
@@ -839,4 +835,4 @@ export const nounCommands = <Extra extends Command.Command.SubcommandEntry = nev
 };
 
 /** A top-level shortcut for an operation, such as `doctor` for `config check`. */
-export const aliasCommand = (op: Operation, ctx: Context, name: string) => leaf(op, ctx, name);
+export const aliasCommand = (op: AppOperation, ctx: Context, name: string) => leaf(op, ctx, name);

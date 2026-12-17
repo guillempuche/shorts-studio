@@ -4,7 +4,7 @@
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { AttemptHistory } from "../ports.ts";
+import type { AttemptHistory } from "../manifest/ports.ts";
 
 export interface HistoryHarness {
 	/** A store, and an empty post folder for it to keep a history in. */

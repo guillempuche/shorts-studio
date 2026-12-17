@@ -21,6 +21,7 @@ import {
 	voicesOf,
 } from "@shorts-studio/domain/spoken";
 import { Effect, Result, Schema } from "effect";
+import { VoiceMaker } from "../audio/ports.ts";
 import type { Context, LibraryVoice } from "../context.ts";
 import { ensureDir, fileHash, hashOf, readText, writeFileAtomic } from "../files.ts";
 import { audioAttemptFile, recordPostAttempt } from "../history.ts";
@@ -35,11 +36,10 @@ import {
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools, VoiceMaker } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
-
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 import { voiceKeyOf } from "./script.ts";

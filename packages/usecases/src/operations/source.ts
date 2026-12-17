@@ -11,6 +11,7 @@ import { join, posix } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Kind, Origin } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+
 import { ensureDir, fileHash, fileStep } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import {

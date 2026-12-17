@@ -15,10 +15,10 @@ import {
 	type CapsFrom,
 	type Context,
 	MOVED_SETTINGS,
-	type Paths,
 	Config as Settings,
 	type SettingsIssue,
 } from "@shorts-studio/usecases/context";
+import type { Paths } from "@shorts-studio/usecases/run-context";
 import { DateTime, Option, Redacted, Result, Schema, type SchemaAST } from "effect";
 import { confirmDecisionWith, terminalAnswer } from "./confirm-decision.ts";
 import { powershellPath, readCredential } from "./credential-manager.ts";

@@ -11,10 +11,11 @@
 
 import { readFile } from "node:fs/promises";
 import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
+import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";
-import { type Operation, toolInputSchema } from "@shorts-studio/usecases/operation";
-import type { Ports } from "@shorts-studio/usecases/ports";
+import { toolInputSchema } from "@shorts-studio/usecases/operation";
+import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { Effect, Layer, Logger, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";
@@ -40,13 +41,14 @@ const skillsLayer = Layer.effectDiscard(
 	),
 );
 
-export const mcpOperations = (operations: ReadonlyArray<Operation>): ReadonlyArray<Operation> =>
-	operations.filter((op) => op.surface === "cli-and-mcp");
+export const mcpOperations = (
+	operations: ReadonlyArray<AppOperation>,
+): ReadonlyArray<AppOperation> => operations.filter((op) => op.surface === "cli-and-mcp");
 
 // Every tool, one with no parameters too, refuses a field it doesn't take (see toolInputSchema).
-const parametersOf = (op: Operation) => toolInputSchema(op);
+const parametersOf = (op: AppOperation) => toolInputSchema(op);
 
-const toTool = (op: Operation) =>
+const toTool = (op: AppOperation) =>
 	Tool.make(op.name, {
 		description: op.description,
 		parameters: parametersOf(op),
@@ -80,7 +82,7 @@ type AddTool = McpServer.McpServer["Service"]["addTool"];
 type ToolRegistration = Parameters<AddTool>[0];
 
 /** `result` with the pictures `op` names in it after its JSON; `result` as it was if any step fails. */
-const appendPictures = (op: Operation, result: McpSchema.CallToolResult) =>
+const appendPictures = (op: AppOperation, result: McpSchema.CallToolResult) =>
 	Schema.decodeUnknownEffect(op.output)(result.structuredContent).pipe(
 		Effect.flatMap((output) => Effect.forEach(op.pictures?.(output) ?? [], imageContent)),
 		Effect.map(
@@ -98,7 +100,7 @@ const appendPictures = (op: Operation, result: McpSchema.CallToolResult) =>
  * an agent sees them without reading files. Errors and input requests are left as they are.
  */
 const withPictures =
-	(op: Operation) =>
+	(op: AppOperation) =>
 	(registration: ToolRegistration): ToolRegistration => ({
 		...registration,
 		handle: (payload: unknown) =>
@@ -115,7 +117,7 @@ const withPictures =
  */
 const registerWithPictures = <Tools extends Record<string, Tool.Any>>(
 	toolkit: Toolkit.Toolkit<Tools>,
-	ops: ReadonlyArray<Operation>,
+	ops: ReadonlyArray<AppOperation>,
 ) =>
 	Layer.effectDiscard(
 		Effect.gen(function* () {
@@ -135,7 +137,7 @@ const registerWithPictures = <Tools extends Record<string, Tool.Any>>(
  * The toolkit and its handlers, and the skills, as one registration layer for any MCP transport.
  * The ports are built once, when the server starts, and every tool call shares them.
  */
-export const mcpRegistrations = (operations: ReadonlyArray<Operation>, ctx: Context) => {
+export const mcpRegistrations = (operations: ReadonlyArray<AppOperation>, ctx: Context) => {
 	const ops = mcpOperations(operations);
 	const toolkit = Toolkit.make(...ops.map(toTool));
 	const handlers = Effect.gen(function* () {
@@ -191,7 +193,7 @@ export const MCP_PROTOCOLS = [
 ] as const;
 
 export const mcpServerLayer = (
-	operations: ReadonlyArray<Operation>,
+	operations: ReadonlyArray<AppOperation>,
 	ctx: Context,
 	version: string,
 ) =>

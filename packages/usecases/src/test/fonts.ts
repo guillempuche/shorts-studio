@@ -23,7 +23,7 @@ import type {
 	ShippedFont,
 	ShippedFonts,
 	TextFonts,
-} from "../ports.ts";
+} from "../render/ports.ts";
 
 /** The repository's shipped fonts folder. */
 export const SHIPPED_FONTS_DIR = join(import.meta.dirname, "../../../providers/fonts");

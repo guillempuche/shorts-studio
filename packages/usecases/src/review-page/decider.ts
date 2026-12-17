@@ -5,19 +5,7 @@
 
 import type { ViaRecord } from "@shorts-studio/domain/decision";
 import type { Context } from "../context.ts";
-
-export interface PageDecider {
-	readonly via: "page";
-	/** The enrolled passkey that signed the batch. */
-	readonly passkey: string;
-	/** The signed batch's id. */
-	readonly batch: string;
-	/** The one command (`script approve`) and post this decider may record, and nothing else. */
-	readonly command: string;
-	readonly post: string;
-	/** The waiting notes the batch listed: a decision takes in only these. */
-	readonly notes: ReadonlySet<string>;
-}
+import type { PageDecider } from "../manifest/decider.ts";
 
 const minted = new WeakSet<PageDecider>();
 

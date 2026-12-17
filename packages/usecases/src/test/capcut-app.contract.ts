@@ -4,7 +4,7 @@
 import { isAbsolute } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { CapcutApp } from "../ports.ts";
+import type { CapcutApp } from "../render/ports.ts";
 
 export interface CapcutAppHarness {
 	/** A lookup on a machine where CapCut `version` is installed, or none when undefined. */

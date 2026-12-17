@@ -1,7 +1,7 @@
 // CapCut desktop in memory, for use case tests.
 
 import { Effect } from "effect";
-import type { CapcutApp } from "../ports.ts";
+import type { CapcutApp } from "../render/ports.ts";
 
 /**
  * CapCut desktop as the fake sees it: installed at `version` (none when undefined), keeping its

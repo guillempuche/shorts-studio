@@ -4,7 +4,7 @@
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { FontDownloader } from "../ports.ts";
+import type { FontDownloader } from "../render/ports.ts";
 
 export interface FontDownloaderHarness {
 	/** A family the provider has upright in 400 and 700. */

@@ -15,7 +15,7 @@ import {
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
-import { type DraftText, Renderer } from "@shorts-studio/usecases/ports";
+import { type DraftText, Renderer } from "@shorts-studio/usecases/render/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
 import { Effect, Stream } from "effect";

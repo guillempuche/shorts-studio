@@ -3,7 +3,7 @@
 // word its fixes: the OS, whether it runs from a clone, and the PATH it searched.
 
 import { posix, win32 } from "node:path";
-import type { Config } from "@shorts-studio/usecases/context";
+import type { ToolPaths } from "@shorts-studio/usecases/run-context";
 import type { runProcess, startPiped } from "./process.ts";
 
 /** The programs `tools.*` can name. Others always come from PATH. */
@@ -48,7 +48,7 @@ const pathFor = (platform: NodeJS.Platform) => (platform === "win32" ? win32 : p
  * every call, so a program installed after the server started is seen without a restart.
  */
 export const toolSources = (
-	tools: Config["tools"],
+	tools: ToolPaths | undefined,
 	platform: NodeJS.Platform,
 	exists: (path: string) => boolean,
 ): ((name: Nameable) => ToolSource) => {

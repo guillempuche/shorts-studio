@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
-import { Brands } from "@shorts-studio/usecases/ports";
+import { Brands } from "@shorts-studio/usecases/brand/ports";
 import { brandsContract } from "@shorts-studio/usecases/test/brands.contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

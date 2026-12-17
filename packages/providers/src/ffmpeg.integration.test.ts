@@ -7,8 +7,10 @@ import { join } from "node:path";
 import type { CaptionGroup } from "@shorts-studio/domain/captions";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
+
 import { SILENT_DB } from "@shorts-studio/usecases/operations/source";
-import { MediaTools, Renderer } from "@shorts-studio/usecases/ports";
+import { MediaTools } from "@shorts-studio/usecases/ports";
+import { Renderer } from "@shorts-studio/usecases/render/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

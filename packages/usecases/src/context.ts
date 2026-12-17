@@ -2,35 +2,15 @@
 // keys, the clock and the log. Plain values only; outside services and tools are ports
 // (ports.ts), so a fork swaps a provider without touching a use case.
 
-import { Look } from "@shorts-studio/domain/look";
 import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
+import { Look } from "@shorts-studio/domain/manifest/look";
+import { ModelSettings } from "@shorts-studio/domain/manifest/model-settings";
 import { WorldName } from "@shorts-studio/domain/manifest/world";
 import { Mode } from "@shorts-studio/domain/mode";
-import { ModelSettings } from "@shorts-studio/domain/models";
 import type { Post } from "@shorts-studio/domain/post";
-import { type DateTime, type Redacted, Schema } from "effect";
-import type { PageDecider } from "./review-page/decider.ts";
-
-export interface Paths {
-	/** brand.json, config.json and the spend ledger. */
-	readonly data: string;
-	/** Post folders (`mine/`) and saved collections (`saved/`). */
-	readonly posts: string;
-	/**
-	 * This machine's own files, such as the render and request slots. Never in the data folder,
-	 * which may be synced between machines.
-	 */
-	readonly cache: string;
-	/**
-	 * Where the user's browser saves downloads: `image import` looks there for Midjourney's. Only
-	 * read, never written.
-	 */
-	readonly downloads: string;
-}
-
-/** An optional setting with the description editors show (it's in the published JSON Schema). */
-const setting = <S extends Schema.Top>(schema: S, description: string) =>
-	Schema.optionalKey(schema.annotate({ description }));
+import { Schema } from "effect";
+import type { PageDecider } from "./manifest/decider.ts";
+import { type RunContext, setting, ToolPaths } from "./run-context.ts";
 
 /** Which provider does a job, and with which model. Unset: the provider's own default. */
 const ProviderChoice = (job: string) =>
@@ -71,7 +51,6 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 /** A spending cap: $0 or more. */
 const Cap = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 
-/** config.json: providers, limits and tools. Every value can be overridden by `SHORTS_<PATH>`. */
 export const Config = Schema.Struct({
 	$schema: SchemaLink,
 	mode: setting(
@@ -127,16 +106,7 @@ export const Config = Schema.Struct({
 		"Rendering drafts.",
 	),
 	tools: setting(
-		Schema.Struct({
-			ffmpeg: setting(
-				Schema.String,
-				"Absolute path of the ffmpeg to run, e.g. /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg. The ffprobe and ffplay beside it are used too. Unset: the one on PATH.",
-			),
-			ffprobe: setting(
-				Schema.String,
-				"Absolute path of the ffprobe to run. Unset: the one beside tools.ffmpeg, else the one on PATH.",
-			),
-		}),
+		ToolPaths,
 		"The programs to run, for an ffmpeg that isn't on PATH (a keg-only Homebrew one, or an MCP server started by an app).",
 	),
 	providers: setting(
@@ -301,10 +271,6 @@ export type SettingsIssue = typeof SettingsIssue.Type;
 /** A settings issue as one line: `<file or variable>: <what's wrong>`. */
 export const settingsIssueLine = (issue: SettingsIssue): string => `${issue.source}: ${issue.text}`;
 
-/** An MCP server reads the settings and its environment once, when it starts. */
-export const MCP_RESTART =
-	"A running MCP server keeps the settings and environment it started with: restart it after the fix.";
-
 /**
  * Where each cap's value comes from: `default`, the config.json that set it, or the `SHORTS_CAPS_*`
  * variable that did.
@@ -335,25 +301,10 @@ export interface BrandProfileRef {
 /** The file a run's brand comes from, as messages name it: brand.json, or the post's profile. */
 export const brandFileOf = (ctx: Context): string => ctx.brandProfile?.file ?? "brand.json";
 
-/**
- * Where an API key is looked up: an environment variable, then the OS's key store under the
- * `keychain` name (a macOS Keychain service, a Windows Credential Manager generic target).
- */
-export interface KeySpec {
-	readonly env: string;
-	readonly keychain: string;
-}
-
-/** The person's answer when asked to confirm a decision. */
-export type Decision = "yes" | "no";
-
 /** Per post.json path, the text last read and the post decoded from it. */
 export type PostMemo = Map<string, { readonly text: string; readonly post: Post }>;
 
-export interface Context {
-	readonly paths: Paths;
-	/** The variable that chose each folder (`SHORTS_DATA_DIR`), or undefined for its default. */
-	readonly pathsFrom: { readonly [Folder in keyof Paths]: string | undefined };
+export interface Context extends RunContext {
 	readonly config: Config;
 	/** brand.json's settings, or the post's brand profile's on a run for a post that has one. */
 	readonly brand: Brand;
@@ -379,67 +330,15 @@ export interface Context {
 	/** The `SHORTS_BRAND_*` variables set: they change brand.json, never a brand profile. */
 	readonly brandVariables: ReadonlyArray<string>;
 	/**
-	 * An API key, or undefined when it isn't set. Redacted, so printing it shows `<redacted>`.
-	 * Never rejects: a lookup that fails (no keychain, a locked one) reads as unset.
-	 */
-	readonly secret: (key: KeySpec) => Promise<Redacted.Redacted<string> | undefined>;
-	readonly now: () => Date;
-	/**
-	 * When process `pid` started, or undefined when that can't be told (Windows, no `ps`, no such
-	 * process). A lock uses it to tell its holder from a later program given the same number.
-	 * Never rejects.
-	 */
-	readonly processStartedAt: (pid: number) => Promise<Date | undefined>;
-	/** The machine's time zone, which sets where a day and a month start for the caps. */
-	readonly timeZone: DateTime.TimeZone;
-	/** Memory this process may use: the container's limit when there is one, else the machine's. */
-	readonly memoryBytes: number;
-	/** CPU cores this process may use: the container's share when there is one, else the machine's. */
-	readonly cores: number;
-	/**
-	 * This machine's id, kept in its cache folder: lock files record it, so a lock that came over
-	 * with a synced folder is told apart from this machine's own. Unlike the host name, it doesn't
-	 * change with the network. Made the first time a lock asks for it.
-	 */
-	readonly machineId: () => string;
-	/**
-	 * A person is at the terminal: stdin is one. An agent's shell and an MCP server have none,
-	 * so the user's own decisions check it.
-	 */
-	readonly interactive: boolean;
-	/**
-	 * The variable that marks this shell as a coding agent's (`CLAUDECODE`, Codex's sandbox), or
-	 * undefined. An agent with a pseudo-terminal passes `interactive`, so the user's decisions check
-	 * this too.
-	 */
-	readonly agentShell: string | undefined;
-	/**
-	 * Asks the person to confirm one of their decisions, outside the shell that ran it where it can
-	 * (a system dialog on a Mac at its screen), else in the terminal. `alone`: the question shows
-	 * something of its own post, such as the notes it records, so a batch's one question can't
-	 * stand in for it.
-	 */
-	readonly confirmDecision: (
-		question: string,
-		options?: { readonly alone?: boolean },
-	) => Promise<Decision>;
-	/**
 	 * Set only on the review page's own runs of a decision, once a passkey signed it: who decides
 	 * in place of the terminal (review-page/decider.ts). Never set on the CLI or over MCP.
 	 */
 	readonly decider?: PageDecider;
 	/**
-	 * Lock files this run already holds, so taking one again passes through: the page's apply
-	 * holds a batch's posts while it runs their decisions, which lock them again.
-	 */
-	readonly heldLocks?: ReadonlySet<string>;
-	/**
 	 * Posts already decoded, reused while their post.json reads the same: the review page reads
 	 * the same posts many times a second. Commands that run once leave it unset.
 	 */
 	readonly postMemo?: PostMemo;
-	/** Progress and diagnostics: always stderr, since stdout carries results and MCP messages. */
-	readonly log: (line: string) => void;
 }
 
 /** The default number of render slots, and what memory and cores each allow. */

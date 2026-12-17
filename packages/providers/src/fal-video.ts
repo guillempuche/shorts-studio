@@ -6,13 +6,10 @@
 
 import { readFile } from "node:fs/promises";
 import { fail } from "@shorts-studio/domain/errors";
-import type { ClipRequestShape, Model } from "@shorts-studio/domain/models";
-import {
-	type ClipAsk,
-	ClipMaker,
-	type ClipMedia,
-	type QueuedRequest,
-} from "@shorts-studio/usecases/ports";
+import type { ClipRequestShape } from "@shorts-studio/domain/manifest/model-settings";
+import type { Model } from "@shorts-studio/domain/models";
+import type { QueuedRequest } from "@shorts-studio/usecases/ports";
+import { type ClipAsk, ClipMaker, type ClipMedia } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";
 import { FAL, FAL_KEY, falQueue, jpegDataUri, type WaitLimit, withoutMedia } from "./fal-queue.ts";

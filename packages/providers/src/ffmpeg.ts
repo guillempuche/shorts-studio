@@ -9,19 +9,19 @@ import { fail } from "@shorts-studio/domain/errors";
 import { framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
+
 import { writeFileAtomic } from "@shorts-studio/usecases/files";
+import type { Check } from "@shorts-studio/usecases/ports";
+import { type AudioJoin, MediaTools } from "@shorts-studio/usecases/ports";
 import {
-	type AudioJoin,
-	type Check,
 	type DraftJob,
 	type DraftText,
-	MediaTools,
 	type OverlayJob,
 	Renderer,
 	ShippedFonts,
 	type StillJob,
 	type TextRenderer,
-} from "@shorts-studio/usecases/ports";
+} from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Stream } from "effect";
 import { assFontsCheck, assFontsFolder } from "./ass-fonts.ts";
 import { ProviderEnv } from "./env.ts";

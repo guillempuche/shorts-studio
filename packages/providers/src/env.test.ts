@@ -1,4 +1,5 @@
-import { ImageMaker, Transcriber } from "@shorts-studio/usecases/ports";
+import { Transcriber } from "@shorts-studio/usecases/audio/ports";
+import { ImageMaker } from "@shorts-studio/usecases/images/ports";
 import { Cause, Effect, Fiber, Layer } from "effect";
 import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";

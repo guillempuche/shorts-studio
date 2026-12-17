@@ -3,7 +3,7 @@
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { MirroredFile, Outbox } from "../ports.ts";
+import type { MirroredFile, Outbox } from "../publishing/ports.ts";
 
 export interface OutboxHarness {
 	/** An outbox, an empty folder for it, a path with no folder, and ways to look and meddle. */

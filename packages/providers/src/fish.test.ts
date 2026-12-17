@@ -1,4 +1,4 @@
-import { VoiceMaker } from "@shorts-studio/usecases/ports";
+import { VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import { voiceMakerContract } from "@shorts-studio/usecases/test/audio-maker.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";

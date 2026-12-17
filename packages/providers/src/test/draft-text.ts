@@ -6,7 +6,7 @@ import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
 import type { Context } from "@shorts-studio/usecases/context";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
-import { type DraftText, ShippedFonts } from "@shorts-studio/usecases/ports";
+import { type DraftText, ShippedFonts } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { readShippedFonts } from "../shipped-fonts.ts";
 

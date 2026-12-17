@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/look";
-import type { PictureJob } from "@shorts-studio/usecases/ports";
+import type { PictureJob } from "@shorts-studio/usecases/render/ports";
 import { draftTextWith, shippedTextFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";

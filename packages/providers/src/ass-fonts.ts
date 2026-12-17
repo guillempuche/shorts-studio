@@ -22,12 +22,12 @@ import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { resolveLook } from "@shorts-studio/domain/look";
 import { fileStep, hashOf } from "@shorts-studio/usecases/files";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
+import type { Check } from "@shorts-studio/usecases/ports";
 import {
-	type Check,
 	ShippedFonts,
 	type TextFonts,
 	type TextRenderer,
-} from "@shorts-studio/usecases/ports";
+} from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import type { ProviderContext } from "./node.ts";
 import { noLibassFix, noLibassTakumiFix } from "./tool-fixes.ts";

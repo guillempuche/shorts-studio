@@ -5,9 +5,10 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Predicate, type Redacted } from "effect";
-import { type Context, type KeySpec, MCP_RESTART } from "./context.ts";
+import type { Context } from "./context.ts";
 import { pageDeciderFor } from "./review-page/decider.ts";
 import { hasConfirmedPasskey, pageDecisionsOn } from "./review-page/passkeys.ts";
+import { type KeySpec, MCP_RESTART } from "./run-context.ts";
 import { userStep } from "./steps.ts";
 
 /**

@@ -172,6 +172,19 @@ Done in group 4.2:
 - Also moved into `manifest`: `withImagesLock` and `TRANSCRIPT_FILE` (beside the store), `withoutFlag`, and the frame-timing helpers (`frameAt`, `framesIn`) that the review notes use.
 - After this, `manifest` imports nothing from the contexts above it. Known crossings: 30 → 24.
 
+### 9. Settings files and ports (group 5, as done)
+
+Group 5 changed decision 5 in light of what `context.ts` held. It defined the schemas of config.json and brand.json, which hold settings from several contexts: the brand look, model settings, worlds, mode.
+
+- **Settings files.** On 2026-12-14 the user chose to treat them like post.json. `context.ts`, `Look`, `ModelSettings`, the look's defaults and `PageDecider` (data about who decided) are manifest's now, the shared kernel of the files every context reads.
+- **`RunContext`.** The kernel keeps `run-context.ts`, a `RunContext` holding only plumbing (folders, clock, log, keys, terminal, locks). `Context` extends it, so every call that passes a `ctx` still compiles.
+- **Ports.** Each context declares its ports in `usecases/src/<context>/ports.ts`. The kernel's `ports.ts` keeps `Check`, `ProviderInfo`, `QueuedRequest` and `MediaTools`, which several contexts share. `app-ports.ts` holds the `Ports` union.
+- **Operation types.** On 2026-12-14 the user chose for each operation to declare its own services: `Operation<P, O, R>`. The registry's `AppOperation` needs at most `Ports`, so the app checks every operation's needs are provided. `AnyOperation` is for code that only reads an operation's name and parameters.
+- **`media` depends on `manifest`.** Shared adapters read the providers' environment (keys, endpoints), which comes from the run's settings.
+- **App-level now:** `jobOffers` (every job's provider) and the `models list` operation that uses it.
+
+Left for later: `inputs.ts`, which decides who may approve, asks review whether the page may decide. That's the last crossing from kernel.
+
 ## Risks / Trade-offs
 
 - **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.
