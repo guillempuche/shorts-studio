@@ -370,16 +370,21 @@ Changing a slide's text, picture, crop or layout SHALL undo that platform's appr
 
 ### Requirement: A post SHALL report the parts AI made
 
-A post's AI-made parts SHALL be worked out from what it records: beats whose image is `generated`, clips with origin `ai`, and audio with origin `ai`. `post show` SHALL list them. They SHALL never be stored.
+A post's AI-made parts SHALL be worked out from what it records: beats whose image is `generated` or has origin `ai` (an image made by AI elsewhere, such as a Midjourney download), clips with origin `ai`, and audio with origin `ai`. `post show` SHALL list them. They SHALL never be stored.
 
 #### Scenario: Generated images
 
 - **WHEN** `post show` runs on a post whose beats 0–5 have generated images and beat 6 an imported one
 - **THEN** it lists beats 0–5 as made by AI and not beat 6
 
+#### Scenario: Images made in Midjourney
+
+- **WHEN** beats 0–3 show images imported from Midjourney downloads
+- **THEN** `post show` lists beats 0–3 as made by AI
+
 #### Scenario: Nothing made by AI
 
-- **WHEN** a post's images are all imported and its audio is the user's own
+- **WHEN** a post's images are all the user's own photos and its audio is the user's own
 - **THEN** `post show` lists no AI-made parts
 
 ### Requirement: Publishing a post with AI-made parts SHALL record the label decision
