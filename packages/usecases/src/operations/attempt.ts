@@ -398,6 +398,8 @@ const RecordRow = Schema.Struct({
 	usdPerKept: Schema.optionalKey(Schema.Finite),
 	/** Attempts made before history was kept, whose cost isn't known and isn't in `spentUsd`. */
 	unknownCost: Schema.Int,
+	/** Attempts paid through the user's own plan elsewhere (Midjourney), outside the caps. */
+	billedByPlan: Schema.optionalKey(Schema.Int),
 });
 
 export const attemptReport = defineOperation({
@@ -448,7 +450,10 @@ export const attemptReport = defineOperation({
 		const rows = recordsBy(by, histories, input.experiment).map((record) => ({
 			...record,
 			spentUsd: roundUsd(record.spentUsd),
-			...(record.kept === 0 ? {} : { usdPerKept: roundUsd(record.spentUsd / record.kept) }),
+			// A plan's images have no price each, so a cost per kept one would read as free.
+			...(record.kept === 0 || record.billedByPlan === record.attempts
+				? {}
+				: { usdPerKept: roundUsd(record.spentUsd / record.kept) }),
 		}));
 		return {
 			by,
@@ -464,7 +469,13 @@ export const attemptReport = defineOperation({
 			o.experiment === undefined ? `Attempts by ${o.by}` : `Experiment ${o.experiment}, by ${o.by}`;
 		const rows = o.rows.map((row) =>
 			[
-				`  ${row.job} ${row.model ?? `world ${row.world ?? "none"}`}: ${row.attempts} made, ${row.kept} kept, ${usd(row.spentUsd)} spent`,
+				`  ${row.job} ${row.model ?? `world ${row.world ?? "none"}`}: ${row.attempts} made, ${row.kept} kept, `,
+				row.billedByPlan === row.attempts
+					? "billed by your own plan, outside the caps"
+					: `${usd(row.spentUsd)} spent`,
+				row.billedByPlan === undefined || row.billedByPlan === row.attempts
+					? ""
+					: ` (${row.billedByPlan} billed by your own plan)`,
 				row.usdPerKept === undefined ? "" : `, ${usd(row.usdPerKept)} per kept`,
 				row.unknownCost === 0 ? "" : ` (${row.unknownCost} of unknown cost)`,
 			].join(""),

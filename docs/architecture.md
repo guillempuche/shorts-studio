@@ -66,7 +66,31 @@ When the fix names a step, the error also holds `nextSteps`, in the shape result
 
 ### Import
 
-`source import` uses ffmpeg to convert any audio or video to `audio/audio.m4a`. It records the duration, hash, origin (`mine`, `others`, `ai`) and kind (`speech`, `music`). Before that it refuses, with `usage` and naming the file given, a folder, a file ffprobe can't read, one with no audio track, and audio whose loudest point is at or below −60 dBFS (`SILENT_DB` in `packages/usecases/src/operations/source.ts`): speech and music peak far above it, and digital silence reads about −91, so a silent post would otherwise be paid for at transcription. `image import` takes a file only by its first bytes, JPEG, PNG or WebP, and names the copy by what it holds.
+`source import` uses ffmpeg to convert any audio or video to `audio/audio.m4a`. It records the duration, hash, origin (`mine`, `others`, `ai`) and kind (`speech`, `music`). Before that it refuses, with `usage` and naming the file given, a folder, a file ffprobe can't read, one with no audio track, and audio whose loudest point is at or below −60 dBFS (`SILENT_DB` in `packages/usecases/src/operations/source.ts`): speech and music peak far above it, and digital silence reads about −91, so a silent post would otherwise be paid for at transcription. `image import` reads a file's headers, never trusting its name (`packages/domain/src/images/image-bytes.ts`).
+- **Refused:** anything that isn't a still JPEG, PNG or WebP, including HEIC, animated images and cut-off files.
+- **Warned:** an image that isn't 9:16 (the renderer stretches it) and one below `IMAGE_SIZE`.
+- **The copy** is named by what the file holds. Its metadata (text chunks, EXIF, XMP, IPTC) is stripped without re-encoding; colour profiles and a JPEG's Orientation stay. Its attempt's hash is the stripped copy's.
+
+### Images made in Midjourney
+
+Midjourney has no API, and its terms forbid automating it ([providers](providers.md#midjourney)), so it isn't a provider. The user makes the images in its own app.
+- **Export.** `image export --for midjourney` (`operations/image-export.ts`) writes one line per beat of an approved script. `midjourneyLineOf` in `image-look.ts` builds each line: the prompt, the characters' traits, the world's style and the brand's, then `--no` with the avoid list and the pinned `--ar 9:16 --v 9`. The export copies the pictures to upload into the post's `midjourney/` folder, beside `prompts.txt` and `export.json`, its record of each beat's line and the lines before it.
+- **The review page** shows the same line on each beat of an exported post, with a copy button.
+- **Import without `--beat`.** `image import` reads a folder (by default `paths.downloads`, which `resolvePaths` takes from `SHORTS_DOWNLOADS_DIR`, Linux's `XDG_DOWNLOAD_DIR` or `~/Downloads`). It opens only image names, and only their headers.
+- **Matching.** Each download is matched to a beat by `matchDownload` (`packages/domain/src/images/midjourney.ts`), through three ranks:
+  1. the prompt Midjourney wrote into it equals the beat's exported line;
+  2. else the beat's own prompt starts it, ending at a sentence;
+  3. else, for a file saved without it, its name holds the start of the prompt.
+- **Files that don't land on a beat:**
+  - one that fits two beats is skipped as ambiguous;
+  - one made from a line the beat had before is skipped as stale;
+  - one that looks like Midjourney's and matches nothing is listed with its closest beat;
+  - the rest are only counted.
+- **Duplicates are skipped:** the same bytes, stripped or raw, in this post's history, or the same job and image in any post's.
+- **Recording.** One `withImagesLock` and one `updatePost` (`recordAttempts`) record every attempt.
+  - Each Midjourney attempt has `provider: midjourney`, `model: midjourney-v<N>`, `origin: ai` and `billed: subscription`, plus its `jobId` and `index`. It has no `usd`.
+  - The newest download of a beat becomes its image unless the user picked one or approved the draft. The others wait beside it.
+  - `aiPartsOf` and `post report` count `origin: ai`, and `attempt report` shows the rows as billed by the plan.
 
 `clip import` puts a video on a beat, in place of its image (`packages/usecases/src/operations/clip.ts`). Every clip source fills this one slot (`BeatClip` in `packages/domain/src/clip.ts`): the user's footage now, AI clips later. ffprobe says what the video is, as shown: a file with no video stream, cover art in an audio file or a still image is refused with `usage`. The clip is converted once (`packages/providers/src/ffmpeg-clip.ts`) into a working copy in `clips/`: from `--from`, at most 60 s, upright, 30 fps at a steady rate, SDR BT.709, scaled so a 1080×1920 crop fits whole (`workingSize`). HDR (HLG, PQ, and Dolby Vision through its HLG or HDR10 base layer) is tone-mapped with ffmpeg's `zscale`; without it, or for colours that can't be converted safely (Dolby Vision profile 5, wide gamut with no transfer tag), the import fails with `missing-tool`, and `doctor` warns ahead of time. The copy is named by the original's hash, the start frame and the converter's version (`ClipTools.convertVersion`), so the same clip from the same start is converted once, and a new way of converting never reuses an old copy. Every new start makes another copy, and `clips/` isn't cleaned up. Converting holds the post's render lock and a render slot, like a render. A clip must cover its beat, counted in the working copy's frames, unless `--hold` keeps its last frame; the import checks before converting, from the probe, and again after, from the copy. `clip remove` takes it off and keeps the copy.
 

@@ -21,6 +21,11 @@ export interface Paths {
 	 * which may be synced between machines.
 	 */
 	readonly cache: string;
+	/**
+	 * Where the user's browser saves downloads: `image import` looks there for Midjourney's. Only
+	 * read, never written.
+	 */
+	readonly downloads: string;
 }
 
 /** An optional setting with the description editors show (it's in the published JSON Schema). */
@@ -163,6 +168,15 @@ export const Config = Schema.Struct({
 			),
 		}),
 		"How burned-in captions read. How they look is brand.json's `look`.",
+	),
+	midjourney: setting(
+		Schema.Struct({
+			stealth: setting(
+				Schema.Boolean,
+				"You make images in Midjourney with Stealth mode (Pro or Mega plans), so they aren't public there. Unset: image export reminds you that they are.",
+			),
+		}),
+		"Making images by hand in Midjourney's own app: image export and image import.",
 	),
 	notes: setting(
 		Schema.Struct({

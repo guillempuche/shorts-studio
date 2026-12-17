@@ -158,6 +158,23 @@ const folderCheck = (name: string, dir: string, setBy: string | undefined, envNa
 };
 
 /**
+ * Where `image import` looks for Midjourney downloads. Only read, and not everyone has one (a
+ * server, CI), so its absence is information, never a failure.
+ */
+const downloadsCheck = (ctx: Context): Check => {
+	const dir = ctx.paths.downloads;
+	const from = ctx.pathsFrom.downloads === undefined ? "" : ` (set by ${ctx.pathsFrom.downloads})`;
+	return {
+		name: "downloads folder",
+		status: "ok",
+		detail:
+			statOrMissing(dir)?.isDirectory() === true
+				? `${dir}${from}`
+				: `${dir}${from} isn't there; image import --from <folder> reads another, or set SHORTS_DOWNLOADS_DIR`,
+	};
+};
+
+/**
  * `path` with symlinks resolved, through its nearest folder that exists (`/var` is `/private/var`).
  * The native call also gives macOS's on-disk case, so `/users/me` compares equal to `/Users/me`.
  */
@@ -521,6 +538,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		...syncedCheck("posts folder", ctx.paths.posts, "SHORTS_POSTS_DIR"),
 		...(yield* postKeysCheck(ctx)),
 		folderCheck("cache folder", ctx.paths.cache, ctx.pathsFrom.cache, "SHORTS_CACHE_DIR"),
+		downloadsCheck(ctx),
 		...outboxCheck(ctx),
 		renderSlotsCheck(ctx),
 		...providerSettingsChecks(

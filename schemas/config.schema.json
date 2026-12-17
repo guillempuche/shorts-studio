@@ -351,6 +351,17 @@
       "additionalProperties": true,
       "description": "How burned-in captions read. How they look is brand.json's `look`."
     },
+    "midjourney": {
+      "type": "object",
+      "properties": {
+        "stealth": {
+          "type": "boolean",
+          "description": "You make images in Midjourney with Stealth mode (Pro or Mega plans), so they aren't public there. Unset: image export reminds you that they are."
+        }
+      },
+      "additionalProperties": true,
+      "description": "Making images by hand in Midjourney's own app: image export and image import."
+    },
     "notes": {
       "type": "object",
       "properties": {

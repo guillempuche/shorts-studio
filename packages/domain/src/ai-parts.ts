@@ -2,11 +2,11 @@
 // creators to label realistic AI content; whether these parts look real is the user's call.
 
 import { Schema } from "effect";
-import { Kind, type Post } from "./post.ts";
+import { isAiImage, Kind, type Post } from "./post.ts";
 
 /** What AI made in a post's video. */
 export const AiParts = Schema.Struct({
-	/** Beats that show a generated image. */
+	/** Beats that show an image AI made: generated here, or imported from an AI elsewhere. */
 	images: Schema.Array(Schema.Int),
 	/** Beats that show a clip with origin `ai`. */
 	clips: Schema.Array(Schema.Int),
@@ -26,7 +26,9 @@ export const aiPartsOf = (post: Post): AiParts => {
 	const beats = post.beats?.items ?? [];
 	return {
 		images: beats
-			.filter((beat) => beat.clip === undefined && beat.image?.source === "generated")
+			.filter(
+				(beat) => beat.clip === undefined && beat.image !== undefined && isAiImage(beat.image),
+			)
 			.map((beat) => beat.index),
 		clips: beats.filter((beat) => beat.clip?.origin === "ai").map((beat) => beat.index),
 		...(post.audio?.origin === "ai" ? { audio: post.audio.kind } : {}),

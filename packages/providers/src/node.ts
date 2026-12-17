@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import { cpus, homedir, hostname, totalmem } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { closest } from "@shorts-studio/domain/closest";
 import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
 import { listed, unexpectedKeys } from "@shorts-studio/domain/unknown-keys";
@@ -63,19 +63,53 @@ const cacheDir = (env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platfor
  * The folders shorts-studio uses. The data folder is the user's library (settings, the ledger,
  * fonts, characters and posts, kept in one git repository), so it sits in plain sight in the
  * home folder on every OS rather than in a hidden application-data folder. An empty variable
- * counts as unset, so a folder is never relative.
+ * counts as unset, so a folder is never relative. The downloads folder is only read, by
+ * `image import`; on Linux it is the one the desktop names, which is often localised.
  */
 export const resolvePaths = (
 	env: NodeJS.ProcessEnv,
 	home: string = homedir(),
 	platform: NodeJS.Platform = process.platform,
+	readUserDirs: (env: NodeJS.ProcessEnv, home: string) => string | undefined = readUserDirsFile,
 ): Paths => {
 	const data = env["SHORTS_DATA_DIR"] || join(home, "shorts-studio");
 	return {
 		data,
 		posts: env["SHORTS_POSTS_DIR"] || join(data, "posts"),
 		cache: env["SHORTS_CACHE_DIR"] || cacheDir(env, home, platform),
+		downloads:
+			env["SHORTS_DOWNLOADS_DIR"] ||
+			(platform === "linux" ? linuxDownloads(env, home, readUserDirs) : undefined) ||
+			join(home, "Downloads"),
 	};
+};
+
+/** `~/.config/user-dirs.dirs`, where a Linux desktop names its folders, or undefined. */
+const readUserDirsFile = (env: NodeJS.ProcessEnv, home: string): string | undefined => {
+	try {
+		return readFileSync(
+			join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "user-dirs.dirs"),
+			"utf8",
+		);
+	} catch {
+		return undefined;
+	}
+};
+
+/**
+ * The download folder a Linux desktop names, which is localised (`~/Baixades`, `~/Descargas`):
+ * `XDG_DOWNLOAD_DIR` in user-dirs.dirs, as `"$HOME/…"` or an absolute path.
+ */
+export const linuxDownloads = (
+	env: NodeJS.ProcessEnv,
+	home: string,
+	read: (env: NodeJS.ProcessEnv, home: string) => string | undefined = readUserDirsFile,
+): string | undefined => {
+	const value = /^\s*XDG_DOWNLOAD_DIR\s*=\s*"([^"]*)"/mu.exec(read(env, home) ?? "")?.[1];
+	if (value === undefined) return undefined;
+	const path = value.replace(/^\$HOME(?=\/|$)/u, home);
+	// `$HOME` alone means the desktop has no download folder of its own.
+	return isAbsolute(path) && path !== home ? path : undefined;
 };
 
 /** `f`'s value, worked out on the first call only. */
@@ -333,6 +367,7 @@ const NOT_SETTINGS = new Set([
 	"SHORTS_DATA_DIR",
 	"SHORTS_POSTS_DIR",
 	"SHORTS_CACHE_DIR",
+	"SHORTS_DOWNLOADS_DIR",
 	"SHORTS_INSTALL_DIR",
 	"SHORTS_VERSION",
 	"SHORTS_SANDBOX",
@@ -656,6 +691,7 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 			data: env["SHORTS_DATA_DIR"] ? "SHORTS_DATA_DIR" : undefined,
 			posts: env["SHORTS_POSTS_DIR"] ? "SHORTS_POSTS_DIR" : undefined,
 			cache: env["SHORTS_CACHE_DIR"] ? "SHORTS_CACHE_DIR" : undefined,
+			downloads: env["SHORTS_DOWNLOADS_DIR"] ? "SHORTS_DOWNLOADS_DIR" : undefined,
 		},
 		endpoints: endpointsFrom(env),
 		config: config.value,

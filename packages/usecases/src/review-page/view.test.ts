@@ -1,11 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { imageExport } from "../operations/image-export.ts";
 import { postDir } from "../post-store.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
-import { approveAsIs, seedPost, withDraft } from "../test/posts.ts";
+import { approveAsIs, readyForImages, seedPost, withDraft } from "../test/posts.ts";
 import { readPostView } from "./view.ts";
 
 describe("readPostView", () => {
@@ -96,5 +97,33 @@ describe("readPostView", () => {
 			[0, undefined],
 			[1, undefined],
 		]);
+	});
+
+	it("should offer each beat's Midjourney line only on a post exported for Midjourney", async () => {
+		// GIVEN two approved posts, one of them exported for Midjourney
+		const ctx = testContext();
+		for (const slug of ["2026-12-14-a", "2026-12-14-b"])
+			await seedPost(ctx, slug, readyForImages());
+		await run(
+			imageExport.run(
+				{ post: "2026-12-14-a", for: undefined, beat: undefined, missing: false },
+				ctx,
+				{
+					dryRun: false,
+					confirmed: true,
+				},
+			),
+		);
+
+		// WHEN the review page reads both
+		const exported = await run(readPostView(ctx, "2026-12-14-a"));
+		const other = await run(readPostView(ctx, "2026-12-14-b"));
+
+		// THEN the exported post's beats carry their lines, and the other's carry none
+		expect(exported.board.map((beat) => beat.midjourney)).toEqual([
+			"a red door. --ar 9:16 --v 9",
+			"a blue sky. --ar 9:16 --v 9",
+		]);
+		expect(other.board.some((beat) => beat.midjourney !== undefined)).toBe(false);
 	});
 });

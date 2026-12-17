@@ -14,7 +14,7 @@ import { ensureDir, readText, writeFileAtomic } from "../files.ts";
 import { readHistory } from "../history.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { lockBusy, withLock } from "../lock.ts";
-import { modelsFor } from "../models.ts";
+import { modelNameFor, modelsFor } from "../models.ts";
 import { defineOperation, p } from "../operation.ts";
 import { ImageMaker } from "../ports.ts";
 import { postDir, readPost } from "../post-store.ts";
@@ -108,8 +108,13 @@ export const worldFrom = defineOperation({
 				`Give it one: world from --post ${input.post} --beat ${input.beat} --name ${name} --style "<the look>"`,
 			);
 		}
-		const modelName = input.model?.trim() || image.model;
-		const models = yield* modelsFor(ctx, yield* ImageMaker, "image");
+		const maker = yield* ImageMaker;
+		// An image imported from an AI elsewhere names that app's model, which no provider here
+		// offers: the world takes its look, and the model the settings choose.
+		const madeElsewhere = image.source === "imported" && image.origin === "ai";
+		const modelName =
+			input.model?.trim() || (madeElsewhere ? modelNameFor(ctx, maker, "image") : image.model);
+		const models = yield* modelsFor(ctx, maker, "image");
 		const model = Object.hasOwn(models, modelName) ? models[modelName] : undefined;
 		if (model === undefined) {
 			return yield* fail(

@@ -37,11 +37,12 @@ An FFmpeg without libass still works when Takumi draws the text (`render.text: "
 2. By default, everything you make and set lives in one folder, `shorts-studio` in your home folder. To choose another place, set `SHORTS_DATA_DIR` (or only `SHORTS_POSTS_DIR` for the posts) in your shell profile.
 3. `shorts-studio doctor` should end with `Ready.`
 
-| What                                                                                            | Where by default                                                                                                     | Moved by           |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| Settings (`config.json`, `brand.json`, `brands/`), fonts, layouts, characters, the spend ledger | `~/shorts-studio` (`%USERPROFILE%\shorts-studio` on Windows)                                                         | `SHORTS_DATA_DIR`  |
-| Posts                                                                                           | `~/shorts-studio/posts`                                                                                              | `SHORTS_POSTS_DIR` |
-| This machine's own files: render slots, font copies, previews                                   | macOS `~/Library/Caches/shorts-studio`, Linux `~/.cache/shorts-studio`, Windows `%LOCALAPPDATA%\shorts-studio\cache` | `SHORTS_CACHE_DIR` |
+| What                                                                                            | Where by default                                                                                                     | Moved by               |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Settings (`config.json`, `brand.json`, `brands/`), fonts, layouts, characters, the spend ledger | `~/shorts-studio` (`%USERPROFILE%\shorts-studio` on Windows)                                                         | `SHORTS_DATA_DIR`      |
+| Posts                                                                                           | `~/shorts-studio/posts`                                                                                              | `SHORTS_POSTS_DIR`     |
+| This machine's own files: render slots, font copies, previews                                   | macOS `~/Library/Caches/shorts-studio`, Linux `~/.cache/shorts-studio`, Windows `%LOCALAPPDATA%\shorts-studio\cache` | `SHORTS_CACHE_DIR`     |
+| Downloads `image import` looks in for Midjourney's pictures (only read)                         | `~/Downloads`; on Linux the desktop's own download folder (`XDG_DOWNLOAD_DIR`)                                       | `SHORTS_DOWNLOADS_DIR` |
 
 The `shorts-studio` folder is yours, like a photo library: it shows in Finder and Explorer, and one git repository can keep all of it ([below](#keeping-your-data-in-git)). The cache can be deleted at any time; shorts-studio makes it again.
 

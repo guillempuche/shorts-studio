@@ -180,8 +180,18 @@ describe("config check (doctor)", () => {
 		const file = join(tempDir(), "posts.txt");
 		writeFileSync(file, "");
 		const ctx = testContext({
-			paths: { data: join(tempDir(), "data"), posts: file, cache: join(tempDir(), "cache") },
-			pathsFrom: { data: undefined, posts: "SHORTS_POSTS_DIR", cache: undefined },
+			paths: {
+				data: join(tempDir(), "data"),
+				posts: file,
+				cache: join(tempDir(), "cache"),
+				downloads: join(tempDir(), "downloads"),
+			},
+			pathsFrom: {
+				data: undefined,
+				posts: "SHORTS_POSTS_DIR",
+				cache: undefined,
+				downloads: undefined,
+			},
 		});
 
 		// WHEN the check runs

@@ -1,0 +1,315 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Post } from "@shorts-studio/domain/post";
+import { describe, expect, it } from "vitest";
+import type { Context } from "../context.ts";
+import { postDir } from "../post-store.ts";
+import { seedCharacter } from "../test/characters.ts";
+import { testContext } from "../test/context.ts";
+import { run, runFailure } from "../test/fakes.ts";
+import { approveAsIs, approvedAsIs, handEdit, seedPost } from "../test/posts.ts";
+import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
+import { imageExport } from "./image-export.ts";
+
+const SLUG = "2026-12-14-lighthouse";
+const MODE = { dryRun: false, confirmed: true } as const;
+
+type Fields = Omit<Post, "manifestVersion" | "slug" | "createdAt" | "revision">;
+type Beats = NonNullable<Fields["beats"]>["items"];
+
+const beat = (
+	index: number,
+	prompt: string,
+	fields: Partial<Beats[number]> = {},
+): Beats[number] => ({
+	index,
+	start: index * 2,
+	end: index * 2 + 2,
+	text: `words of beat ${index}`,
+	prompt,
+	...fields,
+});
+
+/** A post in world `film`, its script approved with `items` as they are. */
+const approvedPost = (items: Beats, fields: Fields = {}): Fields =>
+	approvedAsIs({
+		script: { file: "script.md", hash: "s" },
+		world: "film",
+		beats: { inputHash: "b", items },
+		...fields,
+	});
+
+const filmWorld = (ctx: Context) =>
+	seedWorld(ctx, "film", { style: "soft film grain", avoid: ["text", "logos"] });
+
+const exportOf = (ctx: Context, fields: Partial<{ beat: string; missing: boolean }> = {}) =>
+	imageExport.run(
+		{ post: SLUG, for: undefined, beat: fields.beat, missing: fields.missing ?? false },
+		ctx,
+		MODE,
+	);
+
+const folderOf = (ctx: Context) => join(postDir(ctx, SLUG), "midjourney");
+
+describe("image export", () => {
+	it("should give one line per beat with the world's style, its avoid list and the pinned parameters", async () => {
+		// GIVEN an approved post in a world with a style and an avoid list
+		const ctx = testContext();
+		filmWorld(ctx);
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "a lighthouse at dusk,"), beat(1, "a quiet harbour at night")]),
+		);
+
+		// WHEN it is exported for Midjourney
+		const result = await run(exportOf(ctx));
+
+		// THEN each beat's line is its prompt as a sentence, the style, then --no and the parameters
+		expect(result.lines.map((line) => line.line)).toEqual([
+			"a lighthouse at dusk. Style: soft film grain. --no text, logos --ar 9:16 --v 9",
+			"a quiet harbour at night. Style: soft film grain. --no text, logos --ar 9:16 --v 9",
+		]);
+		// AND it says who bills it, and that it is public without Stealth mode
+		expect(result.notes[0]).toContain("bills your own plan");
+		expect(result.notes.some((note) => note.includes("public"))).toBe(true);
+		// AND the lines are saved to paste, with a record of what was exported
+		expect(readFileSync(join(folderOf(ctx), "prompts.txt"), "utf8")).toContain(
+			result.lines[0]?.line,
+		);
+		const record = JSON.parse(readFileSync(join(folderOf(ctx), "export.json"), "utf8"));
+		expect(record.beats).toEqual([
+			{
+				beat: 0,
+				prompt: "a lighthouse at dusk,",
+				text: "a lighthouse at dusk. Style: soft film grain.",
+			},
+			{
+				beat: 1,
+				prompt: "a quiet harbour at night",
+				text: "a quiet harbour at night. Style: soft film grain.",
+			},
+		]);
+		// AND the next step is the user's, in Midjourney, then the import
+		expect(result.nextSteps.map((step) => step.by)).toEqual(["user", "agent"]);
+		expect(result.next).toContain(`image import --post ${SLUG}`);
+	});
+
+	it("should refuse a script that isn't approved, writing nothing", async () => {
+		// GIVEN a post whose prompt changed after the user approved it
+		const ctx = testContext();
+		filmWorld(ctx);
+		const approved = approvedPost([beat(0, "a lighthouse at dusk")]);
+		await seedPost(ctx, SLUG, {
+			...approved,
+			beats: { inputHash: "b", items: [beat(0, "a lighthouse at noon")] },
+		});
+
+		// WHEN it is exported
+		const error = await runFailure(exportOf(ctx));
+
+		// THEN it needs the user's approval, names the change, and writes nothing
+		expect(error.code).toBe("needs-approval");
+		expect(error.message).toContain("the prompt of beat 0");
+		expect(error.fix).toContain(`script approve --post ${SLUG}`);
+		expect(existsSync(folderOf(ctx))).toBe(false);
+	});
+
+	it("should copy a beat's character and world pictures under short names, and say they'll be public", async () => {
+		// GIVEN beat 0 shows maria, with two approved pictures, in a world with one picture
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front", "side");
+		const world = seedWorldPictures(ctx, "film", "harbour");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
+				script: {
+					file: "script.md",
+					hash: "s",
+					approvedPictures: { maria: [...maria].sort() },
+					approvedWorldPictures: { film: [...world] },
+				},
+			}),
+		);
+
+		// WHEN it is exported
+		const result = await run(exportOf(ctx));
+
+		// AND exporting again keeps a picture the user added to beat-00 themselves
+		writeFileSync(join(folderOf(ctx), "beat-00", "my-own.png"), "mine");
+		await run(exportOf(ctx));
+		expect(readFileSync(join(folderOf(ctx), "beat-00", "my-own.png"), "utf8")).toBe("mine");
+		// THEN the pictures are in beat-00, named by whose they are
+		const attach = result.lines[0]?.attach;
+		expect(attach?.characters).toEqual(["maria-1.jpg", "maria-2.jpg"]);
+		expect(attach?.styles).toEqual(["style-1.jpg"]);
+		expect(existsSync(join(folderOf(ctx), "beat-00", "maria-2.jpg"))).toBe(true);
+		// AND maria's photos are said to be public on Midjourney
+		expect(attach?.publicPeople).toEqual(["maria"]);
+	});
+
+	it("should leave the public lines out for a user with Stealth mode", async () => {
+		// GIVEN a user who set midjourney.stealth
+		const ctx = testContext({ config: { midjourney: { stealth: true } } });
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
+				script: { file: "script.md", hash: "s", approvedPictures: { maria: [...maria] } },
+			}),
+		);
+
+		// WHEN it is exported
+		const result = await run(exportOf(ctx));
+
+		// THEN only the billing line is said, and no photo is called public
+		expect(result.notes.some((note) => note.includes("public"))).toBe(false);
+		expect(result.lines[0]?.attach.publicPeople).toBeUndefined();
+	});
+
+	it("should skip clips and paid requests, and with --missing beats that have an image", async () => {
+		// GIVEN beats with an image, a clip, a saved request, and nothing yet
+		const ctx = testContext();
+		filmWorld(ctx);
+		const image = {
+			file: "images/beat-00.jpg",
+			hash: "i",
+			inputHash: "h",
+			provider: "fake-images",
+			model: "fake-fast",
+			seed: 1,
+			source: "generated" as const,
+		};
+		const clip = {
+			file: "clips/a.mp4",
+			hash: "c",
+			sourceHash: "s",
+			source: "walk.mov",
+			from: 0,
+			frames: 60,
+			hasSound: false,
+			focus: { x: 0.5, y: 0.5 },
+			sound: "mute" as const,
+			origin: "mine" as const,
+		};
+		const pending = {
+			provider: "fake-images",
+			model: "fake-fast",
+			requestId: "r",
+			statusUrl: "memory://r/status",
+			responseUrl: "memory://r",
+			inputHash: "h",
+			seed: 1,
+			ledgerId: "l",
+		};
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([
+				beat(0, "a lighthouse", { image }),
+				beat(1, "a pier", { clip }),
+				beat(2, "a boat", { pending }),
+				beat(3, "a gull over the water"),
+			]),
+		);
+
+		// WHEN the beats still missing a picture are exported
+		const result = await run(exportOf(ctx, { missing: true }));
+
+		// THEN only beat 3 has a line, and the others say why not
+		expect(result.lines.map((line) => line.beat)).toEqual([3]);
+		expect(result.skipped.map(({ beat, reason }) => [beat, reason.split(":")[0]])).toEqual([
+			[0, "it has an image already"],
+			[1, "it shows a clip"],
+			[2, "its image is paid for and not fetched yet"],
+		]);
+	});
+
+	it("should skip a line too long for Midjourney, and export the others", async () => {
+		// GIVEN beat 1's prompt runs past 4,096 characters
+		const ctx = testContext();
+		filmWorld(ctx);
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "a lighthouse"), beat(1, "waves ".repeat(800))]),
+		);
+
+		// WHEN it is exported
+		const result = await run(exportOf(ctx));
+
+		// THEN beat 1 is skipped with the fix to shorten it, and beat 0 is exported
+		expect(result.lines.map((line) => line.beat)).toEqual([0]);
+		expect(result.skipped[0]?.reason).toContain("shorten the prompt");
+	});
+
+	it("should keep the user's own files and remember the line a beat had before", async () => {
+		// GIVEN an export, a note the user left in its folder, and beat 0's prompt changed and approved
+		const ctx = testContext();
+		filmWorld(ctx);
+		await seedPost(ctx, SLUG, approvedPost([beat(0, "a lighthouse at dusk")]));
+		await run(exportOf(ctx));
+		writeFileSync(join(folderOf(ctx), "my-notes.txt"), "try a warmer light");
+		handEdit(ctx, SLUG, (post) => ({
+			...post,
+			beats: { inputHash: "b", items: [beat(0, "a lighthouse at dawn")] },
+		}));
+		await approveAsIs(ctx, SLUG);
+
+		// WHEN it is exported again
+		await run(exportOf(ctx));
+
+		// THEN the note is still there, and the old line is kept as an earlier one
+		expect(readFileSync(join(folderOf(ctx), "my-notes.txt"), "utf8")).toBe("try a warmer light");
+		const record = JSON.parse(readFileSync(join(folderOf(ctx), "export.json"), "utf8"));
+		expect(record.beats[0].text).toBe("a lighthouse at dawn. Style: soft film grain.");
+		expect(record.earlier[0].text).toBe("a lighthouse at dusk. Style: soft film grain.");
+	});
+
+	it("should say how to carry on from the beat before", async () => {
+		// GIVEN beat 1 continues from beat 0
+		const ctx = testContext();
+		filmWorld(ctx);
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([
+				beat(0, "a lighthouse"),
+				beat(1, "the same lighthouse, closer", { continues: true }),
+			]),
+		);
+
+		// WHEN it is exported
+		const result = await run(exportOf(ctx));
+
+		// THEN beat 1 says to carry on from beat 0's picture
+		expect(result.lines[1]?.attach.continueFrom).toBe(0);
+		expect(readFileSync(join(folderOf(ctx), "prompts.txt"), "utf8")).toContain(
+			"Carries on from beat 0: drag the picture you chose for it",
+		);
+	});
+
+	it("should warn when beats start alike", async () => {
+		// GIVEN two beats whose lines start the same for well over 40 letters
+		const ctx = testContext();
+		filmWorld(ctx);
+		const start = "Maria, an old woman with grey hair and round glasses,";
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, `${start} at the market`), beat(1, `${start} by the sea`)]),
+		);
+
+		// WHEN it is exported
+		const result = await run(exportOf(ctx));
+
+		// THEN it says to save their downloads with the download button
+		expect(result.warnings.some((warning) => warning.startsWith("Beats 0, 1 start alike"))).toBe(
+			true,
+		);
+	});
+});

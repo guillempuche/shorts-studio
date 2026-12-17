@@ -170,6 +170,35 @@ describe("recordsBy", () => {
 		]);
 	});
 
+	it("should count images billed by the user's own plan apart from unknown costs", () => {
+		// GIVEN two Midjourney downloads, billed by the user's plan with no price each, one picked
+		const lines = [
+			Struct.omit(attempt("aaaaaaaaaaaa", { model: "midjourney-v9", billed: "subscription" }), [
+				"usd",
+			]),
+			Struct.omit(attempt("bbbbbbbbbbbb", { model: "midjourney-v9", billed: "subscription" }), [
+				"usd",
+			]),
+			verdict("bbbbbbbbbbbb", "kept"),
+		];
+
+		// WHEN the report reads it
+		const records = recordsBy("model", [{ post: post("bbbbbbbbbbbb"), lines }]);
+
+		// THEN the row counts them as billed by the plan, not as unknown costs
+		expect(records).toEqual([
+			{
+				job: "image",
+				model: "midjourney-v9",
+				attempts: 2,
+				kept: 1,
+				spentUsd: 0,
+				unknownCost: 0,
+				billedByPlan: 2,
+			},
+		]);
+	});
+
 	it("should count only an experiment's attempts when one is named", () => {
 		// GIVEN two attempts, one tagged with an experiment
 		const lines = [

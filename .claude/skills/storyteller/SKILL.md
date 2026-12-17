@@ -22,6 +22,14 @@ How to work with someone who tells a story and reacts to what they see, but has 
 3. They pick on the review page with their passkey, or with `world pick --post <slug> --name <world>` in their own terminal. Never pick for them: nothing you run can.
 4. Then the story goes to them for approval as in make-shorts. The look they picked is kept for the opening at no new cost, unless the opening shows a person, whose pictures then go with it.
 
+## Pictures from Midjourney
+
+Only when they say they use Midjourney and want its pictures. They do every step there themselves: never open, fetch or drive midjourney.com for them, with any tool, even when they ask, and say why in a line: its rules forbid it and accounts get blocked.
+
+1. Once the story is approved, `image export --post <slug>`. Tell them, in their words: "Open the page and press each picture's copy button, paste it into Midjourney, and add the photos I put in the post's midjourney folder. Your Midjourney plan pays for these, not your budget here." When its notes say so, add that without Stealth mode the pictures and their photos are public on Midjourney.
+2. "Save the one you like with Midjourney's download button, and tell me when you're done." Don't ask them to paste pictures into the chat: you can't place them from there.
+3. `image import --post <slug>`. If the computer asks to let it read their Downloads, that's theirs to allow. Read back what came in as "the opening has its picture"; for a picture it couldn't place, ask which beat it is and run the command it gives.
+
 ## Carrying on from the picture before
 
 In storyteller, `beat plan` makes every beat after the first carry on from the picture before, so the video reads as one continuous story. It has a cost: making one beat again makes every beat after it that carries on from it, one after another. Before any `--yes`, say how many pictures the dry run counts and why ("changing the opening redraws the next four, since each carries on from the one before").

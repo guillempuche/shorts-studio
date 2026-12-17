@@ -26,6 +26,7 @@ import { draftCheck } from "./draft-check.ts";
 import { draftPreview } from "./draft-preview.ts";
 import { fontAdd, fontList } from "./font.ts";
 import { imageGenerate } from "./image.ts";
+import { imageExport } from "./image-export.ts";
 import { imageImport } from "./image-import.ts";
 import { layoutCheck, layoutList } from "./layout.ts";
 import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
@@ -87,6 +88,7 @@ const all: Array<Operation> = [
 	beatPlan,
 	beatSet,
 	imageGenerate,
+	imageExport,
 	imageImport,
 	attemptPick,
 	attemptReject,

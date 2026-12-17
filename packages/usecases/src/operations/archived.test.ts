@@ -58,6 +58,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		beat_plan: { post: SLUG, byMoment: false, force: true },
 		beat_set: { post: SLUG, beat: 0, prompt: "a green field" },
 		image_generate: { post: SLUG, reroll: false },
+		image_export: { post: SLUG, missing: false },
 		image_import: { post: SLUG, beat: 0, file: files.image },
 		attempt_pick: { post: SLUG, attempt: "0123456789ab" },
 		attempt_reject: { post: SLUG, attempt: "0123456789ab" },

@@ -63,6 +63,7 @@ export function Board({ post, current, prompts, onPrompt, playFrom, pausedFrame,
 							playFrom={frames === undefined ? undefined : playFrom}
 							notes={post.notes.draft.filter((note) => note.beat === beat.beat)}
 							save={save}
+							plain={post.mode === "storyteller"}
 						/>
 					);
 				})}
@@ -151,9 +152,21 @@ interface TileProps {
 	readonly notes: ReadonlyArray<DraftNote>;
 	/** Saves a note on this beat; none before there's a draft that says where the beat is. */
 	readonly save: ((text: string) => Promise<void>) | undefined;
+	/** A storyteller post: the copy button speaks plain words. */
+	readonly plain: boolean;
 }
 
-function BeatTile({ slug, beat, current, prompt, onPrompt, playFrom, notes, save }: TileProps) {
+function BeatTile({
+	slug,
+	beat,
+	current,
+	prompt,
+	onPrompt,
+	playFrom,
+	notes,
+	save,
+	plain,
+}: TileProps) {
 	const [note, setNote] = useState("");
 	const [status, setStatus] = useState("");
 	const frames = beat.frames;
@@ -191,6 +204,9 @@ function BeatTile({ slug, beat, current, prompt, onPrompt, playFrom, notes, save
 				</figcaption>
 			</figure>
 			<Made slug={slug} beat={beat} />
+			{beat.midjourney !== undefined && (
+				<CopyLine beat={beat.beat} line={beat.midjourney} plain={plain} />
+			)}
 			{playFrom !== undefined && frames !== undefined && (
 				<button type="button" className="quiet" onClick={() => playFrom(frames.first)}>
 					Play from here<span className="visually-hidden">: beat {beat.beat}</span>
@@ -240,5 +256,44 @@ function BeatTile({ slug, beat, current, prompt, onPrompt, playFrom, notes, save
 				</div>
 			)}
 		</li>
+	);
+}
+
+/**
+ * The beat's line for Midjourney, to paste into its own app with the pictures shown above. It
+ * only copies: the user makes the picture there. Where the clipboard is refused, the line is shown
+ * to select by hand.
+ */
+function CopyLine({
+	beat,
+	line,
+	plain,
+}: {
+	readonly beat: number;
+	readonly line: string;
+	readonly plain: boolean;
+}) {
+	const [status, setStatus] = useState("");
+	const [lineShown, setLineShown] = useState(false);
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(line);
+			setStatus("Copied: paste it into Midjourney.");
+		} catch {
+			setLineShown(true);
+			setStatus("Select the line and copy it.");
+		}
+	};
+	return (
+		<div className="copy-line">
+			<button type="button" className="quiet" onClick={() => void copy()}>
+				{plain ? "Copy the picture's description" : "Copy for Midjourney"}
+				<span className="visually-hidden">: beat {beat}</span>
+			</button>
+			{lineShown && <code className="copy-line-text">{line}</code>}
+			<p className="status" role="status">
+				{status}
+			</p>
+		</div>
 	);
 }

@@ -51,6 +51,7 @@ const lineBeforeHistory = (beat: Beat, at: string): ReadonlyArray<AttemptLine> =
 			source: image.source,
 			provider: image.provider,
 			model: image.model,
+			...(image.origin === undefined ? {} : { origin: image.origin }),
 			seed: image.seed,
 			...(image.prompt === undefined ? {} : { prompt: image.prompt }),
 			...(image.references === undefined ? {} : { references: image.references }),
@@ -71,6 +72,7 @@ export const imageOf = (line: AttemptLine): NonNullable<Beat["image"]> => ({
 	model: line.model,
 	seed: line.seed ?? 0,
 	source: line.source,
+	...(line.origin === undefined ? {} : { origin: line.origin }),
 	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
 	...(line.references === undefined ? {} : { references: line.references }),
 	...(line.continuity === undefined ? {} : { continuity: line.continuity }),
@@ -124,6 +126,38 @@ export const recordAttempt = (
 				? makeCurrent(post, index, line, line.at, change)
 				: { lines: [], post: mapBeats(post, (b) => (b.index === index ? change(b) : b)) };
 			return history.append(postDir(ctx, slug), [...next.lines, line]).pipe(Effect.as(next.post));
+		}),
+	);
+
+/** One attempt `recordAttempts` writes, and whether it becomes its beat's image. */
+export interface AttemptToRecord {
+	readonly line: AttemptLine;
+	readonly current: boolean;
+}
+
+/**
+ * Records several attempts in one update, so a run that brings many images writes all of them or
+ * none: each one current is made its beat's image in turn, as `recordAttempt` does.
+ */
+export const recordAttempts = (
+	ctx: Context,
+	slug: string,
+	command: string,
+	attempts: ReadonlyArray<AttemptToRecord>,
+) =>
+	updatePost(ctx, slug, command, (post) =>
+		AttemptHistory.use((history) => {
+			const lines: Array<HistoryLine> = [];
+			let next = post;
+			for (const { line, current } of attempts) {
+				if (current) {
+					const made = makeCurrent(next, line.beat ?? -1, line, line.at);
+					lines.push(...made.lines);
+					next = made.post;
+				}
+				lines.push(line);
+			}
+			return history.append(postDir(ctx, slug), lines).pipe(Effect.as(next));
 		}),
 	);
 

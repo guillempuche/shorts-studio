@@ -11,7 +11,7 @@
 import { Schema } from "effect";
 import { ViaFields } from "./decision.ts";
 import { ContinuityStepAside, Reference } from "./manifest/characters.ts";
-import { currentReview, type Post } from "./post.ts";
+import { currentReview, Origin, type Post } from "./post.ts";
 
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
 export const AttemptId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u));
@@ -29,6 +29,13 @@ export const AttemptLine = Schema.Struct({
 	source: Schema.Literals(["generated", "imported"]),
 	provider: Schema.String,
 	model: Schema.String,
+	/** For an imported image: `ai` when AI made it elsewhere, such as a Midjourney download. */
+	origin: Schema.optionalKey(Origin),
+	/** Paid through the user's own plan with the app that made it, so outside the caps and the ledger. */
+	billed: Schema.optionalKey(Schema.Literal("subscription")),
+	/** For a Midjourney download: its job's id and which of the job's images it is. */
+	jobId: Schema.optionalKey(Schema.String),
+	index: Schema.optionalKey(Schema.Int),
 	seed: Schema.optionalKey(Schema.Int),
 	/** The beat's prompt, without the brand's style; for a clip, its motion prompt. */
 	prompt: Schema.optionalKey(Schema.String),
@@ -185,6 +192,8 @@ export interface AttemptRecord {
 	readonly spentUsd: number;
 	/** Attempts made before history was kept, whose cost isn't known. */
 	readonly unknownCost: number;
+	/** Attempts paid through the user's own plan elsewhere, outside the caps; absent when none. */
+	readonly billedByPlan?: number;
 }
 
 /** One post's history, as a report reads it. */
@@ -221,12 +230,15 @@ export const recordsBy = (
 				spentUsd: 0,
 				unknownCost: 0,
 			};
+			const byPlan = attempt.billed === "subscription";
 			records.set(key, {
 				...record,
 				attempts: record.attempts + 1,
 				kept: record.kept + (kept.has(attempt.id) ? 1 : 0),
 				spentUsd: record.spentUsd + (attempt.usd ?? 0),
-				unknownCost: record.unknownCost + (attempt.usd === undefined ? 1 : 0),
+				// A plan's cost isn't per image, so it isn't an unknown cost either.
+				unknownCost: record.unknownCost + (attempt.usd === undefined && !byPlan ? 1 : 0),
+				...(byPlan ? { billedByPlan: (record.billedByPlan ?? 0) + 1 } : {}),
 			});
 		}
 	}

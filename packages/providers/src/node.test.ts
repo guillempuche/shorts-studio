@@ -402,7 +402,7 @@ describe("makeContext", () => {
 		expect(ctx.settingsIssues).toHaveLength(1);
 		expect(ctx.settingsIssues[0]?.risk).toBe("setting");
 		expect(ctx.settingsIssues[0]?.text).toBe(
-			"limits isn't a setting; the file has mode, caps, transcribe, image, voice, music, clip, models, render, tools, providers, download, captions, notes, outbox and review.",
+			"limits isn't a setting; the file has mode, caps, transcribe, image, voice, music, clip, models, render, tools, providers, download, captions, midjourney, notes, outbox and review.",
 		);
 	});
 
@@ -465,6 +465,7 @@ describe("makeContext", () => {
 			data: "SHORTS_DATA_DIR",
 			posts: "SHORTS_POSTS_DIR",
 			cache: "SHORTS_CACHE_DIR",
+			downloads: undefined,
 		});
 	});
 
@@ -667,13 +668,18 @@ describe("resolvePaths", () => {
 
 	it("should use the folders the variables name", () => {
 		// GIVEN every folder variable set
-		const env = { SHORTS_DATA_DIR: "/d", SHORTS_POSTS_DIR: "/p", SHORTS_CACHE_DIR: "/c" };
+		const env = {
+			SHORTS_DATA_DIR: "/d",
+			SHORTS_POSTS_DIR: "/p",
+			SHORTS_CACHE_DIR: "/c",
+			SHORTS_DOWNLOADS_DIR: "/dl",
+		};
 
 		// WHEN the folders are worked out
 		const paths = resolvePaths(env, home, "linux");
 
 		// THEN they win over the defaults
-		expect(paths).toEqual({ data: "/d", posts: "/p", cache: "/c" });
+		expect(paths).toEqual({ data: "/d", posts: "/p", cache: "/c", downloads: "/dl" });
 	});
 
 	it("should put only the posts elsewhere when SHORTS_POSTS_DIR alone is set", () => {
@@ -692,6 +698,7 @@ describe("resolvePaths", () => {
 			SHORTS_DATA_DIR: "",
 			SHORTS_POSTS_DIR: "",
 			SHORTS_CACHE_DIR: "",
+			SHORTS_DOWNLOADS_DIR: "",
 			XDG_CACHE_HOME: "",
 			LOCALAPPDATA: "",
 		};
@@ -705,8 +712,52 @@ describe("resolvePaths", () => {
 			data: join(home, "shorts-studio"),
 			posts: join(home, "shorts-studio", "posts"),
 			cache: join(home, ".cache", "shorts-studio"),
+			downloads: join(home, "Downloads"),
 		});
 		expect(windows.cache).toBe(join(home, "AppData", "Local", "shorts-studio", "cache"));
+	});
+});
+
+describe("the downloads folder", () => {
+	const home = "/home/someone";
+	const userDirs = (text: string) => () => text;
+
+	it("should take the folder a Linux desktop names, localised", () => {
+		// GIVEN a Catalan desktop whose user-dirs.dirs names Baixades
+		const read = userDirs(
+			'XDG_DESKTOP_DIR="$HOME/Escriptori"\nXDG_DOWNLOAD_DIR="$HOME/Baixades"\n',
+		);
+
+		// WHEN the folders are worked out on Linux
+		const paths = resolvePaths({}, home, "linux", read);
+
+		// THEN downloads are read from Baixades, written as Linux writes it on any machine
+		expect(paths.downloads).toBe("/home/someone/Baixades");
+	});
+
+	it("should fall back to Downloads when the desktop names none, or only the home folder", () => {
+		// GIVEN no user-dirs.dirs, and one that sets the download folder to $HOME
+		// WHEN the folders are worked out on Linux
+		const none = resolvePaths({}, home, "linux", () => undefined);
+		const homeOnly = resolvePaths({}, home, "linux", userDirs('XDG_DOWNLOAD_DIR="$HOME"'));
+
+		// THEN both read the Downloads folder in the home folder
+		expect(none.downloads).toBe(join(home, "Downloads"));
+		expect(homeOnly.downloads).toBe(join(home, "Downloads"));
+	});
+
+	it("should let SHORTS_DOWNLOADS_DIR win, and not count it as an unknown setting", () => {
+		// GIVEN the variable set, as the worktree sandbox does
+		const ctx = makeContext({
+			SHORTS_DATA_DIR: join(tempDir(), "data"),
+			SHORTS_DOWNLOADS_DIR: "/tmp/sandbox/downloads",
+		});
+
+		// WHEN the context is made
+		// THEN the folder is the variable's, and nothing is reported about it
+		expect(ctx.paths.downloads).toBe("/tmp/sandbox/downloads");
+		expect(ctx.pathsFrom.downloads).toBe("SHORTS_DOWNLOADS_DIR");
+		expect(ctx.settingsIssues).toEqual([]);
 	});
 });
 

@@ -14,6 +14,7 @@ import {
 } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
+import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
 import { Effect, Latch, Layer } from "effect";
 import type { KeySpec } from "../context.ts";
 import { freshnessChecksLayer } from "../freshness-checks.ts";
@@ -128,9 +129,15 @@ export const paidCallFailure = (answer: "refused" | "dropped" | "unreachable") =
 export const fakeImageBytes = (prompt: string, seed: number): Uint8Array =>
 	new TextEncoder().encode(`${prompt} #${seed}`);
 
-/** A PNG's signature, then `text`: enough for `image import`, which reads only the first bytes. */
+/** A 1344×2400 PNG header holding `text`: what `image import` reads, without pixels to decode. */
 export const fakePng = (text: string): Uint8Array =>
-	Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new TextEncoder().encode(text));
+	pngFile({
+		width: 1344,
+		height: 2400,
+		pixels: false,
+		// A private chunk, kept when an import strips metadata, so two fakes differ by their text.
+		before: [pngChunk("faKe", new TextEncoder().encode(text))],
+	});
 
 /** The fake's own image models, priced per image so a test's estimate is easy to read. */
 export const FAKE_IMAGE_MODELS = {

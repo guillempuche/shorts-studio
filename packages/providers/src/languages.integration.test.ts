@@ -63,7 +63,12 @@ const drawCaption = async (
 	const ctx = providerContext({
 		config: { render: { text } },
 		brand: { look: { fonts: { captions: FAMILY } } },
-		paths: { data: join(dir, "data"), posts: join(dir, "posts"), cache: join(dir, "cache") },
+		paths: {
+			data: join(dir, "data"),
+			posts: join(dir, "posts"),
+			cache: join(dir, "cache"),
+			downloads: join(dir, "downloads"),
+		},
 	});
 	const draftText = await realDraftText(ctx, {
 		groups: [
