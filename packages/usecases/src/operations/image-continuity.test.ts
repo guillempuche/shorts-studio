@@ -244,7 +244,11 @@ describe("continuity between beats", () => {
 		// GIVEN a chain whose first beat shows an image the user imported
 		const { ctx, maker, ports } = await ready();
 		await run(
-			imageImport.run({ post: SLUG, beat: 0, file: await writtenPng(ctx) }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: await writtenPng(ctx), from: undefined },
+				ctx,
+				MODE,
+			),
 			ports,
 		);
 		await approveAsIs(ctx, SLUG);

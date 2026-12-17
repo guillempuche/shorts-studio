@@ -7,6 +7,7 @@
 // paid image be paid for again: `--reroll` and `--try` do that, when the user asks.
 
 import { ownerOf, sameReferences } from "@shorts-studio/domain/characters";
+import { LINE_PARAMETERS, lostInPaste, pasteable } from "@shorts-studio/domain/images/midjourney";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Model } from "@shorts-studio/domain/models";
@@ -137,6 +138,49 @@ export const imageTextOf = (
 	return {
 		prompt: extras.length === 0 ? prompt : [prompt, ...extras].map(sentence).join(" "),
 		...(route === "negative" && avoid !== undefined ? { negativePrompt: avoid.join(", ") } : {}),
+	};
+};
+
+/** A beat's line for Midjourney, pasted by the user into its own app. */
+export interface MidjourneyLine {
+	/** What it shows, without parameters: what a download's written prompt is matched against. */
+	readonly text: string;
+	/** The whole line to paste: the text, `--no` with the avoid list, then the pinned parameters. */
+	readonly line: string;
+	/** Whether `--` or `::` was taken out of the beat's own words. */
+	readonly cleaned: boolean;
+}
+
+/**
+ * The beat's prompt as a Midjourney line: the prompt, each character's traits, the world's style
+ * and the brand's, each its own sentence, then `--no` with the world's avoid list, which Midjourney
+ * reads as exclusions. No picture roles: pictures uploaded on its site have no positions. The
+ * prompt always ends in a full stop, so a download's written prompt shows where it ends.
+ */
+export const midjourneyLineOf = (
+	ctx: Context,
+	prompt: string,
+	world: SentWorld | undefined,
+	traits: ReadonlyMap<string, string>,
+): MidjourneyLine => {
+	const worldStyle = world?.style === undefined || world.style === "" ? undefined : world.style;
+	const brand = brandStyle(ctx);
+	const written = [
+		prompt,
+		...[...traits].map(([name, description]) => `${name}: ${description}`),
+		...(worldStyle === undefined ? [] : [`Style: ${worldStyle}`]),
+		...(brand === undefined ? [] : [brand]),
+	]
+		.map(sentence)
+		.join(" ");
+	const text = pasteable(written);
+	const avoid = (world?.avoid ?? []).map(pasteable).filter((item) => item !== "");
+	return {
+		text,
+		line: [text, ...(avoid.length === 0 ? [] : [`--no ${avoid.join(", ")}`]), LINE_PARAMETERS].join(
+			" ",
+		),
+		cleaned: lostInPaste(written),
 	};
 };
 

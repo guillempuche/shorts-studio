@@ -72,4 +72,11 @@ Google lists the languages Nano Banana does best in. English is one; Catalan is 
 
 ## Midjourney
 
-Midjourney offers no public API and its rules forbid automating it, so it is not a provider. Its guidance is used only where it agrees with the others.
+Midjourney offers no public API and its rules forbid automating it, so it is not a provider. Its guidance is used only where it agrees with the others. The user makes images there by hand from `image export`'s lines ([providers](../providers.md#midjourney)). Checked on 2026-12-13 ([Version](https://docs.midjourney.com/hc/en-us/articles/32199405667853-Version)):
+
+- **V9 has been the default since 2026-12-09**, and its prompts can run to 4,096 characters.
+- **Supported:** `--ar`, `--no`, `--raw`, `--stylize`, `--seed`, `--sref` and `--p`.
+- **Not supported:** `--q`, `--oref` and `::` weights.
+- **Characters go through the Edit Model:** up to 4 uploaded pictures in place of `--cref`.
+
+So a line is the scene as sentences, then `--no` with the world's avoid list, then `--ar 9:16 --v 9`. It carries no "Image 1 shows …" role lines, since uploaded pictures have no positions.

@@ -15,12 +15,20 @@ import {
 	MOMENT_WORDS,
 	MOTION_WORDS,
 } from "@shorts-studio/domain/plain-words";
-import { type Beat, type Post, type Stage, stageOf } from "@shorts-studio/domain/post";
+import {
+	type Beat,
+	isScriptApproved,
+	type Post,
+	type Stage,
+	stageOf,
+} from "@shorts-studio/domain/post";
 import type { DraftBeat, DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
+import type { SentWorld } from "../image-look.ts";
+import { canExport, midjourneyLineFor, readExportRecord } from "../operations/image-export.ts";
 import { nextOf } from "../operations/post.ts";
 import { contextForBrand } from "../post-brand.ts";
 import { postDir, readPost } from "../post-store.ts";
@@ -71,6 +79,11 @@ export interface BoardBeat {
 	readonly continues?: string;
 	/** Every image made for it, oldest first; looks offered for the opening are picked apart. */
 	readonly attempts: ReadonlyArray<BoardAttempt>;
+	/**
+	 * Its line to paste into Midjourney, on a post the user exported for it with an approved
+	 * script: someone without a Midjourney account never exports, and never sees a button.
+	 */
+	readonly midjourney?: string;
 }
 
 export interface PostView {
@@ -205,6 +218,27 @@ export const boardOf = (
 	}));
 };
 
+/**
+ * The board with each beat's Midjourney line, on a post exported for Midjourney whose script is
+ * approved. A line that can't be made now (a world gone) is left off: the page only offers it.
+ */
+const withMidjourneyLines = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	board: ReadonlyArray<BoardBeat>,
+) {
+	if (!isScriptApproved(post) || readExportRecord(ctx, post.slug) === undefined) return board;
+	const worlds = new Map<string, SentWorld>();
+	return yield* Effect.forEach(board, (shown) => {
+		const beat = post.beats?.items.find((own) => own.index === shown.beat);
+		if (beat === undefined || !canExport(beat)) return Effect.succeed(shown);
+		return midjourneyLineFor(ctx, post, beat, worlds).pipe(
+			Effect.map((made): BoardBeat => ({ ...shown, midjourney: made.line })),
+			Effect.orElseSucceed(() => shown),
+		);
+	});
+});
+
 /** `post` as the page shows it, its next step judged by the post's own brand. */
 export const postViewOf = (pageCtx: Context, post: Post) =>
 	Effect.gen(function* () {
@@ -221,7 +255,7 @@ export const postViewOf = (pageCtx: Context, post: Post) =>
 			archived,
 			// The page's own context, as `apply.ts` checks versions with: a brand's voices would change them.
 			entries: yield* entriesOf(pageCtx, post),
-			board: boardOf(post, beats, lines),
+			board: yield* withMidjourneyLines(ctx, post, boardOf(post, beats, lines)),
 			next: (yield* nextOf(ctx, post)).next,
 			decide: archived ? [] : decisionsOf(post, slides),
 			...(post.draft === undefined

@@ -31,6 +31,7 @@ export const foldersIn = (root: string): Context["paths"] => ({
 	data: join(root, "data"),
 	posts: join(root, "posts"),
 	cache: join(root, "cache"),
+	downloads: join(root, "downloads"),
 });
 
 /**
@@ -47,7 +48,7 @@ export const testContext = (
 		rest.config?.caps?.[cap] === undefined ? "default" : join(paths.data, "config.json");
 	return {
 		paths,
-		pathsFrom: { data: undefined, posts: undefined, cache: undefined },
+		pathsFrom: { data: undefined, posts: undefined, cache: undefined, downloads: undefined },
 		config: {},
 		brand: {},
 		capsFrom: {

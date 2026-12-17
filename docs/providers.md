@@ -176,6 +176,19 @@ Each provider gets at most 3 requests in flight at once on this machine, counted
 
 A request waiting for its turn says which posts hold the others. Inside one post, `image generate` still sends at most 3 beats at once. Once one beat fails, it starts no other beat of that post: the ones already sent finish and their images are saved, then the run fails with that first error. During an outage, every new request would reserve money with an unknown outcome.
 
+## Midjourney
+
+Midjourney isn't a provider: it has no API, and its terms forbid automating it. Its [Terms of Service](https://docs.midjourney.com/hc/en-us/articles/32083055291277-Terms-of-Service), §1, say "You may not use automated tools to access, interact with, or generate Assets", and the [Community Guidelines](https://docs.midjourney.com/hc/en-us/articles/32013696484109-Community-Guidelines), rule 4, block accounts that do. So the user makes the images in its own web app, by hand. `image export --for midjourney` writes one line per beat to paste and copies the pictures to upload. Then `image import` brings the downloads back onto their beats, recorded as made by AI (model `midjourney-v9`). shorts-studio, and the agents its skills guide, never open, fetch or drive midjourney.com.
+
+What the user should know, checked on 2026-12-13:
+
+- **It costs their own plan, not shorts-studio's caps.** Plans have Fast hours: Basic 3.3 h, Standard 15 h, Pro 30 h, Mega 60 h. Relax mode is on Standard and above ([plans](https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans)). Nothing goes through the ledger, and `attempt report` shows these images as billed by the plan.
+- **What they make is public there unless they have Stealth mode**, which is Pro and Mega only ([Stealth mode](https://docs.midjourney.com/hc/en-us/articles/32019750070669)). That includes the photos of people they upload as character references. `image export` says so until `midjourney.stealth` is `true` in `config.json`.
+- **A company with more than $1,000,000 a year in revenue** must be on Pro or Mega to own what it makes (Terms §4).
+- **The lines pin version 9** (`--v 9`, the default since 2026-12-09) and `--ar 9:16`. A world's avoid list goes in `--no`. Other looks (raw, stylize, personalization) come from Midjourney's own settings.
+- **Pictures are uploads, not text.** Upload a character's pictures in the Edit Model (at most 4), and the world's pictures under Styles.
+- **The download button keeps the prompt in the file**, and import matches on it. Its names also hold the prompt and the job id (`<name>_<prompt>_<job>_<n>.png`). Neither is documented by Midjourney, so a file that matches nothing gets a `--file … --beat N` to place it by hand.
+
 ## Testing without spending
 
 `SHORTS_FAL_URL`, `SHORTS_TOGETHER_URL`, `SHORTS_ELEVENLABS_URL` and `SHORTS_FISH_AUDIO_URL` point the CLI at fake services. Each fake runs on its own (`packages/providers/src/test/<id>-server.ts`): FAL's returns colour cards and test-pattern videos, Together's answers with placeholder words over the uploaded audio's whole length, ElevenLabs' and Fish's speak a tone as long as the text, and ElevenLabs' music is a click track at 120 BPM. The verify skill starts them for a run with `.agents/skills/verify/scripts/fake-services.sh`, and the worktree sandbox sends a provider to its fake only while the fake answers its token ([docs/worktrees.md](worktrees.md#the-sandbox)).

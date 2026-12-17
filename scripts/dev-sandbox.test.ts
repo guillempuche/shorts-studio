@@ -26,6 +26,7 @@ console.log(JSON.stringify({
 	cache: env.SHORTS_CACHE_DIR ?? null,
 	notes: env.SHORTS_NOTES_DIR ?? null,
 	outbox: env.SHORTS_OUTBOX_DIR ?? null,
+	downloads: env.SHORTS_DOWNLOADS_DIR ?? null,
 	noUpdateCheck: env.SHORTS_NO_UPDATE_CHECK ?? null,
 	user: env.USER ?? null,
 	urls: Object.fromEntries(Object.entries(env).filter(([name]) => /^SHORTS_.*_URL$/.test(name))),
@@ -127,10 +128,12 @@ describe("bin/shorts-studio in a worktree", () => {
 			cache: join(worktree, ".sandbox", "cache"),
 			notes: join(worktree, ".sandbox", "notes"),
 			outbox: join(worktree, ".sandbox", "outbox"),
+			downloads: join(worktree, ".sandbox", "downloads"),
 		});
 		expect(readdirSync(join(worktree, ".sandbox")).sort()).toEqual([
 			"cache",
 			"data",
+			"downloads",
 			"notes",
 			"outbox",
 			"posts",
@@ -151,15 +154,17 @@ describe("bin/shorts-studio in a worktree", () => {
 			SHORTS_POSTS_DIR: "/real/posts",
 			SHORTS_NOTES_DIR: "/real/notes",
 			SHORTS_OUTBOX_DIR: "/real/outbox",
+			SHORTS_DOWNLOADS_DIR: "/real/downloads",
 		});
 
-		// THEN the sandbox's folders win, the notes and outbox folders too, so branch code never
-		// writes into the user's notes app or their synced folder
+		// THEN the sandbox's folders win, the notes, outbox and downloads folders too, so branch
+		// code never writes into the user's notes app or synced folder, nor reads their downloads
 		expect(run.seen()).toMatchObject({
 			data: join(worktree, ".sandbox", "data"),
 			posts: join(worktree, ".sandbox", "posts"),
 			notes: join(worktree, ".sandbox", "notes"),
 			outbox: join(worktree, ".sandbox", "outbox"),
+			downloads: join(worktree, ".sandbox", "downloads"),
 		});
 	});
 

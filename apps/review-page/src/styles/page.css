@@ -775,6 +775,14 @@ button.quiet {
 	}
 }
 
+/* A beat's Midjourney line, shown to select by hand only when the clipboard is refused. */
+.copy-line-text {
+	display: block;
+	user-select: all;
+	overflow-wrap: anywhere;
+	font-size: 0.85em;
+}
+
 /* Last: it's more specific than the other pictures' rules before it. */
 .tile-attempts li[aria-current="true"] img {
 	outline: 2px solid var(--accent);

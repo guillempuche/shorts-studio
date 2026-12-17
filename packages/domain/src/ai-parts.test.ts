@@ -68,6 +68,19 @@ describe("aiPartsOf", () => {
 		expect(describeAiParts(parts)).toBe("generated images on beats 0–5");
 	});
 
+	it("should list images made in Midjourney as made by AI", () => {
+		// GIVEN beats 0–3 showing Midjourney downloads, imported with origin ai, and beat 4 a photo
+		const midjourney = { ...image("imported"), provider: "midjourney", origin: "ai" as const };
+		const beats = [0, 1, 2, 3].map((i) => beat(i, { image: midjourney }));
+		const given = withBeats([...beats, beat(4, { image: image("imported") })]);
+
+		// WHEN its AI parts are worked out
+		const parts = aiPartsOf(given);
+
+		// THEN beats 0–3 count as made by AI, and the photo doesn't
+		expect(parts.images).toEqual([0, 1, 2, 3]);
+	});
+
 	it("should list nothing when the images are imported and the audio is the user's own", () => {
 		// GIVEN imported images and the user's own audio
 		const given = withBeats([beat(0, { image: image("imported") })], { audio: audio("mine") });

@@ -198,6 +198,8 @@ export const BeatImage = Schema.Struct({
 	model: Schema.String,
 	seed: Schema.Int,
 	source: Schema.Literals(["generated", "imported"]),
+	/** Who made an imported image: `ai` for one made by AI elsewhere, such as a Midjourney download. */
+	origin: Schema.optionalKey(Origin),
 	/** The world it was made in; none for an image made in none, or before worlds. */
 	world: Schema.optionalKey(Schema.String),
 	/** The beat's prompt it was made from, without the brand's style. Older images don't have it. */
@@ -211,6 +213,10 @@ export const BeatImage = Schema.Struct({
 	/** Why the previous beat's image wasn't sent with it for the model's sake, though it continues. */
 	continuity: Schema.optionalKey(ContinuityStepAside),
 });
+
+/** Whether AI made a beat's image: generated here, or imported from an AI made elsewhere. */
+export const isAiImage = (image: typeof BeatImage.Type): boolean =>
+	image.source === "generated" || image.origin === "ai";
 
 export const Beat = Schema.Struct({
 	index: Schema.Int,

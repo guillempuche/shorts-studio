@@ -465,6 +465,10 @@
                     "type": "string",
                     "enum": ["generated", "imported"]
                   },
+                  "origin": {
+                    "type": "string",
+                    "enum": ["mine", "others", "ai"]
+                  },
                   "world": {
                     "type": "string"
                   },

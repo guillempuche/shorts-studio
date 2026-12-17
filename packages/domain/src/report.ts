@@ -10,7 +10,7 @@ import {
 	ReadingDay,
 	ReadingNumbers,
 } from "./manifest/stats.ts";
-import { AiLabel, Platform, type Post, Stage } from "./post.ts";
+import { AiLabel, isAiImage, Platform, type Post, Stage } from "./post.ts";
 import { isRate, latestReading, METRIC_COLUMN } from "./stats.ts";
 
 /** What a post's history and the spend ledger say about it, read by the use case. */
@@ -84,12 +84,13 @@ const roundedUsd = (usd: number): number => Math.round(usd * 10_000) / 10_000;
 
 /**
  * The models behind what each beat shows, in beat order, each once. A beat counts by its clip when
- * it has one, since the video shows that; an imported image or clip has no model.
+ * it has one, since the video shows that. An image imported from an AI elsewhere (a Midjourney
+ * download) names its model; the user's own image or clip has none.
  */
 export const modelsOf = (post: Post): ReadonlyArray<string> => {
 	const models = (post.beats?.items ?? []).flatMap((beat) => {
 		if (beat.clip !== undefined) return beat.clip.ai === undefined ? [] : [beat.clip.ai.model];
-		return beat.image?.source === "generated" ? [beat.image.model] : [];
+		return beat.image !== undefined && isAiImage(beat.image) ? [beat.image.model] : [];
 	});
 	return [...new Set(models)];
 };

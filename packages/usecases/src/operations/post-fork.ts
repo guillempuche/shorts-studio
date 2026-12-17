@@ -155,6 +155,7 @@ const lineOfImage = (index: number, image: NonNullable<Beat["image"]>): AttemptL
 	source: image.source,
 	provider: image.provider,
 	model: image.model,
+	...(image.origin === undefined ? {} : { origin: image.origin }),
 	seed: image.seed,
 	...(image.prompt === undefined ? {} : { prompt: image.prompt }),
 	...(image.world === undefined ? {} : { world: image.world }),

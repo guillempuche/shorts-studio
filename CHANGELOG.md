@@ -6,6 +6,13 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Added
 
+- Make a post's images in Midjourney by hand. Midjourney has no API and its terms forbid automating it, so shorts-studio never touches it.
+  - `image export --post <slug>` writes one line per beat to paste into Midjourney: the prompt, characters' traits, the world's style and the brand's, `--no` with the avoid list, `--ar 9:16 --v 9`. It copies the pictures to upload into the post's `midjourney/` folder. It needs the approved script, and `--missing` gives a second pass.
+  - The review page shows a copy button on each beat of a post you exported.
+  - `image import --post <slug>` finds that post's downloads in your Downloads folder (or `--from <folder>`) by the prompt Midjourney writes into each, or by its name. Nothing is renamed. Each lands on its beat as made by AI and billed by your own plan. Duplicates are skipped, and files that almost match are listed with the command that places them.
+  - `attempt report --by model` compares Midjourney's images with the provider's, and `post publish` asks about the AI label for them.
+  - Midjourney bills your own plan, outside the caps. Without Stealth mode (Pro or Mega) what you make there is public: set `midjourney.stealth` in `config.json` once you have it.
+- `SHORTS_DOWNLOADS_DIR` names the Downloads folder `image import` reads; on Linux the desktop's own folder is the default. `doctor` shows it, and a worktree's sandbox points it inside the sandbox.
 - Modes: `mode` in `config.json` (`storyteller`, `creator` or `explorer`, `creator` by default), recorded on each post, and `post create --mode` for one post. A storyteller post reads in plain words in `post show` and on the review page, and `post show --json` and `beat plan --json` give every beat's plain `words` to an agent; explorer posts are pointed at tries before the draft. A mode never changes an approval, a cap or a dry run. Posts made before modes read as `creator`.
 - `world offer --post <slug> --name a,b[,c]` draws a post's opening in two or three worlds before its script is approved, sending only the worlds' own pictures, spent under the post's caps with a dry run first. You pick one on the review page with your passkey, or with `world pick` in your own terminal; the picked look is kept for the opening once you approve the script.
 - `post fork --from <slug> --post <new> [--world <name>]`: a new post from another's story, its images and clips copied at no cost and counted once in reports. It carries none of your decisions.
@@ -27,6 +34,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Changed
 
+- `image import` strips the metadata from the copy it keeps (prompts, names, GPS, camera data) without re-encoding, keeping colour profiles and a JPEG's rotation. It refuses HEIC, animated and damaged pictures, and warns about one that isn't 9:16 or is smaller than 1344×2400. Images and attempts record `origin`, `billed`, `jobId` and `index` for Midjourney's: an older shorts-studio refuses to change a post that has them.
 - The review page shows each post as one card, those waiting on you first: what waits, the draft playing beside a board of its beats, and your decisions at the end. Each beat has its picture, its words, **Play from here**, and a note box saved at once on that beat; pause and press N to jump to the beat on screen. Posts with nothing waiting fold to one line. **Review and confirm** lists every choice in a dialog, and what was recorded, or why nothing was, stays on screen until you dismiss it. Light and dark, usable with the keyboard alone.
 - The review page stays quick in a posts folder with many posts: a page that shows a day or a stage no longer reads and checks every post's `post.json` again on each change and each picture it loads, only those that changed since.
 - `post watch` is now `review serve`; the old name runs it for one more release. The page is opened at `localhost`, where passkeys work.
