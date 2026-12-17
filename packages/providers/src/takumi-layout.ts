@@ -25,7 +25,7 @@ import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
-import type { PicturePhoto } from "@shorts-studio/usecases/ports";
+import type { PicturePhoto } from "@shorts-studio/usecases/render/ports";
 import type { ContainerNode, Node, NodeMetadata } from "@takumi-rs/core";
 
 /**

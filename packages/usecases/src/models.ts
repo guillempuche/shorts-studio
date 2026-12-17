@@ -4,21 +4,17 @@
 
 import { join } from "node:path";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
-import { type Job, Model, price } from "@shorts-studio/domain/models";
+import type { Job } from "@shorts-studio/domain/manifest/model-settings";
+import { Model, price } from "@shorts-studio/domain/models";
 import { Effect, Result, Schema } from "effect";
+
 import type { Context } from "./context.ts";
 import { daysBetween, daysNow } from "./days.ts";
+
 import type { PaidCall } from "./ledger.ts";
-import {
-	type Check,
-	ClipMaker,
-	ImageMaker,
-	MusicMaker,
-	type OwnModels,
-	type ProviderInfo,
-	Transcriber,
-	VoiceMaker,
-} from "./ports.ts";
+import type { Check, ProviderInfo } from "./ports.ts";
+
+import type { OwnModels } from "./spending/ports.ts";
 import { agentStep } from "./steps.ts";
 
 /** A model and the name it was chosen by, which is what post.json and the ledger record. */
@@ -29,17 +25,6 @@ type Offer = Pick<ProviderInfo, "provider"> & OwnModels;
 
 /** A price checked longer ago than this may be out of date: doctor warns about the one in use. */
 export const STALE_PRICE_DAYS = 90;
-
-/** Each paid job with the provider in use for it. */
-export const jobOffers = Effect.gen(function* () {
-	return [
-		{ job: "image" as const, offer: yield* ImageMaker },
-		{ job: "transcribe" as const, offer: yield* Transcriber },
-		{ job: "clip" as const, offer: yield* ClipMaker },
-		{ job: "voice" as const, offer: yield* VoiceMaker },
-		{ job: "music" as const, offer: yield* MusicMaker },
-	];
-});
 
 /** The model a job uses unless a command names one: config.json's, else the provider's default. */
 export const modelNameFor = (ctx: Context, offer: Offer, job: Job): string =>

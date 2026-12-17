@@ -1,4 +1,4 @@
-import { ClipTools } from "@shorts-studio/usecases/ports";
+import { ClipTools } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {

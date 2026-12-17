@@ -5,6 +5,7 @@
 import { Number as N, Schema } from "effect";
 import { Cut } from "../images/numbers.ts";
 import { ClipSound, Finish, Focus } from "../manifest/beat-media.ts";
+import { DEFAULT_LOOK } from "../manifest/look-defaults.ts";
 import type { Glow, Grade, Grain } from "../manifest/looks.ts";
 import { FRAME, framesOf } from "../manifest/numbers.ts";
 import { HOOK_LAYOUT, Motion } from "../story/numbers.ts";
@@ -190,7 +191,8 @@ export const CAPTION_LAYOUT = {
 	marginBottom: 760,
 	marginLeft: 90,
 	marginRight: 140,
-	fontSize: 80,
+	/** The brand look's default text size, so the two never drift apart. */
+	fontSize: DEFAULT_LOOK.textSize,
 } as const;
 
 /**
@@ -231,34 +233,6 @@ export const PREVIEW = {
 	},
 	/** JPEG quality of the small pictures; `--full` writes PNG. */
 	jpegQuality: 90,
-} as const;
-
-// --- The brand's look (brand.json `look`; docs/research/captions.md) ----------------------
-
-/**
- * The look when brand.json doesn't set it: the shipped Inter, white text with a yellow highlight
- * (the karaoke colour captions have always had), and the caption size above.
- */
-export const DEFAULT_LOOK = {
-	fonts: { captions: "Inter", titles: "Inter", body: "Inter" },
-	colours: {
-		text: "#ffffffff",
-		accent: "#ffff00ff",
-		/** Behind `boxed` text. */
-		background: "#000000cc",
-		/** The dark gradient behind text over a photo. */
-		scrim: "#000000b3",
-	},
-	textSize: CAPTION_LAYOUT.fontSize,
-	cornerRadius: 24,
-	captionLayout: "bold-outline",
-	coverLayout: "cover-hook",
-} as const;
-
-/** Bounds that keep any layout's text inside the frame. */
-export const LOOK_LIMITS = {
-	textSize: { minimum: 32, maximum: 160 },
-	cornerRadius: { minimum: 0, maximum: 120 },
 } as const;
 
 /**

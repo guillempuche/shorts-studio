@@ -10,7 +10,6 @@ import { Effect, Option, Schema } from "effect";
 import { Flag } from "effect/cli";
 import { failWith } from "./attempt.ts";
 import type { Context } from "./context.ts";
-import type { Ports } from "./ports.ts";
 
 /** A field of a tool's input Schema. Decoding it needs no services, so neither do the handlers. */
 type Field = Schema.Codec<unknown, unknown>;
@@ -104,7 +103,11 @@ export interface RunMode {
 	readonly via?: "cli" | "mcp";
 }
 
-export interface Operation<P extends Params = Params, O = unknown> {
+/**
+ * One command, the same on the CLI and MCP. `R` is the services its run needs: each context's
+ * operations need only their own ports and those below, and `app` checks every one is provided.
+ */
+export interface Operation<P extends Params = Params, O = unknown, R = never> {
 	/** `noun_verb`: the MCP tool name; the CLI command is the same words, `noun verb`. */
 	readonly name: string;
 	readonly description: string;
@@ -140,7 +143,7 @@ export interface Operation<P extends Params = Params, O = unknown> {
 	};
 	// Declared as methods: TypeScript checks method parameters more loosely (bivariantly), so a
 	// specific operation fits the registry's `Operation` without a cast.
-	run(input: InputOf<P>, ctx: Context, mode: RunMode): Effect.Effect<O, ShortsError, Ports>;
+	run(input: InputOf<P>, ctx: Context, mode: RunMode): Effect.Effect<O, ShortsError, R>;
 	/** Human-readable output; JSON is printed when absent or with `--json`. */
 	render?(output: O): string;
 	/**
@@ -150,11 +153,16 @@ export interface Operation<P extends Params = Params, O = unknown> {
 	pictures?(output: O): ReadonlyArray<string>;
 }
 
+/** Any operation, whatever it needs: for code that reads its name, params and output only. */
+export type AnyOperation = Operation<Params, unknown, unknown>;
+
 /**
  * Registers an operation. A step that throws instead of failing (a defect) still reaches the user
  * as a ShortsError with a fix, so `--json` prints its one object and MCP its error, whatever broke.
  */
-export const defineOperation = <P extends Params, O>(op: Operation<P, O>): Operation<P, O> => ({
+export const defineOperation = <P extends Params, O, R>(
+	op: Operation<P, O, R>,
+): Operation<P, O, R> => ({
 	...op,
 	run: (input, ctx, mode) =>
 		op.run(input, ctx, mode).pipe(
@@ -171,17 +179,6 @@ const unexpected = failWith(
 	"failed",
 	"If the message names a file or folder, check it exists and can be written. Otherwise this is a bug: please report it.",
 );
-
-/** `inStage` → `in-stage`. */
-export const flagName = (key: string): string =>
-	key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-
-/** `post_create` → `["post", "create"]`. */
-export const commandPath = (name: string): readonly [string, string] => {
-	const [noun, verb] = name.split("_");
-	if (noun === undefined || verb === undefined) throw new Error(`Bad operation name: ${name}`);
-	return [noun, verb];
-};
 
 /** `text` as a regular expression that matches only itself. */
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -211,7 +208,7 @@ export const closedStruct = <const F extends Schema.Struct.Fields>(fields: F, wh
 };
 
 /** A tool's input: its parameters, plus `dryRun` when it spends, and no other field. */
-export const toolInputSchema = (op: Operation) => {
+export const toolInputSchema = (op: AnyOperation) => {
 	const fields: Record<string, Field> = {};
 	for (const [key, param] of Object.entries(op.params)) fields[key] = param.field;
 	if (op.spends) {

@@ -6,10 +6,11 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Schema } from "effect";
+import { type FoundVoice, VoiceMaker } from "../audio/ports.ts";
 import { type Context, LibraryVoice, VoiceName } from "../context.ts";
 import { ensureDir, hashOf, readJsonFile, writeJsonFile } from "../files.ts";
 import { defineOperation, p } from "../operation.ts";
-import { type FoundVoice, MediaTools, VoiceMaker } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { profileNamed } from "../post-brand.ts";
 import { agentStep, definedArgs } from "../steps.ts";
 

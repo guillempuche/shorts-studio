@@ -11,7 +11,7 @@ import {
 	isClipBeat,
 	type RenderBeat,
 } from "@shorts-studio/domain/render/numbers";
-import type { StillPicture } from "@shorts-studio/usecases/ports";
+import type { StillPicture } from "@shorts-studio/usecases/render/ports";
 import { filterPath } from "./ass-fonts.ts";
 import { extensionsOf, stillFinishStatements, worldLookStatements } from "./ffmpeg-looks.ts";
 import { fixed, imageInput, movingStills, pieceLabels } from "./ffmpeg-stills.ts";

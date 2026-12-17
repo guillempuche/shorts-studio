@@ -6,7 +6,7 @@ import { fail } from "@shorts-studio/domain/errors";
 import { isClipBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { Effect } from "effect";
-import type { DraftJob, OverlayJob, Renderer, StillJob, TextRenderer } from "../ports.ts";
+import type { DraftJob, OverlayJob, Renderer, StillJob, TextRenderer } from "../render/ports.ts";
 
 const hasText = (text: DraftJob["text"]): boolean =>
 	text !== undefined && (text.groups.length > 0 || shownHook(text.hook) !== undefined);

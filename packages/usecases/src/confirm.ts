@@ -8,11 +8,11 @@ import { Effect, Predicate, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { Budget } from "./ledger.ts";
 import { usd } from "./money.ts";
-import type { Operation, RunMode } from "./operation.ts";
+import type { AnyOperation, Operation, Params, RunMode } from "./operation.ts";
 
 /** Whether a run of `op` stands in a dry run for a confirmation it wasn't given. */
 export const needsConfirmation = (
-	op: Operation,
+	op: AnyOperation,
 	asked: { readonly dryRun: boolean; readonly yes: boolean },
 ): boolean => op.spends && op.needsYes !== false && !asked.yes && !asked.dryRun;
 
@@ -75,25 +75,26 @@ export const refusalOf = (budget: Budget, nextSteps?: ReadonlyArray<NextStep>): 
  * that spends nothing, such as fetching saved requests, runs for real: confirming is about
  * spending, and there's none. Any other asks for confirmation.
  */
-export const afterDryRun = Effect.fnUntraced(function* (
-	op: Operation,
+export const afterDryRun = <R>(
+	op: Operation<Params, unknown, R>,
 	label: string,
 	input: Readonly<Record<string, unknown>>,
 	planned: unknown,
 	ctx: Context,
 	via: RunMode["via"],
-) {
-	const budget = budgetOf(planned);
-	if (budget?.fits === false) {
-		return { result: planned, error: refusalOf(budget, nextStepsOf(planned)) };
-	}
-	if (estimateOf(planned) === 0) {
-		// Not confirmed: the real run refuses anything that turned out to cost money.
-		const mode: RunMode = { dryRun: false, confirmed: false, ...(via ? { via } : {}) };
-		return { result: yield* op.run(input, ctx, mode), error: undefined };
-	}
-	return {
-		result: planned,
-		error: confirmationError(label, estimateOf(planned), nextStepsOf(planned)),
-	};
-});
+) =>
+	Effect.gen(function* () {
+		const budget = budgetOf(planned);
+		if (budget?.fits === false) {
+			return { result: planned, error: refusalOf(budget, nextStepsOf(planned)) };
+		}
+		if (estimateOf(planned) === 0) {
+			// Not confirmed: the real run refuses anything that turned out to cost money.
+			const mode: RunMode = { dryRun: false, confirmed: false, ...(via ? { via } : {}) };
+			return { result: yield* op.run(input, ctx, mode), error: undefined };
+		}
+		return {
+			result: planned,
+			error: confirmationError(label, estimateOf(planned), nextStepsOf(planned)),
+		};
+	});

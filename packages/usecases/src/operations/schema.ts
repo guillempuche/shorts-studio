@@ -9,7 +9,7 @@ import { Post } from "@shorts-studio/domain/post";
 import { World } from "@shorts-studio/domain/world";
 import { Effect, JsonSchema, Schema } from "effect";
 import { Brand, Config } from "../context.ts";
-import { defineOperation, type Operation, p, toolInputSchema } from "../operation.ts";
+import { type AnyOperation, defineOperation, p, toolInputSchema } from "../operation.ts";
 
 /**
  * A standalone draft 2020-12 JSON Schema file for one Effect Schema. `closed` publishes every
@@ -47,7 +47,7 @@ export const fileSchema = (name: FileSchemaName): Record<string, unknown> =>
 const isFileSchema = (name: string): name is FileSchemaName => Object.hasOwn(FILE_SCHEMAS, name);
 
 /** Takes the operation list as a function because that list includes this operation. */
-export const makeSchemaShow = (operations: () => ReadonlyArray<Operation>) =>
+export const makeSchemaShow = (operations: () => ReadonlyArray<AnyOperation>) =>
 	defineOperation({
 		name: "schema_show",
 		description:

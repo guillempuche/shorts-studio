@@ -2,9 +2,9 @@
 
 import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import { Effect } from "effect";
+import type { Brands } from "../brand/ports.ts";
 import { brandFile, missingBrand } from "../brand-files.ts";
 import type { Brand, SettingsIssue } from "../context.ts";
-import type { Brands } from "../ports.ts";
 
 /** A profile's settings, and optionally what's wrong in its file. */
 export interface FakeProfile {

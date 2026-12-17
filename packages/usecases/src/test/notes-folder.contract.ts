@@ -3,7 +3,7 @@
 
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { NotesFolder } from "../ports.ts";
+import type { NotesFolder } from "../posts/ports.ts";
 
 export interface NotesFolderHarness {
 	/** A folder, an empty notes folder in it, and a path where no folder exists. */

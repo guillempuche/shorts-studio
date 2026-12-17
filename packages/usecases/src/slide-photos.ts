@@ -21,8 +21,8 @@ import { ensureDir, fileHash, fileStep } from "./files.ts";
 import { headOf, imageFormatOf } from "./image-format.ts";
 import { inputFile, RELATIVE_PATH } from "./inputs.ts";
 import { closedStruct } from "./operation.ts";
-import { ClipTools, type PictureSize } from "./ports.ts";
 import { postDir } from "./post-store.ts";
+import { ClipTools, type PictureSize } from "./render/ports.ts";
 
 /** Where the agent wants a slide's picture from: exactly one of a beat, an attempt or a file. */
 export const SlideImage = closedStruct(

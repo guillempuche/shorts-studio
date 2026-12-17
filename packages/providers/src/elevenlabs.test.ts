@@ -1,4 +1,4 @@
-import { MusicMaker, VoiceMaker } from "@shorts-studio/usecases/ports";
+import { MusicMaker, VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import {
 	musicMakerContract,
 	voiceMakerContract,

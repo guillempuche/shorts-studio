@@ -8,9 +8,9 @@ import { type BeatHints, beatHintsOf, hasHints, NO_HINTS } from "./draft-hints.t
 import { hashOf } from "./files.ts";
 import { imageInputHash, seedOf } from "./images/freshness.ts";
 import { freshnessOf, UP_TO_DATE } from "./manifest/freshness.ts";
-import { Renderer, ShippedFonts } from "./ports.ts";
 import { postDir } from "./post-store.ts";
 import { draftInputHash, draftLook, legacyDraftInputHash } from "./render/freshness.ts";
+import { Renderer, ShippedFonts } from "./render/ports.ts";
 import { planInputHash, recutInputHash } from "./story/freshness.ts";
 import { beatClip } from "./test/clip-tools.ts";
 import { testContext } from "./test/context.ts";

@@ -21,6 +21,7 @@ import {
 	writeFileAtomic,
 } from "../files.ts";
 import { imageTextOf, legacyImageText, type SentWorld, sentWorldOf } from "../image-look.ts";
+import { ImageMaker } from "../images/ports.ts";
 import { requireKey } from "../inputs.ts";
 import {
 	Budget,
@@ -37,7 +38,6 @@ import { chooseModel, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import { ImageMaker } from "../ports.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";
 import { worldPicturesFolder, worldsFolder } from "../world-files.ts";

@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
-import { CapcutApp } from "@shorts-studio/usecases/ports";
+import { CapcutApp } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";

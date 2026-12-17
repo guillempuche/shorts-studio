@@ -2,16 +2,12 @@
 // and adding one line to the list for each job it does.
 
 import { fail } from "@shorts-studio/domain/errors";
+import type { Ports } from "@shorts-studio/usecases/app-ports";
+import { MusicMaker, Transcriber, VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import { freshnessChecksLayer } from "@shorts-studio/usecases/freshness-checks";
-import {
-	type Check,
-	ClipMaker,
-	ImageMaker,
-	MusicMaker,
-	type Ports,
-	Transcriber,
-	VoiceMaker,
-} from "@shorts-studio/usecases/ports";
+import { ImageMaker } from "@shorts-studio/usecases/images/ports";
+import type { Check } from "@shorts-studio/usecases/ports";
+import { ClipMaker } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { aubioLayer } from "./aubio.ts";

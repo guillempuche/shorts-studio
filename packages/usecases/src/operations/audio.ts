@@ -8,6 +8,7 @@ import { fail } from "@shorts-studio/domain/errors";
 import { audioAmount } from "@shorts-studio/domain/models";
 import { Transcript } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import { Transcriber } from "../audio/ports.ts";
 import type { Context } from "../context.ts";
 import { fileHash, hashOf, readJsonFile, writeJsonFile } from "../files.ts";
 import { checkLanguage, requireKey } from "../inputs.ts";
@@ -15,7 +16,6 @@ import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../led
 import { chooseModel, costOf } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { Transcriber } from "../ports.ts";
 import { postDir, readPost, refuseArchived, TRANSCRIPT_FILE, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep } from "../steps.ts";

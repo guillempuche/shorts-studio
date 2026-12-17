@@ -9,7 +9,7 @@ import { dirname, join, posix, win32 } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { hiddenTempOf } from "@shorts-studio/usecases/files";
-import { type MirroredFile, Outbox } from "@shorts-studio/usecases/ports";
+import { type MirroredFile, Outbox } from "@shorts-studio/usecases/publishing/ports";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 
 export const MANIFEST = ".shorts-outbox.json";

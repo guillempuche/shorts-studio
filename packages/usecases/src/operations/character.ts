@@ -32,7 +32,7 @@ import { headOf, imageFormatOf } from "../image-format.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { lockBusy, withLock } from "../lock.ts";
 import { defineOperation, p } from "../operation.ts";
-import { ClipTools } from "../ports.ts";
+import { ClipTools } from "../render/ports.ts";
 
 const isCharacterName = Schema.is(CharacterName);
 

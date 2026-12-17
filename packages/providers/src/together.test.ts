@@ -1,7 +1,7 @@
 import { truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Model } from "@shorts-studio/domain/models";
-import { Transcriber } from "@shorts-studio/usecases/ports";
+import { Transcriber } from "@shorts-studio/usecases/audio/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { transcriberContract } from "@shorts-studio/usecases/test/transcriber.contract";
 import { Effect } from "effect";

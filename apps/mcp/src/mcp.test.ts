@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
-import type { Ports } from "@shorts-studio/usecases/ports";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { testContext } from "@shorts-studio/usecases/test/context";

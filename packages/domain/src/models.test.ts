@@ -1,6 +1,7 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { audioAmount, imageAmount, Model, ModelSettings, picturesUsd, price } from "./models.ts";
+import { ModelSettings } from "./manifest/model-settings.ts";
+import { audioAmount, imageAmount, Model, picturesUsd, price } from "./models.ts";
 
 const flux: Model = {
 	provider: "fal",

@@ -11,7 +11,7 @@ import {
 } from "./carousel.ts";
 import { type Layout, SHIPPED_LAYOUTS } from "./layouts.ts";
 import type { Carousel, CarouselRender } from "./manifest/carousel.ts";
-import { DEFAULT_LOOK } from "./render/numbers.ts";
+import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
 
 const photoOf: PhotoOfLayout = (name) =>
 	SHIPPED_LAYOUTS.find((layout) => layout.name === name && layout.kind === "slide")?.photo;

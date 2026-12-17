@@ -27,8 +27,8 @@ import { hashOf } from "../files.ts";
 import { lookFontsHash } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import type { ClipWhy, Freshness } from "../manifest/freshness.ts";
-import { Renderer, type TextRenderer } from "../ports.ts";
 import { postDir } from "../post-store.ts";
+import { Renderer, type TextRenderer } from "./ports.ts";
 
 /** How captions look and read: the brand's look, and whether words light up as they're spoken. */
 export const captionStyle = (ctx: Context, look: ResolvedLook = resolveLook(ctx.brand.look)) => {

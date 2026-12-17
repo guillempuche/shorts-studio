@@ -1,7 +1,8 @@
 // Every operation, in the order `--help` lists them. Adding one here puts it on both the CLI
 // and MCP. The parity test checks that they agree.
 
-import type { Operation } from "../operation.ts";
+import type { Ports } from "../app-ports.ts";
+import type { Operation, Params } from "../operation.ts";
 import { withPostBrand } from "../post-brand.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
@@ -49,7 +50,10 @@ import { worldFrom, worldImport } from "./world-make.ts";
 import { worldOffer, worldPick } from "./world-offer.ts";
 import { worldSample } from "./world-sample.ts";
 
-const all: Array<Operation> = [
+/** An operation the app can run: whatever it needs is among the ports the app provides. */
+export type AppOperation = Operation<Params, unknown, Ports>;
+
+const all: Array<AppOperation> = [
 	configShow,
 	configCheck,
 	modelsList,
@@ -125,4 +129,4 @@ const all: Array<Operation> = [
 all.push(makeSchemaShow(() => all));
 
 /** Each runs with its post's brand profile, when the post records one. */
-export const operations: ReadonlyArray<Operation> = all.map(withPostBrand);
+export const operations: ReadonlyArray<AppOperation> = all.map(withPostBrand);

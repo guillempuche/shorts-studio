@@ -16,34 +16,34 @@ import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
 import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
 import { Effect, Latch, Layer } from "effect";
-import type { KeySpec } from "../context.ts";
-import { freshnessChecksLayer } from "../freshness-checks.ts";
+import type { Ports } from "../app-ports.ts";
 import {
-	AttemptHistory,
-	type AudioJoin,
-	Brands,
-	CapcutApp,
-	type Check,
-	ClipMaker,
-	ClipTools,
 	Downloader,
 	type DownloadResult,
-	FontDownloader,
-	ImageMaker,
-	type ImageRequest,
-	LayoutDrawer,
-	MediaTools,
 	MusicMaker,
-	NotesFolder,
-	Notifier,
-	Outbox,
-	type Ports,
-	Renderer,
 	RhythmFinder,
-	ShippedFonts,
 	Transcriber,
 	VoiceMaker,
-} from "../ports.ts";
+} from "../audio/ports.ts";
+import { Brands } from "../brand/ports.ts";
+import { freshnessChecksLayer } from "../freshness-checks.ts";
+import { ImageMaker, type ImageRequest } from "../images/ports.ts";
+import { AttemptHistory } from "../manifest/ports.ts";
+import type { Check } from "../ports.ts";
+import { type AudioJoin, MediaTools } from "../ports.ts";
+import { NotesFolder } from "../posts/ports.ts";
+import { Outbox } from "../publishing/ports.ts";
+import {
+	CapcutApp,
+	ClipMaker,
+	ClipTools,
+	FontDownloader,
+	LayoutDrawer,
+	Renderer,
+	ShippedFonts,
+} from "../render/ports.ts";
+import { Notifier } from "../review/ports.ts";
+import type { KeySpec } from "../run-context.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
 import { fakeBrands } from "./brands.ts";
 import { fakeCapcutApp } from "./capcut-app.ts";

@@ -20,9 +20,10 @@ import {
 	RequestGone,
 	ShortsError,
 } from "@shorts-studio/domain/errors";
-import type { KeySpec } from "@shorts-studio/usecases/context";
+
 import { requireKey } from "@shorts-studio/usecases/inputs";
 import type { QueuedRequest } from "@shorts-studio/usecases/ports";
+import type { KeySpec } from "@shorts-studio/usecases/run-context";
 import { type Duration, Effect, Redacted, Schedule, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {

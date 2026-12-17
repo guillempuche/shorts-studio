@@ -18,15 +18,16 @@ import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { Effect, Schema, Struct } from "effect";
+import { RhythmFinder } from "../audio/ports.ts";
 import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
 import { avoidRouteOf } from "../image-look.ts";
+import { ImageMaker } from "../images/ports.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { freshnessOf } from "../manifest/freshness.ts";
 import { modelNameFor, modelsFor } from "../models.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
-import { ImageMaker, RhythmFinder } from "../ports.ts";
 import {
 	postDir,
 	readPost,

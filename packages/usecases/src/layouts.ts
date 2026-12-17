@@ -17,7 +17,7 @@ import type { Problem } from "@shorts-studio/domain/problems";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
-import type { TextRenderer } from "./ports.ts";
+import type { TextRenderer } from "./render/ports.ts";
 
 /** The data folder's `layouts/`, where a fork keeps its own layouts. */
 export const layoutsFolder = (ctx: Context): string => join(ctx.paths.data, "layouts");

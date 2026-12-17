@@ -15,6 +15,7 @@ import type { Post } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
+
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { beatHintsOf, hasHints } from "../draft-hints.ts";
@@ -26,7 +27,7 @@ import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../
 import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
-import { type DraftText, LayoutDrawer, MediaTools, Renderer } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import {
@@ -37,6 +38,7 @@ import {
 	lookOf,
 	ownInputsMatch,
 } from "../render/freshness.ts";
+import { type DraftText, LayoutDrawer, Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { flaggedFix, NextFields, nextOf, nextStep } from "./post.ts";

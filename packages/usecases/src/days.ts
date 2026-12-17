@@ -4,7 +4,7 @@
 import { isDay } from "@shorts-studio/domain/day";
 import { fail } from "@shorts-studio/domain/errors";
 import { DateTime, Duration, Effect } from "effect";
-import type { Context } from "./context.ts";
+import type { RunContext } from "./run-context.ts";
 
 /**
  * The local calendar around one instant. A command reads the clock once and takes everything
@@ -55,16 +55,16 @@ export const daysBetween = (from: string, to: string): number =>
 export { isDay } from "@shorts-studio/domain/day";
 
 /** The local calendar now, from one reading of the clock. */
-export const daysNow = (ctx: Context): LocalDays => localDays(ctx.timeZone, ctx.now());
+export const daysNow = (ctx: RunContext): LocalDays => localDays(ctx.timeZone, ctx.now());
 
 /** The local day an instant written in post.json (`at`) falls on; none when a hand edit broke it. */
-export const localDayOf = (ctx: Context, at: string): string | undefined => {
+export const localDayOf = (ctx: RunContext, at: string): string | undefined => {
 	const instant = new Date(at);
 	return Number.isNaN(instant.getTime()) ? undefined : localDays(ctx.timeZone, instant).today;
 };
 
 /** A `--<flag>` given as `today` or YYYY-MM-DD, as that date; anything else is a usage error. */
-export const dayFlag = (ctx: Context, flag: string, day: string | undefined) => {
+export const dayFlag = (ctx: RunContext, flag: string, day: string | undefined) => {
 	const date = day === "today" ? daysNow(ctx).today : day;
 	return date === undefined || isDay(date)
 		? Effect.succeed(date)

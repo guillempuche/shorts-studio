@@ -2,7 +2,8 @@
 // on Linux, a PowerShell toast on Windows. The text goes in as arguments or base64, never into a
 // script's source, so no title can run as code. Best effort: a notification that fails is dropped.
 
-import { type Check, Notifier } from "@shorts-studio/usecases/ports";
+import type { Check } from "@shorts-studio/usecases/ports";
+import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";

@@ -3,7 +3,7 @@
 // .ttf on fonts.gstatic.com (developers.google.com/fonts/docs/css2). Free and keyless.
 
 import { fail } from "@shorts-studio/domain/errors";
-import { type DownloadedFont, FontDownloader } from "@shorts-studio/usecases/ports";
+import { type DownloadedFont, FontDownloader } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 import { addressChecks, explain, type NetworkService, ProviderEnv } from "./env.ts";

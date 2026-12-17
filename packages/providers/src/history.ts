@@ -4,7 +4,7 @@
 import { join } from "node:path";
 import { HistoryLine } from "@shorts-studio/domain/attempts";
 import { appendText, readJsonLines } from "@shorts-studio/usecases/files";
-import { AttemptHistory } from "@shorts-studio/usecases/ports";
+import { AttemptHistory } from "@shorts-studio/usecases/manifest/ports";
 import { Effect, Layer, Schema } from "effect";
 
 export const HISTORY_FILE = "history.jsonl";

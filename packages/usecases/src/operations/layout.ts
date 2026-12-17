@@ -20,7 +20,7 @@ import { fileStep } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { loadLayouts } from "../layouts.ts";
 import { defineOperation, p } from "../operation.ts";
-import { LayoutDrawer, type PictureJob } from "../ports.ts";
+import { LayoutDrawer, type PictureJob } from "../render/ports.ts";
 
 /**
  * The longest text each box is meant to hold, in scripts that break lines differently: Latin

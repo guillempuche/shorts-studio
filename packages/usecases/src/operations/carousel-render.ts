@@ -43,8 +43,8 @@ import type { Context } from "../context.ts";
 import { fileHash, fileStep, hashBytes, hashOf } from "../files.ts";
 import { defineOperation, p } from "../operation.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
-import { LayoutDrawer } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { LayoutDrawer } from "../render/ports.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { NextFields, nextOf } from "./post.ts";
 

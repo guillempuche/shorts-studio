@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fail } from "@shorts-studio/domain/errors";
 import { fileStep, writeFileAtomic } from "@shorts-studio/usecases/files";
-import { NotesFolder } from "@shorts-studio/usecases/ports";
+import { NotesFolder } from "@shorts-studio/usecases/posts/ports";
 import { Effect, Layer } from "effect";
 
 const noteFile = (dir: string, slug: string): string => join(dir, `${slug}.md`);

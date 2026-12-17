@@ -5,7 +5,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type ShippedFont, ShippedFonts } from "@shorts-studio/usecases/ports";
+import { type ShippedFont, ShippedFonts } from "@shorts-studio/usecases/render/ports";
 import { Layer, Option, Schema } from "effect";
 
 /** The global a release binary's entry sets: each shipped file's name, and where to read it. */

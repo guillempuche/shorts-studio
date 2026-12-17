@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { framesAvailable, workingSize } from "@shorts-studio/domain/clip";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
-import { ClipTools, Renderer } from "@shorts-studio/usecases/ports";
+import { ClipTools, Renderer } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ffmpegRendererLayer, peakOf } from "./ffmpeg.ts";

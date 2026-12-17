@@ -5,7 +5,7 @@
 import { imageAmount, Model, price } from "@shorts-studio/domain/models";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { ImageMaker, ImageRequest } from "../ports.ts";
+import type { ImageMaker, ImageRequest } from "../images/ports.ts";
 import { defaultModelOf } from "./models.ts";
 
 export interface ImageMakerHarness {

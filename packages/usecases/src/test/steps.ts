@@ -2,7 +2,7 @@
 
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { expect } from "vitest";
-import { commandPath, flagName } from "../operation.ts";
+import { commandPath, flagName } from "../command-names.ts";
 import { operations } from "../operations/index.ts";
 
 /** The operations an MCP client can call, by tool name. */

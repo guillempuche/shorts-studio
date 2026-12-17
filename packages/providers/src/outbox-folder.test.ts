@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { Outbox } from "@shorts-studio/usecases/ports";
+import { Outbox } from "@shorts-studio/usecases/publishing/ports";
 import { outboxContract } from "@shorts-studio/usecases/test/outbox.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";

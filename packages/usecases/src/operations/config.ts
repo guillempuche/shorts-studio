@@ -5,45 +5,37 @@ import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ErrorCode, fail } from "@shorts-studio/domain/errors";
-import type { Job } from "@shorts-studio/domain/models";
+import type { Job } from "@shorts-studio/domain/manifest/model-settings";
 import { problemLines } from "@shorts-studio/domain/problems";
 import { installCommand } from "@shorts-studio/domain/release";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Downloader, RhythmFinder, Transcriber } from "../audio/ports.ts";
+import { Brands } from "../brand/ports.ts";
 import {
 	CORES_PER_RENDER_SLOT,
 	type Context,
 	defaultRenderSlots,
-	type KeySpec,
-	MCP_RESTART,
 	MEMORY_KEPT_BACK,
 	MEMORY_PER_RENDER_SLOT,
 	settingsIssueLine,
 } from "../context.ts";
+import { ImageMaker } from "../images/ports.ts";
 import { keyFix } from "../inputs.ts";
+import { jobOffers } from "../job-offers.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
 import { lookChecks } from "../look-checks.ts";
-import { jobOffers, modelChecks, modelNameFor } from "../models.ts";
+import { modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation } from "../operation.ts";
 import { outboxDirOf } from "../outbox-dir.ts";
-import {
-	Brands,
-	type Check,
-	ClipTools,
-	Downloader,
-	FontDownloader,
-	ImageMaker,
-	MediaTools,
-	Notifier,
-	type ProviderInfo,
-	Renderer,
-	RhythmFinder,
-	type TextRenderer,
-	Transcriber,
-} from "../ports.ts";
+import type { Check, ProviderInfo } from "../ports.ts";
+import { MediaTools } from "../ports.ts";
 import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
+import { ClipTools, FontDownloader, Renderer, type TextRenderer } from "../render/ports.ts";
+import { Notifier } from "../review/ports.ts";
 import { passkeyCheck } from "../review-page/self-test.ts";
+import { type KeySpec, MCP_RESTART } from "../run-context.ts";
 import { agentStep } from "../steps.ts";
 import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";
 import { worldNames } from "../worlds.ts";

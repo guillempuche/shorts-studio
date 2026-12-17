@@ -14,8 +14,8 @@ import {
 	type ShortsError,
 } from "@shorts-studio/domain/errors";
 import type { NextStep } from "@shorts-studio/domain/next-step";
-import type { KeySpec } from "@shorts-studio/usecases/context";
 import type { Check } from "@shorts-studio/usecases/ports";
+import type { KeySpec } from "@shorts-studio/usecases/run-context";
 import { userStep } from "@shorts-studio/usecases/steps";
 import { Context, Effect, Layer } from "effect";
 import {

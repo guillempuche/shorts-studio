@@ -8,7 +8,7 @@ import { type Box, drawnRows, type Layout, SHIPPED_LAYOUTS } from "@shorts-studi
 import { resolveLook } from "@shorts-studio/domain/look";
 import { COVER } from "@shorts-studio/domain/render/numbers";
 import { hashOf } from "@shorts-studio/usecases/files";
-import type { PictureJob, TextFonts } from "@shorts-studio/usecases/ports";
+import type { PictureJob, TextFonts } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { readShippedFonts } from "./shipped-fonts.ts";

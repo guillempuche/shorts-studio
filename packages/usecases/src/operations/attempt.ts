@@ -30,9 +30,9 @@ import {
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
+import { AttemptHistory } from "../manifest/ports.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
-import { AttemptHistory } from "../ports.ts";
 import {
 	postDir,
 	readPost,

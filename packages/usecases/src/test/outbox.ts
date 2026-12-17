@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fail } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
-import type { MirroredFile, Outbox } from "../ports.ts";
+import type { MirroredFile, Outbox } from "../publishing/ports.ts";
 
 export type FakeOutbox = Outbox["Service"] & {
 	/** Makes `root` exist, as a folder the user created. */

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import { AttemptHistory } from "../ports.ts";
+import { AttemptHistory } from "../manifest/ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { readPostView } from "../review-page/view.ts";
 import { beatClip } from "../test/clip-tools.ts";

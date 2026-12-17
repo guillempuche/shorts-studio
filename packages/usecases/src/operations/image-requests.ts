@@ -39,13 +39,12 @@ import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import { imageInputHash, seedOf } from "../images/freshness.ts";
+import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
-
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import type { ImageMaker, ImageMedia, ImageRequest } from "../ports.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { agentStep, userStep } from "../steps.ts";

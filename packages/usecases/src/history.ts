@@ -11,7 +11,7 @@ import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { hashOf } from "./files.ts";
-import { AttemptHistory } from "./ports.ts";
+import { AttemptHistory } from "./manifest/ports.ts";
 import { postDir, updatePost } from "./post-store.ts";
 
 /** A post's history. Without the post's lock, a line still being written is left out. */

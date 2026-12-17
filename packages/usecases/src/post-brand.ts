@@ -9,10 +9,10 @@ import { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { Slug } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
+import { type BrandProfile, Brands } from "./brand/ports.ts";
 import { brandFile, unknownBrand } from "./brand-files.ts";
 import type { Context, SettingsIssue } from "./context.ts";
-import type { Operation } from "./operation.ts";
-import { type BrandProfile, Brands } from "./ports.ts";
+import type { Operation, Params } from "./operation.ts";
 import { postDir, readPost } from "./post-store.ts";
 
 const isSlug = Schema.is(Slug);
@@ -106,7 +106,9 @@ export const contextForInput = (operation: string, input: unknown, ctx: Context)
 	);
 
 /** `operation`, run with its post's brand. */
-export const withPostBrand = (operation: Operation): Operation => ({
+export const withPostBrand = <P extends Params, O, R>(
+	operation: Operation<P, O, R>,
+): Operation<P, O, R | Effect.Services<ReturnType<typeof contextForInput>>> => ({
 	...operation,
 	run: (input, ctx, mode) =>
 		Effect.flatMap(contextForInput(operation.name, input, ctx), (postCtx) =>

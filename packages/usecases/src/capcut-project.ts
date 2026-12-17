@@ -20,7 +20,7 @@ import { fromSrt } from "@shorts-studio/domain/captions";
 import { DateTime, Effect } from "effect";
 import type { Context } from "./context.ts";
 import { fileStep, readText, writeJsonFile } from "./files.ts";
-import { CapcutApp } from "./ports.ts";
+import { CapcutApp } from "./render/ports.ts";
 
 /** The project folder inside the export. */
 export const PROJECT_FOLDER = "project";

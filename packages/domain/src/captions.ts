@@ -6,9 +6,10 @@
 // story/numbers.ts and render/numbers.ts; the evidence is in docs/research/captions.md.
 
 import { assColour } from "./look.ts";
+import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
 import { FRAME } from "./manifest/numbers.ts";
 import type { Word } from "./post.ts";
-import { CAPTION_LAYOUT, DEFAULT_LOOK } from "./render/numbers.ts";
+import { CAPTION_LAYOUT } from "./render/numbers.ts";
 import { CAPTION_LIMITS, HOOK_LAYOUT } from "./story/numbers.ts";
 import { ASS_UNSAFE, type TimedCaption, textTimeline } from "./text-timeline.ts";
 

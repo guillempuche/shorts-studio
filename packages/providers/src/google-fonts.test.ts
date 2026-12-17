@@ -1,5 +1,5 @@
 import { hashBytes } from "@shorts-studio/usecases/files";
-import { FontDownloader } from "@shorts-studio/usecases/ports";
+import { FontDownloader } from "@shorts-studio/usecases/render/ports";
 import { fontDownloaderContract } from "@shorts-studio/usecases/test/font-downloader.contract";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
