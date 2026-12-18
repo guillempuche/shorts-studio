@@ -39,7 +39,7 @@ The one command checks the download's SHA-256 and that it starts, then asks befo
 
 To uninstall, run [uninstall.sh](uninstall.sh) (`curl -fsSL …/uninstall.sh | sh`) or [uninstall.ps1](uninstall.ps1) the same way. It removes the program, the PATH line and the cache, then asks before deleting your posts and settings, which go to the Trash or Recycle Bin.
 
-`shorts-studio doctor` checks FFmpeg, your keys and your folders. If anything is missing, it tells you the fix. To set up keys, Claude Code and Codex, see [docs/getting-started.md](docs/getting-started.md).
+`shorts-studio doctor` checks FFmpeg, your keys and your folders. If anything is missing, it tells you the fix. To set up keys, Claude Code, Codex and OpenCode, see [docs/getting-started.md](docs/getting-started.md).
 
 ## Quick start
 
@@ -59,7 +59,7 @@ shorts-studio draft render --post 2026-11-06-morning-routine
 
 ## Use it from an AI agent
 
-`shorts-studio mcp serve` runs an MCP server over stdio, with one tool per command. Claude Code reads [.mcp.json](.mcp.json), and Codex reads [.codex/config.toml](.codex/config.toml). Any other client can point at the same command. Tools that spend money ask first. Only you can approve a script or a draft, in your own terminal.
+`shorts-studio mcp serve` runs an MCP server over stdio, with one tool per command. Claude Code reads [.mcp.json](.mcp.json), Codex reads [.codex/config.toml](.codex/config.toml), and OpenCode reads [opencode.jsonc](opencode.jsonc). Any other client can point at the same command. Tools that spend money ask first. Only you can approve a script or a draft, in your own terminal.
 
 ## What's in it today
 

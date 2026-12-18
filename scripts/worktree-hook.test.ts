@@ -319,6 +319,24 @@ describe("worktree-hook.sh session-start: what it says", () => {
 		expect(run.stdout).toContain("doctor");
 	});
 
+	it("should say an OpenCode session's MCP tools run this worktree's code in the sandbox", () => {
+		// GIVEN a worktree, and the hook run as OpenCode's plugin runs it
+		// WHEN a session opens there
+		const run = runHook({
+			mode: ["session-start", "--opencode"],
+			from: lanes.named,
+			input: undefined,
+			fakes,
+			env: nodeIs26(fakes),
+		});
+
+		// THEN the line says the MCP tools use the sandbox, not that they're refused
+		const first = run.stdout.split("\n")[0];
+		expect(first).toContain("MCP tools run this worktree's code");
+		expect(first).toContain(".sandbox/");
+		expect(run.stdout).not.toContain("refused");
+	});
+
 	it("should read the worktree from the input when the hook runs in the main checkout", () => {
 		// GIVEN a desktop worktree session, whose hooks run in the main checkout
 		// WHEN a session opens with its cwd in the worktree
