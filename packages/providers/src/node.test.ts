@@ -628,8 +628,8 @@ describe("makeContext", () => {
 		// THEN only the first names a marker
 		expect(inAgent.agentShell).toBe("CLAUDECODE");
 		expect(plain.agentShell).toBeUndefined();
-		// AND Codex's sandbox variables mark its shell too
-		for (const marker of ["CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"]) {
+		// AND Codex's sandbox variables and OpenCode's marker mark their shells too
+		for (const marker of ["CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "OPENCODE"]) {
 			expect(makeContext({ SHORTS_DATA_DIR: "/d", [marker]: "1" }).agentShell, marker).toBe(marker);
 		}
 	});

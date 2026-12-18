@@ -1,0 +1,80 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // OpenCode's settings for this repository: what Claude Code reads from .claude/settings.json and
+  // .mcp.json, and Codex from .codex/. What their session hooks do comes from
+  // .opencode/plugins/shorts-studio.ts. Written in the form OpenCode 1.x reads, which 2.x still
+  // takes.
+  "permission": {
+    // The files that hold keys are never read, as .claude/settings.json refuses them.
+    "read": {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.env.example": "allow",
+      "*client_secret*.json": "deny",
+      "*.p8": "deny"
+    },
+    // The last rule that matches wins, so the narrow ones come after "*".
+    "bash": {
+      "*": "allow",
+      // Approving a script or a draft, and judging an attempt, are the user's decisions
+      // (AGENTS.md, "The user decides").
+      "*shorts-studio *script approve*": "deny",
+      "*shorts-studio *post review*": "deny",
+      "*shorts-studio *attempt pick*": "deny",
+      "*shorts-studio *attempt reject*": "deny",
+      "*main.ts *script approve*": "deny",
+      "*main.ts *post review*": "deny",
+      "*main.ts *attempt pick*": "deny",
+      "*main.ts *attempt reject*": "deny",
+      // Steps that spend money ask first: show the --dry-run estimate before.
+      "*shorts-studio *image generate*": "ask",
+      "*shorts-studio *audio transcribe*": "ask",
+      "*shorts-studio *source transcribe*": "ask",
+      "*shorts-studio *clip animate*": "ask",
+      "*shorts-studio *audio voice*": "ask",
+      "*shorts-studio *audio music*": "ask",
+      "*main.ts *image generate*": "ask",
+      "*main.ts *audio transcribe*": "ask",
+      "*main.ts *source transcribe*": "ask",
+      "*main.ts *clip animate*": "ask",
+      "*main.ts *audio voice*": "ask",
+      "*main.ts *audio music*": "ask",
+      "*pnpm*cli*image generate*": "ask",
+      "*pnpm*cli*audio transcribe*": "ask",
+      "*pnpm*cli*source transcribe*": "ask",
+      "*pnpm*cli*clip animate*": "ask",
+      "*pnpm*cli*audio voice*": "ask",
+      "*pnpm*cli*audio music*": "ask",
+      // A release pushes a tag that publishes a GitHub Release.
+      "*pnpm release*": "ask",
+      "*pnpm run release*": "ask",
+      "*pnpm exec release-it*": "ask",
+      "*npx release-it*": "ask",
+      "*bin/release-it*": "ask",
+      "release-it*": "ask"
+    },
+    // The same paid steps over MCP.
+    "shorts-studio_image_generate": "ask",
+    "shorts-studio_audio_transcribe": "ask",
+    "shorts-studio_source_transcribe": "ask",
+    "shorts-studio_clip_animate": "ask",
+    "shorts-studio_audio_voice": "ask",
+    "shorts-studio_audio_music": "ask"
+  },
+  // The MCP servers of .mcp.json and .codex/config.toml: keep the three lists in step.
+  "mcp": {
+    // Started by a shell in the folder OpenCode opened, so a worktree runs its own
+    // bin/shorts-studio, in its sandbox (docs/worktrees.md), not the main checkout's.
+    "shorts-studio": {
+      "type": "local",
+      "command": ["sh", "-c", "exec bin/shorts-studio mcp serve"]
+    },
+    // Cloudflare, for the R2 bucket that backs up posts. Sign in once per machine with
+    // `opencode mcp auth cloudflare`.
+    "cloudflare": {
+      "type": "remote",
+      "url": "https://mcp.cloudflare.com/mcp"
+    }
+  }
+}

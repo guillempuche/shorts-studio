@@ -6,6 +6,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Added
 
+- OpenCode works in this repository like Claude Code and Codex: `opencode.jsonc` gives it the same permissions and MCP servers, and a plugin gets a worktree ready and tells the agent where it works. In a worktree its shorts-studio MCP tools run that worktree's code in the sandbox. The user's decisions also refuse in a shell where `OPENCODE` is set.
 - Make a post's images in Midjourney by hand. Midjourney has no API and its terms forbid automating it, so shorts-studio never touches it.
   - `image export --post <slug>` writes one line per beat to paste into Midjourney: the prompt, characters' traits, the world's style and the brand's, `--no` with the avoid list, `--ar 9:16 --v 9`. It copies the pictures to upload into the post's `midjourney/` folder. It needs the approved script, and `--missing` gives a second pass.
   - The review page shows a copy button on each beat of a post you exported.

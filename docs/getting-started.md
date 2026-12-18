@@ -1,6 +1,6 @@
 # Getting started
 
-How to set up a machine to run shorts-studio, and how to connect Claude Code or Codex to it.
+How to set up a machine to run shorts-studio, and how to connect Claude Code, Codex or OpenCode to it.
 
 ## Install
 
@@ -265,7 +265,7 @@ To build several changes at once, give each its own worktree and agent session: 
 ### Claude Code
 
 - **MCP server:** in a clone, `.mcp.json` registers it. With an installed binary, point your client at `shorts-studio mcp serve`, by its absolute path ([Other tools](#other-tools) has an example). Claude Code asks you once to approve the project's server. The server runs on your machine over stdio, so there is nothing to sign in to. Keys come from your environment or the Keychain. Paid tools (image generation and transcription) ask before every call, and approvals are denied (set in `.claude/settings.json`).
-- **Cloudflare MCP:** `.mcp.json` and `.codex/config.toml` also list Cloudflare's MCP server, for the R2 bucket that backs up posts. You only need it if you back up to R2. Sign in once per machine (`/mcp` in Claude Code, `codex mcp login cloudflare` in Codex) and pick the account.
+- **Cloudflare MCP:** `.mcp.json`, `.codex/config.toml` and `opencode.jsonc` also list Cloudflare's MCP server, for the R2 bucket that backs up posts. You only need it if you back up to R2. Sign in once per machine (`/mcp` in Claude Code, `codex mcp login cloudflare` in Codex, `opencode mcp auth cloudflare` in OpenCode) and pick the account.
 - **Skills:** `.claude/skills/` loads with the project. It is a copy of `.agents/skills/`. `commit`, `pr`, `test-bdd` and `plan-ship` come from the `ai-standards` plugin marketplace, which `.claude/settings.json` registers. They turn on once you trust the folder.
 
 ### Codex
@@ -273,6 +273,13 @@ To build several changes at once, give each its own worktree and agent session: 
 - Open the repository in Codex and mark it as trusted. Only then does Codex read `.codex/config.toml`, which sets up the MCP servers and plugins.
 - Run `codex plugin marketplace upgrade` to get `test-bdd`, `commit`, `pr` and `plan-ship`. If it finds no Git marketplaces, run `codex plugin marketplace add guillempuche/ai-standards` once.
 - Skills load from `.agents/skills/`.
+
+### OpenCode
+
+- OpenCode reads `opencode.jsonc` by itself, with nothing to trust: the same permissions as `.claude/settings.json` (key files never read, approvals refused, paid steps and releases ask first) and the MCP servers. Written for OpenCode 1.x; 2.x still reads it.
+- The shorts-studio MCP server starts from the folder you open OpenCode in, so in a worktree it runs that worktree's code in its sandbox.
+- `.opencode/plugins/shorts-studio.ts` does what Claude Code's session hook does: it runs `scripts/worktree-hook.sh` when OpenCode opens, tells the agent its lines before each turn, and puts the project's Node 26 and tools on the agent's shell `PATH` ([Working in worktrees](worktrees.md#what-happens-when-a-session-opens)). OpenCode installs the plugin's own packages into `.opencode/node_modules/`, which it keeps out of git.
+- Skills load from `.agents/skills/` and `.claude/skills/`, so each may be listed twice; both copies are the same. For `test-bdd`, `commit`, `pr` and `plan-ship`, run `npx skills add guillempuche/ai-standards --skill <name>` outside the repository: OpenCode has no plugin marketplace.
 
 ### Other tools
 

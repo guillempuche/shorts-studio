@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for people and AI agents who work in this repository. Claude Code and Codex both read this file. Don't add a `CLAUDE.md`: Claude Code would stop loading this one. For what shorts-studio is, see [README.md](README.md).
+Rules for people and AI agents who work in this repository. Claude Code, Codex and OpenCode read this file. Don't add a `CLAUDE.md`: Claude Code would stop loading this one. For what shorts-studio is, see [README.md](README.md).
 
 ## Where things are
 
@@ -12,7 +12,7 @@ Rules for people and AI agents who work in this repository. Claude Code and Code
 | Every number for pacing, motion and captions        | Each context's `numbers.ts` in `packages/domain/src/`, mostly [story's](packages/domain/src/story/numbers.ts) and [render's](packages/domain/src/render/numbers.ts) |
 | The evidence behind those numbers                   | [docs/research/](docs/research/README.md)                                                                                                                           |
 | Providers, keys and costs                           | [docs/providers.md](docs/providers.md)                                                                                                                              |
-| Installing, keys, Claude Code and Codex setup       | [docs/getting-started.md](docs/getting-started.md)                                                                                                                  |
+| Installing, keys, Claude Code, Codex, OpenCode      | [docs/getting-started.md](docs/getting-started.md)                                                                                                                  |
 | Several changes at once, one worktree each          | [docs/worktrees.md](docs/worktrees.md)                                                                                                                              |
 | Getting a change in, releasing                      | [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [release](.agents/skills/release/SKILL.md) skill                                                  |
 | Vendored Effect source                              | [docs/vendors/README.md](docs/vendors/README.md)                                                                                                                    |

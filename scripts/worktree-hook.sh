@@ -1,8 +1,8 @@
 #!/bin/sh
-# What Claude Code and Codex run by themselves around a session, so an agent never has to
+# What Claude Code, Codex and OpenCode run by themselves around a session, so an agent never has to
 # remember it (docs/worktrees.md):
 #
-#   worktree-hook.sh session-start [--json] [--codex]
+#   worktree-hook.sh session-start [--json] [--codex | --opencode]
 #       A session opens, resumes, clears or compacts. In a linked worktree it installs the
 #       packages when they're missing or older than pnpm-lock.yaml; in any checkout it gives
 #       Claude Code's shell the project's Node 26, pnpm, ffmpeg, aubio and openspec (through
@@ -16,7 +16,8 @@
 # --json reads the hook's JSON on standard input: `cwd`, `source` and `session_id`. Codex's
 # setup script passes no JSON and may leave standard input open, so without --json nothing is
 # read and the current folder is the session's. --codex words the lines for Codex, where nothing
-# refuses the MCP tools.
+# refuses the MCP tools; --opencode for OpenCode, whose MCP server is the worktree's own
+# bin/shorts-studio (opencode.jsonc).
 
 set -u
 
@@ -24,10 +25,12 @@ mode=${1:-}
 [ $# -gt 0 ] && shift
 json=0
 codex=0
+opencode=0
 for flag in "$@"; do
 	case "$flag" in
 	--json) json=1 ;;
 	--codex) codex=1 ;;
+	--opencode) opencode=1 ;;
 	esac
 done
 input=''
@@ -88,7 +91,7 @@ mcp-guard)
 	exit 0
 	;;
 *)
-	echo "Usage: worktree-hook.sh session-start [--json] [--codex] | mcp-guard" >&2
+	echo "Usage: worktree-hook.sh session-start [--json] [--codex | --opencode] | mcp-guard" >&2
 	exit 2
 	;;
 esac
@@ -245,6 +248,8 @@ fi
 
 if [ ! -f "$root/scripts/dev-sandbox.sh" ]; then
 	echo "shorts-studio worktree whose branch predates the sandbox: its bin/shorts-studio uses the user's real posts and keys. Rebase it on main (git fetch origin && git rebase origin/main) before running it."
+elif [ "$opencode" = 1 ]; then
+	echo "shorts-studio worktree: bin/shorts-studio and OpenCode's shorts-studio MCP tools run this worktree's code in the sandbox in .sandbox/ (fake keys, paid providers unreachable)."
 elif [ "$codex" = 1 ]; then
 	echo "shorts-studio worktree: bin/shorts-studio runs in the sandbox in .sandbox/ (fake keys, paid providers unreachable). Nothing guards the shorts-studio MCP tools in Codex: check that bin/shorts-studio doctor shows a data folder under .sandbox/ before using them."
 else
