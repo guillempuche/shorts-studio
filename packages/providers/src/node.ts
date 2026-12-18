@@ -592,6 +592,8 @@ const AGENT_MARKERS: ReadonlyArray<string> = [
 	// A marker missing from some modes still only adds refusals, so it's listed anyway.
 	"CODEX_SANDBOX",
 	"CODEX_SANDBOX_NETWORK_DISABLED",
+	// OpenCode sets it in every shell and MCP server it starts.
+	"OPENCODE",
 ];
 
 const agentShellFrom = (env: NodeJS.ProcessEnv): string | undefined =>
