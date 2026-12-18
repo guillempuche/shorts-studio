@@ -1,0 +1,90 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // OpenCode's settings for this repository: what Claude Code reads from .claude/settings.json and
+  // .mcp.json, and Codex from .codex/. What their session hooks do comes from
+  // .opencode/plugins/shorts-studio.ts. Written in the form OpenCode 1.x reads, which 2.x still
+  // takes.
+  "permission": {
+    // The read tool never opens the files that hold keys, as in .claude/settings.json. Grep and
+    // glob skip them because git ignores them; a shell command can still read them, as in Claude
+    // Code.
+    "read": {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.env.example": "allow",
+      "*client_secret*.json": "deny",
+      "*.p8": "deny"
+    },
+    // The last rule that matches wins, so the narrow ones come after "*". Each command of a
+    // pipeline or && chain is matched on its own. An "Always" answer to one of the asks below
+    // allows every command with the same first word, refusals included, until OpenCode restarts:
+    // answer "Once". The CLI itself still refuses the user's decisions in OpenCode's shells.
+    "bash": {
+      "*": "allow",
+      // Approving a script or a draft, and judging an attempt, are the user's decisions
+      // (AGENTS.md, "The user decides").
+      "*shorts-studio *script approve*": "deny",
+      "*shorts-studio *post review*": "deny",
+      "*shorts-studio *attempt pick*": "deny",
+      "*shorts-studio *attempt reject*": "deny",
+      "*main.ts *script approve*": "deny",
+      "*main.ts *post review*": "deny",
+      "*main.ts *attempt pick*": "deny",
+      "*main.ts *attempt reject*": "deny",
+      // Steps that spend money ask first: show the --dry-run estimate before.
+      "*shorts-studio *image generate*": "ask",
+      "*shorts-studio *audio transcribe*": "ask",
+      "*shorts-studio *source transcribe*": "ask",
+      "*shorts-studio *clip animate*": "ask",
+      "*shorts-studio *audio voice*": "ask",
+      "*shorts-studio *audio music*": "ask",
+      "*main.ts *image generate*": "ask",
+      "*main.ts *audio transcribe*": "ask",
+      "*main.ts *source transcribe*": "ask",
+      "*main.ts *clip animate*": "ask",
+      "*main.ts *audio voice*": "ask",
+      "*main.ts *audio music*": "ask",
+      "*pnpm*cli*image generate*": "ask",
+      "*pnpm*cli*audio transcribe*": "ask",
+      "*pnpm*cli*source transcribe*": "ask",
+      "*pnpm*cli*clip animate*": "ask",
+      "*pnpm*cli*audio voice*": "ask",
+      "*pnpm*cli*audio music*": "ask",
+      // A release pushes a tag that publishes a GitHub Release.
+      "*pnpm release*": "ask",
+      "*pnpm run release*": "ask",
+      "*pnpm exec release-it*": "ask",
+      "*npx release-it*": "ask",
+      "*bin/release-it*": "ask",
+      "release-it*": "ask"
+    },
+    // The same paid steps over MCP.
+    "shorts-studio_image_generate": "ask",
+    "shorts-studio_audio_transcribe": "ask",
+    "shorts-studio_source_transcribe": "ask",
+    "shorts-studio_clip_animate": "ask",
+    "shorts-studio_audio_voice": "ask",
+    "shorts-studio_audio_music": "ask"
+  },
+  // The MCP servers of .mcp.json and .codex/config.toml: keep the three lists in step.
+  "mcp": {
+    // Started from the checkout OpenCode opened, even from a folder inside it, so a worktree runs
+    // its own bin/shorts-studio, in its sandbox (docs/worktrees.md), not the main checkout's. It
+    // gets OpenCode's own PATH: the plugin's shell.env doesn't reach MCP servers.
+    "shorts-studio": {
+      "type": "local",
+      "command": [
+        "sh",
+        "-c",
+        "exec \"$(git rev-parse --show-toplevel)/bin/shorts-studio\" mcp serve"
+      ]
+    },
+    // Cloudflare, for the R2 bucket that backs up posts. Sign in once per machine with
+    // `opencode mcp auth cloudflare`.
+    "cloudflare": {
+      "type": "remote",
+      "url": "https://mcp.cloudflare.com/mcp"
+    }
+  }
+}

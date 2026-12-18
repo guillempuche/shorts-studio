@@ -11,15 +11,16 @@ Push `main` before you start one: new worktrees branch from the remote's `main`,
 - **Claude Code desktop app:** start a session in a worktree and name it after the change. Its branch is `claude/<name>-<suffix>`, which still finds the change.
 - **Claude Code CLI:** `claude --worktree <change>` makes `.claude/worktrees/<change>/` on branch `worktree-<change>`.
 - **Codex:** the app makes the worktree and runs the setup in `.codex/environments/environment.toml`. Its `SessionStart` hook (`.codex/hooks.json`) runs only once Codex trusts the project's hooks ([getting started](getting-started.md#codex)).
+- **OpenCode:** make the worktree by hand (below), then open OpenCode in it. Its plugin gets the worktree ready before the agent's first turn.
 - **The `plan-ship` skill:** makes the worktree and installs its packages with the `worktrees` commands in [.claude/git-workflow.md](../.claude/git-workflow.md).
 - **By hand:** `git worktree add .claude/worktrees/<change> -b <change> origin/main`, then open a session there, or run `sh scripts/worktree-hook.sh session-start` in it.
 
 ## What happens when a session opens
 
-`scripts/worktree-hook.sh` runs by itself (Claude Code's `SessionStart` hook in `.claude/settings.json`, and Codex's setup and hook). Its header says what it does in detail. In short:
+`scripts/worktree-hook.sh` runs by itself (Claude Code's `SessionStart` hook in `.claude/settings.json`, Codex's setup and hook, and OpenCode's plugin in `.opencode/plugins/`). Its header says what it does in detail. In short:
 
 - in a worktree, it installs the packages, and installs them again after `pnpm-lock.yaml` changes, for example after a rebase. The log is `shorts-worktree-install.log` in the worktree's git folder;
-- when your shell's Node isn't 26 and Nix is installed, it puts the project's Node 26, pnpm, ffmpeg-full, aubio and openspec first in Claude Code's shell commands, and nothing else from the Nix shell;
+- when your shell's Node isn't 26 and Nix is installed, it puts the project's Node 26, pnpm, ffmpeg-full, aubio and openspec first in Claude Code's and OpenCode's shell commands, and nothing else from the Nix shell;
 - it prints a few lines for the agent: main checkout or worktree, the change, its tasks done, and what it builds on. After `/compact`, the lines come back.
 
 ## The sandbox
@@ -38,6 +39,8 @@ A worktree whose branch predates the sandbox has none: its session says so first
 ## MCP tools in a worktree
 
 In a Claude Code worktree session, the `shorts-studio` MCP tools are refused. Claude Code starts that server from the main checkout, so it would run the main checkout's code on your real posts, not the branch's. To try the branch's code over MCP, start `bin/shorts-studio mcp serve` in the worktree and send it JSON-RPC, as the [verify skill](../.agents/skills/verify/SKILL.md) does: it runs in the sandbox.
+
+In OpenCode they aren't refused, and don't need to be: `opencode.jsonc` starts the server from the folder OpenCode opened, so in a worktree it is that worktree's `bin/shorts-studio`, in its sandbox.
 
 Nothing refuses them in Codex. Before using them in a Codex worktree, check that `bin/shorts-studio doctor` shows a data folder under `.sandbox/`.
 

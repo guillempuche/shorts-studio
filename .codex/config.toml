@@ -20,7 +20,8 @@ enabled = true
 [plugins."plan-ship@ai-standards"]
 enabled = true
 
-# The MCP servers Claude Code reads from .mcp.json; keep both lists in step.
+# The MCP servers Claude Code reads from .mcp.json and OpenCode from opencode.jsonc; keep the three
+# lists in step.
 # shorts-studio's own server.
 [mcp_servers.shorts-studio]
 command = "bin/shorts-studio"
