@@ -7,12 +7,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type CaptionGroup,
-	type CaptionStyle,
-	DEFAULT_CAPTION_STYLE,
-} from "@shorts-studio/domain/captions";
+import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
 import { type DraftText, Renderer } from "@shorts-studio/usecases/render/ports";

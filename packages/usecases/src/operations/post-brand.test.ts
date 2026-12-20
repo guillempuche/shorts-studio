@@ -11,7 +11,8 @@ import { fakeBrands } from "../test/brands.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
-import { postCreate, postList, postShow } from "./post.ts";
+import { postCreate } from "./post.ts";
+import { postList, postShow } from "./post-show.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 

@@ -29,8 +29,8 @@ import {
 } from "../carousel-slides.ts";
 import { readText } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../outbox.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { type ResolvedPhoto, SlideImage } from "../slide-photos.ts";
 import { NextFields, nextOf } from "./post.ts";

@@ -1,8 +1,8 @@
-// How long a post can run on each platform before it stops being a short
-// (docs/research/platform-length.md).
+// How long a post may run on each platform before it stops being a short, loses reach, or can't be
+// posted (docs/research/platform-length.md).
 
 import { Schema } from "effect";
-import type { CopyPlatform } from "../copy.ts";
+import type { CopyPlatform } from "./platforms.ts";
 
 // --- Platform length (docs/research/platform-length.md) -----------------------------------
 
@@ -16,7 +16,7 @@ export const LengthMeaning = Schema.Literals(["short", "reach", "record"]);
 
 export type LengthMeaning = typeof LengthMeaning.Type;
 
-interface PlatformLength {
+export interface PlatformLength {
 	readonly maxSec: number;
 	/** What going past it costs: not a Short, no reach to new audiences, or no recording. */
 	readonly means: LengthMeaning;

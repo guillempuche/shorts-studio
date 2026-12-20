@@ -25,7 +25,7 @@ import {
 	type WrittenPrompt,
 	writtenPromptOf,
 } from "@shorts-studio/domain/images/midjourney";
-import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
+import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { Post } from "@shorts-studio/domain/post";
 import { Effect, Result, Schema } from "effect";
 

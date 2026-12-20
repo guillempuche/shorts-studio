@@ -20,8 +20,9 @@ import {
 	type Stack,
 	stackHeight,
 } from "@shorts-studio/domain/layouts";
-import { cssColour, type ResolvedLook } from "@shorts-studio/domain/look";
+import { cssColour } from "@shorts-studio/domain/look";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import type { ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";

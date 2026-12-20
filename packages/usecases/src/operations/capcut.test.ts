@@ -16,7 +16,7 @@ import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { type FakeRenderer, fakeRenderer } from "../test/renderer.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { capcutExport } from "./capcut.ts";
-import { postReview } from "./lifecycle.ts";
+import { postReview } from "./post-review.ts";
 
 const SLUG = "2026-11-05-capcut";
 const MODE = { dryRun: false, confirmed: true } as const;

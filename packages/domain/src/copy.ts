@@ -7,14 +7,14 @@
 // (docs/research/platform-copy.md), and a refusal on a stale number would block a posting day.
 
 import { Schema } from "effect";
-import { Hashtag, type PostCopy, type YoutubeCopy } from "./manifest/copy.ts";
+import { Hashtag, type PostCopy } from "./manifest/copy.ts";
+import {
+	type CopyPlatform,
+	PLATFORM_NAMES,
+	type PlatformCopy,
+	platformsOf,
+} from "./manifest/platforms.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
-
-export const CopyPlatform = Schema.Literals(["instagram", "tiktok", "youtube"]);
-export type CopyPlatform = typeof CopyPlatform.Type;
-
-/** One platform's copy, whichever it is: YouTube's fields are a superset of the others'. */
-export type PlatformCopy = typeof YoutubeCopy.Type;
 
 /** Each platform's limits. Sources and the date they were read: docs/research/platform-copy.md. */
 export const COPY_LIMITS: Readonly<
@@ -26,12 +26,6 @@ export const COPY_LIMITS: Readonly<
 	instagram: { caption: 2200, hashtags: 5 },
 	tiktok: { caption: 2200, hashtags: 5 },
 	youtube: { caption: 5000, hashtags: 60, title: 100 },
-};
-
-export const PLATFORM_NAMES: Readonly<Record<CopyPlatform, string>> = {
-	instagram: "Instagram",
-	tiktok: "TikTok",
-	youtube: "YouTube",
 };
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -81,13 +75,6 @@ export const copyWarnings = (platform: CopyPlatform, copy: PlatformCopy): Readon
 
 	return warnings;
 };
-
-/** Each platform that has copy, in a fixed order, with its copy. */
-export const platformsOf = (copy: PostCopy): ReadonlyArray<readonly [CopyPlatform, PlatformCopy]> =>
-	CopyPlatform.literals.flatMap((platform) => {
-		const one = copy[platform];
-		return one === undefined ? [] : [[platform, one] as const];
-	});
 
 /** Every platform's warnings, in a fixed order. */
 export const warningsOf = (copy: PostCopy | undefined): ReadonlyArray<string> =>

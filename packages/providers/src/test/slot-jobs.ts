@@ -3,7 +3,8 @@
 
 import { groupCaptions } from "@shorts-studio/domain/captions";
 import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
-import { ClipTools, Renderer } from "@shorts-studio/usecases/render/ports";
+import { ClipTools } from "@shorts-studio/usecases/clip-tools";
+import { Renderer } from "@shorts-studio/usecases/render/ports";
 import { foldersIn } from "@shorts-studio/usecases/test/context";
 import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
 import { Effect } from "effect";

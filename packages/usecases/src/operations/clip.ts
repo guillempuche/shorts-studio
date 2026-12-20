@@ -20,12 +20,13 @@ import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers
 import { type Beat, mapBeats, Origin, type Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Struct } from "effect";
+import { type ClipProbe, ClipTools } from "../clip-tools.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep } from "../files.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { refuseClipRequest } from "../manifest/clip-requests.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { type ClipProbe, ClipTools } from "../render/ports.ts";
 import { withRender } from "../slots.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -65,29 +66,6 @@ export const beatOf = (post: Post, index: number): Effect.Effect<Beat, ShortsErr
 				),
 			);
 };
-
-/**
- * The refusal for a beat with an AI clip paid for and not on the beat yet: `command` would drop
- * it. Its fix finishes the clip at no cost.
- */
-export const clipRequestHeld = (slug: string, beat: Beat, command: string): ShortsError =>
-	fail(
-		"conflict",
-		`Beat ${beat.index} has an AI clip already paid for and not on the beat yet, so ${command} changed nothing.`,
-		`Run ${fetchClipCommand(slug, beat.index)} first: it finishes that clip at no cost.`,
-	);
-
-/** Fails while `beat` has an AI clip paid for and not on the beat yet (`clipRequestHeld`). */
-export const refuseClipRequest = (
-	slug: string,
-	beat: Beat,
-	command: string,
-): Effect.Effect<void, ShortsError> =>
-	beat.clipRequest === undefined ? Effect.void : Effect.fail(clipRequestHeld(slug, beat, command));
-
-/** The run of `clip animate` that fetches or converts a beat's saved clip request, at no cost. */
-export const fetchClipCommand = (slug: string, beat: number): string =>
-	`clip animate --post ${slug} --beat ${beat}`;
 
 /** What a too-short clip can do instead, as a fix: start earlier, a shorter beat, or hold. */
 const coverFixes = (probe: ClipProbe, beat: Beat): string => {

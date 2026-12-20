@@ -4,10 +4,10 @@
 // it didn't make.
 
 import { Schema } from "effect";
-import { CopyPlatform, PLATFORM_NAMES } from "./copy.ts";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Finish } from "./manifest/beat-media.ts";
 import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
+import { CopyPlatform, PLATFORM_NAMES } from "./manifest/platforms.ts";
 import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
 import type { Problem } from "./problems.ts";

@@ -16,13 +16,14 @@ import type { SlidePhoto } from "@shorts-studio/domain/manifest/carousel";
 import { frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
+import type { PictureSize } from "./clip-tools.ts";
+import { ClipTools } from "./clip-tools.ts";
 import type { Context } from "./context.ts";
 import { ensureDir, fileHash, fileStep } from "./files.ts";
 import { headOf, imageFormatOf } from "./image-format.ts";
 import { inputFile, RELATIVE_PATH } from "./inputs.ts";
 import { closedStruct } from "./operation.ts";
 import { postDir } from "./post-store.ts";
-import { ClipTools, type PictureSize } from "./render/ports.ts";
 
 /** Where the agent wants a slide's picture from: exactly one of a beat, an attempt or a file. */
 export const SlideImage = closedStruct(

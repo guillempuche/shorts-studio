@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShortsError } from "@shorts-studio/domain/errors";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { PictureJob } from "@shorts-studio/usecases/render/ports";
 import { draftTextWith, shippedTextFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect, Stream } from "effect";

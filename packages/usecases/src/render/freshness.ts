@@ -9,7 +9,7 @@ import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { coversBeat } from "@shorts-studio/domain/clip";
 import type { Layout } from "@shorts-studio/domain/layouts";
-import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/look";
+import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";

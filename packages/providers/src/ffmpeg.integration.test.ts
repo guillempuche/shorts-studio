@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CaptionGroup } from "@shorts-studio/domain/captions";
+import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
 

@@ -3,8 +3,9 @@
 // every operation's next step asks for them through `freshnessOf`.
 
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
+import type { DraftHints } from "@shorts-studio/domain/manifest/world-file";
 import { type Beat, type Post, worldsInUse } from "@shorts-studio/domain/post";
-import { type DraftHints, hintsOfWorld } from "@shorts-studio/domain/world";
+import { hintsOfWorld } from "@shorts-studio/domain/world";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
 import { readWorldFile, usableEntry } from "./worlds.ts";

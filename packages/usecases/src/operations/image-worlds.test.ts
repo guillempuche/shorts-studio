@@ -14,7 +14,7 @@ import { readyForImages, seedPost } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { worldFile } from "../world-files.ts";
 import { attemptPick, attemptReport } from "./attempt.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 import { scriptApprove } from "./script.ts";
 import { worldFrom } from "./world-make.ts";
 

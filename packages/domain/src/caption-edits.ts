@@ -8,9 +8,9 @@
 // `draft check` says so.
 
 import { Schema } from "effect";
-import { type CaptionGroup, textOf, timeGroups, wordGroups } from "./captions.ts";
 import { type CaptionEdits, StoredCaptionText, type WordEdit } from "./manifest/caption-edits.ts";
 import type { Word } from "./post.ts";
+import { type CaptionGroup, textOf, timeGroups, wordGroups } from "./story/caption-groups.ts";
 import { CAPTION_LIMITS } from "./story/numbers.ts";
 
 /** A transcript word with its number in the transcript, from 0, which edits never change. */

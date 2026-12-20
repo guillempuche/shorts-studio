@@ -11,8 +11,8 @@ import { run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { seedWithTranscript, steadyWords, writeTranscript } from "../test/transcript.ts";
 import { captionBreak, captionFix } from "./caption.ts";
-import { postReview } from "./lifecycle.ts";
-import { postShow } from "./post.ts";
+import { postReview } from "./post-review.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-11-04-captions";
 const MODE = { dryRun: false, confirmed: true } as const;

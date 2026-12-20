@@ -2,9 +2,9 @@
 // the hook title. Every renderer reads its timing from here, in whole frames (`frameOf`), so ASS
 // and Takumi show each caption from the same frame.
 
-import type { CaptionGroup } from "./captions.ts";
 import { frameOf } from "./manifest/numbers.ts";
 import { hookDuration, TEXT_MOTION } from "./render/numbers.ts";
+import type { CaptionGroup } from "./story/caption-groups.ts";
 
 /**
  * Characters ASS reads as commands (braces start override tags, a backslash an escape) or can't

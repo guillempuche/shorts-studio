@@ -3,7 +3,7 @@
 // from a family a provider already handles needs no code.
 
 import { Schema } from "effect";
-import { IMAGE_SIZE } from "./images/numbers.ts";
+import { IMAGE_SIZE } from "./manifest/image-size.ts";
 import { type Job, ModelFields, type Unit } from "./manifest/model-settings.ts";
 
 /** The units each job can be billed by; a model billed any other way can't be priced. */

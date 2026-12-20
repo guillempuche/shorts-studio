@@ -6,8 +6,8 @@ import { framesAvailable } from "@shorts-studio/domain/clip";
 import { fail } from "@shorts-studio/domain/errors";
 import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { Effect } from "effect";
+import type { ClipConversion, ClipProbe, ClipTools, PictureSize } from "../clip-tools.ts";
 import type { Check } from "../ports.ts";
-import type { ClipConversion, ClipProbe, ClipTools, PictureSize } from "../render/ports.ts";
 import { fakeVideoSeconds } from "./clip-maker.ts";
 
 /** A portrait SDR phone clip of 10 s with sound: what every file is unless a test says otherwise. */

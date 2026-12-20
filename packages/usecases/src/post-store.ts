@@ -369,6 +369,9 @@ export const listSlugs = (ctx: Context): Effect.Effect<ReadonlyArray<string>, Sh
 /** The post's transcript, beside its post.json. */
 export const TRANSCRIPT_FILE = "transcript.json";
 
+/** The post's copy for each platform, as Markdown beside its post.json. */
+export const COPY_FILE = "copy.md";
+
 /**
  * Runs `use` holding the post's `images.lock`, so one run at a time makes a post's images and two
  * can't both pay for one beat. It's taken before post.json's or the ledger's lock, never while

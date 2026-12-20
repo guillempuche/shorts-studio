@@ -13,13 +13,12 @@ import {
 	attemptsOf,
 	type HistoryLine,
 	recordsBy,
-	type VerdictLine,
 } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
@@ -30,6 +29,8 @@ import {
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
+import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
+import { clipRequestHeld } from "../manifest/clip-requests.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
@@ -42,10 +43,8 @@ import {
 	withImagesLock,
 	withPostLock,
 } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
-import { clipRequestHeld } from "./clip.ts";
 import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
@@ -68,20 +67,6 @@ const findAttempt = (
 	const found = attemptsOf(lines).find((attempt) => attempt.id === id);
 	return found === undefined ? Effect.fail(unknownAttempt(slug, id)) : Effect.succeed(found);
 };
-
-export const verdictLine = (
-	ctx: Context,
-	attempt: AttemptLine,
-	verdict: VerdictLine["verdict"],
-	reason?: string,
-): VerdictLine => ({
-	type: "verdict",
-	at: ctx.now().toISOString(),
-	attempt: attempt.id,
-	verdict,
-	...(reason === undefined ? {} : { reason }),
-	...viaOf(ctx),
-});
 
 /**
  * Fails unless `attempt` can be its beat's image in `post` now: its beat is still there with no paid
@@ -313,14 +298,6 @@ export const attemptPick = defineOperation({
 			`Next: ${o.next}`,
 		].join("\n"),
 });
-
-/** `post` with the image of attempt `id` marked as the user's choice. */
-export const markPicked = (post: Post, id: string): Post =>
-	mapBeats(post, (beat) =>
-		beat.image?.attempt === id
-			? { ...beat, image: { ...beat.image, picked: true as const } }
-			: beat,
-	);
 
 export const attemptReject = defineOperation({
 	name: "attempt_reject",

@@ -12,8 +12,10 @@ import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { carouselRemove } from "./carousel.ts";
 import { copySet } from "./copy.ts";
 import { draftRender } from "./draft.ts";
-import { postArchive, postFinalize, postReview } from "./lifecycle.ts";
+import { postArchive } from "./lifecycle.ts";
 import { outboxSync } from "./outbox.ts";
+import { postFinalize } from "./post-publish.ts";
+import { postReview } from "./post-review.ts";
 
 const SLUG = "2026-12-06-walk";
 const MODE = { dryRun: false, confirmed: true } as const;

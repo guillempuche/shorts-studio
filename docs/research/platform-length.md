@@ -1,6 +1,6 @@
 # Platform length limits
 
-How long a post can run on each platform before it loses something: it stops counting as a short, stops reaching new audiences, or can't be recorded. The numbers the code uses live in [`packages/domain/src/publishing/numbers.ts`](../../packages/domain/src/publishing/numbers.ts) (`PLATFORM_LENGTH`), each with its source and the day it was checked. They only warn: the platforms change them without notice, and a longer post is still a good long video.
+How long a post can run on each platform before it loses something: it stops counting as a short, stops reaching new audiences, or can't be recorded. The numbers the code uses live in [`packages/domain/src/manifest/platform-limits.ts`](../../packages/domain/src/manifest/platform-limits.ts) (`PLATFORM_LENGTH`), each with its source and the day it was checked. They only warn: the platforms change them without notice, and a longer post is still a good long video.
 
 Read on 2026-12-06, each on the platform's own help pages. Evidence strength as in the [README](README.md).
 

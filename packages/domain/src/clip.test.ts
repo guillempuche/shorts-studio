@@ -1,8 +1,6 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-	carryClips,
-	clipsFromOthers,
 	coversBeat,
 	framesAvailable,
 	latestStartFor,
@@ -10,6 +8,7 @@ import {
 	soundOf,
 	workingSize,
 } from "./clip.ts";
+import { carryClips, clipsFromOthers } from "./manifest/beat-clips.ts";
 import { BeatClip } from "./manifest/clip.ts";
 import type { Beat } from "./post.ts";
 

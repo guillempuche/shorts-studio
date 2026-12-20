@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { keyFix } from "../inputs.ts";
 import { readLedger, spent } from "../ledger.ts";
+import { readTranscript } from "../manifest/transcript.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import {
@@ -15,7 +16,7 @@ import {
 	runFailure,
 } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
-import { audioTranscribe, readTranscript } from "./audio.ts";
+import { audioTranscribe } from "./audio.ts";
 
 const SLUG = "2026-11-04-talk";
 // Transcription needs no --yes, so these runs never confirm.

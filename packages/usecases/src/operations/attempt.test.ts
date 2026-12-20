@@ -13,8 +13,8 @@ import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/imag
 import { approveAsIs, readyForImages, seedPost } from "../test/posts.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { postArchive } from "./lifecycle.ts";
-import { postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-12-03-pick";
 const MODE = { dryRun: false, confirmed: true } as const;

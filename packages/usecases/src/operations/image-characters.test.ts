@@ -19,7 +19,7 @@ import { seedPost, seedUpToDate } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
 import { characterAdd } from "./character.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 import { scriptApprove } from "./script.ts";
 
 const SLUG = "2026-12-06-maria";

@@ -3,11 +3,11 @@ import { editedCaptions, NO_EDITS, withBreak, withWordEdit } from "./caption-edi
 import {
 	assEmojiProblems,
 	type CheckedBeat,
-	captionLimitProblems,
 	cutProblems,
 	emptyBeatProblems,
 } from "./draft-checks.ts";
 import type { Word } from "./post.ts";
+import { captionLimitProblems } from "./story/caption-checks.ts";
 
 const steadyWords = (count: number, from = 0): Array<Word> =>
 	Array.from({ length: count }, (_, i) => ({

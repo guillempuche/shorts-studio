@@ -8,6 +8,7 @@ import { postDir, readPost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
+import { stepsOf } from "../test/post-status.ts";
 import {
 	approvedAsIs,
 	handEdit,
@@ -19,7 +20,8 @@ import {
 import { expectValidStep } from "../test/steps.ts";
 import { imageGenerate } from "./image.ts";
 import { postArchive } from "./lifecycle.ts";
-import { nextStepsOf, nextText, postCreate, postList, postShow } from "./post.ts";
+import { nextText, postCreate } from "./post.ts";
+import { postList, postShow } from "./post-show.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 
@@ -591,7 +593,7 @@ describe("nextStepsOf", () => {
 				// GIVEN a post at each stage, with each kind of out-of-date output
 				const post = postOf(fields);
 				// WHEN its next steps are worked out
-				for (const step of nextStepsOf(post, freshness)) {
+				for (const step of stepsOf(post, freshness)) {
 					// THEN each is the user's or a note, or names a tool the server offers, with that
 					// tool's fields, its command, and a placeholder for each value to fill in
 					expectValidStep(step, `${stageOf(post)}, ${what}: ${step.cli ?? step.note}`);
@@ -662,7 +664,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio, transcript, beats: beatsWith({ prompt: true }) });
 
 		// WHEN its steps are worked out
-		const [step] = nextStepsOf(post, { ...UP_TO_DATE, transcript: "other-audio" });
+		const [step] = stepsOf(post, { ...UP_TO_DATE, transcript: "other-audio" });
 
 		// THEN the first is the transcription's dry run
 		expect(step).toMatchObject({ tool: "audio_transcribe", args: { post: SLUG, dryRun: true } });
@@ -673,7 +675,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio, transcript, beats: beatsWith({ prompt: true }) });
 
 		// WHEN its steps are worked out
-		const [step] = nextStepsOf(post, { ...UP_TO_DATE, beats: "stale" });
+		const [step] = stepsOf(post, { ...UP_TO_DATE, beats: "stale" });
 
 		// THEN the first plans again with force, and its note counts the prompts it drops
 		expect(step).toMatchObject({ tool: "beat_plan", args: { post: SLUG, force: true } });
@@ -685,7 +687,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio: { ...audio, kind: "music" } });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, { ...UP_TO_DATE, transcript: "none", beats: "none" });
+		const steps = stepsOf(post, { ...UP_TO_DATE, transcript: "none", beats: "none" });
 
 		// THEN the next step is beat plan, and nothing transcribes
 		expect(nextText(steps)).toBe(`beat plan --post ${SLUG}`);
@@ -697,13 +699,13 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio, transcript, beats: beatsWith({ moment: true }) });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN the re-cut comes first, and writing the prompts is the alternative
 		expect(steps[0]).toMatchObject({ tool: "beat_plan", args: { post: SLUG, byMoment: true } });
 		expect(steps[1]).toMatchObject({ tool: "beat_set", or: true });
 		// AND once re-cut, only the prompts are left
-		expect(nextStepsOf(post, { ...UP_TO_DATE, recut: true })[0]?.tool).toBe("beat_set");
+		expect(stepsOf(post, { ...UP_TO_DATE, recut: true })[0]?.tool).toBe("beat_set");
 	});
 
 	it("should pass the beats inline when they have no moments and no prompts", () => {
@@ -711,7 +713,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio, transcript, beats: beatsWith() });
 
 		// WHEN its steps are worked out
-		const [step] = nextStepsOf(post, UP_TO_DATE);
+		const [step] = stepsOf(post, UP_TO_DATE);
 
 		// THEN the step is beat_set with the beats to fill in, and no file to write first
 		expect(step).toMatchObject({ tool: "beat_set", args: { post: SLUG, beats: "<beats>" } });
@@ -727,7 +729,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ audio, transcript, beats: beatsWith({ prompt: true }) });
 
 		// WHEN its steps are worked out
-		const [step] = nextStepsOf(post, UP_TO_DATE);
+		const [step] = stepsOf(post, UP_TO_DATE);
 
 		// THEN the step is script_set with the text to fill in
 		expect(step).toMatchObject({ tool: "script_set", args: { post: SLUG, text: "<script>" } });
@@ -740,7 +742,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf(withImages);
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, {
+		const steps = stepsOf(post, {
 			...UP_TO_DATE,
 			images: [{ beat: 1, imported: false, why: "changed" }],
 		});
@@ -753,7 +755,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		// GIVEN an approved post whose beat 0 has a request in flight, then one whose file is gone
 		const post = postOf(withImages);
 		const stepFor = (why: "pending" | "file-gone", beat: number) =>
-			nextStepsOf(post, { ...UP_TO_DATE, images: [{ beat, imported: false, why }] })[0];
+			stepsOf(post, { ...UP_TO_DATE, images: [{ beat, imported: false, why }] })[0];
 
 		// THEN each first step is the images dry run for that beat alone
 		expect(stepFor("pending", 0)).toMatchObject({
@@ -771,7 +773,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf(withImages);
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, {
+		const steps = stepsOf(post, {
 			...UP_TO_DATE,
 			images: [{ beat: 1, imported: true, why: "file-gone" }],
 		});
@@ -796,7 +798,7 @@ describe("nextStepsOf, following what's out of date", () => {
 
 		// WHEN its steps are worked out
 		// THEN no prompt or image is asked for: the next step renders the draft
-		expect(nextStepsOf(post, UP_TO_DATE).map((step) => step.tool)).toEqual(["draft_render"]);
+		expect(stepsOf(post, UP_TO_DATE).map((step) => step.tool)).toEqual(["draft_render"]);
 	});
 
 	it("should name clip import for a clip that can't be shown, before anything else", () => {
@@ -812,7 +814,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		);
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, { ...UP_TO_DATE, clips: [{ beat: 1, why: "file-gone" }] });
+		const steps = stepsOf(post, { ...UP_TO_DATE, clips: [{ beat: 1, why: "file-gone" }] });
 
 		// THEN the step is a note naming clip import for beat 1, and the draft waits
 		expect(steps).toHaveLength(1);
@@ -827,8 +829,8 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ script, audio, transcript, beats: withClips });
 
 		// WHEN their steps are worked out
-		const [stale] = nextStepsOf(post, { ...UP_TO_DATE, beats: "stale" });
-		const current = nextStepsOf(post, UP_TO_DATE);
+		const [stale] = stepsOf(post, { ...UP_TO_DATE, beats: "stale" });
+		const current = stepsOf(post, UP_TO_DATE);
 
 		// THEN planning again says clips stay only where beats still start, without forcing it
 		expect(stale).toMatchObject({ tool: "beat_plan", args: { post: SLUG } });
@@ -843,7 +845,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf(withDraft());
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
+		const steps = stepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
 
 		// THEN the draft is rendered first, and the user's review comes after
 		expect(steps[0]?.tool).toBe("draft_render");
@@ -855,7 +857,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ ...withDraft(), ...review("approve") });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
+		const steps = stepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
 
 		// THEN the first step renders it, and nothing exports
 		expect(steps[0]?.tool).toBe("draft_render");
@@ -875,7 +877,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		});
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN the first steps are the agent's, one per note, each naming its beat, note and tools
 		expect(steps[0]).toMatchObject({ by: "agent" });
@@ -887,7 +889,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		expect(steps[2]?.tool).toBeUndefined();
 		expect(steps[2]?.note).toContain(`draft render --post ${SLUG}`);
 		// AND once a fix changed the draft's inputs, draft render comes after the notes
-		const fixed = nextStepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
+		const fixed = stepsOf(post, { ...UP_TO_DATE, draft: "stale", exportMatches: false });
 		expect(fixed[2]?.tool).toBe("draft_render");
 	});
 
@@ -899,7 +901,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		});
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, {
+		const steps = stepsOf(post, {
 			...UP_TO_DATE,
 			images: [{ beat: 1, imported: false, why: "changed" }],
 		});
@@ -913,13 +915,13 @@ describe("nextStepsOf, following what's out of date", () => {
 		// GIVEN drafts whose caption look alone changed: one waiting for review, one approved, one
 		// the user asked to fix, and one the user rejected
 		const lookOnly = { ...UP_TO_DATE, draft: "look" as const };
-		const waiting = nextStepsOf(postOf(withDraft()), lookOnly);
-		const approved = nextStepsOf(postOf({ ...withDraft(), ...review("approve") }), lookOnly);
+		const waiting = stepsOf(postOf(withDraft()), lookOnly);
+		const approved = stepsOf(postOf({ ...withDraft(), ...review("approve") }), lookOnly);
 		const fix = postOf({
 			...withDraft(),
 			...review("fix", { beatNotes: [{ beat: 1, note: "too dark" }] }),
 		});
-		const rejected = nextStepsOf(postOf({ ...withDraft(), ...review("reject") }), lookOnly);
+		const rejected = stepsOf(postOf({ ...withDraft(), ...review("reject") }), lookOnly);
 
 		// WHEN their steps are worked out
 		// THEN only the one waiting for review is rendered again
@@ -928,7 +930,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		expect(approved[0]?.tool).toBe("capcut_export");
 		// AND the rejection, and the notes on a draft from before the look was recorded, stay with
 		// no render that would clear them
-		expect(nextStepsOf(fix, lookOnly)).toEqual(nextStepsOf(fix, UP_TO_DATE));
+		expect(stepsOf(fix, lookOnly)).toEqual(stepsOf(fix, UP_TO_DATE));
 		// AND a fix whose look changed since the review (the look may be the fix) renders after the notes
 		const lookFixed = postOf({
 			...withDraft(),
@@ -941,10 +943,8 @@ describe("nextStepsOf, following what's out of date", () => {
 				look: { text: "ass" as const, textVersion: "x", hash: "old" },
 			},
 		};
-		expect(nextStepsOf(recorded, lookOnly).map((step) => step.tool)).toContain("draft_render");
-		expect(rejected).toEqual(
-			nextStepsOf(postOf({ ...withDraft(), ...review("reject") }), UP_TO_DATE),
-		);
+		expect(stepsOf(recorded, lookOnly).map((step) => step.tool)).toContain("draft_render");
+		expect(rejected).toEqual(stepsOf(postOf({ ...withDraft(), ...review("reject") }), UP_TO_DATE));
 	});
 
 	it("should leave a rejected draft to the user, to rework or archive", () => {
@@ -952,7 +952,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ ...withDraft(), ...review("reject") });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN the step is the user's, asking whether to rework or archive, with no tool
 		expect(steps).toHaveLength(1);
@@ -971,7 +971,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		});
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, {
+		const steps = stepsOf(post, {
 			...UP_TO_DATE,
 			images: [{ beat: 1, imported: false, why: "changed" }],
 		});
@@ -985,7 +985,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		const post = postOf({ ...withDraft(), archivedAt: "2026-11-06T09:00:00.000Z" });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, { ...UP_TO_DATE, draft: "stale" });
+		const steps = stepsOf(post, { ...UP_TO_DATE, draft: "stale" });
 
 		// THEN there are none, and the text says the post is archived
 		expect(steps).toEqual([]);
@@ -1079,7 +1079,7 @@ describe("next steps around an imported image", () => {
 		};
 
 		// WHEN its steps are worked out
-		const [step] = nextStepsOf(post, UP_TO_DATE);
+		const [step] = stepsOf(post, UP_TO_DATE);
 
 		// THEN the next step is the script, not another prompt
 		expect(step?.tool).toBe("script_set");
@@ -1230,7 +1230,7 @@ describe("the AI label", () => {
 		const post = postOf({ ...withDraft(), ...approved });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN the user's polish step, before any upload, names the platform's AI label
 		expect(steps.find((step) => step.by === "user")?.note).toContain("AI label");
@@ -1247,7 +1247,7 @@ describe("the AI label", () => {
 		const post = postOf({ ...withDraft(), ...approved, ...extra });
 
 		// WHEN its steps are worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN its publish step names the AI label and takes --ai-label as a value to fill
 		const publish = steps.find((step) => step.tool === "post_publish");
@@ -1259,8 +1259,8 @@ describe("the AI label", () => {
 	it("should leave the label out of the steps of a post nothing AI made", () => {
 		// GIVEN an approved post, and a finished one, of imported images and the user's own audio
 		// WHEN their steps are worked out
-		const polishing = nextStepsOf(postOf({ ...ownImages(), ...approved }), UP_TO_DATE);
-		const finished = nextStepsOf(postOf({ ...ownImages(), ...approved, final }), UP_TO_DATE);
+		const polishing = stepsOf(postOf({ ...ownImages(), ...approved }), UP_TO_DATE);
+		const finished = stepsOf(postOf({ ...ownImages(), ...approved, final }), UP_TO_DATE);
 
 		// THEN no step mentions the label
 		expect(JSON.stringify([...polishing, ...finished])).not.toContain("AI label");

@@ -12,8 +12,10 @@ import { NOW, testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { failurePastLockWait } from "../test/lock.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
-import { postArchive, postFinalize, postPublish, postReview } from "./lifecycle.ts";
-import { postShow } from "./post.ts";
+import { postArchive } from "./lifecycle.ts";
+import { postFinalize, postPublish } from "./post-publish.ts";
+import { postReview } from "./post-review.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-11-05-life";
 const MODE = { dryRun: false, confirmed: true } as const;

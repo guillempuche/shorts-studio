@@ -12,7 +12,7 @@ import { sharedHistory } from "../test/history.ts";
 import { type FakeNotesFolder, fakeNotesFolder } from "../test/notes-folder.ts";
 import { seedPost } from "../test/posts.ts";
 import { noteExport } from "./note.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-12-05-paris";
 const NOTES = "/vault/shorts";

@@ -31,6 +31,7 @@ import {
 } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema, Struct } from "effect";
+import { ClipTools } from "../clip-tools.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, fileHash, fileStep, hashOf } from "../files.ts";
 import { attemptIdOf, clipAttemptFile, recordAttempt } from "../history.ts";
@@ -45,15 +46,16 @@ import {
 	settingsRefusal,
 	settle,
 } from "../ledger.ts";
+import { fetchClipCommand } from "../manifest/clip-requests.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
-import { ClipMaker, type ClipMedia, ClipTools } from "../render/ports.ts";
+import { ClipMaker, type ClipMedia } from "../render/ports.ts";
 import { type InRenderSlot, withRender, withRequestSlot } from "../slots.ts";
 import { agentStep, cliOf, userStep } from "../steps.ts";
-import { beatOf, CLIPS_DIR, ensureWorkingCopy, fetchClipCommand, workingCopyOf } from "./clip.ts";
+import { beatOf, CLIPS_DIR, ensureWorkingCopy, workingCopyOf } from "./clip.ts";
 import { fetchSavedFix, withCommand } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 

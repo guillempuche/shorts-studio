@@ -7,7 +7,7 @@ import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/
 import { fail } from "@shorts-studio/domain/errors";
 import { readFontFace } from "@shorts-studio/domain/font-file";
 import { boxOf, type Layout, LINE_HEIGHT, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { Effect, Result } from "effect";
 import type { Context } from "../context.ts";
 import { hashBytes, hashOf } from "../files.ts";

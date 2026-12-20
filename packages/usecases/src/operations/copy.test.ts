@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { postDir, readPost } from "../post-store.ts";
+import { COPY_FILE, postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
-import { COPY_FILE, copySet } from "./copy.ts";
-import { postShow } from "./post.ts";
+import { copySet } from "./copy.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-12-05-copy";
 const MODE = { dryRun: false, confirmed: true } as const;

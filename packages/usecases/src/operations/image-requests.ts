@@ -32,16 +32,18 @@ import {
 	savedMediaOf,
 	withoutPending,
 } from "@shorts-studio/domain/post";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
-import { imageInputHash, seedOf } from "../images/freshness.ts";
+import { imageInputHash } from "../images/freshness.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
+import { seedOf } from "../manifest/beat-seed.ts";
+import { SavedRequests } from "../manifest/saved-requests.ts";
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
@@ -1182,3 +1184,9 @@ export const runPlan = Effect.fn("runPlan")(function* (
 	);
 	return [...flaggedBeats].sort((a, b) => a - b);
 });
+
+/** The SavedRequests service posts and story ask. */
+export const savedRequestsLayer = Layer.succeed(
+	SavedRequests,
+	SavedRequests.of({ fetchFix: fetchSavedFix }),
+);

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
+import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { imageAmount, type Model, price } from "@shorts-studio/domain/models";
 import { avoidRouteOf } from "@shorts-studio/usecases/image-look";
 import { ImageMaker } from "@shorts-studio/usecases/images/ports";

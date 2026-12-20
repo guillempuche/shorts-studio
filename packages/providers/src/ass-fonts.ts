@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE, toAss } from "@shorts-studio/domain/captions";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { fileStep, hashOf } from "@shorts-studio/usecases/files";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
 import type { Check } from "@shorts-studio/usecases/ports";

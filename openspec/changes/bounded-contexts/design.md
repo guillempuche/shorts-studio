@@ -185,6 +185,27 @@ Group 5 changed decision 5 in light of what `context.ts` held. It defined the sc
 
 Left for later: `inputs.ts`, which decides who may approve, asks review whether the page may decide. That's the last crossing from kernel.
 
+### 10. The remaining pairs (group 6)
+
+Pure functions of a post, and files every context reads, moved down to the contexts that use them:
+- to the manifest: clip carry-over, the clip-request hold, attempt lines, the transcript reader, platforms and platform limits, the resolved look, the image size, a beat's seed, the copy file's name, and reading worlds and characters with their file schemas (decided 2026-12-18: world.json and character.json are shared files, like config.json);
+- to story: caption grouping and caption checks;
+- to the kernel: `ClipTools` and `RhythmFinder`, tool adapters like `MediaTools`;
+- retagged: `decider.ts` and `ai-parts.ts` (manifest), and `length-warnings.ts` (story).
+
+Operations moved to the context that owns their decision:
+- `post review` to review; `post finalize` and `post publish` to publishing; `post archive` stays in posts;
+- `note export` and `post report` to publishing: they present its copy and stats;
+- `post show` and `post list` to the app. Their output joins every context's typed rows (carousel, covers, worlds, caption edits), which the manifest can't name, so they are a read model above the contexts.
+
+Calls that go up became services the manifest (or the asking context) declares, a context above implements, and the app provides, as decision 8 did for freshness:
+- `OutboxSync`: render, posts and review bring the outbox in step after a change; publishing mirrors the files.
+- `SavedRequests`: posts and story say how to fetch a paid image request; images knows.
+- `PromptChecks` (declared in `story/ports.ts`, its only user): beat set's prompt warnings; images reads the model.
+- `PostStatusChecks`: a post's freshness plus render's share (carousel steps, clip problems, whether a reviewed draft stays), which `nextOf` reads.
+
+Known crossings: 22 → 4. Left: `inputs.ts` asking review whether the page may decide (kernel), and the review page importing review and spending, which `review-contract` replaces in Phase 1.
+
 ## Risks / Trade-offs
 
 - **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.

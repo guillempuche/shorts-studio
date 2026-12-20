@@ -3,14 +3,8 @@
 
 import type { Model } from "@shorts-studio/domain/models";
 import { Effect } from "effect";
-import type {
-	ComposeJob,
-	FoundVoice,
-	MusicMaker,
-	RhythmFinder,
-	SpeakJob,
-	VoiceMaker,
-} from "../audio/ports.ts";
+import type { ComposeJob, FoundVoice, MusicMaker, SpeakJob, VoiceMaker } from "../audio/ports.ts";
+import type { RhythmFinder } from "../rhythm-finder.ts";
 import type { KeySpec } from "../run-context.ts";
 import { paidCallFailure } from "./fakes.ts";
 

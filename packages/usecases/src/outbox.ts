@@ -14,24 +14,15 @@ import {
 	outboxOf,
 } from "@shorts-studio/domain/outbox";
 import type { Post } from "@shorts-studio/domain/post";
-import { Effect, Option, Result, Schema } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { carouselInputHash } from "./carousel-checks.ts";
 import type { Context } from "./context.ts";
 import { hashBytes } from "./files.ts";
 import { busyPost, MCP_WAIT_MS, withLock } from "./lock.ts";
+import { OutboxSync } from "./manifest/outbox-sync.ts";
 import { outboxDirOf } from "./outbox-dir.ts";
 import { postDir, readPost } from "./post-store.ts";
 import { type MirroredFile, Outbox } from "./publishing/ports.ts";
-
-/** The optional output field, spread into an operation's output struct. */
-export const OutboxField = {
-	/** Why the post's copies in the outbox couldn't be brought in step: the command still did its work. */
-	outboxWarning: Schema.optionalKey(Schema.String),
-};
-
-/** The warning as a line of a command's text, when there's one. */
-export const outboxWarningLines = (warning: string | undefined): ReadonlyArray<string> =>
-	warning === undefined ? [] : [`Outbox: ${warning}`];
 
 /** Platforms whose current slides the user approved, as `carouselStatusOf` sees them. */
 const approvedCarousels = (post: Post): ReadonlyArray<CarouselPlatform> => {
@@ -117,7 +108,7 @@ export const syncOutboxOrFail = (
  * Brings the post's outbox in step after `command` changed it: `{}`, or `{ outboxWarning }` when
  * that failed, saying how to try again. Spread into the command's result.
  */
-export const syncOutbox = (
+const syncOutbox = (
 	ctx: Context,
 	slug: string,
 	command: string,
@@ -134,3 +125,15 @@ export const syncOutbox = (
 					}),
 				}),
 			);
+
+/** The OutboxSync service the other contexts ask, built on the Outbox port. */
+export const outboxSyncLayer = Layer.effect(
+	OutboxSync,
+	Effect.gen(function* () {
+		const services = yield* Effect.context<Outbox>();
+		return OutboxSync.of({
+			sync: (ctx, slug, command) =>
+				syncOutbox(ctx, slug, command).pipe(Effect.provideContext(services)),
+		});
+	}),
+);

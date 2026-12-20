@@ -5,7 +5,7 @@ import { readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { handEdit, seedPost } from "../test/posts.ts";
-import { postPublish } from "./lifecycle.ts";
+import { postPublish } from "./post-publish.ts";
 import { postStats } from "./post-stats.ts";
 
 const SLUG = "2026-11-01-stats";

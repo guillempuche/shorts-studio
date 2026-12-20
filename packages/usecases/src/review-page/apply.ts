@@ -13,14 +13,14 @@ import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readText, writeFileAtomic } from "../files.ts";
 import { readHistory } from "../history.ts";
+import { syncOutbox } from "../manifest/outbox-sync.ts";
 import { attemptPick, attemptReject } from "../operations/attempt.ts";
 import { beatSet } from "../operations/beat.ts";
 import { captionFix } from "../operations/caption.ts";
 import { carouselReview } from "../operations/carousel-review.ts";
-import { postReview } from "../operations/lifecycle.ts";
+import { postReview } from "../operations/post-review.ts";
 import { scriptApprove, scriptSet } from "../operations/script.ts";
 import { worldPick } from "../operations/world-offer.ts";
-import { syncOutbox } from "../outbox.ts";
 import {
 	POST_LOCK_FILES,
 	postDir,
