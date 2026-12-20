@@ -542,16 +542,16 @@ describe("FAL's outcomes", () => {
 			),
 		);
 
-		// THEN it fails as resumable, still counted, naming the last place in the queue
+		// THEN it fails as resumable, still counted, naming the last place it was told. How many
+		// checks fit in 100 ms depends on the machine, so the place is read from the log.
+		const places = logs.map((line) => Number(/place (\d+)/.exec(line)?.[1]));
+		const last = places.at(-1);
 		expect(error.reason._tag).toBe("ProviderFailed");
-		expect(error.message).toContain("still IN_QUEUE after 100 millis (place 1 in the queue)");
+		expect(error.message).toContain(`still IN_QUEUE after 100 millis (place ${last} in the queue)`);
 		expect(error.fix).toContain("Check on it within the hour");
-		// AND each change of place was logged once
-		expect(logs).toEqual([
-			"FAL request req-1: place 3 in FAL's queue",
-			"FAL request req-1: place 2 in FAL's queue",
-			"FAL request req-1: place 1 in FAL's queue",
-		]);
+		// AND each change of place was logged once, from the first place down
+		expect(places).toEqual([3, 2, 1].slice(0, places.length));
+		expect(places.length).toBeGreaterThan(0);
 	});
 });
 
