@@ -5,10 +5,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, readJsonFile, writeJsonFile } from "../files.ts";
 import { lockBusy, withLock } from "../lock.ts";
+import { PasskeyStatus } from "../manifest/user-decisions.ts";
 
 /** The algorithms enrolment offers, as WebAuthn names them and as the browser numbers them. */
 export const PasskeyAlgorithm = Schema.Literals(["ES256", "RS256"]);
@@ -52,10 +53,6 @@ export const readPasskeys = (ctx: Context): Effect.Effect<ReadonlyArray<Passkey>
 			? Effect.map(readJsonFile(passkeysFile(ctx), PasskeysFile, FIX), (file) => file.passkeys)
 			: Effect.succeed([]),
 	);
-
-/** Whether the review page may record decisions: `review.pageDecisions` in config.json, on by default. */
-export const pageDecisionsOn = (ctx: Context): boolean =>
-	ctx.config.review?.pageDecisions !== false;
 
 /** Whether a confirmed passkey exists, so the page's route is worth naming. */
 export const hasConfirmedPasskey = (ctx: Context): Effect.Effect<boolean> =>
@@ -105,3 +102,9 @@ export const findPasskey = (
 			)
 		: Effect.succeed(found);
 };
+
+/** Review's answer to PasskeyStatus, which the decision gate asks. */
+export const passkeyStatusLayer = Layer.succeed(
+	PasskeyStatus,
+	PasskeyStatus.of({ confirmed: hasConfirmedPasskey }),
+);

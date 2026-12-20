@@ -47,8 +47,8 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 
 ## 6. Phase 0: the remaining pairs
 
-- [ ] 6.1 Move the `attempt` operation's code to render's folders, and break images↔render, render↔review and render↔publishing as the design's table says. Verified by `check-boundaries` with an empty known-pairs set, and by `pnpm test`.
-- [ ] 6.2 Walk the cli and mcp flows with the verify skill (`pnpm verify:flows`): post show, image generate `--dry-run`, draft render, review serve and review wait. Verified by the PR's `## Verification` section.
+- [x] 6.1 Move the `attempt` operation's code to render's folders, and break images↔render, render↔review and render↔publishing as the design's table says. Verified by `check-boundaries` with an empty known-pairs set, and by `pnpm test`. Done but for the review page's two pairs (`page -> review`, `page -> spending`), which 8.3 removes.
+- [x] 6.2 Walk the cli and mcp flows with the verify skill (`pnpm verify:flows`): post show, image generate `--dry-run`, draft render, review serve and review wait. Verified by the PR's `## Verification` section.
 
 ## 7. Phase 1: kernel and manifest packages
 

@@ -23,7 +23,6 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
 import { imageInputHash } from "../images/freshness.ts";
-import { confirmByUser, requireUser } from "../inputs.ts";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
@@ -32,6 +31,7 @@ import {
 import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
 import { clipRequestHeld } from "../manifest/clip-requests.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
+import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p } from "../operation.ts";
 import {

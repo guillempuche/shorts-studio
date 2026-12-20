@@ -12,6 +12,7 @@ import { outboxSyncLayer } from "@shorts-studio/usecases/outbox";
 import type { Check } from "@shorts-studio/usecases/ports";
 import { postStatusLayer } from "@shorts-studio/usecases/post-status";
 import { ClipMaker } from "@shorts-studio/usecases/render/ports";
+import { passkeyStatusLayer } from "@shorts-studio/usecases/review-page/passkeys";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
 import { aubioLayer } from "./aubio.ts";
@@ -145,6 +146,7 @@ export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 			Layer.mergeAll(
 				freshnessChecksLayer,
 				outboxSyncLayer,
+				passkeyStatusLayer,
 				promptChecksLayer,
 				savedRequestsLayer,
 			).pipe(

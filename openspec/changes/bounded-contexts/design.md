@@ -206,6 +206,8 @@ Calls that go up became services the manifest (or the asking context) declares, 
 
 Known crossings: 22 → 4. Left: `inputs.ts` asking review whether the page may decide (kernel), and the review page importing review and spending, which `review-contract` replaces in Phase 1.
 
+Then the kernel's two: the user-decision gate (`requireUser`, `confirmByUser`, `pageDecisionsOn`) left the kernel's `inputs.ts` for `manifest/user-decisions.ts`, since story, images, render, review and the app all ask it. Whether a passkey is enrolled, the one thing it asks review, is a `PasskeyStatus` service the manifest declares and review provides (`passkeyStatusLayer`), like the services above. `requireKey` takes the kernel's `RunContext`. Known crossings: 4 → 2, both the review page's.
+
 ## Risks / Trade-offs
 
 - **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.

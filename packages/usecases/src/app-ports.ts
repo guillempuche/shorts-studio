@@ -10,6 +10,7 @@ import type { OutboxSync } from "./manifest/outbox-sync.ts";
 import type { AttemptHistory } from "./manifest/ports.ts";
 import type { PostStatusChecks } from "./manifest/post-status.ts";
 import type { SavedRequests } from "./manifest/saved-requests.ts";
+import type { PasskeyStatus } from "./manifest/user-decisions.ts";
 import type { MediaTools } from "./ports.ts";
 import type { NotesFolder } from "./posts/ports.ts";
 import type { Outbox } from "./publishing/ports.ts";
@@ -49,4 +50,5 @@ export type Ports =
 	| OutboxSync
 	| PostStatusChecks
 	| SavedRequests
-	| PromptChecks;
+	| PromptChecks
+	| PasskeyStatus;

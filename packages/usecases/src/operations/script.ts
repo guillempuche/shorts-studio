@@ -19,7 +19,7 @@ import { Effect, Result, Schema, Struct } from "effect";
 import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { hashOf, readText, writeFileAtomic } from "../files.ts";
-import { inputFile, RELATIVE_PATH, requireUser } from "../inputs.ts";
+import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import {
 	LengthWarningsField,
 	lengthWarningLines,
@@ -27,6 +27,7 @@ import {
 	shortenApprovedScript,
 	shortenScript,
 } from "../length-warnings.ts";
+import { requireUser } from "../manifest/user-decisions.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";

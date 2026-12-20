@@ -12,13 +12,13 @@ import { Slug } from "@shorts-studio/domain/post";
 import { characterFolder, pictureFileName } from "@shorts-studio/usecases/characters";
 import type { Context } from "@shorts-studio/usecases/context";
 import { readHistory } from "@shorts-studio/usecases/history";
+import { pageDecisionsOn } from "@shorts-studio/usecases/manifest/user-decisions";
 import { postDir } from "@shorts-studio/usecases/post-store";
 import { applyBatch } from "@shorts-studio/usecases/review-page/apply";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import {
 	COSE_ALGORITHMS,
 	type Passkey,
-	pageDecisionsOn,
 	readPasskeys,
 } from "@shorts-studio/usecases/review-page/passkeys";
 import {
