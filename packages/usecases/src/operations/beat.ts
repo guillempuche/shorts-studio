@@ -7,26 +7,24 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
-import { carryClips, type DroppedClip } from "@shorts-studio/domain/clip";
 import { closest } from "@shorts-studio/domain/closest";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { carryClips, type DroppedClip } from "@shorts-studio/domain/manifest/beat-clips";
 import { Moment, MotionType } from "@shorts-studio/domain/manifest/numbers";
 import { modeOf } from "@shorts-studio/domain/mode";
 import { beatWords } from "@shorts-studio/domain/plain-words";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
-import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { Effect, Schema, Struct } from "effect";
-import { RhythmFinder } from "../audio/ports.ts";
 import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readText } from "../files.ts";
-import { avoidRouteOf } from "../image-look.ts";
-import { ImageMaker } from "../images/ports.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { clipRequestHeld } from "../manifest/clip-requests.ts";
 import { freshnessOf } from "../manifest/freshness.ts";
-import { modelNameFor, modelsFor } from "../models.ts";
+import { SavedRequests } from "../manifest/saved-requests.ts";
+import { readTranscript } from "../manifest/transcript.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import {
 	postDir,
@@ -37,12 +35,11 @@ import {
 	updatePost,
 	withImagesLock,
 } from "../post-store.ts";
+import { RhythmFinder } from "../rhythm-finder.ts";
 import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { planInputHash, recutInputHash } from "../story/freshness.ts";
+import { PromptChecks } from "../story/ports.ts";
 import { knownWorld } from "../worlds.ts";
-import { readTranscript } from "./audio.ts";
-import { clipRequestHeld } from "./clip.ts";
-import { fetchSavedFix } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** The words to cut beats from: none for music, or before there's a transcript. */
@@ -91,6 +88,7 @@ const replaceBeats = Effect.fnUntraced(function* (
 	beats: NonNullable<Post["beats"]>,
 	options: { readonly force: boolean; readonly again: string },
 ) {
+	const saved = yield* SavedRequests;
 	// Set inside the update, which sees the clips under post.json's lock but returns only the post.
 	let dropped: ReadonlyArray<DroppedClip> = [];
 	const post = yield* withImagesLock(
@@ -106,7 +104,7 @@ const replaceBeats = Effect.fnUntraced(function* (
 			const waiting = before.filter((b) => b.pending !== undefined);
 			if (waiting.length > 0) {
 				const one = waiting.length === 1;
-				const fetch = fetchSavedFix(ctx, current, waiting);
+				const fetch = saved.fetchFix(ctx, current, waiting);
 				return Effect.fail(
 					fail(
 						"conflict",
@@ -572,27 +570,6 @@ const withCharacters = (beat: Beat, characters: ReadonlyArray<string>): Beat =>
 		? Struct.omit(beat, ["characters"])
 		: { ...beat, characters: [...new Set(characters)] };
 
-/**
- * What image models' makers warn against in the prompts given, per beat, against the length the
- * image model in use reads best. Saved all the same: the user may know better.
- */
-const promptWarningsOf = (
-	ctx: Context,
-	patches: ReadonlyArray<{ readonly beat: number; readonly prompt?: string | undefined }>,
-) =>
-	Effect.gen(function* () {
-		const maker = yield* ImageMaker;
-		const model = (yield* modelsFor(ctx, maker, "image"))[modelNameFor(ctx, maker, "image")];
-		return patches.flatMap(({ beat, prompt }) =>
-			prompt === undefined
-				? []
-				: promptWarnings(prompt, {
-						maxWords: model?.promptWords,
-						drawsNegatives: model === undefined || avoidRouteOf(model) === "omitted",
-					}).map((warning) => `Beat ${beat}: ${warning}`),
-		);
-	}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-
 export const beatSet = defineOperation({
 	name: "beat_set",
 	description: `Set beats' image prompts, story moments (hook, setup, tension, twist, vulnerable, payoff, cta), motion overrides, characters (people, mascots or products with reference pictures: character list) and worlds (a beat's own look, in place of the post's: world list). Pass them inline as beats, ${BEAT_ITEM}; from a JSON file of the same shape (from); or set one beat with beat and its prompt, moment, motion, characters or world. Use only one of the three. A new prompt or new characters make that beat's image out of date; a new prompt, new characters or another world need the user's approval. A new moment or motion makes the draft out of date. A beat with a clip takes no motion. Write each prompt as one scene in English sentences, subject first: who or what, doing what, where, then light, lens and framing. Say what the image shows ("an empty street", not "no people"), and keep text and logos out with the world's avoid list; leave style to the world and likeness to the characters' pictures and traits. Quality tags and over-long prompts are saved with a warning.`,
@@ -711,7 +688,7 @@ export const beatSet = defineOperation({
 		const missing = (post.beats?.items ?? [])
 			.filter((b) => b.prompt === undefined)
 			.map((b) => b.index);
-		const warnings = yield* promptWarningsOf(ctx, patches);
+		const warnings = yield* PromptChecks.use((checks) => checks.warningsOf(ctx, patches));
 		return { updated: patches.length, missing, warnings, ...(yield* nextOf(ctx, post)) };
 	}),
 	render: (o) =>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CopyPlatform } from "./copy.ts";
+import { PLATFORM_LENGTH } from "./manifest/platform-limits.ts";
+import { CopyPlatform } from "./manifest/platforms.ts";
 import { overrunsOf, overrunText, targetPlatforms } from "./platform-length.ts";
-import { PLATFORM_LENGTH } from "./publishing/numbers.ts";
 
 const every = CopyPlatform.literals;
 

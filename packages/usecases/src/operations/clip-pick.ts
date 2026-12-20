@@ -9,12 +9,12 @@ import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
+import { clipRequestHeld } from "../manifest/clip-requests.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import type { RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
 import { withRender } from "../slots.ts";
-import { clipRequestHeld } from "./clip.ts";
 import { aiBeatClip, clipLengthAgainst, convertAiVideo } from "./clip-animate.ts";
 
 /**

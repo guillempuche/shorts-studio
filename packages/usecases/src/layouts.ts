@@ -12,7 +12,7 @@ import {
 	SHIPPED_LAYOUTS,
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
-import type { ResolvedLook } from "@shorts-studio/domain/look";
+import type { ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Problem } from "@shorts-studio/domain/problems";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import { Effect, Result, Schema } from "effect";

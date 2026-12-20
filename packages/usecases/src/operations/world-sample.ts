@@ -7,7 +7,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
+import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { Effect, Option, Schema } from "effect";

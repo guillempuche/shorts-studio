@@ -20,7 +20,7 @@ import { seedPost } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
 import { fetchSavedFix } from "./image-requests.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 import { scriptApprove } from "./script.ts";
 import { worldOffer, worldPick } from "./world-offer.ts";
 

@@ -12,7 +12,7 @@ import {
 	layoutShapeProblems,
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import { Effect, Schema } from "effect";

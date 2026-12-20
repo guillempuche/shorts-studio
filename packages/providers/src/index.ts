@@ -6,7 +6,11 @@ import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { MusicMaker, Transcriber, VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import { freshnessChecksLayer } from "@shorts-studio/usecases/freshness-checks";
 import { ImageMaker } from "@shorts-studio/usecases/images/ports";
+import { promptChecksLayer } from "@shorts-studio/usecases/images/prompt-checks";
+import { savedRequestsLayer } from "@shorts-studio/usecases/operations/image-requests";
+import { outboxSyncLayer } from "@shorts-studio/usecases/outbox";
 import type { Check } from "@shorts-studio/usecases/ports";
+import { postStatusLayer } from "@shorts-studio/usecases/post-status";
 import { ClipMaker } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import type { HttpClient } from "effect/http";
@@ -134,32 +138,42 @@ const musicMakerLayer = (name: string): ProviderLayer<MusicMaker> => {
 
 /** Every port, each from the provider the settings choose. */
 export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
-	// Freshness reads the history and the renderers, so it's built on top of the ports it checks.
-	freshnessChecksLayer.pipe(
+	// The services other contexts contribute (freshness, the outbox, prompt checks) read the ports,
+	// so they're built on top of them, and a post's status on top of its freshness.
+	postStatusLayer.pipe(
 		Layer.provideMerge(
-			withEnv(
-				Layer.mergeAll(
-					transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
-					imageMakerLayer(ctx.config.image?.provider ?? "fal"),
-					clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
-					voiceMakerLayer(ctx.config.voice?.provider ?? "elevenlabs"),
-					musicMakerLayer(ctx.config.music?.provider ?? "elevenlabs"),
-					aubioLayer,
-					ffmpegLayer,
-					ffmpegClipLayer,
-					ffmpegRendererLayer,
-					ytDlpLayer,
-					historyFilesLayer,
-					shippedFontsLayer,
-					layoutDrawerLayer,
-					googleFontsLayer,
-					notesFolderLayer,
-					outboxFolderLayer,
-					capcutAppLayer,
-					brandFilesLayer,
-					notifierLayer,
+			Layer.mergeAll(
+				freshnessChecksLayer,
+				outboxSyncLayer,
+				promptChecksLayer,
+				savedRequestsLayer,
+			).pipe(
+				Layer.provideMerge(
+					withEnv(
+						Layer.mergeAll(
+							transcriberLayer(ctx.config.transcribe?.provider ?? "together"),
+							imageMakerLayer(ctx.config.image?.provider ?? "fal"),
+							clipMakerLayer(ctx.config.clip?.provider ?? "fal"),
+							voiceMakerLayer(ctx.config.voice?.provider ?? "elevenlabs"),
+							musicMakerLayer(ctx.config.music?.provider ?? "elevenlabs"),
+							aubioLayer,
+							ffmpegLayer,
+							ffmpegClipLayer,
+							ffmpegRendererLayer,
+							ytDlpLayer,
+							historyFilesLayer,
+							shippedFontsLayer,
+							layoutDrawerLayer,
+							googleFontsLayer,
+							notesFolderLayer,
+							outboxFolderLayer,
+							capcutAppLayer,
+							brandFilesLayer,
+							notifierLayer,
+						),
+						ctx,
+					),
 				),
-				ctx,
 			),
 		),
 	);

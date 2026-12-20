@@ -1,9 +1,10 @@
 // A draft's text as `draft render` hands it to the renderer, with the real shipped fonts and any
 // the context's `fonts/` holds, for integration tests. Only tests import this file.
 
-import { type CaptionGroup, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
+import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import type { Context } from "@shorts-studio/usecases/context";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
 import { type DraftText, ShippedFonts } from "@shorts-studio/usecases/render/ports";

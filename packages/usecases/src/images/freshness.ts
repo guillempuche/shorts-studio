@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { hasTries, offersOf } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
+import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
@@ -15,20 +15,10 @@ import type { Context } from "../context.ts";
 import { hashOf } from "../files.ts";
 import { readHistory } from "../history.ts";
 import { legacyImageText, type SentWorld } from "../image-look.ts";
+import { SEED_LIMIT, seedOf } from "../manifest/beat-seed.ts";
 import type { Freshness, ImageWhy } from "../manifest/freshness.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
-
-// 2^31 - 1: seeds stay within a signed 32-bit integer.
-export const SEED_LIMIT = 2_147_483_647;
-
-/** A fixed default seed for each beat, so running again without --reroll gives the same image. */
-export const defaultSeed = (slug: string, index: number): number =>
-	Number.parseInt(hashOf(slug, index).slice(0, 8), 16) % SEED_LIMIT;
-
-/** The seed a beat's image is made with: its own, else its default. */
-export const seedOf = (slug: string, beat: Beat): number =>
-	beat.seed ?? defaultSeed(slug, beat.index);
 
 /** The seed a reroll makes a beat's image with. */
 export const rerolledSeed = (slug: string, beat: Beat): number =>

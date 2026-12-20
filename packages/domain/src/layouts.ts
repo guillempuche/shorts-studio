@@ -6,8 +6,8 @@
 // their own as JSON in the data folder's `layouts/`, checked by the same Schema.
 
 import { Schema } from "effect";
-import type { FontRole } from "./look.ts";
 import { FRAME } from "./manifest/numbers.ts";
+import type { FontRole } from "./manifest/resolved-look.ts";
 import { CAPTION_LAYOUT, COVER } from "./render/numbers.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 

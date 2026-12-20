@@ -20,8 +20,8 @@ import { clipAnimate } from "./clip-animate.ts";
 import { draftRender } from "./draft.ts";
 import { imageGenerate } from "./image.ts";
 import { postArchive } from "./lifecycle.ts";
-import { postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-11-04-animate";
 const REAL: RunMode = { dryRun: false, confirmed: true };

@@ -80,18 +80,6 @@ export class MusicMaker extends Context.Service<
 		}
 >()("shorts-studio/MusicMaker") {}
 
-/** Finds the beat of music, to cut a post's beats on it. */
-export class RhythmFinder extends Context.Service<
-	RhythmFinder,
-	ProviderInfo & {
-		/**
-		 * When each musical beat of `file` falls, in seconds; undefined when no detector is installed
-		 * or it couldn't read the file.
-		 */
-		beats(file: string): Effect.Effect<ReadonlyArray<number> | undefined, ShortsError>;
-	}
->()("shorts-studio/RhythmFinder") {}
-
 /** What a download run reports: whether everything came down, and the errors it printed. */
 export interface DownloadResult {
 	readonly ok: boolean;

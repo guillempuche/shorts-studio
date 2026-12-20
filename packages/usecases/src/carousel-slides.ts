@@ -14,12 +14,12 @@ import { type Slide, type SlidePhoto, SlideRole } from "@shorts-studio/domain/ma
 import type { Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
 import { Effect, Result, Schema } from "effect";
+import type { ClipTools } from "./clip-tools.ts";
 import type { Context } from "./context.ts";
 import { readHistory } from "./history.ts";
 import { loadLayouts } from "./layouts.ts";
 import type { AttemptHistory } from "./manifest/ports.ts";
 import { closedStruct } from "./operation.ts";
-import type { ClipTools } from "./render/ports.ts";
 import { type ResolvedPhoto, resolveSlidePhoto, SlideImage } from "./slide-photos.ts";
 
 /** What the agent writes for one slide. Loose on purpose: `run` names every slide that's wrong. */

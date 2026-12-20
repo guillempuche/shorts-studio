@@ -22,7 +22,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { IMAGE_SIZE } from "@shorts-studio/domain/images/numbers";
+import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { answerIdentity, runStandalone, type Standalone } from "./standalone.ts";
 

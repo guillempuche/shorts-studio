@@ -1,15 +1,16 @@
 // The ports the render context needs: the outside services its operations call, each an Effect
 // service with one layer per provider (packages/providers).
 
-import type { CaptionGroup, CaptionStyle } from "@shorts-studio/domain/captions";
+import type { CaptionStyle } from "@shorts-studio/domain/captions";
 import type { ShortsError } from "@shorts-studio/domain/errors";
 import type { FontFace } from "@shorts-studio/domain/font-file";
 import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
-import type { FontRole, ResolvedLook } from "@shorts-studio/domain/look";
 import type { Finish, Focus } from "@shorts-studio/domain/manifest/beat-media";
+import type { FontRole, ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Model } from "@shorts-studio/domain/models";
 import type { SheetGrid } from "@shorts-studio/domain/preview";
 import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
+import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import { Context, type Effect } from "effect";
 import type { ProviderInfo, QueuedRequest } from "../ports.ts";
 import type { OwnModels } from "../spending/ports.ts";
@@ -45,72 +46,6 @@ export class ClipMaker extends Context.Service<
 			download(media: ClipMedia, output: string): Effect.Effect<void, ShortsError>;
 		}
 >()("shorts-studio/ClipMaker") {}
-
-/**
- * How a clip stores its colours: SDR as it is, HDR (HLG or PQ) that's converted to SDR, or
- * colours that can't be converted safely, and why.
- */
-export type ClipColours =
-	| { readonly kind: "sdr" }
-	| { readonly kind: "hdr"; readonly transfer: "hlg" | "pq" }
-	| { readonly kind: "unknown"; readonly why: string };
-
-/** What a clip's video is, as it's shown: upright, so a phone's portrait clip is portrait. */
-export interface ClipProbe {
-	readonly width: number;
-	readonly height: number;
-	/** The video's own length, which can be shorter than the file's. */
-	readonly durationSec: number;
-	readonly hasSound: boolean;
-	readonly colours: ClipColours;
-}
-
-/** A clip to convert into its working copy. Takes absolute paths. */
-export interface ClipConversion {
-	readonly input: string;
-	/** Where the working copy starts, in seconds: it keeps at most `CLIP.maxSec` from there. */
-	readonly from: number;
-	readonly output: string;
-}
-
-export class ClipTools extends Context.Service<
-	ClipTools,
-	ProviderInfo & {
-		/** Goes in working copies' names, so a new way of converting never reuses an old copy. */
-		readonly convertVersion: number;
-		/** What `file`'s video is, or undefined when it has none (audio, a still image, cover art). */
-		probe(file: string): Effect.Effect<ClipProbe | undefined, ShortsError>;
-		/**
-		 * Converts a clip into its working copy: upright, 30 fps at a steady rate, SDR, scaled so a
-		 * 1080×1920 crop fits whole (`workingSize`). Returns how many frames it has. Fails with
-		 * `missing-tool` when its HDR colours can't be converted here.
-		 */
-		convert(job: ClipConversion): Effect.Effect<{ readonly frames: number }, ShortsError>;
-		/** How many frames a working copy has. */
-		frames(file: string): Effect.Effect<number, ShortsError>;
-		/** A 1080×1920 JPEG of an image, small enough to send inline to a clip model. */
-		still(input: string, output: string): Effect.Effect<void, ShortsError>;
-		/**
-		 * A picture as shorts-studio keeps it: a carousel slide's or a character's reference. Turned
-		 * upright by its orientation, at most `longSide` on its long side (`SLIDE_PHOTO_MAX` unless
-		 * given), PNG or JPEG by `output`'s extension, without metadata. Fails with `usage` when
-		 * `input` isn't a whole picture. Takes absolute paths.
-		 */
-		photo(
-			input: string,
-			output: string,
-			longSide?: number,
-		): Effect.Effect<PictureSize, ShortsError>;
-		/** One frame of a working copy, counted from its start, made as `photo` makes pictures. */
-		frame(input: string, frame: number, output: string): Effect.Effect<PictureSize, ShortsError>;
-	}
->()("shorts-studio/ClipTools") {}
-
-/** A picture's size in pixels, as it's shown. */
-export interface PictureSize {
-	readonly width: number;
-	readonly height: number;
-}
 
 /**
  * The longest side a slide's picture keeps: enough for any slide and its crop, and well inside

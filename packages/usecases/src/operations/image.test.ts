@@ -36,7 +36,7 @@ import { approveAsIs, approvedAsIs, readyForImages, seedPost } from "../test/pos
 import { expectValidStep } from "../test/steps.ts";
 import { imageGenerate } from "./image.ts";
 import { imageImport } from "./image-import.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-11-04-spend";
 

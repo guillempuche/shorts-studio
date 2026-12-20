@@ -9,8 +9,9 @@ import type { Job } from "@shorts-studio/domain/manifest/model-settings";
 import { problemLines } from "@shorts-studio/domain/problems";
 import { installCommand } from "@shorts-studio/domain/release";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { Downloader, RhythmFinder, Transcriber } from "../audio/ports.ts";
+import { Downloader, Transcriber } from "../audio/ports.ts";
 import { Brands } from "../brand/ports.ts";
+import { ClipTools } from "../clip-tools.ts";
 import {
 	CORES_PER_RENDER_SLOT,
 	type Context,
@@ -32,9 +33,10 @@ import type { Check, ProviderInfo } from "../ports.ts";
 import { MediaTools } from "../ports.ts";
 import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
-import { ClipTools, FontDownloader, Renderer, type TextRenderer } from "../render/ports.ts";
+import { FontDownloader, Renderer, type TextRenderer } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
 import { passkeyCheck } from "../review-page/self-test.ts";
+import { RhythmFinder } from "../rhythm-finder.ts";
 import { type KeySpec, MCP_RESTART } from "../run-context.ts";
 import { agentStep } from "../steps.ts";
 import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";

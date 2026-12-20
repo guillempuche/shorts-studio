@@ -5,8 +5,8 @@
 
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { CharacterFile, decodeCharacterFile } from "@shorts-studio/domain/characters";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { CharacterFile, decodeCharacterFile } from "@shorts-studio/domain/manifest/character-file";
 import {
 	approvedPicturesOf,
 	CharacterName,

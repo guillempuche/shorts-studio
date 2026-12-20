@@ -3,11 +3,11 @@
 // number is in docs/research/.
 
 import { Number as N, Schema } from "effect";
-import { Cut } from "../images/numbers.ts";
 import { ClipSound, Finish, Focus } from "../manifest/beat-media.ts";
 import { DEFAULT_LOOK } from "../manifest/look-defaults.ts";
 import type { Glow, Grade, Grain } from "../manifest/looks.ts";
 import { FRAME, framesOf } from "../manifest/numbers.ts";
+import { Cut } from "../manifest/world-motion.ts";
 import { HOOK_LAYOUT, Motion } from "../story/numbers.ts";
 
 /**

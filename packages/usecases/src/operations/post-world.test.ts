@@ -8,7 +8,8 @@ import { run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, readyForImages, seedPost } from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { beatSet } from "./beat.ts";
-import { postCreate, postShow } from "./post.ts";
+import { postCreate } from "./post.ts";
+import { postShow } from "./post-show.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 const SLUG = "2026-11-04-worlds";

@@ -4,10 +4,10 @@
 // the rest.
 
 import { Schema } from "effect";
-import { CopyPlatform, PLATFORM_NAMES, platformsOf } from "./copy.ts";
 import type { PostCopy } from "./manifest/copy.ts";
+import { LengthMeaning, PLATFORM_LENGTH } from "./manifest/platform-limits.ts";
+import { CopyPlatform, PLATFORM_NAMES, platformsOf } from "./manifest/platforms.ts";
 import { NextStep } from "./next-step.ts";
-import { LengthMeaning, PLATFORM_LENGTH } from "./publishing/numbers.ts";
 
 /** A platform the post runs past, and by how much. */
 export const Overrun = Schema.Struct({

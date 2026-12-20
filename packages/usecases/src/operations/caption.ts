@@ -18,11 +18,11 @@ import {
 	withJoin,
 	withWordEdit,
 } from "@shorts-studio/domain/caption-edits";
-import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/draft-checks";
 import { fail, type ShortsError, schemaIssues } from "@shorts-studio/domain/errors";
 import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
 import { currentReview, type Post, type Word } from "@shorts-studio/domain/post";
 import { Problem, problemLines } from "@shorts-studio/domain/problems";
+import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/story/caption-checks";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
 import { defineOperation, p } from "../operation.ts";

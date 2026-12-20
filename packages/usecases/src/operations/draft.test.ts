@@ -15,7 +15,7 @@ import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { draftRender } from "./draft.ts";
-import { postReview } from "./lifecycle.ts";
+import { postReview } from "./post-review.ts";
 
 const SLUG = "2026-11-04-render";
 const MODE = { dryRun: false, confirmed: true } as const;

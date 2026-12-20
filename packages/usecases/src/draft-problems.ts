@@ -8,12 +8,12 @@ import type { EditedCaption } from "@shorts-studio/domain/caption-edits";
 import {
 	assEmojiProblems,
 	type CheckedBeat,
-	captionLimitProblems,
 	cutProblems,
 	emptyBeatProblems,
 } from "@shorts-studio/domain/draft-checks";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import type { Problem } from "@shorts-studio/domain/problems";
+import { captionLimitProblems } from "@shorts-studio/domain/story/caption-checks";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import type { Context } from "./context.ts";
 import { postDir } from "./post-store.ts";

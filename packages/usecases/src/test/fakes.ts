@@ -21,28 +21,32 @@ import {
 	Downloader,
 	type DownloadResult,
 	MusicMaker,
-	RhythmFinder,
 	Transcriber,
 	VoiceMaker,
 } from "../audio/ports.ts";
 import { Brands } from "../brand/ports.ts";
+import { ClipTools } from "../clip-tools.ts";
 import { freshnessChecksLayer } from "../freshness-checks.ts";
 import { ImageMaker, type ImageRequest } from "../images/ports.ts";
+import { promptChecksLayer } from "../images/prompt-checks.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
+import { savedRequestsLayer } from "../operations/image-requests.ts";
+import { outboxSyncLayer } from "../outbox.ts";
 import type { Check } from "../ports.ts";
 import { type AudioJoin, MediaTools } from "../ports.ts";
+import { postStatusLayer } from "../post-status.ts";
 import { NotesFolder } from "../posts/ports.ts";
 import { Outbox } from "../publishing/ports.ts";
 import {
 	CapcutApp,
 	ClipMaker,
-	ClipTools,
 	FontDownloader,
 	LayoutDrawer,
 	Renderer,
 	ShippedFonts,
 } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
+import { RhythmFinder } from "../rhythm-finder.ts";
 import type { KeySpec } from "../run-context.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
 import { fakeBrands } from "./brands.ts";
@@ -476,28 +480,37 @@ export const fakePorts = (
 		readonly notifier?: Notifier["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
-	freshnessChecksLayer.pipe(
+	postStatusLayer.pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
-				Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
-				Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
-				Layer.succeed(VoiceMaker, services.voiceMaker ?? fakeVoiceMaker()),
-				Layer.succeed(MusicMaker, services.musicMaker ?? fakeMusicMaker()),
-				Layer.succeed(RhythmFinder, services.rhythmFinder ?? fakeRhythmFinder()),
-				Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
-				Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
-				Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
-				Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
-				Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
-				Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
-				Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
-				Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
-				Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
-				Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
-				Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
-				Layer.succeed(Brands, services.brands ?? fakeBrands()),
-				Layer.succeed(Notifier, services.notifier ?? fakeNotifier()),
+				freshnessChecksLayer,
+				outboxSyncLayer,
+				promptChecksLayer,
+				savedRequestsLayer,
+			).pipe(
+				Layer.provideMerge(
+					Layer.mergeAll(
+						Layer.succeed(Transcriber, services.transcriber ?? fakeTranscriber()),
+						Layer.succeed(ImageMaker, services.imageMaker ?? fakeImageMaker()),
+						Layer.succeed(ClipMaker, services.clipMaker ?? fakeClipMaker()),
+						Layer.succeed(VoiceMaker, services.voiceMaker ?? fakeVoiceMaker()),
+						Layer.succeed(MusicMaker, services.musicMaker ?? fakeMusicMaker()),
+						Layer.succeed(RhythmFinder, services.rhythmFinder ?? fakeRhythmFinder()),
+						Layer.succeed(MediaTools, services.mediaTools ?? fakeMediaTools()),
+						Layer.succeed(ClipTools, services.clipTools ?? fakeClipTools()),
+						Layer.succeed(Renderer, services.renderer ?? fakeRenderer()),
+						Layer.succeed(Downloader, services.downloader ?? fakeDownloader()),
+						Layer.succeed(AttemptHistory, services.history ?? sharedHistory),
+						Layer.succeed(ShippedFonts, services.shippedFonts ?? sharedShippedFonts),
+						Layer.succeed(LayoutDrawer, services.layoutDrawer ?? fakeLayoutDrawer()),
+						Layer.succeed(FontDownloader, services.fontDownloader ?? fakeFontDownloader()),
+						Layer.succeed(NotesFolder, services.notes ?? sharedNotes),
+						Layer.succeed(Outbox, services.outbox ?? sharedOutbox),
+						Layer.succeed(CapcutApp, services.capcutApp ?? fakeCapcutApp()),
+						Layer.succeed(Brands, services.brands ?? fakeBrands()),
+						Layer.succeed(Notifier, services.notifier ?? fakeNotifier()),
+					),
+				),
 			),
 		),
 	);

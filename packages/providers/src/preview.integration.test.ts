@@ -4,9 +4,9 @@
 
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import type { CaptionGroup } from "@shorts-studio/domain/captions";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { motionAt } from "@shorts-studio/domain/render/numbers";
+import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import type { Motion } from "@shorts-studio/domain/story/numbers";
 import { type DraftText, Renderer, type StillPicture } from "@shorts-studio/usecases/render/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";

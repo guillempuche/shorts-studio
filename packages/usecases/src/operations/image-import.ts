@@ -34,11 +34,11 @@ import {
 } from "../history.ts";
 import { sentWorldOf, styleOf } from "../image-look.ts";
 import { inputFile, RELATIVE_PATH } from "../inputs.ts";
+import { clipRequestHeld, refuseClipRequest } from "../manifest/clip-requests.ts";
 import { defineOperation, p } from "../operation.ts";
 import { listSlugs, postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { usableWorld } from "../worlds.ts";
-import { clipRequestHeld, refuseClipRequest } from "./clip.ts";
 import { readExportRecord } from "./image-export.ts";
 import {
 	beatsToMatchOf,

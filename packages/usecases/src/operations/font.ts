@@ -16,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
-import { resolveLook } from "@shorts-studio/domain/look";
+import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { fileStep } from "../files.ts";

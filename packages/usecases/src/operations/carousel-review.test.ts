@@ -14,8 +14,9 @@ import { withDraft } from "../test/posts.ts";
 import { slideSet } from "./carousel.ts";
 import { carouselRender } from "./carousel-render.ts";
 import { carouselReview } from "./carousel-review.ts";
-import { postArchive, postReview } from "./lifecycle.ts";
-import { postList, postShow } from "./post.ts";
+import { postArchive } from "./lifecycle.ts";
+import { postReview } from "./post-review.ts";
+import { postList, postShow } from "./post-show.ts";
 
 const SLUG = "2026-11-04-walk";
 const MODE = { dryRun: false, confirmed: true } as const;

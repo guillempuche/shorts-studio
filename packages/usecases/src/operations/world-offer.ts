@@ -21,10 +21,12 @@ import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
 import { sentWorldOf } from "../image-look.ts";
-import { imageInputHash, seedOf } from "../images/freshness.ts";
+import { imageInputHash } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { confirmByUser, requireUser } from "../inputs.ts";
 import { Budget, budgetFor } from "../ledger.ts";
+import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
+import { seedOf } from "../manifest/beat-seed.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { chooseModel, modelsFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
@@ -33,7 +35,6 @@ import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from ".
 import { viaOf } from "../review-page/decider.ts";
 import { agentStep, userStep } from "../steps.ts";
 import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
-import { markPicked, verdictLine } from "./attempt.ts";
 import {
 	callsProvider,
 	checkCanRun,

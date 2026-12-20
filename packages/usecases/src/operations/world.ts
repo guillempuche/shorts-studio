@@ -5,18 +5,18 @@
 import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, failWithProblems, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
-import { Cut, MOTION_SPEED } from "@shorts-studio/domain/images/numbers";
 import { Glow, Grade, Grain } from "@shorts-studio/domain/manifest/looks";
 import { WorldName } from "@shorts-studio/domain/manifest/world";
-import { type Problem, problemLines } from "@shorts-studio/domain/problems";
-import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import {
 	DraftHints,
 	decodeWorld,
-	MAX_PICTURES_PER_WORLD,
 	MAX_SCENES_PER_WORLD,
 	type World,
-} from "@shorts-studio/domain/world";
+} from "@shorts-studio/domain/manifest/world-file";
+import { Cut, MOTION_SPEED } from "@shorts-studio/domain/manifest/world-motion";
+import { type Problem, problemLines } from "@shorts-studio/domain/problems";
+import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
+import { MAX_PICTURES_PER_WORLD } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { ensureDir, fileStep, writeFileAtomic } from "../files.ts";

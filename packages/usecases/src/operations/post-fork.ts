@@ -19,7 +19,7 @@ import type { Context } from "../context.ts";
 import { daysNow } from "../days.ts";
 import { copyInto } from "../files.ts";
 import { attemptFile, clipAttemptFile, newAttemptId, readHistory } from "../history.ts";
-import { seedOf } from "../images/freshness.ts";
+import { seedOf } from "../manifest/beat-seed.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, postDir, readPost, withImagesLock } from "../post-store.ts";

@@ -2,8 +2,8 @@
 // into beats of equal length, and `doctor` says so.
 
 import { attempt, failWith } from "@shorts-studio/usecases/attempt";
-import { RhythmFinder } from "@shorts-studio/usecases/audio/ports";
 import type { Check } from "@shorts-studio/usecases/ports";
+import { RhythmFinder } from "@shorts-studio/usecases/rhythm-finder";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";

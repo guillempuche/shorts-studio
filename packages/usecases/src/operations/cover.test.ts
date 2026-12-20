@@ -17,7 +17,7 @@ import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { coverRender } from "./cover.ts";
-import { postShow } from "./post.ts";
+import { postShow } from "./post-show.ts";
 
 const SLUG = "2026-12-06-cover";
 const MODE = { dryRun: false, confirmed: true } as const;

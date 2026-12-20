@@ -4,19 +4,23 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
+
 import { closest } from "@shorts-studio/domain/closest";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
-import { WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
+import { WorldName } from "@shorts-studio/domain/manifest/world";
+import {
+	decodeWorld,
+	type World,
+	World as WorldSchema,
+} from "@shorts-studio/domain/manifest/world-file";
 import type { NextStep } from "@shorts-studio/domain/next-step";
 import { type Post, worldsInUse } from "@shorts-studio/domain/post";
 import { unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
-import { decodeWorld, type World, World as WorldSchema } from "@shorts-studio/domain/world";
 import { Effect, Result, Schema } from "effect";
 import { type CharacterPicture, entriesOf, pictureFileName, picturesIn } from "./characters.ts";
 import type { Context } from "./context.ts";
 import { fileStep } from "./files.ts";
-import { sentWorldOf, styleOf } from "./image-look.ts";
+
 import { agentStep, userStep } from "./steps.ts";
 import { worldFile, worldPicturesFolder, worldsFolder } from "./world-files.ts";
 
@@ -225,64 +229,3 @@ export const checkWorldPictures = (
 	}
 	return Effect.void;
 };
-
-/** A world a post's beats use, as `post show` reports it. */
-export interface WorldState {
-	readonly name: WorldName;
-	readonly beats: ReadonlyArray<number>;
-	/** Its picture files now; the approval says which go. */
-	readonly pictures: ReadonlyArray<string>;
-	/** Its file is gone, or can't be used: runs on the post stop until it's fixed. */
-	readonly problem?: string;
-	/**
-	 * Beats whose current image was made with another style or model than the world gives now.
-	 * Still current: `--reroll` makes them again, when the user wants the new look.
-	 */
-	readonly restyled: ReadonlyArray<number>;
-}
-
-/**
- * Each world `post`'s beats use, with its pictures and the beats made with its older text. Never
- * fails on a world's file: `post show` must work to say what's wrong with it.
- */
-export const worldStates = Effect.fn("worlds.states")(function* (
-	ctx: Context,
-	post: Post,
-	attempts: ReadonlyArray<AttemptLine>,
-) {
-	const beats = post.beats?.items ?? [];
-	return yield* Effect.forEach(worldsInUse(post), (name) =>
-		Effect.gen(function* () {
-			const inWorld = beats.filter((beat) => worldNameOf(post, beat) === name);
-			const read = yield* Effect.result(usableWorld(ctx, name));
-			if (Result.isFailure(read)) {
-				return {
-					name,
-					beats: inWorld.map((beat) => beat.index),
-					pictures: [],
-					problem: read.failure.message,
-					restyled: [],
-				} satisfies WorldState;
-			}
-			const world = read.success;
-			const style = styleOf(ctx, sentWorldOf(world));
-			// The model a plain run uses now: the world's, else config.json's when it names one.
-			const model = world.world.model ?? ctx.config.image?.model;
-			const restyled = inWorld.flatMap((beat) => {
-				const made = attempts.find((line) => line.id === beat.image?.attempt);
-				if (made === undefined || beat.image?.source !== "generated") return [];
-				const sameLook =
-					made.world === name &&
-					made.style === style &&
-					(model === undefined || made.model === model);
-				return sameLook ? [] : [beat.index];
-			});
-			return {
-				name,
-				beats: inWorld.map((beat) => beat.index),
-				pictures: world.pictures.map((picture) => picture.file),
-				restyled,
-			} satisfies WorldState;
-		}),
-	);
-});

@@ -17,8 +17,8 @@ import { seedPost } from "../test/posts.ts";
 import { attemptPick } from "./attempt.ts";
 import { audioVoice } from "./audio-voice.ts";
 import { postArchive } from "./lifecycle.ts";
-import { postShow } from "./post.ts";
 import { postHistory } from "./post-history.ts";
+import { postShow } from "./post-show.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 
 const SLUG = "2026-11-04-voice";

@@ -11,10 +11,12 @@ import { readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
+import { stepsOf } from "../test/post-status.ts";
 import { type PostFields, readyForImages, seedPost, withDraft } from "../test/posts.ts";
 import { beatPlan } from "./beat.ts";
 import { imageGenerate } from "./image.ts";
-import { nextStepsOf, postCreate, postShow } from "./post.ts";
+import { postCreate } from "./post.ts";
+import { postShow } from "./post-show.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 const MODES: ReadonlyArray<Mode> = ["storyteller", "creator", "explorer"];
@@ -158,7 +160,7 @@ describe("the next step by mode", () => {
 		const post = postWith({ ...unapproved, mode: "storyteller" });
 
 		// WHEN its next step is worked out
-		const [step] = nextStepsOf(post, UP_TO_DATE);
+		const [step] = stepsOf(post, UP_TO_DATE);
 
 		// THEN it's a dry run of world offer, with the worlds for the agent to fill in
 		expect([step?.tool, step?.args?.["dryRun"], step?.fill]).toEqual([
@@ -173,7 +175,7 @@ describe("the next step by mode", () => {
 		const post = postWith({ ...unapproved, mode: "storyteller" });
 
 		// WHEN its next step is worked out
-		const [step] = nextStepsOf(post, { ...UP_TO_DATE, offeredWorlds: ["daylight", "dream"] });
+		const [step] = stepsOf(post, { ...UP_TO_DATE, offeredWorlds: ["daylight", "dream"] });
 
 		// THEN it's the user's pick
 		expect([step?.by, step?.cli]).toEqual([
@@ -187,7 +189,7 @@ describe("the next step by mode", () => {
 		const post = postWith({ ...unapproved, mode: "storyteller", forkedFrom: "2026-12-11-grandma" });
 
 		// WHEN its next step is worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN it goes on to the user's approval of the script
 		expect(steps.map((step) => step.tool)).not.toContain("world_offer");
@@ -203,7 +205,7 @@ describe("the next step by mode", () => {
 		});
 
 		// WHEN its next step is worked out
-		const steps = nextStepsOf(post, UP_TO_DATE);
+		const steps = stepsOf(post, UP_TO_DATE);
 
 		// THEN it's post finalize with the draft, not CapCut
 		expect(steps.map((step) => step.tool)).toEqual(["post_finalize"]);
@@ -216,7 +218,7 @@ describe("the next step by mode", () => {
 		const post = postWith({ ...images, mode: "explorer" });
 
 		// WHEN its next step is worked out
-		const [step] = nextStepsOf(post, UP_TO_DATE);
+		const [step] = stepsOf(post, UP_TO_DATE);
 
 		// THEN it's a dry run of image generate --try
 		expect([step?.tool, step?.args?.["try"], step?.args?.["dryRun"]]).toEqual([
