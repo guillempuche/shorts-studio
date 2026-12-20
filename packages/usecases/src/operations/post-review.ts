@@ -18,8 +18,9 @@ import {
 	takeIn,
 } from "@shorts-studio/domain/review-notes";
 import { Effect, Schema } from "effect";
-import { confirmByUser, parseBeatList, parseNumberedNotes, requireUser } from "../inputs.ts";
+import { parseBeatList, parseNumberedNotes } from "../inputs.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
+import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
 import { defineOperation, p } from "../operation.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { notesSignedFor, viaOf } from "../review-page/decider.ts";

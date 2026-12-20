@@ -7,11 +7,12 @@ import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { runProcess } from "@shorts-studio/providers/process";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
-import { requireUser } from "@shorts-studio/usecases/inputs";
+import { requireUser } from "@shorts-studio/usecases/manifest/user-decisions";
 import { p } from "@shorts-studio/usecases/operation";
 import {
 	findPasskey,
 	type Passkey,
+	passkeyStatusLayer,
 	readPasskeys,
 	updatePasskeys,
 } from "@shorts-studio/usecases/review-page/passkeys";
@@ -142,7 +143,9 @@ export const passkeyCommand = (ctx: Context, ports: Layer.Layer<Ports>) =>
 			"The passkeys that confirm your decisions on the review page, enrolled in your own terminal",
 		),
 		Command.withSubcommands([
-			Command.make("add", {}, () => reported(add(ctx, ports))).pipe(
+			Command.make("add", {}, () =>
+				reported(add(ctx, ports).pipe(Effect.provide(passkeyStatusLayer))),
+			).pipe(
 				Command.withDescription(
 					"Enrol a passkey (Touch ID, Windows Hello, a PIN or a security key) in your browser. CLI only, in your own terminal: no agent can enrol one for you.",
 				),
@@ -153,7 +156,7 @@ export const passkeyCommand = (ctx: Context, ports: Layer.Layer<Ports>) =>
 			Command.make(
 				"remove",
 				{ id: p.string("The passkey's id, as review passkey list shows it").flag("id") },
-				({ id }) => reported(remove(ctx, id)),
+				({ id }) => reported(remove(ctx, id).pipe(Effect.provide(passkeyStatusLayer))),
 			).pipe(
 				Command.withDescription("Remove an enrolled passkey. CLI only, in your own terminal."),
 			),

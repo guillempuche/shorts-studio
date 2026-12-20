@@ -46,6 +46,7 @@ import {
 	ShippedFonts,
 } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
+import { passkeyStatusLayer } from "../review-page/passkeys.ts";
 import { RhythmFinder } from "../rhythm-finder.ts";
 import type { KeySpec } from "../run-context.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
@@ -485,6 +486,7 @@ export const fakePorts = (
 			Layer.mergeAll(
 				freshnessChecksLayer,
 				outboxSyncLayer,
+				passkeyStatusLayer,
 				promptChecksLayer,
 				savedRequestsLayer,
 			).pipe(

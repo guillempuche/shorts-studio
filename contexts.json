@@ -227,5 +227,5 @@
     "packages/usecases/src/spending/": "spending",
     "packages/usecases/src/review-page/decider.ts": "manifest"
   },
-  "known": ["kernel -> manifest", "kernel -> review", "page -> review", "page -> spending"]
+  "known": ["page -> review", "page -> spending"]
 }
