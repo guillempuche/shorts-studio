@@ -48,7 +48,7 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 
 ### Requirement: The user's decisions SHALL need a terminal or a passkey
 
-`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. Their fix SHALL name the command in the user's own terminal and, once a passkey is enrolled and `review.pageDecisions` is on, the review page (`review serve`).
+`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. Their fix SHALL name the command in the user's own terminal and, once a passkey is enrolled and `review.pageDecisions` is on, the review page (`review serve`).
 
 #### Scenario: An agent runs an approval
 
@@ -66,6 +66,12 @@ Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI 
 #### Scenario: A Codex shell
 
 - **WHEN** `script approve` runs with a terminal and `CODEX_SANDBOX` set
+- **THEN** the script stays unapproved
+- **AND** it exits 3 with code `needs-approval`
+
+#### Scenario: An OpenCode shell
+
+- **WHEN** `script approve` runs with a terminal and `OPENCODE` set
 - **THEN** the script stays unapproved
 - **AND** it exits 3 with code `needs-approval`
 

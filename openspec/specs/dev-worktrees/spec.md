@@ -149,7 +149,7 @@ In a Claude Code session that works in a linked worktree, or that opened in one,
 
 ### Requirement: Opening a session SHALL get a worktree ready
 
-When the session-start hook runs in a linked worktree whose packages are missing or older than its lockfile, it SHALL install them with the lockfile as it is, using the project's Node 26 when Nix is installed. Claude Code runs the hook for every session; Codex runs it once the project's hooks are trusted, and from its setup script. Two sessions opening the same worktree at once SHALL NOT install at the same time. A failed install SHALL NOT stop the session from opening.
+When the session-start hook runs in a linked worktree whose packages are missing or older than its lockfile, it SHALL install them with the lockfile as it is, using the project's Node 26 when Nix is installed. Claude Code, Codex (from its setup script, or once its hooks are trusted) and OpenCode (through the project's plugin) run the hook. Two sessions opening the same worktree at once SHALL NOT install at the same time. A failed install SHALL NOT stop the session from opening.
 
 #### Scenario: First session in a new worktree
 
@@ -178,9 +178,14 @@ When the session-start hook runs in a linked worktree whose packages are missing
 - **WHEN** the install fails, for example with no network
 - **THEN** the session still opens, and its first line names the log with the reason
 
+#### Scenario: An OpenCode session in a new worktree
+
+- **WHEN** OpenCode opens in a worktree with no `node_modules`
+- **THEN** its plugin runs the hook there, and the packages get installed before the agent's first turn
+
 ### Requirement: Opening a session SHALL say where the agent works
 
-When a session opens, and again after its context is compacted, the agent SHALL be told in one line whether it works in the main checkout (real posts) or a worktree (sandbox; MCP tools refused in Claude Code). In a worktree whose branch names an open OpenSpec change, the line SHALL give that change's tasks done and the status of each change it builds on.
+When a session opens, and again after its context is compacted, the agent SHALL be told in one line whether it works in the main checkout (real posts) or a worktree (sandbox; MCP tools refused in Claude Code, and run from the worktree's own code in OpenCode). In a worktree whose branch names an open OpenSpec change, the line SHALL give that change's tasks done and the status of each change it builds on.
 
 #### Scenario: A worktree for a known change
 
@@ -225,9 +230,14 @@ When a session opens, and again after its context is compacted, the agent SHALL 
 - **WHEN** the session-start hook runs in a folder that isn't a git checkout
 - **THEN** it prints nothing and succeeds
 
+#### Scenario: An OpenCode session
+
+- **WHEN** an OpenCode session opens in a worktree
+- **THEN** before each turn the agent is told that `bin/shorts-studio` and the shorts-studio MCP tools run this worktree's code in the sandbox
+
 ### Requirement: Agent shell commands SHALL use the project's tools
 
-When Nix is installed and the shell's Node isn't version 26, a Claude Code session SHALL put the project's Node 26, pnpm, ffmpeg-full and openspec first in its shell commands' `PATH`, and nothing else from the Nix shell. Without Nix, the session SHALL open unchanged.
+When Nix is installed and the shell's Node isn't version 26, a Claude Code or OpenCode session SHALL put the project's Node 26, pnpm, ffmpeg-full and openspec first in its shell commands' `PATH`, and nothing else from the Nix shell. Without Nix, the session SHALL open unchanged.
 
 #### Scenario: A session outside the Nix shell
 

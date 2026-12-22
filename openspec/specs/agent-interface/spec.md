@@ -368,7 +368,7 @@ API keys SHALL come only from the environment or the OS's own key store (the mac
 
 ### Requirement: The user's decisions SHALL need an interactive terminal
 
-`script approve`, `post review`, `carousel review`, `attempt pick` and `attempt reject` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX` or `CODEX_SANDBOX_NETWORK_DISABLED`. An agent's shell has no terminal, and one that has a pseudo-terminal may still carry its marker.
+`script approve`, `post review`, `carousel review`, `attempt pick` and `attempt reject` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. An agent's shell has no terminal, and one that has a pseudo-terminal may still carry its marker.
 
 #### Scenario: An agent runs an approval
 
@@ -386,6 +386,12 @@ API keys SHALL come only from the environment or the OS's own key store (the mac
 #### Scenario: A Codex shell
 
 - **WHEN** `script approve` runs with a terminal and `CODEX_SANDBOX` set
+- **THEN** the script stays unapproved
+- **AND** it exits 3 with code `needs-approval`
+
+#### Scenario: An OpenCode shell
+
+- **WHEN** `script approve` runs with a terminal and `OPENCODE` set
 - **THEN** the script stays unapproved
 - **AND** it exits 3 with code `needs-approval`
 
