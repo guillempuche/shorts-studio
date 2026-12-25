@@ -12,6 +12,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@shorts-studio/kernel": "workspace:*",
     "effect": "4.1.2"
   },
   "devDependencies": {

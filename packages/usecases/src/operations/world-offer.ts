@@ -13,10 +13,10 @@
 
 import { join } from "node:path";
 import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
-import { fail } from "@shorts-studio/domain/errors";
 import type { WorldReference } from "@shorts-studio/domain/manifest/characters";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { agentStep, fail, userStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
@@ -33,7 +33,6 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
-import { agentStep, userStep } from "../steps.ts";
 import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import {
 	callsProvider,

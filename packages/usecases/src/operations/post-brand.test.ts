@@ -2,7 +2,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { withPostBrand } from "../post-brand.ts";

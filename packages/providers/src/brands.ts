@@ -4,9 +4,9 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { BrandName } from "@shorts-studio/domain/manifest/brand-name";
+import { fileStep } from "@shorts-studio/kernel";
 import { Brands, type StrayBrandFolder } from "@shorts-studio/usecases/brand/ports";
 import { brandFile, brandsDir, missingBrand } from "@shorts-studio/usecases/brand-files";
-import { fileStep } from "@shorts-studio/usecases/files";
 import { Effect, Layer, Schema } from "effect";
 import { readBrandFile } from "./node.ts";
 

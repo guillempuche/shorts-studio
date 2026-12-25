@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import { mapBeats } from "@shorts-studio/domain/post";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

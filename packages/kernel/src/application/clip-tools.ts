@@ -1,8 +1,8 @@
 // Probing and converting video, and making pictures from it: plumbing that images (character
 // sheets) and render (clips, slides) both use, as MediaTools is for audio files.
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import { Context, type Effect } from "effect";
+import type { ShortsError } from "../domain/errors.ts";
 import type { ProviderInfo } from "./ports.ts";
 
 /**

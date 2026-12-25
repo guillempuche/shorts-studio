@@ -3,8 +3,8 @@
 // what it shows sync it themselves.
 
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import { OUTBOX_FOLDERS } from "@shorts-studio/domain/outbox";
+import { fail } from "@shorts-studio/kernel";
 import { Effect, Option, Schema } from "effect";
 import { defineOperation, p } from "../operation.ts";
 import { syncOutboxOrFail } from "../outbox.ts";

@@ -14,14 +14,12 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
+import { fail, fileStep, lockBusy, type ShortsError, withLock } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { fileStep } from "../files.ts";
 import { faceKey, familiesOf, fontLibrary, fontsFolder, missingFamilies } from "../fonts.ts";
-import { lockBusy, withLock } from "../lock.ts";
 import { defineOperation, p } from "../operation.ts";
 import { FontDownloader } from "../render/ports.ts";
 

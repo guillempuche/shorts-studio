@@ -3,12 +3,10 @@
 // `review/events.jsonl` only says which batches changed which posts.
 
 import { verdictsOf } from "@shorts-studio/domain/attempts";
-import { isDay } from "@shorts-studio/domain/day";
-import { fail } from "@shorts-studio/domain/errors";
 import { stageOf } from "@shorts-studio/domain/post";
+import { daysNow, fail, isDay } from "@shorts-studio/kernel";
 import { Duration, Effect, Option, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { daysNow } from "../days.ts";
 import { readHistory } from "../history.ts";
 import { defineOperation, p } from "../operation.ts";
 import { readPost } from "../post-store.ts";

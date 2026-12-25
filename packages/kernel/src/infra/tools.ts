@@ -3,7 +3,7 @@
 // word its fixes: the OS, whether it runs from a clone, and the PATH it searched.
 
 import { posix, win32 } from "node:path";
-import type { ToolPaths } from "@shorts-studio/usecases/run-context";
+import type { ToolPaths } from "../application/run-context.ts";
 import type { runProcess, startPiped } from "./process.ts";
 
 /** The programs `tools.*` can name. Others always come from PATH. */

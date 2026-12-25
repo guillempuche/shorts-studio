@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { Brands } from "@shorts-studio/usecases/brand/ports";
 import { brandsContract } from "@shorts-studio/usecases/test/brands.contract";
 import { Effect } from "effect";

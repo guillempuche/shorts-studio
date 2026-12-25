@@ -1,14 +1,11 @@
 // Beat finding with aubio's `aubiotrack`, for music posts. It's optional: without it, music is cut
 // into beats of equal length, and `doctor` says so.
 
-import { attempt, failWith } from "@shorts-studio/usecases/attempt";
-import type { Check } from "@shorts-studio/usecases/ports";
-import { RhythmFinder } from "@shorts-studio/usecases/rhythm-finder";
+import type { Check } from "@shorts-studio/kernel";
+import { attempt, aubioFix, failWith, RhythmFinder, tryRun } from "@shorts-studio/kernel";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
-import { tryRun } from "./process.ts";
-import { aubioFix } from "./tool-fixes.ts";
 
 const TRACKER = "aubiotrack";
 

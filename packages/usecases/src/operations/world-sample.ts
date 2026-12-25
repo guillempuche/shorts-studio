@@ -6,23 +6,27 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
-import type { NextStep } from "@shorts-studio/domain/next-step";
-import { Effect, Option, Schema } from "effect";
-import type { Context } from "../context.ts";
+import type { NextStep } from "@shorts-studio/kernel";
 import {
+	agentStep,
 	appendText,
 	ensureDir,
+	fail,
 	fileStep,
 	hashOf,
+	lockBusy,
 	readJsonFile,
+	requireKey,
+	type ShortsError,
+	withLock,
 	writeFileAtomic,
-} from "../files.ts";
+} from "@shorts-studio/kernel";
+import { Effect, Option, Schema } from "effect";
+import type { Context } from "../context.ts";
 import { imageTextOf, legacyImageText, type SentWorld, sentWorldOf } from "../image-look.ts";
 import { ImageMaker } from "../images/ports.ts";
-import { requireKey } from "../inputs.ts";
 import {
 	Budget,
 	budgetFor,
@@ -33,13 +37,11 @@ import {
 	settingsRefusal,
 	settle,
 } from "../ledger.ts";
-import { lockBusy, withLock } from "../lock.ts";
 import { chooseModel, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { withRequestSlot } from "../slots.ts";
-import { agentStep } from "../steps.ts";
 import { worldPicturesFolder, worldsFolder } from "../world-files.ts";
 import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import { requestCost } from "./image-requests.ts";

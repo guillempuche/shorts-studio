@@ -1,8 +1,8 @@
 // The part of stats's schema that post.json stores, kept with the manifest so every context
 // that reads a post can decode it. The rules that use it stay in stats.ts.
 
+import { isDay } from "@shorts-studio/kernel";
 import { Schema } from "effect";
-import { isDay } from "../day.ts";
 
 /** Totals the platforms show: summed over platforms in a report. */
 export const COUNTS = ["views", "likes", "comments", "shares", "saves", "follows"] as const;

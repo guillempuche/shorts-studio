@@ -4,16 +4,21 @@
 // It works on archived posts too: the skill archives a post once it's up, and its numbers come
 // days later. They describe the post rather than change it, so `post report` can compare posts.
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { METRICS, type Metric, Reading } from "@shorts-studio/domain/manifest/stats";
 import { Platform, type Post, type PublishedEntry } from "@shorts-studio/domain/post";
 import { withReading } from "@shorts-studio/domain/stats";
+import {
+	agentStep,
+	dayFlag,
+	daysNow,
+	fail,
+	localDayOf,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { dayFlag, daysNow, localDayOf } from "../days.ts";
 import { defineOperation, type InputOf, p } from "../operation.ts";
 import { readPost, refuseUnknownKeys, updatePost } from "../post-store.ts";
-import { agentStep } from "../steps.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 const total = (what: string) =>

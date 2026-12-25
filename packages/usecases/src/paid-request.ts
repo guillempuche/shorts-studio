@@ -2,7 +2,7 @@
 // and saving it in post.json finish together, whatever stops the run. Images and AI clips both
 // send this way.
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Fiber } from "effect";
 import type { Context } from "./context.ts";
 

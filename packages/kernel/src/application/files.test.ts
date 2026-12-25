@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
+import { fail } from "../domain/errors.ts";
+import { tempDir } from "../test/context.ts";
+import { failurePastLockWait, runPastWaits } from "../test/lock.ts";
 import {
 	type Lock,
 	LockBusy,
@@ -13,8 +15,6 @@ import {
 	takeLock,
 } from "./files.ts";
 import { withLock } from "./lock.ts";
-import { tempDir } from "./test/context.ts";
-import { failurePastLockWait, runPastWaits } from "./test/lock.ts";
 
 const take = (lockFile: string, command: string): Promise<Lock> =>
 	Effect.runPromise(takeLock(lockFile, command));

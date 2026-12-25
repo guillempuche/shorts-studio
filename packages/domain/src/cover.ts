@@ -3,6 +3,7 @@
 // can say when it no longer shows the post's hook or picture, and a run never overwrites a cover
 // it didn't make.
 
+import type { Problem } from "@shorts-studio/kernel";
 import { Schema } from "effect";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Finish } from "./manifest/beat-media.ts";
@@ -10,7 +11,6 @@ import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
 import { CopyPlatform, PLATFORM_NAMES } from "./manifest/platforms.ts";
 import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
-import type { Problem } from "./problems.ts";
 import { COVER } from "./render/numbers.ts";
 
 /** Covers are for the platforms that have copy: each takes its own hook. */

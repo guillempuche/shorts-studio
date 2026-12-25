@@ -8,9 +8,9 @@ import { posix } from "node:path";
 import type { AttemptLine, HistoryLine } from "@shorts-studio/domain/attempts";
 import { withoutFlag } from "@shorts-studio/domain/manifest/safety-flag";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { hashOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "./context.ts";
-import { hashOf } from "./files.ts";
 import { AttemptHistory } from "./manifest/ports.ts";
 import { postDir, updatePost } from "./post-store.ts";
 

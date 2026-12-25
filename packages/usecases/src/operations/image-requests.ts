@@ -9,15 +9,6 @@
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import {
-	fail,
-	failBecause,
-	ProviderFailed,
-	RequestEnded,
-	RequestGone,
-	type Said,
-	type ShortsError,
-} from "@shorts-studio/domain/errors";
 import type { ContinuityStepAside, Reference } from "@shorts-studio/domain/manifest/characters";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
@@ -32,15 +23,28 @@ import {
 	savedMediaOf,
 	withoutPending,
 } from "@shorts-studio/domain/post";
+import {
+	agentStep,
+	ensureDir,
+	fail,
+	failBecause,
+	hashBytes,
+	ProviderFailed,
+	RequestEnded,
+	RequestGone,
+	requireKey,
+	type Said,
+	type ShortsError,
+	userStep,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Layer } from "effect";
 import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { ensureDir, hashBytes, writeFileAtomic } from "../files.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import { imageInputHash } from "../images/freshness.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
-import { requireKey } from "../inputs.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { SavedRequests } from "../manifest/saved-requests.ts";
@@ -49,7 +53,6 @@ import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
-import { agentStep, userStep } from "../steps.ts";
 import { nextOf } from "./post.ts";
 
 export type Maker = ImageMaker["Service"];

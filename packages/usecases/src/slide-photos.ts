@@ -10,18 +10,24 @@ import { randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import type { SlidePhoto } from "@shorts-studio/domain/manifest/carousel";
 import { frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import type { PictureSize } from "@shorts-studio/kernel";
+import {
+	ClipTools,
+	ensureDir,
+	fail,
+	fileHash,
+	fileStep,
+	inputFile,
+	RELATIVE_PATH,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
-import type { PictureSize } from "./clip-tools.ts";
-import { ClipTools } from "./clip-tools.ts";
 import type { Context } from "./context.ts";
-import { ensureDir, fileHash, fileStep } from "./files.ts";
 import { headOf, imageFormatOf } from "./image-format.ts";
-import { inputFile, RELATIVE_PATH } from "./inputs.ts";
 import { closedStruct } from "./operation.ts";
 import { postDir } from "./post-store.ts";
 

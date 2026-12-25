@@ -2,7 +2,7 @@
 // service with one layer per provider (packages/providers).
 
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { Context, type Effect } from "effect";
 
 /**

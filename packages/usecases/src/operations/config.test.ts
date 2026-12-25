@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { keyFix } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { keyFix } from "../inputs.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { fakeClipTools } from "../test/clip-tools.ts";
 import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";

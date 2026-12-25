@@ -4,9 +4,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Word } from "@shorts-studio/domain/post";
+import { hashBytes } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
-import { hashBytes } from "../files.ts";
 import { postDir, updatePost } from "../post-store.ts";
 import { type PostFields, seedUpToDate } from "./posts.ts";
 

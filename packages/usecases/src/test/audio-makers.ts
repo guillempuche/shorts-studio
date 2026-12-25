@@ -2,10 +2,9 @@
 // what was asked for, so a test can read back what a voice-over or track holds.
 
 import type { Model } from "@shorts-studio/domain/models";
+import type { KeySpec, RhythmFinder } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { ComposeJob, FoundVoice, MusicMaker, SpeakJob, VoiceMaker } from "../audio/ports.ts";
-import type { RhythmFinder } from "../rhythm-finder.ts";
-import type { KeySpec } from "../run-context.ts";
 import { paidCallFailure } from "./fakes.ts";
 
 /** How a fake paid call answers: with audio, or refused, dropped or never sent. */

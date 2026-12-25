@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { tempDir, testRunContext } from "../test/context.ts";
 import { beatsOfPost, inputFile, keyFix, parseBeatList, requireKey } from "./inputs.ts";
-import { tempDir, testContext } from "./test/context.ts";
 
 const failureOf = <A>(effect: Effect.Effect<A, { code: string; message: string }>) =>
 	Effect.runPromise(Effect.flip(effect));
@@ -90,7 +90,7 @@ describe("requireKey", () => {
 	it("should give the same shell's commands as doctor when a key is missing", async () => {
 		// GIVEN no FAL_KEY anywhere
 		const key = { env: "FAL_KEY", keychain: "fal-key" };
-		const ctx = testContext();
+		const ctx = testRunContext();
 
 		// WHEN a paid command asks for it
 		const error = await failureOf(requireKey(ctx, key));

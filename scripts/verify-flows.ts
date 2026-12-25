@@ -19,17 +19,23 @@ export interface Flow {
 export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "cli",
-		paths: ["apps/cli/", "packages/usecases/src/", "packages/domain/src/", "bin/"],
+		paths: [
+			"apps/cli/",
+			"packages/kernel/src/",
+			"packages/usecases/src/",
+			"packages/domain/src/",
+			"bin/",
+		],
 		walk: "The changed command's --help, then the command on a sandbox post, with and without --json. Check the output, the exit code and nextSteps.",
 	},
 	{
 		id: "mcp",
-		paths: ["apps/mcp/", "packages/usecases/src/"],
+		paths: ["apps/mcp/", "packages/kernel/src/", "packages/usecases/src/"],
 		walk: "tools/list shows the tool and its schema; tools/call on a sandbox post gives what the CLI's --json gives.",
 	},
 	{
 		id: "provider",
-		paths: ["packages/providers/src/"],
+		paths: ["packages/providers/src/", "packages/kernel/src/infra/"],
 		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing. Then with fake-services.sh started: the real run reaches the fake, and only the sandbox's ledger records it. For a failure, steer the fakes: an image prompt with [ended], [rejected], [cancelled], [expired] or [queued] for FAL; a voice id, a music-prompt word or a voice search of fails-<code> for ElevenLabs (codes in ELEVENLABS_FAILURES, plus json-200 and empty-200). Check each fix, nextSteps, whether the request stays in post.json, and the ledger (release, settle, or still reserved).",
 	},
 	{
@@ -38,7 +44,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/domain/src/",
 			"packages/providers/src/ffmpeg",
 			"packages/providers/src/takumi",
-			"packages/providers/src/piped",
+			"packages/kernel/src/infra/piped",
 			"packages/providers/src/ass-fonts",
 		],
 		walk: "On a sandbox post with fake-services.sh started: audio transcribe, beat plan, image generate once the user approved the script in their terminal, then draft render; extract a frame per beat and look at each one. Then draft render --force with SHORTS_RENDER_TEXT=takumi: the same frame from each renderer, side by side, shows the same text in the same place. After the user approves it, capcut export writes capcut/text-overlay.mov, whose pix_fmt has alpha (yuva…). When the change touches how the draft is rendered, measure it before and after: node scripts/measure-render.ts -- bin/shorts-studio draft render --post <slug> --force, on the branch and in a worktree of origin/main pointed at the same SHORTS_SANDBOX_DIR, and compare the two drafts' frames with ffmpeg -f framemd5.",
@@ -140,7 +146,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/domain/src/draft-checks.ts",
 			"packages/domain/src/preview.ts",
 			"packages/domain/src/manifest/frames.ts",
-			"packages/domain/src/problems.ts",
+			"packages/kernel/src/domain/problems.ts",
 			"packages/usecases/src/post-captions.ts",
 			"packages/usecases/src/draft-problems.ts",
 			"packages/usecases/src/operations/draft-preview.ts",
@@ -163,7 +169,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	},
 	{
 		id: "concurrency",
-		paths: ["packages/usecases/src/slots.ts", "packages/usecases/src/lock.ts"],
+		paths: ["packages/usecases/src/slots.ts", "packages/kernel/src/application/lock.ts"],
 		walk: "Two draft render on one sandbox post at once: the second waits, then skips. render.slots 1 in config.json with two posts: the second says who holds the slot. mcp serve: a second draft_render while one runs returns conflict naming the first after the wait. Ctrl-C while waiting exits 130 and leaves no file in the cache folder's slots/.",
 	},
 	{

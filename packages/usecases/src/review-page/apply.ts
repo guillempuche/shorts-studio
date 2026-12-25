@@ -7,11 +7,10 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { PageEdit, PageEditKind, Post } from "@shorts-studio/domain/post";
+import { fail, readText, type ShortsError, writeFileAtomic } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
-import { readText, writeFileAtomic } from "../files.ts";
 import { readHistory } from "../history.ts";
 import { syncOutbox } from "../manifest/outbox-sync.ts";
 import { attemptPick, attemptReject } from "../operations/attempt.ts";

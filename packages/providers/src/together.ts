@@ -5,12 +5,10 @@
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
-import { failWith } from "@shorts-studio/usecases/attempt";
+import type { KeySpec } from "@shorts-studio/kernel";
+import { fail, failWith, requireKey } from "@shorts-studio/kernel";
 import { Transcriber } from "@shorts-studio/usecases/audio/ports";
-import { requireKey } from "@shorts-studio/usecases/inputs";
-import type { KeySpec } from "@shorts-studio/usecases/run-context";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { addressChecks, type PaidService, ProviderEnv, providerFailure } from "./env.ts";

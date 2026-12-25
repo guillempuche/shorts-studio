@@ -2,11 +2,11 @@
 // without MCP and for editors. post.json, config.json, brand.json and layout files each point at
 // theirs in schemas/, so an editor completes and checks them.
 
-import { fail } from "@shorts-studio/domain/errors";
 import { Layout } from "@shorts-studio/domain/layouts";
 import { CharacterFile } from "@shorts-studio/domain/manifest/character-file";
 import { World } from "@shorts-studio/domain/manifest/world-file";
 import { Post } from "@shorts-studio/domain/post";
+import { fail } from "@shorts-studio/kernel";
 import { Effect, JsonSchema, Schema } from "effect";
 import { Brand, Config } from "../context.ts";
 import { type AnyOperation, defineOperation, p, toolInputSchema } from "../operation.ts";

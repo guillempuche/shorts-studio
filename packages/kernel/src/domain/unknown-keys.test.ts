@@ -1,6 +1,5 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { CaptionEdits } from "./manifest/caption-edits.ts";
 import { type UnknownKey, unknownKeyLine, unknownKeysIn } from "./unknown-keys.ts";
 
 const Thing = Schema.Struct({
@@ -17,8 +16,6 @@ const keysOf = (schema: Schema.Codec<unknown, unknown>, value: unknown) => {
 	);
 	return Result.isSuccess(strict) ? [] : unknownKeysIn(strict.failure.issue);
 };
-
-const EDITS = { transcriptHash: "h", breaks: { added: [], removed: [] } };
 
 describe("unknownKeysIn", () => {
 	it("should name a typo at the top and in an array item, with the closest field", () => {
@@ -55,28 +52,6 @@ describe("unknownKeysIn", () => {
 
 		// THEN there are none
 		expect(keys).toEqual([]);
-	});
-
-	it("should not name a field of the edit's own kind that the other kind doesn't take", () => {
-		// GIVEN a dropped word with a typo beside it
-		const value = { ...EDITS, words: [{ word: 1, from: "a", drop: true, dorp: true }] };
-
-		// WHEN its unknown keys are looked for
-		const keys = keysOf(CaptionEdits, value);
-
-		// THEN only the typo is named, not drop
-		expect(keys.map((key) => key.path)).toEqual(["words.0.dorp"]);
-	});
-
-	it("should name drop beside text, since the edit reads as a text edit", () => {
-		// GIVEN a word edit with both a new text and drop
-		const value = { ...EDITS, words: [{ word: 1, from: "a", text: "b", drop: true }] };
-
-		// WHEN its unknown keys are looked for
-		const keys = keysOf(CaptionEdits, value);
-
-		// THEN drop is named, as a lenient read would lose it
-		expect(keys.map((key) => key.path)).toEqual(["words.0.drop"]);
 	});
 });
 

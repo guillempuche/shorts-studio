@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -7,7 +8,6 @@ import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePng, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { historyOf } from "../test/history.ts";
-import { failurePastLockWait } from "../test/lock.ts";
 import { readyForImages, seedPost } from "../test/posts.ts";
 import { imageImport } from "./image-import.ts";
 

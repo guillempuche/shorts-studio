@@ -1,4 +1,5 @@
-// Fails when an import crosses from one bounded context into another that it may not depend on.
+// Fails when an import crosses from one bounded context into another that it may not depend on,
+// or a context's own package declares a package its context may not depend on.
 //   node scripts/check-boundaries.ts
 //
 // contexts.json says which context each source file belongs to and which contexts each may depend
@@ -89,7 +90,8 @@ const workspacePackages = (root: string): ReadonlyMap<string, string> => {
 
 /**
  * The file an import names, relative to `root`, or undefined when it's outside the workspace's
- * sources (a library, Node itself). Packages export `./*` as `./src/*.ts`.
+ * sources (a library, Node itself). A context's package exports its `src/index.ts` by name and
+ * its test helpers as `<name>/test`; the old layer packages export `./*` as `./src/*.ts`.
  */
 const resolveImport = (
 	file: string,
@@ -100,8 +102,9 @@ const resolveImport = (
 	if (specifier.startsWith(".")) return posix.normalize(posix.join(posix.dirname(file), specifier));
 	const [scope, name, ...rest] = specifier.split("/");
 	const folder = packages.get(`${scope}/${name}`);
-	// Packages export only `./*`, so a bare `@shorts-studio/<name>` can't resolve and needs no check.
-	if (folder === undefined || rest.length === 0) return undefined;
+	if (folder === undefined) return undefined;
+	if (rest.length === 0) return `${folder}/src/index.ts`;
+	if (rest.join("/") === "test") return `${folder}/src/test/index.ts`;
 	const path = `${folder}/src/${rest.join("/")}`;
 	return SOURCE.test(path) ? path : `${path}.ts`;
 };
@@ -145,6 +148,51 @@ export const crossingsIn = (
 	return { crossings, unmapped };
 };
 
+/** The workspace packages each package declares, as dependencies or devDependencies. */
+const declaredPackages = (root: string, folder: string): Array<string> => {
+	const pkg = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
+		dependencies?: Record<string, string>;
+		devDependencies?: Record<string, string>;
+	};
+	return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((name) =>
+		name.startsWith("@shorts-studio/"),
+	);
+};
+
+/**
+ * A context's package (`@shorts-studio/<context>`) may declare only the packages of contexts it
+ * may depend on, besides the shared tsconfig: pnpm then refuses any other import from it.
+ */
+const packageProblems = (
+	root: string,
+	contexts: ContextsFile,
+	allowed: ReadonlyMap<string, ReadonlySet<string>>,
+): Array<string> => {
+	const contextOfPackage = (name: string) => {
+		const context = name.replace("@shorts-studio/", "");
+		return context in contexts.dependsOn ? context : undefined;
+	};
+	const problems: Array<string> = [];
+	for (const [name, folder] of workspacePackages(root)) {
+		const context = contextOfPackage(name);
+		if (context === undefined) continue;
+		for (const dependency of declaredPackages(root, folder)) {
+			if (dependency === "@shorts-studio/tsconfig") continue;
+			const target = contextOfPackage(dependency);
+			if (target === undefined) {
+				problems.push(
+					`${name} depends on ${dependency}, which is no context's package: ${context} may depend only on its contexts' packages.`,
+				);
+			} else if (!(allowed.get(context)?.has(target) ?? false)) {
+				problems.push(
+					`${name} depends on ${dependency}, but ${context} may not depend on ${target}.`,
+				);
+			}
+		}
+	}
+	return problems;
+};
+
 /** What's wrong with the workspace against `contexts`, one line each; none when it keeps to it. */
 export const boundaryProblems = (root: string, contexts: ContextsFile): Array<string> => {
 	const names = new Set(Object.keys(contexts.dependsOn));
@@ -164,6 +212,8 @@ export const boundaryProblems = (root: string, contexts: ContextsFile): Array<st
 		if (reached.has(context))
 			problems.push(`${context} depends on itself through dependsOn: a cycle.`);
 	}
+
+	problems.push(...packageProblems(root, contexts, allowed));
 
 	const { crossings, unmapped } = crossingsIn(root, contexts);
 	for (const file of unmapped) {

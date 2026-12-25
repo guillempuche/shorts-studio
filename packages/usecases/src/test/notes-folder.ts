@@ -1,7 +1,7 @@
 // An in-memory notes folder: one map of notes per folder, and a set of folders that exist.
 // Use-case tests share one by default (`sharedNotes`), keyed by each test's own temporary folder.
 
-import { fail } from "@shorts-studio/domain/errors";
+import { fail } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { NotesFolder } from "../posts/ports.ts";
 

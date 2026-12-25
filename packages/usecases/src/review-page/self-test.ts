@@ -3,8 +3,8 @@
 // The key that made it was never kept, so it signs nothing else.
 
 import { server } from "@passwordless-id/webauthn";
+import type { Check } from "@shorts-studio/kernel";
 import { Effect } from "effect";
-import type { Check } from "../ports.ts";
 import { RP_ID } from "./signature.ts";
 
 const VECTOR = {

@@ -1,7 +1,7 @@
 // How to get each tool on the machine doctor runs on. `nix develop` only works in a clone of the
 // repository, so it's named only there; anyone else gets their OS's own install.
 
-import { MCP_RESTART } from "@shorts-studio/usecases/run-context";
+import { MCP_RESTART } from "../application/run-context.ts";
 import type { Host, ToolSource } from "./tools.ts";
 
 /** In a clone, the Nix shell brings every tool; outside one, `rest` is the way. */

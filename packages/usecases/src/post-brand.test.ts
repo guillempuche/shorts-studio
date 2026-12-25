@@ -1,4 +1,4 @@
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { describe, expect, it } from "vitest";
 import { brandFile } from "./brand-files.ts";
 import type { SettingsIssue } from "./context.ts";

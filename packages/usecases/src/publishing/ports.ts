@@ -1,7 +1,7 @@
 // The ports the publishing context needs: the outside services its operations call, each an Effect
 // service with one layer per provider (packages/providers).
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { Context, type Effect } from "effect";
 
 /** One file an outbox folder should hold: its name there, its content's hash, and its bytes. */

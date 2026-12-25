@@ -1,7 +1,7 @@
 // Building next steps, for results and errors alike. Kept apart from `operations/post.ts`, which
 // imports `post-store.ts`, so the store, the inputs and the ledger can build steps too.
 
-import type { NextStep } from "@shorts-studio/domain/next-step";
+import type { NextStep } from "../domain/next-step.ts";
 import { commandPath, flagName } from "./command-names.ts";
 
 /** A tool argument: a beat number goes to MCP as a number, and to the terminal as a word. */

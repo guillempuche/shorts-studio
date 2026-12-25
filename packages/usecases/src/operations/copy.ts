@@ -8,7 +8,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { cleanHashtags, copyMarkdown, warningsOf } from "@shorts-studio/domain/copy";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { PostCopy } from "@shorts-studio/domain/manifest/copy";
 import {
 	CopyPlatform,
@@ -16,10 +15,17 @@ import {
 	platformsOf,
 } from "@shorts-studio/domain/manifest/platforms";
 import type { Post } from "@shorts-studio/domain/post";
+import {
+	fail,
+	fileStep,
+	inputFile,
+	RELATIVE_PATH,
+	readText,
+	type ShortsError,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { fileStep, readText, writeFileAtomic } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import { COPY_FILE, postDir, refuseArchived, updatePost } from "../post-store.ts";

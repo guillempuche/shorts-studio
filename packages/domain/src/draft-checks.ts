@@ -3,8 +3,8 @@
 // emoji that ASS can't draw. Each is a `Problem`, named by where it is: captions by their words
 // and start time, beats by number and start time.
 
+import { beatWhere, clockTime, type Problem } from "@shorts-studio/kernel";
 import type { EditedCaption } from "./caption-edits.ts";
-import { beatWhere, clockTime, type Problem } from "./problems.ts";
 import { CUT_MARGIN_SEC } from "./render/numbers.ts";
 import { captionWhere } from "./story/caption-checks.ts";
 
