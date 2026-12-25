@@ -4,7 +4,6 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail, failWithProblems } from "@shorts-studio/domain/errors";
 import {
 	type BoxRole,
 	type Layout,
@@ -13,10 +12,9 @@ import {
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
+import { fail, failWithProblems, fileStep, Problem, problemLines } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
-import { fileStep } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { loadLayouts } from "../layouts.ts";
 import { defineOperation, p } from "../operation.ts";

@@ -7,8 +7,8 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Stage } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context, PostMemo } from "@shorts-studio/usecases/context";
 import { defineOperation, p } from "@shorts-studio/usecases/operation";

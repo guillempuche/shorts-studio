@@ -8,9 +8,9 @@ import { ModelSettings } from "@shorts-studio/domain/manifest/model-settings";
 import { WorldName } from "@shorts-studio/domain/manifest/world";
 import { Mode } from "@shorts-studio/domain/mode";
 import type { Post } from "@shorts-studio/domain/post";
+import { type RunContext, setting, ToolPaths } from "@shorts-studio/kernel";
 import { Schema } from "effect";
 import type { PageDecider } from "./manifest/decider.ts";
-import { type RunContext, setting, ToolPaths } from "./run-context.ts";
 
 /** Which provider does a job, and with which model. Unset: the provider's own default. */
 const ProviderChoice = (job: string) =>

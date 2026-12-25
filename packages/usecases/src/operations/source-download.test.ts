@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
+import { daysNow, fail } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { daysNow } from "../days.ts";
 import { readLedger, spent } from "../ledger.ts";
 import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import {

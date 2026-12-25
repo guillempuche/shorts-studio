@@ -4,14 +4,19 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import { audioAmount } from "@shorts-studio/domain/models";
 import { Transcript } from "@shorts-studio/domain/post";
+import {
+	agentStep,
+	checkLanguage,
+	fail,
+	fileHash,
+	hashOf,
+	requireKey,
+	writeJsonFile,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { Transcriber } from "../audio/ports.ts";
-
-import { fileHash, hashOf, writeJsonFile } from "../files.ts";
-import { checkLanguage, requireKey } from "../inputs.ts";
 import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../ledger.ts";
 import { readTranscript } from "../manifest/transcript.ts";
 import { chooseModel, costOf } from "../models.ts";
@@ -19,7 +24,6 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, TRANSCRIPT_FILE, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
-import { agentStep } from "../steps.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 export const audioTranscribe = defineOperation({

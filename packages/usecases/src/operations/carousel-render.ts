@@ -19,7 +19,6 @@ import {
 	carouselStatusOf,
 	currentCarouselReview,
 } from "@shorts-studio/domain/carousel";
-import { fail, failWithProblems } from "@shorts-studio/domain/errors";
 import type { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import {
 	Aspect,
@@ -29,8 +28,17 @@ import {
 	type SlidePhoto,
 } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
-import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import {
+	fail,
+	failWithProblems,
+	fileHash,
+	fileStep,
+	hashBytes,
+	hashOf,
+	Problem,
+	problemLines,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import {
 	aspectFor,
@@ -40,7 +48,6 @@ import {
 	planCarousel,
 } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
-import { fileHash, fileStep, hashBytes, hashOf } from "../files.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";

@@ -7,12 +7,11 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
 import type { FontRole, ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
+import { fail, hashBytes, hashOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result } from "effect";
 import { brandFileOf, type Context } from "./context.ts";
-import { hashBytes, hashOf } from "./files.ts";
 import { type FontFile, ShippedFonts, type TextFonts } from "./render/ports.ts";
 
 export const FONT_EXTENSIONS: ReadonlySet<string> = new Set([".ttf", ".otf"]);

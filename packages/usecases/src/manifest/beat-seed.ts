@@ -2,7 +2,7 @@
 // seeds, so the same prompt draws the same picture.
 
 import type { Beat } from "@shorts-studio/domain/post";
-import { hashOf } from "../files.ts";
+import { hashOf } from "@shorts-studio/kernel";
 
 // 2^31 - 1: seeds stay within a signed 32-bit integer.
 export const SEED_LIMIT = 2_147_483_647;

@@ -6,19 +6,22 @@
 
 import { extname } from "node:path";
 import { workingSize } from "@shorts-studio/domain/clip";
-import { fail } from "@shorts-studio/domain/errors";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { CLIP } from "@shorts-studio/domain/render/numbers";
-import type { PictureSize } from "@shorts-studio/usecases/clip-tools";
-import { type ClipConversion, type ClipProbe, ClipTools } from "@shorts-studio/usecases/clip-tools";
-import type { Check } from "@shorts-studio/usecases/ports";
+import type { Check, PictureSize } from "@shorts-studio/kernel";
+import {
+	type ClipConversion,
+	type ClipProbe,
+	ClipTools,
+	fail,
+	noZscaleFix,
+	tryRun,
+} from "@shorts-studio/kernel";
 import { SLIDE_PHOTO_MAX } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Result, Schema } from "effect";
 import { ProviderEnv } from "./env.ts";
 import { runFfmpeg, runTool } from "./ffmpeg.ts";
 import type { ProviderContext } from "./node.ts";
-import { tryRun } from "./process.ts";
-import { noZscaleFix } from "./tool-fixes.ts";
 
 /** Bump when working copies come out differently: it's in their names, so old ones aren't reused. */
 export const CLIP_CONVERT_VERSION = 1;

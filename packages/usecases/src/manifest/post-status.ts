@@ -2,9 +2,8 @@
 // Render contributes its share (render/status.ts) and the app puts them together (post-status.ts),
 // as with freshness, so posts' next steps never import render.
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import type { Post } from "@shorts-studio/domain/post";
+import type { NextStep, ShortsError } from "@shorts-studio/kernel";
 import { type Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
 import type { Freshness } from "./freshness.ts";

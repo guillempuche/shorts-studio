@@ -2,7 +2,6 @@
 // service with one layer per provider (packages/providers).
 
 import type { CaptionStyle } from "@shorts-studio/domain/captions";
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import type { FontFace } from "@shorts-studio/domain/font-file";
 import type { BoxRole, Layout } from "@shorts-studio/domain/layouts";
 import type { Finish, Focus } from "@shorts-studio/domain/manifest/beat-media";
@@ -11,8 +10,8 @@ import type { Model } from "@shorts-studio/domain/models";
 import type { SheetGrid } from "@shorts-studio/domain/preview";
 import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
+import type { ProviderInfo, QueuedRequest, ShortsError } from "@shorts-studio/kernel";
 import { Context, type Effect } from "effect";
-import type { ProviderInfo, QueuedRequest } from "../ports.ts";
 import type { OwnModels } from "../spending/ports.ts";
 
 /** Where a finished clip is, saved with its request before the download as an image's is. */

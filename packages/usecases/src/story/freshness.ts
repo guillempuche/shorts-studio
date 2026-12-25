@@ -3,7 +3,7 @@
 
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { hashOf } from "../files.ts";
+import { hashOf } from "@shorts-studio/kernel";
 import type { Freshness } from "../manifest/freshness.ts";
 
 /** What the plan is made from: the transcript for speech, the audio itself for music. */

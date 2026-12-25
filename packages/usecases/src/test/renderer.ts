@@ -2,9 +2,9 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import { isClipBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
+import { fail } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { DraftJob, OverlayJob, Renderer, StillJob, TextRenderer } from "../render/ports.ts";
 

@@ -1,9 +1,9 @@
 // Days and months in the machine's time zone, not UTC: a call made at 00:30 counts toward the
 // new day's cap, and a post made then is dated that day.
 
-import { isDay } from "@shorts-studio/domain/day";
-import { fail } from "@shorts-studio/domain/errors";
 import { DateTime, Duration, Effect } from "effect";
+import { isDay } from "../domain/day.ts";
+import { fail } from "../domain/errors.ts";
 import type { RunContext } from "./run-context.ts";
 
 /**
@@ -52,7 +52,7 @@ export const daysBetween = (from: string, to: string): number =>
 		),
 	);
 
-export { isDay } from "@shorts-studio/domain/day";
+export { isDay } from "../domain/day.ts";
 
 /** The local calendar now, from one reading of the clock. */
 export const daysNow = (ctx: RunContext): LocalDays => localDays(ctx.timeZone, ctx.now());

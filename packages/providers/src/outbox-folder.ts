@@ -7,8 +7,7 @@
 import { rmdir } from "node:fs/promises";
 import { dirname, join, posix, win32 } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { hiddenTempOf } from "@shorts-studio/usecases/files";
+import { fail, hiddenTempOf, type ShortsError } from "@shorts-studio/kernel";
 import { type MirroredFile, Outbox } from "@shorts-studio/usecases/publishing/ports";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 

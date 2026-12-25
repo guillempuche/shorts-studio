@@ -3,13 +3,8 @@
 
 import { join } from "node:path";
 import { AI_LABEL_REMINDER, aiPartsOf, hasAiParts } from "@shorts-studio/domain/ai-parts";
-
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
-import { NextStep } from "@shorts-studio/domain/next-step";
-
 import {
 	changesSinceApproval,
 	currentReview,
@@ -19,22 +14,27 @@ import {
 	stageOf,
 } from "@shorts-studio/domain/post";
 import { noteLine } from "@shorts-studio/domain/review-notes";
-
+import {
+	agentNote,
+	agentStep,
+	BEAT_ITEM,
+	daysNow,
+	definedArgs,
+	fail,
+	isDay,
+	NextStep,
+	type ShortsError,
+	userStep,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { Brands } from "../brand/ports.ts";
-
 import type { Context } from "../context.ts";
-
-import { daysNow, isDay } from "../days.ts";
-
 import type { Budget } from "../ledger.ts";
-
 import { type PostStatus, postStatusOf } from "../manifest/post-status.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
 import { createPost, DATED, postDir, unknownKeysFix, unknownKeysOf } from "../post-store.ts";
-import { agentNote, agentStep, BEAT_ITEM, definedArgs, userStep } from "../steps.ts";
 import { worldsFolder } from "../world-files.ts";
 import { knownWorld, worldNames } from "../worlds.ts";
 

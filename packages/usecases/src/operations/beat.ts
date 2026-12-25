@@ -7,8 +7,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
-import { closest } from "@shorts-studio/domain/closest";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { carryClips, type DroppedClip } from "@shorts-studio/domain/manifest/beat-clips";
 import { Moment, MotionType } from "@shorts-studio/domain/manifest/numbers";
 import { modeOf } from "@shorts-studio/domain/mode";
@@ -16,11 +14,20 @@ import { beatWords } from "@shorts-studio/domain/plain-words";
 import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
+import {
+	agentStep,
+	BEAT_ITEM,
+	closest,
+	fail,
+	inputFile,
+	RELATIVE_PATH,
+	RhythmFinder,
+	readText,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema, Struct } from "effect";
 import { readCharacters } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { readText } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { clipRequestHeld } from "../manifest/clip-requests.ts";
 import { freshnessOf } from "../manifest/freshness.ts";
 import { SavedRequests } from "../manifest/saved-requests.ts";
@@ -35,8 +42,6 @@ import {
 	updatePost,
 	withImagesLock,
 } from "../post-store.ts";
-import { RhythmFinder } from "../rhythm-finder.ts";
-import { agentStep, BEAT_ITEM } from "../steps.ts";
 import { planInputHash, recutInputHash } from "../story/freshness.ts";
 import { PromptChecks } from "../story/ports.ts";
 import { knownWorld } from "../worlds.ts";

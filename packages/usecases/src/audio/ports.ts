@@ -1,11 +1,10 @@
 // The ports the audio context needs: the outside services its operations call, each an Effect
 // service with one layer per provider (packages/providers).
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import type { Model } from "@shorts-studio/domain/models";
 import type { Transcript } from "@shorts-studio/domain/post";
+import type { ProviderInfo, ShortsError } from "@shorts-studio/kernel";
 import { Context, type Effect } from "effect";
-import type { ProviderInfo } from "../ports.ts";
 import type { OwnModels } from "../spending/ports.ts";
 
 export class Transcriber extends Context.Service<

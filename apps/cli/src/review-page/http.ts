@@ -1,7 +1,7 @@
 // What the review page's routes share: answering with JSON or an error's report, decoding a
 // route's parameters strictly, and serving a file from a folder with byte ranges.
 
-import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/domain/errors";
+import { type ErrorCode, fail, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { Effect, type Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";

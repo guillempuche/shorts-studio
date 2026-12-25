@@ -1,11 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { hashOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
 import { type BeatHints, beatHintsOf, hasHints, NO_HINTS } from "./draft-hints.ts";
-import { hashOf } from "./files.ts";
 import { imageInputHash } from "./images/freshness.ts";
 import { seedOf } from "./manifest/beat-seed.ts";
 import { freshnessOf, UP_TO_DATE } from "./manifest/freshness.ts";

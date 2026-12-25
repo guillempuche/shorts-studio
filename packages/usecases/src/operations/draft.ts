@@ -9,25 +9,29 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { toSrt } from "@shorts-studio/domain/captions";
-import { fail } from "@shorts-studio/domain/errors";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
-import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
+import {
+	fail,
+	fileHash,
+	MediaTools,
+	Problem,
+	problemLines,
+	renameIntoPlace,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
-
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { beatHintsOf, hasHints } from "../draft-hints.ts";
 import { cheapProblems, checkedBeats } from "../draft-problems.ts";
-import { fileHash, renameIntoPlace, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
 import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
 import { postCaptions } from "../post-captions.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import {

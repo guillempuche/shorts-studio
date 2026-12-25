@@ -13,7 +13,6 @@ import {
 	slideSize,
 	upscaleOf,
 } from "@shorts-studio/domain/carousel";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts";
 import type {
 	Aspect,
@@ -23,12 +22,12 @@ import type {
 } from "@shorts-studio/domain/manifest/carousel";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
-import type { Problem } from "@shorts-studio/domain/problems";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import type { Problem } from "@shorts-studio/kernel";
+import { fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { draftsOfSlides } from "./carousel-slides.ts";
 import type { Context } from "./context.ts";
-import { fileHash, hashOf } from "./files.ts";
 import { loadTextFonts, lookFontsHash } from "./fonts.ts";
 import { loadLayouts } from "./layouts.ts";
 import type { CarouselFreshness } from "./manifest/freshness.ts";

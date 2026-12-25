@@ -3,11 +3,11 @@
 // warning carries the step that fixes it, so an agent heals what's its to heal and tells the user
 // the rest.
 
+import { NextStep } from "@shorts-studio/kernel";
 import { Schema } from "effect";
 import type { PostCopy } from "./manifest/copy.ts";
 import { LengthMeaning, PLATFORM_LENGTH } from "./manifest/platform-limits.ts";
 import { CopyPlatform, PLATFORM_NAMES, platformsOf } from "./manifest/platforms.ts";
-import { NextStep } from "./next-step.ts";
 
 /** A platform the post runs past, and by how much. */
 export const Overrun = Schema.Struct({

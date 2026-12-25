@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { reportOf } from "@shorts-studio/domain/errors";
 import { mapBeats } from "@shorts-studio/domain/post";
+import { reportOf } from "@shorts-studio/kernel";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

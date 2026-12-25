@@ -11,14 +11,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { aiClipFit, lengthFor } from "@shorts-studio/domain/clip";
-import {
-	fail,
-	failBecause,
-	ProviderFailed,
-	RequestEnded,
-	RequestGone,
-	type ShortsError,
-} from "@shorts-studio/domain/errors";
 import type { AiClip, BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
@@ -30,12 +22,26 @@ import {
 	savedMediaOf,
 } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import {
+	agentStep,
+	ClipTools,
+	cliOf,
+	ensureDir,
+	fail,
+	failBecause,
+	fileHash,
+	fileStep,
+	hashOf,
+	ProviderFailed,
+	RequestEnded,
+	RequestGone,
+	requireKey,
+	type ShortsError,
+	userStep,
+} from "@shorts-studio/kernel";
 import { Effect, Schema, Struct } from "effect";
-import { ClipTools } from "../clip-tools.ts";
 import type { Context } from "../context.ts";
-import { ensureDir, fileHash, fileStep, hashOf } from "../files.ts";
 import { attemptIdOf, clipAttemptFile, recordAttempt } from "../history.ts";
-import { requireKey } from "../inputs.ts";
 import {
 	Budget,
 	budgetFor,
@@ -54,7 +60,6 @@ import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { ClipMaker, type ClipMedia } from "../render/ports.ts";
 import { type InRenderSlot, withRender, withRequestSlot } from "../slots.ts";
-import { agentStep, cliOf, userStep } from "../steps.ts";
 import { beatOf, CLIPS_DIR, ensureWorkingCopy, workingCopyOf } from "./clip.ts";
 import { fetchSavedFix, withCommand } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";

@@ -1,8 +1,8 @@
 // Finding the beat of music: plumbing that story (cutting beats on it) and audio both use, as
 // MediaTools is for audio files.
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import { Context, type Effect } from "effect";
+import type { ShortsError } from "../domain/errors.ts";
 import type { ProviderInfo } from "./ports.ts";
 
 /** Finds the beat of music, to cut a post's beats on it. */

@@ -256,6 +256,9 @@ importers:
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@shorts-studio/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -287,6 +290,9 @@ importers:
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@shorts-studio/usecases':
         specifier: workspace:*
         version: link:../../packages/usecases
@@ -351,6 +357,28 @@ importers:
 
   packages/domain:
     dependencies:
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      effect:
+        specifier: 4.1.2
+        version: 4.1.2
+    devDependencies:
+      '@shorts-studio/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^26.5.0
+        version: 26.6.5
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.5(@types/node@26.6.5)(vite@8.3.5(@types/node@26.6.5)(jiti@2.7.0))
+
+  packages/kernel:
+    dependencies:
       effect:
         specifier: 4.1.2
         version: 4.1.2
@@ -376,6 +404,9 @@ importers:
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../domain
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@shorts-studio/usecases':
         specifier: workspace:*
         version: link:../usecases
@@ -409,6 +440,9 @@ importers:
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../domain
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       effect:
         specifier: 4.1.2
         version: 4.1.2

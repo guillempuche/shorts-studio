@@ -5,10 +5,10 @@
 import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/domain/ai-parts";
 import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/carousel";
 import type { Carousel, CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import type { Post } from "@shorts-studio/domain/post";
+import type { NextStep } from "@shorts-studio/kernel";
+import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
 import type { CarouselFreshness } from "./manifest/freshness.ts";
-import { agentNote, agentStep, userStep } from "./steps.ts";
 
 /** A post that's only a carousel: no script, audio or beats, so no video steps either. */
 export const isCarouselOnly = (post: Post): boolean =>

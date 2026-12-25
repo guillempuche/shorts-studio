@@ -5,10 +5,10 @@
 // says so as data (`clip`): a model added in config.json needs no code.
 
 import { readFile } from "node:fs/promises";
-import { fail } from "@shorts-studio/domain/errors";
 import type { ClipRequestShape } from "@shorts-studio/domain/manifest/model-settings";
 import type { Model } from "@shorts-studio/domain/models";
-import type { QueuedRequest } from "@shorts-studio/usecases/ports";
+import type { QueuedRequest } from "@shorts-studio/kernel";
+import { fail } from "@shorts-studio/kernel";
 import { type ClipAsk, ClipMaker, type ClipMedia } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Schema } from "effect";
 import { addressChecks } from "./env.ts";

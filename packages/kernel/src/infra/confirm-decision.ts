@@ -3,7 +3,7 @@
 // which typing into a terminal can't answer; elsewhere, or over SSH, a typed "yes".
 
 import { createInterface } from "node:readline";
-import type { Decision } from "@shorts-studio/usecases/run-context";
+import type { Decision } from "../application/run-context.ts";
 import type { RunResult } from "./process.ts";
 
 /** How long the dialog waits before it counts as a no. */

@@ -12,9 +12,9 @@ import {
 	emptyBeatProblems,
 } from "@shorts-studio/domain/draft-checks";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import type { Problem } from "@shorts-studio/domain/problems";
 import { captionLimitProblems } from "@shorts-studio/domain/story/caption-checks";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
+import type { Problem } from "@shorts-studio/kernel";
 import type { Context } from "./context.ts";
 import { postDir } from "./post-store.ts";
 import type { TextRenderer } from "./render/ports.ts";

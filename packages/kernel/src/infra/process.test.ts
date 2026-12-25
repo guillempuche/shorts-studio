@@ -1,6 +1,6 @@
-import { attempt, failWith } from "@shorts-studio/usecases/attempt";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
+import { attempt, failWith } from "../application/attempt.ts";
 import { runProcess, stopWhenAborted } from "./process.ts";
 
 /** Runs a short Node script as the child process. */

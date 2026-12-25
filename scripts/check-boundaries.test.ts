@@ -118,6 +118,87 @@ describe("boundaryProblems", () => {
 	});
 });
 
+describe("boundaryProblems on context packages", () => {
+	/** `kernel` and `story` as packages of their own, story importing kernel by its name. */
+	const PACKAGES = {
+		"packages/kernel/package.json": JSON.stringify({ name: "@shorts-studio/kernel" }),
+		"packages/kernel/src/index.ts": 'export * from "./errors.ts";\n',
+		"packages/kernel/src/errors.ts": "export const fail = 1;\n",
+		"packages/story/package.json": JSON.stringify({
+			name: "@shorts-studio/story",
+			dependencies: { "@shorts-studio/kernel": "workspace:*" },
+			devDependencies: { "@shorts-studio/tsconfig": "workspace:*" },
+		}),
+		"packages/story/src/beats.ts":
+			'import { fail } from "@shorts-studio/kernel";\nexport const beats = fail;\n',
+	};
+	const PACKAGE_CONTEXTS: ContextsFile = {
+		dependsOn: { kernel: [], story: ["kernel"] },
+		files: { "packages/kernel/src/": "kernel", "packages/story/src/": "story" },
+		known: [],
+	};
+
+	it("should find nothing when a package declares and imports only what its context may", () => {
+		// GIVEN story's package declaring kernel's, and importing it by name
+		const root = makeRepo(PACKAGES);
+
+		// WHEN the boundaries are checked
+		// THEN nothing is wrong
+		expect(boundaryProblems(root, PACKAGE_CONTEXTS)).toEqual([]);
+	});
+
+	it("should name a package that declares a context's package above it", () => {
+		// GIVEN kernel's package declaring story's
+		const root = makeRepo({
+			...PACKAGES,
+			"packages/kernel/package.json": JSON.stringify({
+				name: "@shorts-studio/kernel",
+				dependencies: { "@shorts-studio/story": "workspace:*" },
+			}),
+		});
+
+		// WHEN the boundaries are checked
+		// THEN the declaration is named, though no file imports it yet
+		expect(boundaryProblems(root, PACKAGE_CONTEXTS)).toEqual([
+			"@shorts-studio/kernel depends on @shorts-studio/story, but kernel may not depend on story.",
+		]);
+	});
+
+	it("should name a context's package that declares a package of no context", () => {
+		// GIVEN kernel's package declaring a layer package, which holds every context
+		const root = makeRepo({
+			...PACKAGES,
+			"packages/usecases/package.json": JSON.stringify({ name: "@shorts-studio/usecases" }),
+			"packages/kernel/package.json": JSON.stringify({
+				name: "@shorts-studio/kernel",
+				devDependencies: { "@shorts-studio/usecases": "workspace:*" },
+			}),
+		});
+
+		// WHEN the boundaries are checked
+		// THEN it is named, so a test can't reach upward through it either
+		expect(boundaryProblems(root, PACKAGE_CONTEXTS)).toEqual([
+			"@shorts-studio/kernel depends on @shorts-studio/usecases, which is no context's package: kernel may depend only on its contexts' packages.",
+		]);
+	});
+
+	it("should follow an import by a package's name to its index", () => {
+		// GIVEN kernel's index re-exporting a story file
+		const root = makeRepo({
+			...PACKAGES,
+			"packages/kernel/src/index.ts": 'export * from "../../story/src/beats.ts";\n',
+			"packages/story/src/upward.ts":
+				'import { fail } from "@shorts-studio/kernel";\nexport const u = fail;\n',
+		});
+
+		// WHEN the boundaries are checked
+		// THEN the index's crossing is named
+		expect(boundaryProblems(root, PACKAGE_CONTEXTS)).toEqual([
+			"kernel -> story: packages/kernel/src/index.ts imports ../../story/src/beats.ts, but kernel may not depend on story.",
+		]);
+	});
+});
+
 describe("contextOf", () => {
 	it("should take the longest entry, a file over its folder", () => {
 		// GIVEN a folder mapped to one context and a file inside it mapped to another

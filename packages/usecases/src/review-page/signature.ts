@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { parsers, server } from "@passwordless-id/webauthn";
-import { fail, issueLine } from "@shorts-studio/domain/errors";
+import { fail, issueLine } from "@shorts-studio/kernel";
 import { Effect, Ref, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { type Batch, BatchText, STRICT } from "./batch.ts";

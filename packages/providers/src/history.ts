@@ -3,7 +3,7 @@
 
 import { join } from "node:path";
 import { HistoryLine } from "@shorts-studio/domain/attempts";
-import { appendText, readJsonLines } from "@shorts-studio/usecases/files";
+import { appendText, readJsonLines } from "@shorts-studio/kernel";
 import { AttemptHistory } from "@shorts-studio/usecases/manifest/ports";
 import { Effect, Layer, Schema } from "effect";
 

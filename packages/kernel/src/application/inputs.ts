@@ -3,8 +3,8 @@
 
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect, Predicate, type Redacted } from "effect";
+import { fail, type ShortsError } from "../domain/errors.ts";
 import { type KeySpec, MCP_RESTART, type RunContext } from "./run-context.ts";
 import { userStep } from "./steps.ts";
 

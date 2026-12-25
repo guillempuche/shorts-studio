@@ -3,8 +3,7 @@
 // passkey counts only once they confirm it in the same dialog their decisions use. The address
 // with the one-time code goes straight to the browser, and is printed only when no browser opens.
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { runProcess } from "@shorts-studio/providers/process";
+import { fail, runProcess, type ShortsError } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
 import { requireUser } from "@shorts-studio/usecases/manifest/user-decisions";

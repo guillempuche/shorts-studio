@@ -12,7 +12,7 @@ import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
-import { hashOf } from "@shorts-studio/usecases/files";
+import { hashOf } from "@shorts-studio/kernel";
 import { SAMPLE_TEXTS } from "@shorts-studio/usecases/operations/layout";
 import type { PictureJob, TextFonts } from "@shorts-studio/usecases/render/ports";
 import { Renderer as Takumi } from "@takumi-rs/core";

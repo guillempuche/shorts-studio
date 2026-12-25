@@ -3,7 +3,7 @@
 // would refuse is never offered.
 
 import { isAbsolute } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Result } from "effect";
 import type { Context } from "./context.ts";
 

@@ -6,11 +6,20 @@
 // then a slot, then post.json's or the ledger's lock. Nothing holding the last two waits for a slot.
 
 import { join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import {
+	busyPost,
+	CLI_WAIT_MS,
+	ensureDir,
+	fail,
+	holderText,
+	type LockHolder,
+	MCP_WAIT_MS,
+	type ShortsError,
+	withLock,
+	withSlot,
+} from "@shorts-studio/kernel";
 import { Clock, Effect } from "effect";
 import { type Context, providerParallel, renderSlots } from "./context.ts";
-import { ensureDir, type LockHolder } from "./files.ts";
-import { busyPost, CLI_WAIT_MS, holderText, MCP_WAIT_MS, withLock, withSlot } from "./lock.ts";
 import type { RunMode } from "./operation.ts";
 import { postDir } from "./post-store.ts";
 

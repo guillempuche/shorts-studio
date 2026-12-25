@@ -64,7 +64,7 @@ case "${SHORTS_SANDBOX:-}" in
 1) shorts_sandbox_on=1 ;;
 0)
 	# Off in a worktree means branch code on the user's real posts, keys and money: their call,
-	# from their own terminal, as approvals are (requireUser in packages/usecases/src/inputs.ts).
+	# from their own terminal, as approvals are (requireUser in packages/kernel/src/application/inputs.ts).
 	# An agent's shell sets CLAUDECODE or has no terminal.
 	if shorts_sandbox_in_worktree && { [ -n "${CLAUDECODE:-}" ] || [ ! -t 0 ]; }; then
 		echo "shorts-studio: SHORTS_SANDBOX=0 would run this worktree's code on the user's real posts and keys, so it works only from the user's own terminal, not an agent's shell. Work on posts in the sandbox, or ask the user." >&2

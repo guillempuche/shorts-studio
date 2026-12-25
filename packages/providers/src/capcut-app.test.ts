@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import type { RunResult } from "@shorts-studio/kernel";
 import { capcutAppContract } from "@shorts-studio/usecases/test/capcut-app.contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { BUNDLE_ID, capcutApp, installedCopy, type System } from "./capcut-app.ts";
-import type { RunResult } from "./process.ts";
 import { providerContext } from "./test/context.ts";
 
 /** A machine where each program prints what `answers` says, recording every call. */

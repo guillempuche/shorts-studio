@@ -5,7 +5,6 @@
 
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { CharacterFile, decodeCharacterFile } from "@shorts-studio/domain/manifest/character-file";
 import {
 	approvedPicturesOf,
@@ -15,11 +14,18 @@ import {
 	type WorldReference,
 } from "@shorts-studio/domain/manifest/characters";
 import { namedCharacters, type Post } from "@shorts-studio/domain/post";
+import {
+	agentStep,
+	fail,
+	fileStep,
+	hashBytes,
+	type ShortsError,
+	userStep,
+	writeJsonFile,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
-import { fileStep, hashBytes, writeJsonFile } from "./files.ts";
 import { postDir } from "./post-store.ts";
-import { agentStep, userStep } from "./steps.ts";
 import { worldPicturesFolder } from "./world-files.ts";
 
 export const charactersFolder = (ctx: Context): string => join(ctx.paths.data, "characters");

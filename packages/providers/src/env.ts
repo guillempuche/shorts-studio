@@ -5,6 +5,7 @@
 // Three layers: this file tells how the call failed (never sent, answered, or no answer); each
 // provider's own module decodes what it said in its error body; the reason follows from both.
 
+import type { Check, KeySpec, NextStep } from "@shorts-studio/kernel";
 import {
 	failBecause,
 	NotSent,
@@ -12,11 +13,8 @@ import {
 	type Reason,
 	Refused,
 	type ShortsError,
-} from "@shorts-studio/domain/errors";
-import type { NextStep } from "@shorts-studio/domain/next-step";
-import type { Check } from "@shorts-studio/usecases/ports";
-import type { KeySpec } from "@shorts-studio/usecases/run-context";
-import { userStep } from "@shorts-studio/usecases/steps";
+	userStep,
+} from "@shorts-studio/kernel";
 import { Context, Effect, Layer } from "effect";
 import {
 	FetchHttpClient,

@@ -1,11 +1,10 @@
 // Checking the user is there before a command records their decision. Every context with a
 // decision asks this; review says whether a passkey is enrolled, through PasskeyStatus.
 
-import { fail } from "@shorts-studio/domain/errors";
+import { fail, userStep } from "@shorts-studio/kernel";
 import { Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
 import { pageDeciderFor } from "../review-page/decider.ts";
-import { userStep } from "../steps.ts";
 
 /** Whether the user has a confirmed passkey, which review knows and the app provides. */
 export class PasskeyStatus extends Services.Service<

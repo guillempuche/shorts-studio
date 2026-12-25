@@ -3,14 +3,14 @@
 // and its voices need no adding to the account.
 
 import type { Model } from "@shorts-studio/domain/models";
+import type { KeySpec } from "@shorts-studio/kernel";
+import { requireKey } from "@shorts-studio/kernel";
 import {
 	type FoundVoice,
 	type SpeakJob,
 	VoiceMaker,
 	type VoiceQuery,
 } from "@shorts-studio/usecases/audio/ports";
-import { requireKey } from "@shorts-studio/usecases/inputs";
-import type { KeySpec } from "@shorts-studio/usecases/run-context";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {

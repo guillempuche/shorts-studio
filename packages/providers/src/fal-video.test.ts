@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { price } from "@shorts-studio/domain/models";
-import type { QueuedRequest } from "@shorts-studio/usecases/ports";
+import type { QueuedRequest } from "@shorts-studio/kernel";
 import { ClipMaker } from "@shorts-studio/usecases/render/ports";
 import { clipMakerContract } from "@shorts-studio/usecases/test/clip-maker.contract";
 import { Effect } from "effect";

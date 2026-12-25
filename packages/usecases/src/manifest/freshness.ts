@@ -2,9 +2,9 @@
 // and the service that puts them together. Each context checks its own outputs (design decision 8
 // of the bounded-contexts change).
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { type Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
 

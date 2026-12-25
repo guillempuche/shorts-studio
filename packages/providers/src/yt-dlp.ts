@@ -3,14 +3,12 @@
 // rate-limited or flagged. Browser cookies (Instagram needs a login) are used only when
 // `download.cookiesFromBrowser` is set in config.json.
 
-import { attempt, failWith } from "@shorts-studio/usecases/attempt";
+import type { Check } from "@shorts-studio/kernel";
+import { attempt, failWith, tryRun, ytDlpInstall, ytDlpUpdate } from "@shorts-studio/kernel";
 import { Downloader, type DownloadResult } from "@shorts-studio/usecases/audio/ports";
-import type { Check } from "@shorts-studio/usecases/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
-import { tryRun } from "./process.ts";
-import { ytDlpInstall, ytDlpUpdate } from "./tool-fixes.ts";
 
 /** yt-dlp needs updating once it's this old: the platforms change faster than that. */
 const MAX_AGE_DAYS = 60;

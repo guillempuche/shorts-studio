@@ -2,7 +2,7 @@
 // renderer's paths run without the native module or a real encode. Only tests import this file.
 
 import { Writable } from "node:stream";
-import type { PipedProcess } from "../process.ts";
+import type { PipedProcess } from "@shorts-studio/kernel";
 import type { TakumiModule } from "../takumi.ts";
 
 export interface FakeTakumi {

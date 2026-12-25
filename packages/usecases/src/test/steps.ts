@@ -1,8 +1,8 @@
 // Checks that a next step can be taken as written, over MCP and on the CLI.
 
-import type { NextStep } from "@shorts-studio/domain/next-step";
+import type { NextStep } from "@shorts-studio/kernel";
+import { commandPath, flagName } from "@shorts-studio/kernel";
 import { expect } from "vitest";
-import { commandPath, flagName } from "../command-names.ts";
 import { operations } from "../operations/index.ts";
 
 /** The operations an MCP client can call, by tool name. */

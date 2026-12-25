@@ -1,3 +1,4 @@
+import { schemaIssues } from "@shorts-studio/kernel";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,7 +14,6 @@ import {
 	withWordEdit,
 } from "./caption-edits.ts";
 import { groupCaptions } from "./captions.ts";
-import { schemaIssues } from "./errors.ts";
 import { type CaptionEdits, WordEdit } from "./manifest/caption-edits.ts";
 import type { Word } from "./post.ts";
 

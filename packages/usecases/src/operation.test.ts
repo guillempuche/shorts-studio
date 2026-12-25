@@ -1,4 +1,4 @@
-import { schemaIssues } from "@shorts-studio/domain/errors";
+import { schemaIssues } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { closedStruct, defineOperation, p, toolInputSchema } from "./operation.ts";

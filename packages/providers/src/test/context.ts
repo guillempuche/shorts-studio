@@ -4,14 +4,14 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Host } from "@shorts-studio/kernel";
+import { runProcess, startPiped } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/usecases/context";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { Effect, type Layer, type Context as Services } from "effect";
 import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "../env.ts";
 import type { ProviderContext } from "../node.ts";
-import { runProcess, startPiped } from "../process.ts";
-import type { Host } from "../tools.ts";
 
 /** A macOS machine running the installed binary, with nothing named in `tools`. */
 export const TEST_HOST: Host = {

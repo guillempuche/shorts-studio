@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reportOf } from "@shorts-studio/domain/errors";
 import { decodeWorld } from "@shorts-studio/domain/manifest/world-file";
+import { reportOf } from "@shorts-studio/kernel";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

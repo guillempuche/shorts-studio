@@ -8,8 +8,24 @@
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { fail, type Reason, type ShortsError } from "@shorts-studio/domain/errors";
 import { Unit } from "@shorts-studio/domain/manifest/model-settings";
+import {
+	agentStep,
+	appendText,
+	daysNow,
+	ensureDir,
+	fail,
+	type JsonLines,
+	type KeySpec,
+	lockBusy,
+	MCP_RESTART,
+	type Reason,
+	readJsonLines,
+	requireKey,
+	type ShortsError,
+	userStep,
+	withLock,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import {
 	type Context,
@@ -18,13 +34,7 @@ import {
 	type SettingsIssue,
 	settingsIssueLine,
 } from "./context.ts";
-import { daysNow } from "./days.ts";
-import { appendText, ensureDir, type JsonLines, readJsonLines } from "./files.ts";
-import { requireKey } from "./inputs.ts";
-import { lockBusy, withLock } from "./lock.ts";
 import { roundUsd, usd, usdOf } from "./money.ts";
-import { type KeySpec, MCP_RESTART } from "./run-context.ts";
-import { agentStep, userStep } from "./steps.ts";
 
 /**
  * An instant written exactly as `toISOString` writes it (2026-11-04T09:00:00.000Z). `spent`

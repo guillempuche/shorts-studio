@@ -208,6 +208,17 @@ Known crossings: 22 → 4. Left: `inputs.ts` asking review whether the page may 
 
 Then the kernel's two: the user-decision gate (`requireUser`, `confirmByUser`, `pageDecisionsOn`) left the kernel's `inputs.ts` for `manifest/user-decisions.ts`, since story, images, render, review and the app all ask it. Whether a passkey is enrolled, the one thing it asks review, is a `PasskeyStatus` service the manifest declares and review provides (`passkeyStatusLayer`), like the services above. `requireKey` takes the kernel's `RunContext`. Known crossings: 4 → 2, both the review page's.
 
+### 11. The kernel package (group 7.1, as done)
+
+The 23 kernel files and their tests moved into `packages/kernel` with `git mv`, by the layer they came from: `domain/` (errors, days, problems, unknown keys, next steps, closest), `application/` (the run context, files and locks, inputs, steps, ports and the tools' ports) and `infra/` (processes, tools, the keychain and the confirm dialog). `scripts/move-imports.ts` rewrote 223 files' imports: outside the kernel they import `@shorts-studio/kernel`, whose `src/index.ts` only re-exports; inside, they import each other by relative path.
+
+- **Test helpers:** `@shorts-studio/kernel/test` holds `tempDir`, `testRunContext` and the fast-forward clock, which moved from usecases' `test/lock.ts`. Usecases' `testContext` builds on `testRunContext`, so the two can't drift.
+- **A kernel test can't reach upward:** the two `unknownKeysIn` cases that used `CaptionEdits` as their example moved beside it in the manifest (`caption-edits.test.ts`).
+- **The check:** `check-boundaries.ts` resolves `@shorts-studio/<name>` to the package's `src/index.ts` and `<name>/test` to its test helpers. A context's package may declare only the packages of contexts it may depend on, besides the shared tsconfig; a layer package counts as no context's, so a kernel test can't depend on usecases either.
+- **Not a crossing to undo:** the layer packages and the apps declare `@shorts-studio/kernel` and import it by name.
+- **Test helpers stay out of production code:** the biome rule now also bars the bare `@shorts-studio/<name>/test`, which its `/test/*` pattern didn't match.
+- **turbo's cache follows package dependencies:** a `transit` task makes `check-types` and `test` of a package run again when a package it depends on changes. Before, a kernel edit left the other packages' results cached as passing.
+
 ## Risks / Trade-offs
 
 - **[The order of open work (task 1.1).]** On 2026-12-13, the user chose to start Phase 0 before `fal-safety-flag` and `renderer-text-layers` are archived. Their code is already on main (`23bb28a70`, `510082954`). What's left of them is the user's paid FAL check, the user's CapCut check, and archiving, which touches only `openspec/`. Phase 0 changes `packages/`, `apps/` and `scripts/`, so the two don't conflict. `signed-review`, `review-page-layout` and `creative-modes` are merged and wait only for their archives.

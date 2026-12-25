@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import { type Post, type Stage, stageOf } from "@shorts-studio/domain/post";
+import type { NextStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

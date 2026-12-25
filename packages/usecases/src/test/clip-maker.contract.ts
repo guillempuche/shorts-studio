@@ -6,9 +6,9 @@ import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Model, price } from "@shorts-studio/domain/models";
+import type { QueuedRequest } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { QueuedRequest } from "../ports.ts";
 import type { ClipAsk, ClipMaker } from "../render/ports.ts";
 import { defaultModelOf } from "./models.ts";
 

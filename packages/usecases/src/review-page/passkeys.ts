@@ -4,11 +4,17 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
+import {
+	ensureDir,
+	fail,
+	lockBusy,
+	readJsonFile,
+	type ShortsError,
+	withLock,
+	writeJsonFile,
+} from "@shorts-studio/kernel";
 import { Effect, Layer, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { ensureDir, readJsonFile, writeJsonFile } from "../files.ts";
-import { lockBusy, withLock } from "../lock.ts";
 import { PasskeyStatus } from "../manifest/user-decisions.ts";
 
 /** The algorithms enrolment offers, as WebAuthn names them and as the browser numbers them. */

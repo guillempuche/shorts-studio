@@ -8,13 +8,12 @@ import {
 	type SlideDraft,
 	slideName,
 } from "@shorts-studio/domain/carousel";
-import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import { type Slide, type SlidePhoto, SlideRole } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
-import type { Problem } from "@shorts-studio/domain/problems";
+import type { ClipTools, Problem } from "@shorts-studio/kernel";
+import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
-import type { ClipTools } from "./clip-tools.ts";
 import type { Context } from "./context.ts";
 import { readHistory } from "./history.ts";
 import { loadLayouts } from "./layouts.ts";

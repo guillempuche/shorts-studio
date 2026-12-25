@@ -13,17 +13,24 @@ import {
 	onFrame,
 	workingSize,
 } from "@shorts-studio/domain/clip";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { ClipSound, type Focus } from "@shorts-studio/domain/manifest/beat-media";
 import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { type Beat, mapBeats, Origin, type Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import {
+	type ClipProbe,
+	ClipTools,
+	ensureDir,
+	fail,
+	fileHash,
+	fileStep,
+	inputFile,
+	RELATIVE_PATH,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema, Struct } from "effect";
-import { type ClipProbe, ClipTools } from "../clip-tools.ts";
 import type { Context } from "../context.ts";
-import { ensureDir, fileHash, fileStep } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { refuseClipRequest } from "../manifest/clip-requests.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";

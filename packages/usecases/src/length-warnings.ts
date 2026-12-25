@@ -2,7 +2,6 @@
 // fixes it. The agent takes a step that's free and its own (a script before approval, music's
 // length); anything else is the user's call. Never a failure, so no exit code changes.
 
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import {
 	LengthWarning,
 	type Overrun,
@@ -12,8 +11,9 @@ import {
 } from "@shorts-studio/domain/platform-length";
 import { type Post, stageOf } from "@shorts-studio/domain/post";
 import { SPEECH } from "@shorts-studio/domain/story/numbers";
+import type { NextStep } from "@shorts-studio/kernel";
+import { agentStep, userStep } from "@shorts-studio/kernel";
 import { Schema } from "effect";
-import { agentStep, userStep } from "./steps.ts";
 
 /** The optional output field, spread into an operation's output struct. */
 export const LengthWarningsField = {

@@ -6,7 +6,7 @@
 // answers text only. Which one came back says whether a 5xx is the model's answer, which FAL never
 // bills, or a hiccup of the queue, after which the same request can still be fetched.
 
-import { userStep } from "@shorts-studio/usecases/steps";
+import { userStep } from "@shorts-studio/kernel";
 import { Schema } from "effect";
 import type { ErrorReader, Fix, ProviderSaid } from "./env.ts";
 import { plainSaid } from "./env.ts";

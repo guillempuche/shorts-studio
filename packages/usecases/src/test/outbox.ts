@@ -3,7 +3,7 @@
 // source fails as the real folder's does.
 
 import { existsSync, readFileSync } from "node:fs";
-import { fail } from "@shorts-studio/domain/errors";
+import { fail } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { MirroredFile, Outbox } from "../publishing/ports.ts";
 

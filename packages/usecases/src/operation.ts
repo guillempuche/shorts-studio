@@ -5,10 +5,10 @@
 // and the `schema` command's output) and its CLI flag, so the CLI and MCP can't drift apart.
 // Every input is a flag, never a positional argument, so people and agents use the same shape.
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
+import { failWith } from "@shorts-studio/kernel";
 import { Effect, Option, Schema } from "effect";
 import { Flag } from "effect/cli";
-import { failWith } from "./attempt.ts";
 import type { Context } from "./context.ts";
 
 /** A field of a tool's input Schema. Decoding it needs no services, so neither do the handlers. */

@@ -63,7 +63,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/test/*", "@shorts-studio/*/test/*"],
+                    "group": ["**/test/*", "@shorts-studio/*/test", "@shorts-studio/*/test/*"],
                     "message": "src/test/ is for tests only; production code can't import it."
                   }
                 ]

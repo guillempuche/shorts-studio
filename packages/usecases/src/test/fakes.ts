@@ -4,17 +4,22 @@
 
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { Model } from "@shorts-studio/domain/models";
+import type { Transcript } from "@shorts-studio/domain/post";
+import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
+import type { Check, KeySpec } from "@shorts-studio/kernel";
 import {
+	type AudioJoin,
+	ClipTools,
 	fail,
 	failBecause,
+	MediaTools,
 	NotSent,
 	Refused,
 	RequestEnded,
 	RequestGone,
-} from "@shorts-studio/domain/errors";
-import type { Model } from "@shorts-studio/domain/models";
-import type { Transcript } from "@shorts-studio/domain/post";
-import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
+	RhythmFinder,
+} from "@shorts-studio/kernel";
 import { Effect, Latch, Layer } from "effect";
 import type { Ports } from "../app-ports.ts";
 import {
@@ -25,15 +30,12 @@ import {
 	VoiceMaker,
 } from "../audio/ports.ts";
 import { Brands } from "../brand/ports.ts";
-import { ClipTools } from "../clip-tools.ts";
 import { freshnessChecksLayer } from "../freshness-checks.ts";
 import { ImageMaker, type ImageRequest } from "../images/ports.ts";
 import { promptChecksLayer } from "../images/prompt-checks.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { savedRequestsLayer } from "../operations/image-requests.ts";
 import { outboxSyncLayer } from "../outbox.ts";
-import type { Check } from "../ports.ts";
-import { type AudioJoin, MediaTools } from "../ports.ts";
 import { postStatusLayer } from "../post-status.ts";
 import { NotesFolder } from "../posts/ports.ts";
 import { Outbox } from "../publishing/ports.ts";
@@ -47,8 +49,6 @@ import {
 } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
 import { passkeyStatusLayer } from "../review-page/passkeys.ts";
-import { RhythmFinder } from "../rhythm-finder.ts";
-import type { KeySpec } from "../run-context.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "./audio-makers.ts";
 import { fakeBrands } from "./brands.ts";
 import { fakeCapcutApp } from "./capcut-app.ts";

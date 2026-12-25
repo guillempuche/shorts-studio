@@ -1,0 +1,25 @@
+{
+  "name": "@shorts-studio/kernel",
+  "version": "0.0.0",
+  "description": "Plumbing every context shares: errors, the run context, files and locks, days, processes and plain words. No business rules.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./test": "./src/test/index.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "effect": "4.1.2"
+  },
+  "devDependencies": {
+    "@shorts-studio/tsconfig": "workspace:*",
+    "@types/node": "^26.5.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.0"
+  },
+  "private": true
+}

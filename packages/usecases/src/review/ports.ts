@@ -1,8 +1,8 @@
 // The ports the review context needs: the outside services its operations call, each an Effect
 // service with one layer per provider (packages/providers).
 
+import type { ProviderInfo } from "@shorts-studio/kernel";
 import { Context, type Effect } from "effect";
-import type { ProviderInfo } from "../ports.ts";
 
 /** Every port a use case may ask for. The CLI, MCP server and tests provide all of them. */
 /**

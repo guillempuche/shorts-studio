@@ -25,7 +25,6 @@ export interface Paths {
 export const setting = <S extends Schema.Top>(schema: S, description: string) =>
 	Schema.optionalKey(schema.annotate({ description }));
 
-/** config.json: providers, limits and tools. Every value can be overridden by `SHORTS_<PATH>`. */
 /** Where the programs shorts-studio runs are, for an ffmpeg that isn't on PATH. */
 export const ToolPaths = Schema.Struct({
 	ffmpeg: setting(

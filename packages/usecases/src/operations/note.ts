@@ -6,7 +6,6 @@
 // so a synced vault doesn't see an edit on every run.
 
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import {
 	isGenerated,
 	MARKER_KEY,
@@ -15,6 +14,7 @@ import {
 	withoutSyncTime,
 } from "@shorts-studio/domain/note";
 import { reportRowOf } from "@shorts-studio/domain/report";
+import { fail } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { readLedger } from "../ledger.ts";
 import { notesDirOf } from "../notes-dir.ts";

@@ -1,8 +1,8 @@
 // A beat with an AI clip paid for and not on it yet: images and plans that would replace the beat's
 // picture wait until the clip is fetched.
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { Beat } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 
 /**

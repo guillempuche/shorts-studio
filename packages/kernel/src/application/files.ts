@@ -18,8 +18,8 @@ import {
 } from "node:fs";
 import { hostname, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Data, Effect, Option, Result, Schedule, Schema } from "effect";
+import { fail, type ShortsError } from "../domain/errors.ts";
 import { failWith } from "./attempt.ts";
 
 /**

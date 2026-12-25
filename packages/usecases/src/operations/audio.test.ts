@@ -1,9 +1,9 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { keyFix } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { keyFix } from "../inputs.ts";
 import { readLedger, spent } from "../ledger.ts";
 import { readTranscript } from "../manifest/transcript.ts";
 import { postDir, readPost } from "../post-store.ts";

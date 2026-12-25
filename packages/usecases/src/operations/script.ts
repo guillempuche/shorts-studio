@@ -6,7 +6,6 @@
 
 import { join } from "node:path";
 import type { ViaRecord } from "@shorts-studio/domain/decision";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	approvalOf,
 	isScriptApproved,
@@ -15,11 +14,19 @@ import {
 } from "@shorts-studio/domain/post";
 import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
+import {
+	agentStep,
+	fail,
+	hashOf,
+	inputFile,
+	RELATIVE_PATH,
+	readText,
+	type ShortsError,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema, Struct } from "effect";
 import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { hashOf, readText, writeFileAtomic } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import {
 	LengthWarningsField,
 	lengthWarningLines,
@@ -31,7 +38,6 @@ import { requireUser } from "../manifest/user-decisions.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
-import { agentStep } from "../steps.ts";
 import { worldsOfPost } from "../worlds.ts";
 import { NextFields, nextOf } from "./post.ts";
 

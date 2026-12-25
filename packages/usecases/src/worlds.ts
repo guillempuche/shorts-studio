@@ -4,24 +4,28 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
-
-import { closest } from "@shorts-studio/domain/closest";
-import { fail, issueLine, type ShortsError } from "@shorts-studio/domain/errors";
 import { WorldName } from "@shorts-studio/domain/manifest/world";
 import {
 	decodeWorld,
 	type World,
 	World as WorldSchema,
 } from "@shorts-studio/domain/manifest/world-file";
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import { type Post, worldsInUse } from "@shorts-studio/domain/post";
-import { unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
+import type { NextStep } from "@shorts-studio/kernel";
+import {
+	agentStep,
+	closest,
+	fail,
+	fileStep,
+	issueLine,
+	type ShortsError,
+	unknownKeyLine,
+	unknownKeysIn,
+	userStep,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { type CharacterPicture, entriesOf, pictureFileName, picturesIn } from "./characters.ts";
 import type { Context } from "./context.ts";
-import { fileStep } from "./files.ts";
-
-import { agentStep, userStep } from "./steps.ts";
 import { worldFile, worldPicturesFolder, worldsFolder } from "./world-files.ts";
 
 const isWorldName = Schema.is(WorldName);

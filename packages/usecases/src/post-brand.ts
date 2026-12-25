@@ -4,10 +4,10 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { issueLine } from "@shorts-studio/domain/errors";
 import { BrandName } from "@shorts-studio/domain/manifest/brand-name";
-import type { NextStep } from "@shorts-studio/domain/next-step";
 import { Slug } from "@shorts-studio/domain/post";
+import type { NextStep } from "@shorts-studio/kernel";
+import { issueLine } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { type BrandProfile, Brands } from "./brand/ports.ts";
 import { brandFile, unknownBrand } from "./brand-files.ts";

@@ -2,10 +2,8 @@
 // provider (FAL, Together, ffmpeg, yt-dlp, or one a fork adds) is a layer that implements one or
 // more of them. Settings choose the layer, so a use case never names a provider.
 
-import type { ErrorCode, ShortsError } from "@shorts-studio/domain/errors";
-
 import { Context, type Effect } from "effect";
-
+import type { ErrorCode, ShortsError } from "../domain/errors.ts";
 import type { KeySpec } from "./run-context.ts";
 
 /** One row of `doctor`: a tool or key, whether it works, and how to fix it. */

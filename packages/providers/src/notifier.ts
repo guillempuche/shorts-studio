@@ -2,12 +2,12 @@
 // on Linux, a PowerShell toast on Windows. The text goes in as arguments or base64, never into a
 // script's source, so no title can run as code. Best effort: a notification that fails is dropped.
 
-import type { Check } from "@shorts-studio/usecases/ports";
+import type { Check } from "@shorts-studio/kernel";
+import { tryRun } from "@shorts-studio/kernel";
 import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
-import { tryRun } from "./process.ts";
 
 /** The program and arguments that show a notification here, or undefined on another system. */
 export const notifyCommand = (

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reportOf } from "@shorts-studio/domain/errors";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
+import { reportOf } from "@shorts-studio/kernel";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { layoutsFolder } from "../layouts.ts";

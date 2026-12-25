@@ -1,7 +1,8 @@
 // Which provider does each job, from the settings. A fork adds a provider by writing its layer
 // and adding one line to the list for each job it does.
 
-import { fail } from "@shorts-studio/domain/errors";
+import type { Check } from "@shorts-studio/kernel";
+import { fail } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { MusicMaker, Transcriber, VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import { freshnessChecksLayer } from "@shorts-studio/usecases/freshness-checks";
@@ -9,7 +10,6 @@ import { ImageMaker } from "@shorts-studio/usecases/images/ports";
 import { promptChecksLayer } from "@shorts-studio/usecases/images/prompt-checks";
 import { savedRequestsLayer } from "@shorts-studio/usecases/operations/image-requests";
 import { outboxSyncLayer } from "@shorts-studio/usecases/outbox";
-import type { Check } from "@shorts-studio/usecases/ports";
 import { postStatusLayer } from "@shorts-studio/usecases/post-status";
 import { ClipMaker } from "@shorts-studio/usecases/render/ports";
 import { passkeyStatusLayer } from "@shorts-studio/usecases/review-page/passkeys";

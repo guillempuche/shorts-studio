@@ -6,7 +6,6 @@
 import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { type AttemptLine, attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	type ByteSource,
 	type ImageFacts,
@@ -27,6 +26,7 @@ import {
 } from "@shorts-studio/domain/images/midjourney";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { Post } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 
 /** A file `image import` was given or found, as its name and headers say. */

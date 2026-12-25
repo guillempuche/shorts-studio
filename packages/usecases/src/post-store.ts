@@ -7,14 +7,24 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { join, sep } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { MANIFEST_VERSION, Post, SCHEMA_URL, Slug } from "@shorts-studio/domain/post";
-import { type UnknownKey, unknownKeyLine, unknownKeysIn } from "@shorts-studio/domain/unknown-keys";
+import {
+	agentStep,
+	busyPost,
+	ensureDir,
+	fail,
+	fileStep,
+	readText,
+	type ShortsError,
+	type UnknownKey,
+	unknownKeyLine,
+	unknownKeysIn,
+	userStep,
+	withLock,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context, PostMemo } from "./context.ts";
-import { ensureDir, fileStep, readText, writeFileAtomic } from "./files.ts";
-import { busyPost, withLock } from "./lock.ts";
-import { agentStep, userStep } from "./steps.ts";
 
 const isSlug = Schema.is(Slug);
 

@@ -12,7 +12,6 @@ import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { EXTENSION, stripMetadata } from "@shorts-studio/domain/images/image-bytes";
 import {
 	closestBeat,
@@ -22,9 +21,21 @@ import {
 } from "@shorts-studio/domain/images/midjourney";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
+import {
+	agentStep,
+	ensureDir,
+	fail,
+	fileStep,
+	hashBytes,
+	hashOf,
+	inputFile,
+	RELATIVE_PATH,
+	type ShortsError,
+	userStep,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { ensureDir, fileStep, hashBytes, hashOf, writeFileAtomic } from "../files.ts";
 import {
 	type AttemptToRecord,
 	attemptFile,
@@ -33,11 +44,9 @@ import {
 	recordAttempts,
 } from "../history.ts";
 import { sentWorldOf, styleOf } from "../image-look.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { clipRequestHeld, refuseClipRequest } from "../manifest/clip-requests.ts";
 import { defineOperation, p } from "../operation.ts";
 import { listSlugs, postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
-import { agentStep, userStep } from "../steps.ts";
 import { usableWorld } from "../worlds.ts";
 import { readExportRecord } from "./image-export.ts";
 import {

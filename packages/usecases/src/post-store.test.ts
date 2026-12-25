@@ -1,9 +1,10 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { takeLock } from "@shorts-studio/kernel";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { takeLock } from "./files.ts";
 import {
 	createPost,
 	postDir,
@@ -14,7 +15,6 @@ import {
 	updatePost,
 } from "./post-store.ts";
 import { testContext } from "./test/context.ts";
-import { failurePastLockWait } from "./test/lock.ts";
 import { handEdit, seedPost } from "./test/posts.ts";
 
 const SLUG = "2026-11-04-store";

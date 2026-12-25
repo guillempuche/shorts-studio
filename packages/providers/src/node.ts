@@ -7,9 +7,29 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import * as os from "node:os";
 import { cpus, homedir, hostname, totalmem } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { closest } from "@shorts-studio/domain/closest";
-import { issueLine, schemaIssues } from "@shorts-studio/domain/errors";
-import { listed, unexpectedKeys } from "@shorts-studio/domain/unknown-keys";
+import type { Paths } from "@shorts-studio/kernel";
+import {
+	closest,
+	confirmDecisionWith,
+	FFMPEG_KEGS,
+	type Host,
+	isDebianLike,
+	issueLine,
+	listed,
+	pathExtOf,
+	powershellPath,
+	readCredential,
+	runProcess,
+	schemaIssues,
+	searchPathOf,
+	startPiped,
+	type ToolSource,
+	terminalAnswer,
+	toolSources,
+	tryRun,
+	unexpectedKeys,
+	withToolPaths,
+} from "@shorts-studio/kernel";
 import {
 	Brand,
 	type CapsFrom,
@@ -18,21 +38,7 @@ import {
 	Config as Settings,
 	type SettingsIssue,
 } from "@shorts-studio/usecases/context";
-import type { Paths } from "@shorts-studio/usecases/run-context";
 import { DateTime, Option, Redacted, Result, Schema, type SchemaAST } from "effect";
-import { confirmDecisionWith, terminalAnswer } from "./confirm-decision.ts";
-import { powershellPath, readCredential } from "./credential-manager.ts";
-import { runProcess, startPiped, tryRun } from "./process.ts";
-import {
-	FFMPEG_KEGS,
-	type Host,
-	isDebianLike,
-	pathExtOf,
-	searchPathOf,
-	type ToolSource,
-	toolSources,
-	withToolPaths,
-} from "./tools.ts";
 
 /** Base URLs of the paid services, by provider. Tests and local fakes override them. */
 export type Endpoints = Readonly<Record<string, string>>;
