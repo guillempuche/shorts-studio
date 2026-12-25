@@ -9,7 +9,6 @@
 
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import {
 	type ExportedBeat,
 	ExportRecord,
@@ -26,15 +25,22 @@ import {
 	type Post,
 	referencesIn,
 } from "@shorts-studio/domain/post";
+import {
+	agentStep,
+	beatsOfPost,
+	ensureDir,
+	fail,
+	fileStep,
+	userStep,
+	writeFileAtomic,
+	writeJsonFile,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { pictureFile, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { ensureDir, fileStep, writeFileAtomic, writeJsonFile } from "../files.ts";
 import { midjourneyLineOf, type SentWorld, sentWorldOf } from "../image-look.ts";
-import { beatsOfPost } from "../inputs.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
-import { agentStep, userStep } from "../steps.ts";
 import { usableWorld } from "../worlds.ts";
 import { NextFields } from "./post.ts";
 

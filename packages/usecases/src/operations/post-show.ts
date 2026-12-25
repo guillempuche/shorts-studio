@@ -8,7 +8,6 @@ import { staleEdits } from "@shorts-studio/domain/caption-edits";
 import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/carousel";
 import { captionOf, lengthOf, warningsOf } from "@shorts-studio/domain/copy";
 import type { Via } from "@shorts-studio/domain/decision";
-import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
 import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
 import { platformsOf } from "@shorts-studio/domain/manifest/platforms";
 import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
@@ -22,7 +21,7 @@ import {
 } from "@shorts-studio/domain/post";
 import { noteLine } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
-import { UnknownKey, unknownKeyLine } from "@shorts-studio/domain/unknown-keys";
+import { ErrorReport, reportOf, UnknownKey, unknownKeyLine } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { characterStates } from "../characters.ts";

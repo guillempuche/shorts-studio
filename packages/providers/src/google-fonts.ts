@@ -2,7 +2,7 @@
 // `@font-face` rules; for a user agent that isn't a browser, each rule points at one whole static
 // .ttf on fonts.gstatic.com (developers.google.com/fonts/docs/css2). Free and keyless.
 
-import { fail } from "@shorts-studio/domain/errors";
+import { fail } from "@shorts-studio/kernel";
 import { type DownloadedFont, FontDownloader } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";

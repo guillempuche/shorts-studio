@@ -4,6 +4,8 @@
 // Searching the library and adding a voice cost nothing, so their failures never speak of cost.
 
 import type { Model } from "@shorts-studio/domain/models";
+import type { KeySpec } from "@shorts-studio/kernel";
+import { requireKey } from "@shorts-studio/kernel";
 import {
 	type ComposeJob,
 	type FoundVoice,
@@ -12,8 +14,6 @@ import {
 	VoiceMaker,
 	type VoiceQuery,
 } from "@shorts-studio/usecases/audio/ports";
-import { requireKey } from "@shorts-studio/usecases/inputs";
-import type { KeySpec } from "@shorts-studio/usecases/run-context";
 import { type Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { elevenLabsErrors } from "./elevenlabs-errors.ts";

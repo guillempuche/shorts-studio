@@ -16,9 +16,9 @@ import {
 } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { agentStep, fail, type ShortsError, userStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
@@ -43,7 +43,6 @@ import {
 	withImagesLock,
 	withPostLock,
 } from "../post-store.ts";
-import { agentStep, userStep } from "../steps.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
 import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix } from "./image-requests.ts";

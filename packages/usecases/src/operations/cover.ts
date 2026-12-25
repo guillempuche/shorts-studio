@@ -8,7 +8,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { textProblems } from "@shorts-studio/domain/carousel";
 import { CoverPlatform, GRID_AREA, gridProblems, hookOf } from "@shorts-studio/domain/cover";
-import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
 import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
 import { type Cover, CoverPicture, HookSource } from "@shorts-studio/domain/manifest/cover";
@@ -18,14 +17,24 @@ import { PLATFORM_NAMES } from "@shorts-studio/domain/manifest/platforms";
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { beatAtFrame, middleFrame } from "@shorts-studio/domain/preview";
-import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
+import {
+	ensureDir,
+	fail,
+	failWithProblems,
+	fileHash,
+	fileStep,
+	hashBytes,
+	Problem,
+	problemLines,
+	type ShortsError,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { coverLookOf } from "../covers.ts";
 import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
-import { ensureDir, fileHash, fileStep, hashBytes, writeFileAtomic } from "../files.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { layoutNamed } from "../layouts.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";

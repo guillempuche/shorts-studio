@@ -8,19 +8,24 @@
 
 import { renameSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Kind, Origin } from "@shorts-studio/domain/post";
+import {
+	ensureDir,
+	fail,
+	fileHash,
+	fileStep,
+	inputFile,
+	MediaTools,
+	RELATIVE_PATH,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
-
-import { ensureDir, fileHash, fileStep } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
 import { defineOperation, p } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 

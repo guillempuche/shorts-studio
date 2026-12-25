@@ -2,8 +2,8 @@
 // The program is a scoped resource: however the run ends (done, failed, Ctrl-C), it is stopped
 // and waited for before the scope closes, so a render slot never frees while it still runs.
 
-import type { ShortsError } from "@shorts-studio/domain/errors";
 import { Duration, Effect, Stream } from "effect";
+import type { ShortsError } from "../domain/errors.ts";
 import { LET_GO_TIMEOUT_MS, type PipedProcess } from "./process.ts";
 
 export interface PipedExit {

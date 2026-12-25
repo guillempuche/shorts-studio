@@ -14,14 +14,13 @@ import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MUSIC } from "@shorts-studio/domain/audio/numbers";
 import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
-import { fail } from "@shorts-studio/domain/errors";
 import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
 import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { cutsOf, type RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
+import { fail, fileStep, MediaTools, writeFileAtomic } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
-
 import {
 	type CapcutProject,
 	type ExportedMedia,
@@ -31,10 +30,8 @@ import {
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { beatHintsOf } from "../draft-hints.ts";
-import { fileStep, writeFileAtomic } from "../files.ts";
 import { freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
 import { COPY_FILE, postDir, readPost, refuseArchived } from "../post-store.ts";
 import { ownInputsMatch } from "../render/freshness.ts";
 import { Renderer } from "../render/ports.ts";

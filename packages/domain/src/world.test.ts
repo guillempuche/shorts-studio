@@ -1,6 +1,6 @@
+import { issueLine } from "@shorts-studio/kernel";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { issueLine } from "./errors.ts";
 import { WorldName, worldNameOf } from "./manifest/world.ts";
 import { decodeWorld } from "./manifest/world-file.ts";
 import { avoidPhrase, hintsOfWorld } from "./world.ts";

@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { fail } from "@shorts-studio/domain/errors";
+import { fail } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

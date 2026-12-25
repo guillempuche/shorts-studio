@@ -2,9 +2,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hashBytes } from "@shorts-studio/kernel";
 import { characterFolder, pictureFileName } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { hashBytes } from "../files.ts";
 
 /** A small JPEG-shaped picture whose bytes differ by `label`. */
 export const fakeJpeg = (label: string): Uint8Array =>

@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
-import type { ShortsError } from "@shorts-studio/domain/errors";
+import type { ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";

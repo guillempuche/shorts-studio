@@ -3,7 +3,6 @@
 // Rendering and the user's review are in `carousel-render.ts` and `carousel-review.ts`.
 
 import { carouselProblems } from "@shorts-studio/domain/carousel";
-import { fail, failWithProblems, type ShortsError } from "@shorts-studio/domain/errors";
 import { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import {
 	Aspect,
@@ -12,8 +11,17 @@ import {
 	type Slide,
 	SlideRole,
 } from "@shorts-studio/domain/manifest/carousel";
-import { Problem, problemLines } from "@shorts-studio/domain/problems";
 import { CAROUSEL_LENGTH } from "@shorts-studio/domain/render/numbers";
+import {
+	fail,
+	failWithProblems,
+	inputFile,
+	Problem,
+	problemLines,
+	RELATIVE_PATH,
+	readText,
+	type ShortsError,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { aspectFor, carouselFor, carouselOf, planCarousel } from "../carousel-checks.ts";
 import {
@@ -27,8 +35,6 @@ import {
 	slideLayouts,
 	slideOf,
 } from "../carousel-slides.ts";
-import { readText } from "../files.ts";
-import { inputFile, RELATIVE_PATH } from "../inputs.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";

@@ -12,6 +12,7 @@ import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
+import { pipeFrames, startPiped } from "@shorts-studio/kernel";
 import { type DraftText, Renderer } from "@shorts-studio/usecases/render/ports";
 import { tempDir } from "@shorts-studio/usecases/test/context";
 import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
@@ -20,8 +21,6 @@ import { describe, expect, it } from "vitest";
 import { withEnv } from "./env.ts";
 import { ffmpegRendererLayer } from "./ffmpeg.ts";
 import { renderArgs } from "./ffmpeg-render.ts";
-import { pipeFrames } from "./piped.ts";
-import { startPiped } from "./process.ts";
 import { captionBand } from "./takumi-layout.ts";
 import { providerContext } from "./test/context.ts";
 

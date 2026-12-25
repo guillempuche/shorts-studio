@@ -1,9 +1,8 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { type ErrorCode, fail } from "@shorts-studio/domain/errors";
+import { commandPath, type ErrorCode, fail } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import { commandPath } from "@shorts-studio/usecases/command-names";
 import type { Context } from "@shorts-studio/usecases/context";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
 import { defineOperation, p } from "@shorts-studio/usecases/operation";

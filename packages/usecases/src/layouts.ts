@@ -4,7 +4,6 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { fail, issueLine } from "@shorts-studio/domain/errors";
 import {
 	Layout,
 	type LayoutKind,
@@ -13,8 +12,9 @@ import {
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
 import type { ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
-import type { Problem } from "@shorts-studio/domain/problems";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
+import type { Problem } from "@shorts-studio/kernel";
+import { fail, issueLine } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import type { TextRenderer } from "./render/ports.ts";

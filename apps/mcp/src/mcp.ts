@@ -10,7 +10,7 @@
 // the CLI. The client's approval prompt, where it has one, comes on top.
 
 import { readFile } from "node:fs/promises";
-import { ErrorReport, reportOf } from "@shorts-studio/domain/errors";
+import { ErrorReport, reportOf } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";

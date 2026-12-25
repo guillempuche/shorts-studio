@@ -7,8 +7,8 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { attemptsOf, currentIds, keptIds } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import type { Post } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 
 import { Effect, Schema } from "effect";
 

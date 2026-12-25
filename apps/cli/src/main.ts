@@ -6,7 +6,7 @@
 // exits 2, not Effect's default 1, so scripts can tell "you called it wrong" from "it failed".
 
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
-import { exitCodeOf } from "@shorts-studio/domain/errors";
+import { exitCodeOf } from "@shorts-studio/kernel";
 import { mcpServerLayer } from "@shorts-studio/mcp/mcp";
 import { providersLayer } from "@shorts-studio/providers/index";
 import { isCompiledBinary, makeContext, resolvePaths } from "@shorts-studio/providers/node";

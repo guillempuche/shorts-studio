@@ -9,11 +9,11 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
+import { firstLine } from "@shorts-studio/kernel";
 import { CapcutApp } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import { ProviderEnv } from "./env.ts";
 import type { ProviderContext } from "./node.ts";
-import { firstLine } from "./process.ts";
 
 /** CapCut desktop's macOS bundle id. */
 export const BUNDLE_ID = "com.lemon.lvoverseas";

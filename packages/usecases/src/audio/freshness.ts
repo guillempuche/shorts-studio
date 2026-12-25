@@ -2,7 +2,7 @@
 // freshness. Part of the Freshness service (manifest/freshness.ts).
 
 import type { Post } from "@shorts-studio/domain/post";
-import { hashOf } from "../files.ts";
+import { hashOf } from "@shorts-studio/kernel";
 import type { Freshness } from "../manifest/freshness.ts";
 
 export const transcriptOf = (post: Post): Freshness["transcript"] => {

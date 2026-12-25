@@ -3,9 +3,9 @@
 // warns when the one in use wasn't checked for a while.
 
 import { Job, Unit } from "@shorts-studio/domain/manifest/model-settings";
+import { daysBetween, daysNow } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { SettingsIssue } from "../context.ts";
-import { daysBetween, daysNow } from "../days.ts";
 import { jobOffers } from "../job-offers.ts";
 import { modelNameFor, readModels, STALE_PRICE_DAYS } from "../models.ts";
 import { defineOperation } from "../operation.ts";

@@ -10,20 +10,17 @@
 import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
-import { fail } from "@shorts-studio/domain/errors";
 import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { modeOf } from "@shorts-studio/domain/mode";
 import type { Beat, Post } from "@shorts-studio/domain/post";
+import { agentStep, copyInto, daysNow, definedArgs, fail } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { daysNow } from "../days.ts";
-import { copyInto } from "../files.ts";
 import { attemptFile, clipAttemptFile, newAttemptId, readHistory } from "../history.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { defineOperation, p } from "../operation.ts";
 import { createPost, postDir, readPost, withImagesLock } from "../post-store.ts";
-import { agentStep, definedArgs } from "../steps.ts";
 import { knownWorld } from "../worlds.ts";
 
 import { NextFields, newSlug, nextOf } from "./post.ts";

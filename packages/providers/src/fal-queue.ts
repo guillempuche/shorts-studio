@@ -11,6 +11,7 @@
 // a rejected input (422), and may have done work on a cancelled one (499).
 
 import { open } from "node:fs/promises";
+import type { KeySpec, QueuedRequest } from "@shorts-studio/kernel";
 import {
 	fail,
 	failBecause,
@@ -18,12 +19,9 @@ import {
 	type Reason,
 	RequestEnded,
 	RequestGone,
+	requireKey,
 	ShortsError,
-} from "@shorts-studio/domain/errors";
-
-import { requireKey } from "@shorts-studio/usecases/inputs";
-import type { QueuedRequest } from "@shorts-studio/usecases/ports";
-import type { KeySpec } from "@shorts-studio/usecases/run-context";
+} from "@shorts-studio/kernel";
 import { type Duration, Effect, Redacted, Schedule, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {

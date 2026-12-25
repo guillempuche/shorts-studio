@@ -3,8 +3,8 @@
 // request slots all lock through here.
 
 import { join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Clock, Data, Effect, Schedule } from "effect";
+import { fail, type ShortsError } from "../domain/errors.ts";
 import { fromOtherMachine, type LockHolder, type OtherHost, takeLock } from "./files.ts";
 import type { RunContext } from "./run-context.ts";
 

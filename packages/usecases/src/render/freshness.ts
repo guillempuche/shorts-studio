@@ -13,6 +13,7 @@ import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/r
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
+import { hashOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { carouselFreshness } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
@@ -23,7 +24,6 @@ import {
 	knownHintsOf,
 	NO_HINTS,
 } from "../draft-hints.ts";
-import { hashOf } from "../files.ts";
 import { lookFontsHash } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import type { ClipWhy, Freshness } from "../manifest/freshness.ts";

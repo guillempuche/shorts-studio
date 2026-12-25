@@ -5,8 +5,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { clipRequestHeld } from "../manifest/clip-requests.ts";

@@ -5,7 +5,6 @@
 import { join } from "node:path";
 import { CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
 import { Decision } from "@shorts-studio/domain/decision";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import {
 	CarouselPlatform,
 	type CarouselRender,
@@ -13,11 +12,10 @@ import {
 } from "@shorts-studio/domain/manifest/carousel";
 import { type Post, withWaitingNotes } from "@shorts-studio/domain/post";
 import type { SlideWaitingNote } from "@shorts-studio/domain/review-notes";
+import { fail, fileHash, parseNumberedNotes, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { carouselInputHash, carouselOf } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
-import { fileHash } from "../files.ts";
-import { parseNumberedNotes } from "../inputs.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
 import { defineOperation, p } from "../operation.ts";

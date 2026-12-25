@@ -2,9 +2,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hashBytes } from "@shorts-studio/kernel";
 import { pictureFileName } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { hashBytes } from "../files.ts";
 import { worldFile, worldPicturesFolder, worldsFolder } from "../world-files.ts";
 import { fakeJpeg } from "./characters.ts";
 

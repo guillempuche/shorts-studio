@@ -2,8 +2,7 @@
 // MCP. It runs its dry run, so the user sees the estimate, then decides from that dry run. Both
 // surfaces use this, so an agent meets the same rule whichever it drives.
 
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
-import { NextStep } from "@shorts-studio/domain/next-step";
+import { fail, NextStep, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Predicate, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { Budget } from "./ledger.ts";

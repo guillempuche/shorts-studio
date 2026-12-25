@@ -52,7 +52,7 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 
 ## 7. Phase 1: kernel and manifest packages
 
-- [ ] 7.1 Create `packages/kernel` with `src/{domain,application,infra}`, an `exports`-only `index.ts`, and `src/test`. `git mv` the kernel files and rewrite imports with `scripts/move-imports.ts`. Add the package to `pnpm-workspace.yaml`, refresh `flake.nix`'s `pnpmDeps`, and make `check-boundaries` read package dependencies as well as the file map. Verified by `nix build`, by CI's binary smoke test, and by an import of a kernel internal from another package failing to resolve.
+- [x] 7.1 Create `packages/kernel` with `src/{domain,application,infra}`, an `exports`-only `index.ts`, and `src/test`. `git mv` the kernel files and rewrite imports with `scripts/move-imports.ts`. Add the package to `pnpm-workspace.yaml`, refresh `flake.nix`'s `pnpmDeps`, and make `check-boundaries` read package dependencies as well as the file map. Verified by `nix build`, by CI's binary smoke test, and by an import of a kernel internal from another package failing to resolve.
 - [ ] 7.2 Create `packages/manifest` the same way, from the manifest folders. Verified as in 7.1, plus `pnpm schemas` showing no diff.
 
 ## 8. Phase 1: review-contract and the page on HttpApi

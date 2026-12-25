@@ -10,7 +10,6 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { fail } from "@shorts-studio/domain/errors";
 import { frameAt } from "@shorts-studio/domain/manifest/frames";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
@@ -22,13 +21,20 @@ import {
 	sheetGrid,
 	sheetsOf,
 } from "@shorts-studio/domain/preview";
-import { beatWhere, clockTime } from "@shorts-studio/domain/problems";
 import { PREVIEW } from "@shorts-studio/domain/render/numbers";
+import {
+	beatWhere,
+	busyPost,
+	clockTime,
+	ensureDir,
+	fail,
+	fileStep,
+	withLock,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema, Stream } from "effect";
 import type { Context } from "../context.ts";
 import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
-import { ensureDir, fileStep, writeFileAtomic } from "../files.ts";
-import { busyPost, withLock } from "../lock.ts";
 import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost } from "../post-store.ts";

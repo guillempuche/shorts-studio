@@ -7,12 +7,12 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { failBecause, ProviderFailed } from "@shorts-studio/domain/errors";
+import { daysNow, failBecause, ProviderFailed } from "@shorts-studio/kernel";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { Context } from "../context.ts";
-import { daysNow } from "../days.ts";
 import { readLedger, spent } from "../ledger.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
@@ -31,7 +31,6 @@ import {
 	type ImageFlags,
 	leaveRequestSaved as leaveSaved,
 } from "../test/images.ts";
-import { failurePastLockWait } from "../test/lock.ts";
 import { approveAsIs, approvedAsIs, readyForImages, seedPost } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";
 import { imageGenerate } from "./image.ts";

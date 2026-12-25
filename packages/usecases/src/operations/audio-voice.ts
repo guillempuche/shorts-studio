@@ -10,7 +10,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { VOICE } from "@shorts-studio/domain/audio/numbers";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { voiceAmount } from "@shorts-studio/domain/models";
 import type { Post } from "@shorts-studio/domain/post";
 import {
@@ -20,10 +19,20 @@ import {
 	spokenSeconds,
 	voicesOf,
 } from "@shorts-studio/domain/spoken";
+import {
+	agentStep,
+	ensureDir,
+	fail,
+	fileHash,
+	hashOf,
+	MediaTools,
+	readText,
+	type ShortsError,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import { VoiceMaker } from "../audio/ports.ts";
 import type { Context, LibraryVoice } from "../context.ts";
-import { ensureDir, fileHash, hashOf, readText, writeFileAtomic } from "../files.ts";
 import { audioAttemptFile, recordPostAttempt } from "../history.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
 import {
@@ -36,10 +45,8 @@ import {
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
-import { MediaTools } from "../ports.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
-import { agentStep } from "../steps.ts";
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 import { voiceKeyOf } from "./script.ts";

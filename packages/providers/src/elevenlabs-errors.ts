@@ -5,7 +5,7 @@
 // can instead be a list of `{loc, msg, type}`. `code` names what went wrong; `status` is its
 // older name, which some errors still use alone, such as music's `bad_prompt`.
 
-import { userStep } from "@shorts-studio/usecases/steps";
+import { userStep } from "@shorts-studio/kernel";
 import { Schema } from "effect";
 import { type ErrorReader, type Fix, type ProviderSaid, plainSaid } from "./env.ts";
 

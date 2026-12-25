@@ -5,14 +5,27 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { toAss } from "@shorts-studio/domain/captions";
-import { fail } from "@shorts-studio/domain/errors";
 import { framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
-import { attempt, failWith } from "@shorts-studio/usecases/attempt";
-
-import { writeFileAtomic } from "@shorts-studio/usecases/files";
-import type { Check } from "@shorts-studio/usecases/ports";
-import { type AudioJoin, MediaTools } from "@shorts-studio/usecases/ports";
+import type { Check } from "@shorts-studio/kernel";
+import {
+	type AudioJoin,
+	attempt,
+	brokenToolDetail,
+	brokenToolFix,
+	fail,
+	failWith,
+	findOnPath,
+	firstLine,
+	MediaTools,
+	missingToolDetail,
+	missingToolFix,
+	noLibassFix,
+	noLibassTakumiFix,
+	pipeFrames,
+	tryRun,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import {
 	type DraftJob,
 	type DraftText,
@@ -34,19 +47,8 @@ import {
 	type TextInput,
 } from "./ffmpeg-render.ts";
 import { isFile, type ProviderContext } from "./node.ts";
-import { pipeFrames } from "./piped.ts";
-import { firstLine, tryRun } from "./process.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
-import {
-	brokenToolDetail,
-	brokenToolFix,
-	missingToolDetail,
-	missingToolFix,
-	noLibassFix,
-	noLibassTakumiFix,
-} from "./tool-fixes.ts";
-import { findOnPath } from "./tools.ts";
 
 /**
  * Runs ffmpeg or ffprobe to the end, in `cwd` when given. Only a tool that can't start fails

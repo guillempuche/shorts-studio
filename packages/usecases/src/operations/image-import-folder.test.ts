@@ -8,6 +8,7 @@ import {
 	vp8lChunk,
 	webpFile,
 } from "@shorts-studio/domain/test/image-files";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -15,7 +16,6 @@ import { postDir, readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { historyOf } from "../test/history.ts";
-import { failurePastLockWait } from "../test/lock.ts";
 import { approveAsIs, approvedAsIs, handEdit, seedPost } from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { attemptReport } from "./attempt.ts";

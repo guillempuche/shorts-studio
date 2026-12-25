@@ -4,10 +4,9 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { appendText, ensureDir, lockBusy, readJsonLines, withLock } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { appendText, ensureDir, readJsonLines } from "../files.ts";
-import { lockBusy, withLock } from "../lock.ts";
 import { reviewFolder } from "./passkeys.ts";
 
 export const ReviewEvent = Schema.Struct({

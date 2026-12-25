@@ -5,15 +5,14 @@
 
 import { join } from "node:path";
 import { attemptsOf, type HistoryLine, offersOf, verdictsOf } from "@shorts-studio/domain/attempts";
-import { reportOf, type ShortsError } from "@shorts-studio/domain/errors";
 import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
 import type { DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
+import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { hashOf, readText } from "../files.ts";
 import { readHistory } from "../history.ts";
 import { approvedVoicesOf } from "../operations/script.ts";
 import { postDir, readPost } from "../post-store.ts";

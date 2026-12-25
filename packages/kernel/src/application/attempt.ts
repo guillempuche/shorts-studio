@@ -5,8 +5,8 @@
 // gone before the cleanup steps run. Otherwise ffmpeg, still finishing its file after SIGTERM,
 // could recreate a temporary file that cleanup had just removed.
 
-import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { Effect } from "effect";
+import { type ErrorCode, fail, type ShortsError } from "../domain/errors.ts";
 
 /** Longer than a child process gets between SIGTERM and SIGKILL (process.ts). */
 const STOP_WAIT_MS = 10_000;

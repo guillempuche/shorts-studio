@@ -20,16 +20,15 @@ import {
 	previousBeat,
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
-import { fail, type ShortsError } from "@shorts-studio/domain/errors";
 import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
+import { agentStep, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { avoidRouteOf, fitsBeat, type SentWorld, sentWorldOf } from "../image-look.ts";
 import { imageInputHash, rerolledSeed } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
-import { beatsOfPost } from "../inputs.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { clipRequestHeld } from "../manifest/clip-requests.ts";
@@ -37,7 +36,6 @@ import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
-import { agentStep } from "../steps.ts";
 import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import {
 	beatsNamed,

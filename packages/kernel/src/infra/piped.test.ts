@@ -1,6 +1,6 @@
-import { fail } from "@shorts-studio/domain/errors";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+import { fail } from "../domain/errors.ts";
 import { pipeFrames } from "./piped.ts";
 import { type PipedProcess, startPiped } from "./process.ts";
 
