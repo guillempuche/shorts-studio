@@ -29,11 +29,12 @@ process.stdin.on("end", () => { process.stderr.write(String(bytes)); });
 describe("pipeFrames", () => {
 	it("should hand a slow reader every byte, waiting for it rather than buffering ahead", async () => {
 		// GIVEN a reader that pauses after every chunk
-		// WHEN 40 frames of 256 KiB are written to it
-		const exit = await Effect.runPromise(pipeFrames(node(SLOW_COUNTER), frames(40, 262_144)));
+		// WHEN 8 frames of 256 KiB are written to it: each overfills the pipe, so each one waits. Not
+		// many more: on Windows, the reader's 1 ms pause per chunk lasts about 15 ms.
+		const exit = await Effect.runPromise(pipeFrames(node(SLOW_COUNTER), frames(8, 262_144)));
 
 		// THEN it read all of them and exited cleanly
-		expect(exit).toEqual({ code: 0, stderrTail: String(40 * 262_144) });
+		expect(exit).toEqual({ code: 0, stderrTail: String(8 * 262_144) });
 	});
 
 	it("should end quietly when the reader exits before the last frame", async () => {
