@@ -42,23 +42,48 @@ param(
     $candidates = [Collections.Generic.List[string]]::new()
     $cache = Join-Path $env:LOCALAPPDATA "shorts-studio\cache"
     if (Test-Path $Target) {
+        # The daily update check would start a copy of the very file this is about to delete.
+        $savedNoUpdateCheck = $env:SHORTS_NO_UPDATE_CHECK
         try {
+            $env:SHORTS_NO_UPDATE_CHECK = "1"
             $paths = ((& $Target config show --json 2>$null) | ConvertFrom-Json).result.paths
             if ($paths) { $candidates.Add($paths.data); $candidates.Add($paths.posts); $cache = $paths.cache }
-        } catch {}
+        } catch {} finally { $env:SHORTS_NO_UPDATE_CHECK = $savedNoUpdateCheck }
     }
     $candidates.Add((Join-Path $UserFolder "shorts-studio"))
     $candidates.Add((Join-Path $env:APPDATA "shorts-studio"))
 
     # --- the program ----------------------------------------------------------------------------
-    foreach ($file in $Target, "$Target.old") {
-        if (Test-Path $file) {
-            try {
-                Remove-Item -Force $file
-                Write-Host "Removed $file"
-            } catch {
-                Write-Host "Couldn't remove ${file}: quit the programs using it, such as an agent running its MCP server, and run this again." -ForegroundColor Yellow
+    # Deletes a file, trying again for up to 10 seconds while another program has it open (sharing
+    # and lock violations), as an antivirus may just after it ran. install.ps1 says why waiting is
+    # the fix.
+    # A copy that is running answers "access denied" instead, and only its user can close it.
+    function Remove-WhenFree([string]$File) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            if (-not [IO.File]::Exists($File)) { return }
+            # A read-only file can't be deleted.
+            try { [IO.File]::SetAttributes($File, "Normal"); [IO.File]::Delete($File); return } catch {
+                $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+                if ($code -notin 32, 33 -or $clock.Elapsed.TotalSeconds -ge 10) { throw }
             }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+
+    # The binary, and what installs left beside it: replaced copies and files being checked.
+    function Get-Installed {
+        if (-not [IO.Directory]::Exists($InstallDir)) { return }
+        foreach ($name in "shorts-studio.exe", "shorts-studio.exe*.old", ".shorts-studio.*.exe") { [IO.Directory]::GetFiles($InstallDir, $name) }
+    }
+
+    $installed = @(Get-Installed)
+    foreach ($file in $installed) {
+        try {
+            Remove-WhenFree $file
+            Write-Host "Removed $file"
+        } catch {
+            Write-Host "Couldn't remove ${file}: quit the programs using it, such as an agent running its MCP server, and run this again." -ForegroundColor Yellow
         }
     }
     if (-not (Test-Path $Target)) {
@@ -74,7 +99,7 @@ param(
         Write-Host "Removed $InstallDir from your PATH"
     }
     $key.Close()
-    if (-not (Test-Path $Target) -and $entries.Count -eq $kept.Count -and -not (Test-Path "$Target.old")) {
+    if (-not $installed -and $entries.Count -eq $kept.Count) {
         Write-Host "No shorts-studio at $Target (use -Dir if you installed it elsewhere)."
     }
 
