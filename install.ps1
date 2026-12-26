@@ -19,7 +19,7 @@
     `shorts-studio <version> installed at <path>`. Exit codes, given when it runs as a file or
     without a terminal (typed into your own window, it leaves the window open instead):
       0 installed   1 this computer isn't supported   2 bad option   3 network or download
-      4 checksum mismatch   5 installed file won't start   6 install folder not writable
+      4 checksum mismatch   5 installed file won't start   6 install folder or file can't be written
 #>
 param(
     [string]$Version = $env:SHORTS_VERSION,
@@ -63,7 +63,146 @@ param(
         return 0
     }
 
+    # What Windows says while another program has a file open: access denied, sharing and lock
+    # violations, then ReplaceFile's own three.
+    $HeldCodes = 5, 32, 33, 1175, 1176, 1177
+
+    # PowerShell wraps the .NET error that holds the Windows error code.
+    function Get-WindowsCode($ErrorRecord) {
+        return $ErrorRecord.Exception.GetBaseException().HResult -band 0xFFFF
+    }
+
+    # Runs a file step, trying again while another program has the file open. Nothing here can make
+    # that program let go, and an antivirus does within moments, so waiting is the fix. MSBuild's
+    # Copy does the same: https://learn.microsoft.com/visualstudio/msbuild/copy-task
+    function Invoke-WhenFree([scriptblock]$Step, [int[]]$Codes = $HeldCodes, [int]$Seconds = 10) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $pause = 50
+        $told = $false
+        while ($true) {
+            try { return & $Step } catch {
+                if ((Get-WindowsCode $_) -notin $Codes -or $clock.Elapsed.TotalSeconds -ge $Seconds) { throw }
+            }
+            if (-not $told -and $clock.Elapsed.TotalSeconds -ge 2) {
+                Write-Host "Waiting for another program to let go of shorts-studio.exe..."
+                $told = $true
+            }
+            Start-Sleep -Milliseconds $pause
+            $pause = [Math]::Min($pause * 2, 1000)
+        }
+    }
+
+    # Puts the last replaced binary back when there's none under its own name, and says whether it
+    # did. ReplaceFile moves the old file away before the new one in, and can stop in between.
+    function Restore-Binary {
+        if ([IO.File]::Exists($Target)) { return $false }
+        # The time in each name sorts them by age. Installers before this one used the bare name, so
+        # it counts as the oldest.
+        $last = [IO.Directory]::GetFiles($InstallDir, "shorts-studio.exe*.old") |
+            Sort-Object { $_ -ne "$Target.old" }, { $_ } | Select-Object -Last 1
+        if (-not $last) { return $false }
+        [IO.File]::Move($last, $Target)
+        return $true
+    }
+
+    # Deletes a file if it can. "Access denied" isn't waited for: a copy still runs from the file.
+    function Remove-IfFree([string]$File) {
+        try { Invoke-WhenFree { [IO.File]::SetAttributes($File, "Normal"); [IO.File]::Delete($File) } -Codes 32, 33 -Seconds 3 } catch {}
+    }
+
+    # Deletes what earlier installs left, except files a copy still runs from or that belong to an
+    # installer still at work (its process ID ends the name).
+    function Remove-Leftovers {
+        $files = @([IO.Directory]::GetFiles($InstallDir, "shorts-studio.exe*.old")) + @([IO.Directory]::GetFiles($InstallDir, ".shorts-studio.*.exe"))
+        foreach ($file in $files) {
+            $owner = if ($file -match "(\d+)\.(old|exe)$") { [int]$Matches[1] } else { $PID }
+            if ($owner -ne $PID -and (Get-Process -Id $owner -ErrorAction SilentlyContinue)) { continue }
+            Remove-IfFree $file
+        }
+    }
+
+    # The programs that have a file open, as Windows' Restart Manager names them. Copies of
+    # shorts-studio are left out: a running one doesn't stop its file being replaced.
+    function Get-Holders([string]$File) {
+        try {
+            if (-not ("ShortsStudio.RestartManager" -as [type])) {
+                Add-Type -Namespace ShortsStudio -Name RestartManager -MemberDefinition @"
+[StructLayout(LayoutKind.Sequential)]
+public struct UniqueProcess { public int Id; public System.Runtime.InteropServices.ComTypes.FILETIME Started; }
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct ProcessInfo {
+    public UniqueProcess Process;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+    public int Type; public uint Status; public uint Session;
+    [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
+}
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+static extern int RmStartSession(out uint session, int flags, System.Text.StringBuilder key);
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+static extern int RmRegisterResources(uint session, uint fileCount, string[] files, uint appCount, IntPtr apps, uint serviceCount, string[] services);
+[DllImport("rstrtmgr.dll")]
+static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] ProcessInfo[] list, ref uint reasons);
+[DllImport("rstrtmgr.dll")]
+static extern int RmEndSession(uint session);
+public static ProcessInfo[] Using(string file) {
+    uint session;
+    if (RmStartSession(out session, 0, new System.Text.StringBuilder(33)) != 0) return new ProcessInfo[0];
     try {
+        uint needed, count = 16, reasons = 0;
+        ProcessInfo[] list = new ProcessInfo[count];
+        if (RmRegisterResources(session, 1, new string[] { file }, 0, IntPtr.Zero, 0, null) != 0) return new ProcessInfo[0];
+        if (RmGetList(session, out needed, ref count, list, ref reasons) != 0) return new ProcessInfo[0];
+        Array.Resize(ref list, (int)count);
+        return list;
+    } finally { RmEndSession(session); }
+}
+"@
+            }
+            foreach ($holder in [ShortsStudio.RestartManager]::Using($File)) {
+                $path = (Get-Process -Id $holder.Process.Id -ErrorAction SilentlyContinue).Path
+                if ($path -and (Split-Path $path -Parent) -eq $InstallDir) { continue }
+                "$($holder.Name) (process $($holder.Process.Id))"
+            }
+        } catch {}
+    }
+
+    function Stop-Removed {
+        Stop-Install 5 "shorts-studio was removed right after it was downloaded." "Windows Security may have removed it: check its Protection history."
+    }
+
+    # Says why the new binary couldn't be put in place. Windows' error doesn't say which of the two
+    # files is held, so this looks.
+    function Stop-NotReplaced($ErrorRecord) {
+        if (-not [IO.File]::Exists($staged)) { Stop-Removed }
+        try { Restore-Binary | Out-Null } catch {}
+        $code = Get-WindowsCode $ErrorRecord
+
+        $keptNote = ""
+        if ([IO.File]::Exists($Target)) { $keptNote = " The version already installed still works." }
+        elseif ([IO.File]::Exists($backup)) { $keptNote = " Your version is safe in $backup`: rename it to shorts-studio.exe to keep using it." }
+
+        if ($code -notin $HeldCodes) {
+            Stop-Install 6 "Couldn't put the new shorts-studio.exe in $InstallDir ($($ErrorRecord.Exception.GetBaseException().Message))." "Run this again.$keptNote"
+        }
+
+        $newIsHeld = $false
+        try { [IO.File]::Open($staged, "Open", "Read", "None").Close() } catch { $newIsHeld = $true }
+        $holders = @(Get-Holders $(if ($newIsHeld) { $staged } else { $Target })) -join ", "
+        if ($newIsHeld) {
+            $who = if ($holders) { $holders } else { "Another program, probably an antivirus," }
+            Stop-Install 6 "$who still has the new shorts-studio.exe open, so it can't be put in place." "Wait a minute, then run this again.$keptNote"
+        }
+        if ($holders) {
+            Stop-Install 6 "Windows won't let the installer replace $Target`: $holders has it open." "Close it, then run this again. A running shorts-studio can stay open.$keptNote"
+        }
+        Stop-Install 6 "Windows won't let the installer replace $Target." "Check that you may change the file, and that no antivirus or backup is reading it, then run this again.$keptNote"
+    }
+
+    # The daily update check starts a copy of the file it runs from, which would then be in use.
+    $savedNoUpdateCheck = $env:SHORTS_NO_UPDATE_CHECK
+    try {
+        $env:SHORTS_NO_UPDATE_CHECK = "1"
         # --- options ------------------------------------------------------------------------
         $Modify = $env:SHORTS_MODIFY_PATH
         if ($ModifyPath) { $Modify = "yes" }
@@ -99,6 +238,9 @@ param(
         } catch {
             Stop-Install 6 "Can't write to $InstallDir." "Choose another folder: -Dir <folder> (or `$env:SHORTS_INSTALL_DIR)."
         }
+        try {
+            if (Invoke-WhenFree { Restore-Binary }) { Write-Host "Put back $Target, which an interrupted install had moved aside." }
+        } catch {}
         # Behind a company proxy, use the user's own sign-in.
         try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials } catch {}
 
@@ -153,6 +295,8 @@ param(
             # --- download ---------------------------------------------------------------------
             $Tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
             New-Item -ItemType Directory -Path $Tmp | Out-Null
+            $staged = Join-Path $InstallDir ".shorts-studio.$PID.exe"
+            $backup = "$Target.$([DateTime]::UtcNow.Ticks)-$PID.old"
             try {
                 function Get-ReleaseFile([string]$Name) {
                     $out = Join-Path $Tmp $Name
@@ -190,11 +334,11 @@ param(
                 }
                 Write-Host "Checking the download... ok"
 
-                # Next to the old one, checked to start, then swapped in: a running shorts-studio
-                # (an agent's MCP server) can be renamed but not replaced, and a binary that won't
-                # start never replaces one that does.
-                $staged = Join-Path $InstallDir ".shorts-studio.$PID.exe"
+                # Next to the old one, checked to start, then swapped in, so a binary that won't start
+                # never replaces one that does.
                 Copy-Item $file $staged -Force
+                # Windows won't replace or delete a read-only file, which a mirror's files may be.
+                [IO.File]::SetAttributes($staged, "Normal")
                 $started = $null
                 # Under Stop, Windows PowerShell 5.1 turns anything the program writes to stderr into an error.
                 $previous = $ErrorActionPreference
@@ -202,27 +346,31 @@ param(
                 try { $started = (& $staged --version 2>&1 | Out-String).Trim() } catch { $started = $_.Exception.Message }
                 $code = $LASTEXITCODE
                 $ErrorActionPreference = $previous
-                if (-not (Test-Path $staged)) {
-                    Stop-Install 5 "shorts-studio was removed right after it was downloaded." "Windows Security may have removed it: check its Protection history."
-                }
+                if (-not [IO.File]::Exists($staged)) { Stop-Removed }
                 if ($code -ne 0) {
-                    Remove-Item -Force $staged -ErrorAction SilentlyContinue
                     Stop-Install 5 "shorts-studio was downloaded but doesn't start: $(($started -split "`n")[0])" "The systems it runs on: $Docs"
                 }
-                $old = "$Target.old"
-                Remove-Item -Force $old -ErrorAction SilentlyContinue
-                if (Test-Path $Target) {
-                    try { Move-Item -Force $Target $old } catch {
-                        Remove-Item -Force $staged -ErrorAction SilentlyContinue
-                        Stop-Install 6 "Windows won't let the installer replace $Target." "Quit the programs using it, such as an agent running its MCP server, and run this again."
+                # A running shorts-studio (an agent's MCP server) can be renamed but not deleted, so
+                # the old file is kept under a name of its own. ReplaceFile does both renames in one
+                # call, and a file held by another program fails it before anything has moved.
+                try {
+                    Invoke-WhenFree {
+                        if (-not [IO.File]::Exists($Target)) { [IO.File]::Move($staged, $Target); return }
+                        [IO.File]::SetAttributes($Target, "Normal")
+                        try { [IO.File]::Replace($staged, $Target, $backup, $true) } catch {
+                            $failure = $_
+                            try { Restore-Binary | Out-Null } catch {}
+                            throw $failure
+                        }
                     }
-                }
-                Move-Item -Force $staged $Target
-                # Left while the old one still runs; the next install removes it.
-                Remove-Item -Force $old -ErrorAction SilentlyContinue
+                } catch { Stop-NotReplaced $_ }
+                Remove-Leftovers
                 $Version = ($started -split " ")[-1]
                 Write-Host "Installing... ok"
             } finally {
+                # Also on Ctrl-C, whatever it interrupted.
+                try { Restore-Binary | Out-Null } catch {}
+                Remove-IfFree $staged
                 Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
             }
         }
@@ -286,5 +434,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
         $global:LASTEXITCODE = $code
         # Typed into the user's own window, exit would close it; elsewhere the code is the answer.
         if ($PSCommandPath -or -not $Interactive) { exit $code }
+    } finally {
+        $env:SHORTS_NO_UPDATE_CHECK = $savedNoUpdateCheck
     }
 }

@@ -54,6 +54,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Fixed
 
+- On Windows, installing or upgrading while another program, such as an antivirus, had `shorts-studio.exe` open could fail and leave no `shorts-studio.exe` at all. The installer now swaps the two versions in one step, waits up to ten seconds for the file, and otherwise names the program to close and leaves the installed version working. It also puts back a binary an interrupted upgrade moved aside, and a second upgrade works while older copies still run. The uninstaller waits the same way.
 - On Windows, rendering over a `draft.mp4` (or writing any post file) that another program has open, such as a video player or an antivirus scan, tries again for a few seconds, then fails with a fix that says to close that program, instead of a bare permission error.
 - On Windows, `post.json` saved image, clip and audio paths with `\`, which a Mac or Linux machine sharing the posts folder couldn't read; they now use `/` everywhere. The outbox also removes stale copies there now, and `doctor`'s `ass fonts` row no longer fails on every Windows machine.
 
