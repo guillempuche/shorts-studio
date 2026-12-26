@@ -496,6 +496,10 @@ describe("draft render in worlds with draft hints", () => {
 		expect(error.code).toBe("usage");
 		expect(error.message).toContain("dream");
 		expect(error.fix).toContain("world check");
+		// AND it starts with the user's fix, which an agent can't make, and ends each sentence once
+		expect(error.nextSteps?.map((step) => step.tool ?? step.by)).toEqual(["user", "world_check"]);
+		expect(error.nextSteps?.[0]?.note).toContain("dream.json");
+		expect(error.message).not.toContain("..");
 	});
 });
 

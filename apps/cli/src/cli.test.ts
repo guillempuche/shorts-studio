@@ -19,6 +19,7 @@ import {
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
 import { fakeRenderer } from "@shorts-studio/usecases/test/renderer";
+import { seedWorld } from "@shorts-studio/usecases/test/worlds";
 import { DateTime, Effect, Exit, Fiber, Layer, Runtime, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
@@ -807,6 +808,28 @@ describe("batching posts on the CLI", () => {
 
 		// THEN the two from 2026-11-04 are chosen
 		expect(slugsOf(run.out)).toEqual(["2026-11-04-a", "2026-11-04-b"]);
+	});
+
+	it("should give a post with a broken world its fix, and every other post its own step", async () => {
+		// GIVEN two of today's posts ready for their draft, one in a world with a misspelt key
+		const ctx = testContext();
+		const { draft: _, ...images } = withDraft();
+		seedWorld(ctx, "dream", { stile: "pastel haze" });
+		await seedUpToDate(ctx, "2026-11-04-a", { ...images, world: "dream" });
+		await seedUpToDate(ctx, "2026-11-04-b", images);
+
+		// WHEN today's posts are shown
+		const run = await runCli(ctx, ["post", "show", "--day", "today", "--json"]);
+
+		// THEN the batch succeeds, and only the first post is sent to its world
+		const { ok, results } = JSON.parse(run.out) as {
+			ok: boolean;
+			results: Array<{ post: string; result: { next: string } }>;
+		};
+		const nextOf = new Map(results.map(({ post, result }) => [post, result.next]));
+		expect(ok).toBe(true);
+		expect(nextOf.get("2026-11-04-a")).toMatch(/^the user fixes .*dream\.json/);
+		expect(nextOf.get("2026-11-04-b")).toMatch(/^draft render/);
 	});
 
 	it("should take today as the local day with --day today", async () => {

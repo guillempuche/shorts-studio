@@ -4,7 +4,7 @@
 // it didn't make.
 
 import type { Problem } from "@shorts-studio/kernel";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Finish } from "./manifest/beat-media.ts";
 import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
@@ -103,15 +103,15 @@ const sameFinish = (a: Finish | undefined, b: Finish | undefined): boolean =>
 
 /**
  * Whether the beat the cover took its picture from still shows the same picture, at the same
- * moment, finished the same. A finish that can't be worked out (`unknown`) never counts as changed.
+ * moment, finished the same. A finish that can't be worked out never counts as changed.
  */
 const samePicture = (
 	post: Post,
 	picture: CoverPicture,
-	finishNow: Finish | undefined | "unknown",
+	finishNow: Result.Result<Finish | undefined, unknown>,
 ): boolean => {
 	if (currentSourceOf(post, picture) !== picture.sourceHash) return false;
-	if (finishNow !== "unknown" && !sameFinish(picture.finish, finishNow)) return false;
+	if (Result.isSuccess(finishNow) && !sameFinish(picture.finish, finishNow.success)) return false;
 	if (picture.frame === undefined) return true;
 	return beatAtFrame(post.beats?.items ?? [], picture.frame)?.index === picture.beat;
 };
@@ -128,7 +128,7 @@ export const coverStaleness = (
 	cover: Cover,
 	lookNow: string,
 	fileHash: string | undefined,
-	finishNow: Finish | undefined | "unknown",
+	finishNow: Result.Result<Finish | undefined, unknown>,
 ): ReadonlyArray<CoverStale> => {
 	const hookNow = cover.hookFrom === "text" ? cover.hook : hookOf(post, platform, undefined)?.hook;
 	return [

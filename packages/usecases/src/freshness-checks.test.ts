@@ -656,6 +656,34 @@ describe("freshnessOf", () => {
 	});
 });
 
+describe("worlds that can't be read", () => {
+	it("should list each with its beats and why, and none for a post whose worlds are fine", async () => {
+		// GIVEN beats in a world that's fine, a broken one, a deleted one and one that's a folder
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze" });
+		seedWorld(ctx, "neon", { stile: "neon signs" });
+		mkdirSync(worldFile(ctx, "paper"), { recursive: true });
+		const fine = planned([beat(0, { world: "dream" })]);
+		const bad = planned([
+			beat(0, { world: "dream" }),
+			beat(1, { world: "neon" }),
+			beat(2, { world: "dusk" }),
+			beat(3, { world: "neon" }),
+			beat(4, { world: "paper" }),
+		]);
+
+		// WHEN each post's freshness is worked out
+		// THEN the worlds that can't be read are listed by name, a folder reading as no file
+		expect((await freshness(ctx, fine)).unreadableWorlds).toEqual([]);
+		expect((await freshness(ctx, planned([beat(0)]))).unreadableWorlds).toEqual([]);
+		expect((await freshness(ctx, bad)).unreadableWorlds).toMatchObject([
+			{ name: "dusk", why: "gone", beats: [2] },
+			{ name: "neon", why: "broken", beats: [1, 3], problem: expect.stringContaining("stile") },
+			{ name: "paper", why: "gone", beats: [4] },
+		]);
+	});
+});
+
 describe("seedUpToDate", () => {
 	it("should seed a post whose every output counts as up to date", async () => {
 		// GIVEN a post seeded from withDraft() as up to date

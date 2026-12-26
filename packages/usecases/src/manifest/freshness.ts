@@ -7,6 +7,7 @@ import type { Post } from "@shorts-studio/domain/post";
 import type { ShortsError } from "@shorts-studio/kernel";
 import { type Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
+import type { UnreadableWorld } from "../worlds.ts";
 
 /** Why a beat's image needs work: none yet, made from another prompt or seed, in flight, or lost. */
 export type ImageWhy = "none" | "changed" | "pending" | "file-gone";
@@ -25,6 +26,11 @@ export interface CarouselFreshness {
 	readonly lookChanged: boolean;
 }
 
+/** A world in use that can't be read, and the beats that use it. */
+export interface WorldToFix extends UnreadableWorld {
+	readonly beats: ReadonlyArray<number>;
+}
+
 export interface Freshness {
 	/** For speech only: music is always `none`, since nothing uses its transcript. */
 	readonly transcript: "none" | "current" | "other-audio";
@@ -38,6 +44,8 @@ export interface Freshness {
 		readonly why: ImageWhy;
 		/** Missing or out of date because its request for the prompt and seed was flagged. */
 		readonly flagged?: true;
+		/** Paid for, and `image generate` fetches it even while the beat's world can't be read. */
+		readonly fetchable?: true;
 	}>;
 	/** Only the beats whose clip can't be shown as it is. */
 	readonly clips: ReadonlyArray<{ readonly beat: number; readonly why: ClipWhy }>;
@@ -49,6 +57,11 @@ export interface Freshness {
 	 * matters only before the user's review).
 	 */
 	readonly draft: "none" | "current" | "look" | "stale";
+	/**
+	 * Whether anyone can tell if the draft still matches the post. False when it was rendered with
+	 * its worlds' draft hints and one of those worlds can't be read: `draft` says `stale` meanwhile.
+	 */
+	readonly canJudgeDraft: boolean;
 	/** What `capcut export` checks: the draft was rendered from the post's own inputs as they are now. */
 	readonly exportMatches: boolean;
 	/** Each rendered platform of the carousel; one missing here has nothing rendered. */
@@ -57,6 +70,8 @@ export interface Freshness {
 	readonly offeredWorlds: ReadonlyArray<string>;
 	/** Some image was tried beside a beat's own (`image generate --try`). */
 	readonly tried: boolean;
+	/** The worlds in use that can't be read, each with the beats that use it. */
+	readonly unreadableWorlds: ReadonlyArray<WorldToFix>;
 }
 
 /** A post whose every output is up to date. */
@@ -68,10 +83,12 @@ export const UP_TO_DATE: Freshness = {
 	clips: [],
 	clipRequests: [],
 	draft: "current",
+	canJudgeDraft: true,
 	exportMatches: true,
 	carousel: {},
 	offeredWorlds: [],
 	tried: false,
+	unreadableWorlds: [],
 };
 
 /**

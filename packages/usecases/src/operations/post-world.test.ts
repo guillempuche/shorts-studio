@@ -1,12 +1,25 @@
-import { isScriptApproved } from "@shorts-studio/domain/post";
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
+import { isScriptApproved, type Post } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
+import { type Freshness, UP_TO_DATE, type WorldToFix } from "../manifest/freshness.ts";
 import { readPost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
-import { approveAsIs, readyForImages, seedPost } from "../test/posts.ts";
+import { stepsOf } from "../test/post-status.ts";
+import {
+	approveAsIs,
+	approvedAsIs,
+	type PostFields,
+	readyForImages,
+	seedPost,
+	seedUpToDate,
+	withDraft,
+} from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
+import { worldFile } from "../world-files.ts";
+import { usableWorld } from "../worlds.ts";
 import { beatSet } from "./beat.ts";
 import { postCreate } from "./post.ts";
 import { postShow } from "./post-show.ts";
@@ -145,5 +158,435 @@ describe("beat set world", () => {
 		expect(isScriptApproved(await postOf(ctx))).toBe(false);
 		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
 		expect(JSON.stringify(shown)).toContain("the world of beat 1");
+	});
+});
+
+describe("next steps when a world can't be read", () => {
+	const FILE = "/data/worlds/dream.json";
+	const dream = (why: WorldToFix["why"], beats: ReadonlyArray<number>): WorldToFix => ({
+		why,
+		name: "dream",
+		file: FILE,
+		problem: 'no field takes "stile"',
+		beats,
+	});
+	const without = (
+		worlds: ReadonlyArray<WorldToFix>,
+		fresh: Partial<Freshness> = {},
+	): Freshness => ({ ...UP_TO_DATE, unreadableWorlds: worlds, ...fresh });
+	/** A post in dream, its script approved as it stands there. */
+	const inDream = (fields: PostFields): Post => ({
+		manifestVersion: 1,
+		slug: SLUG,
+		createdAt: "2026-11-04T09:00:00.000Z",
+		revision: 1,
+		...approvedAsIs({ world: "dream", ...fields }),
+	});
+	const { draft: _, ...withImages } = withDraft();
+	/** A draft the user decided on, or one that waits for them; `hinted` as its world's hints left it. */
+	const drafted = (hinted: boolean, decision?: "approve" | "fix" | "reject"): PostFields => {
+		const fields = withDraft();
+		return {
+			...fields,
+			...(fields.draft && { draft: { ...fields.draft, ...(hinted ? { hinted: true } : {}) } }),
+			...(decision && {
+				review: { decision, at: "2026-11-04T20:00:00.000Z", draftHash: "d1", note: "slower" },
+			}),
+		};
+	};
+	/** Each step as its tool, else its command, else who takes it. */
+	const names = (post: Post, fresh: Freshness) =>
+		stepsOf(post, fresh).map((step) =>
+			[step.or ? "or " : "", step.tool ?? step.cli?.split(" --")[0] ?? step.by].join(""),
+		);
+	const image = (beat: number, why: "none" | "pending", flagged?: true) => ({
+		beat,
+		imported: false,
+		why,
+		...(flagged && { flagged }),
+	});
+	const STALE = { draft: "stale", exportMatches: false } as const;
+	/** As STALE, for a draft made with hints while one of its worlds can't be read. */
+	const UNJUDGED = { ...STALE, canJudgeDraft: false } as const;
+
+	it("should send the user to fix a broken world before the draft", () => {
+		// GIVEN a post ready for its draft, the world of beat 1 with a misspelt key
+		const post = inDream(withImages);
+		const fresh = without([dream("broken", [1])]);
+
+		// WHEN its next steps are worked out
+		const [fix] = stepsOf(post, fresh);
+
+		// THEN the user fixes the file, the agent checks it, then the draft renders
+		expect(names(post, fresh)).toEqual(["user", "world_check", "draft_render"]);
+		expect(fix?.note).toBe(
+			`the user fixes ${FILE}: the world dream, used by beat 1, can't be used (no field takes "stile")`,
+		);
+	});
+
+	it("should offer another world for a deleted one, with what that costs, before the approval", () => {
+		// GIVEN a post whose script waits for approval, the world of both beats deleted
+		const post = { ...inDream(withImages), script: { file: "script.md", hash: "s" } };
+		const fresh = without([dream("gone", [0, 1])]);
+
+		// WHEN its next steps are worked out
+		const [restore, another] = stepsOf(post, fresh);
+
+		// THEN the user restores the file, or picks another world, before the approval
+		expect(names(post, fresh)).toEqual(["user", "or beat_set", "script approve"]);
+		expect(restore?.note).toBe(
+			`the user restores ${FILE}: the world dream, used by beats 0, 1, is gone`,
+		);
+		expect(another?.fill).toEqual(["beats"]);
+		expect(another?.note).toBe(
+			'once the user chose another world for beats 0, 1 (world list), each as {"beat": 0, "world": "<world>"}: the script then needs the user\'s approval again, and images made in dream are made and paid for again, except imported ones. One the user picked stays only if neither world has reference pictures and the image it carries on from stays too',
+		);
+	});
+
+	it("should say a draft is rendered and reviewed again when another world changes it", () => {
+		// GIVEN an approved draft whose world was then deleted
+		const post = inDream(drafted(true, "approve"));
+
+		// WHEN its next steps are worked out
+		const another = stepsOf(post, without([dream("gone", [0, 1])], UNJUDGED))[1];
+
+		// THEN the price of another world includes the draft
+		expect(another?.note).toMatch(
+			/If any image or draft hint changes, the draft needs a new render and review$/,
+		);
+	});
+
+	it("should ask to make a file readable when it can't be opened", () => {
+		// GIVEN a world whose file is there and won't open
+		const post = inDream(withImages);
+		const fresh = without([dream("unopenable", [0])]);
+
+		// WHEN its next steps are worked out
+		// THEN the only fix is the user's, before the draft
+		expect(names(post, fresh)).toEqual(["user", "draft_render"]);
+		expect(stepsOf(post, fresh)[0]?.note).toBe(
+			`the user makes ${FILE} readable: the world dream, used by beat 0, can't be opened`,
+		);
+	});
+
+	it("should give each unreadable world its own steps", () => {
+		// GIVEN one world gone and another broken
+		const post = inDream(withImages);
+		const fresh = without([dream("gone", [0]), { ...dream("broken", [1]), name: "neon" }]);
+
+		// WHEN its next steps are worked out
+		// THEN each has its fix, then what the agent can do about it
+		expect(names(post, fresh)).toEqual([
+			"user",
+			"or beat_set",
+			"user",
+			"world_check",
+			"draft_render",
+		]);
+	});
+
+	it.each([false, true])(
+		"should keep an approved draft's steps after the world's (rendered with hints: %s)",
+		(hinted) => {
+			// GIVEN an approved draft whose world was then deleted
+			const post = inDream(drafted(hinted, "approve"));
+			const fresh = without([dream("gone", [0, 1])], hinted ? UNJUDGED : {});
+
+			// WHEN its next steps are worked out
+			// THEN the world comes first, and nothing is rendered or reviewed again
+			expect(names(post, fresh)).toEqual([
+				"user",
+				"or beat_set",
+				"capcut_export",
+				"user",
+				"post_finalize",
+			]);
+		},
+	);
+
+	it("should put the world before a storyteller's finalize only when the draft had its hints", () => {
+		// GIVEN a storyteller's approved draft, its world then deleted
+		const plain = inDream({ ...drafted(false, "approve"), mode: "storyteller" });
+		const hinted = inDream({ ...drafted(true, "approve"), mode: "storyteller" });
+		const gone = [dream("gone", [0, 1])];
+
+		// WHEN its next steps are worked out
+		// THEN a draft without hints is finished as it is, and one with them waits for the world
+		expect(names(plain, without(gone))).toEqual(["post_finalize"]);
+		expect(names(hinted, without(gone, UNJUDGED))).toEqual([
+			"user",
+			"or beat_set",
+			"post_finalize",
+		]);
+	});
+
+	it.each([false, true])(
+		"should leave a rejected draft to the user (rendered with hints: %s)",
+		(hinted) => {
+			// GIVEN a rejected draft whose world was then deleted
+			const post = inDream(drafted(hinted, "reject"));
+			const fresh = without([dream("gone", [0, 1])], hinted ? UNJUDGED : {});
+
+			// WHEN its next steps are worked out
+			// THEN they ask the user whether to rework or archive
+			expect(names(post, fresh)).toEqual(["post archive"]);
+		},
+	);
+
+	it("should put the user's notes, then the world, before the render of a fix", () => {
+		// GIVEN a draft the user asked to fix, its inputs changed since, and a broken world
+		const post = inDream(drafted(false, "fix"));
+		const fresh = without([dream("broken", [1])], STALE);
+
+		// WHEN its next steps are worked out
+		const steps = stepsOf(post, fresh);
+
+		// THEN the note comes first, then the world's fix, then the render
+		expect(steps[0]?.note).toContain("slower");
+		expect(names(post, fresh)).toEqual(["agent", "user", "world_check", "draft_render"]);
+	});
+
+	it("should put the world before the new render of a hinted draft that waits for its review", () => {
+		// GIVEN a draft rendered with hints, not reviewed yet, its world then broken
+		const post = inDream(drafted(true));
+		const fresh = without([dream("broken", [1])], UNJUDGED);
+
+		// WHEN its next steps are worked out
+		// THEN the world is fixed before the render and the review
+		expect(names(post, fresh)).toEqual([
+			"user",
+			"world_check",
+			"draft_render",
+			"user",
+			"post review",
+		]);
+	});
+
+	it("should make another beat's image without waiting for the world", () => {
+		// GIVEN only beat 1 needs an image, and beat 0's world is broken
+		const post = inDream(withImages);
+		const fresh = without([dream("broken", [0])], { images: [image(1, "none")] });
+
+		// WHEN its next steps are worked out
+		// THEN they start at beat 1's image
+		expect(names(post, fresh)).toEqual(["image_generate"]);
+		expect(stepsOf(post, fresh)[0]?.args).toMatchObject({ beat: "1" });
+	});
+
+	it("should fetch an image already paid for before the world's steps", () => {
+		// GIVEN beat 0's image in flight and beat 1 without one, both in a deleted world
+		const post = inDream(withImages);
+		const fresh = without([dream("gone", [0, 1])], {
+			images: [{ ...image(0, "pending"), fetchable: true }, image(1, "none")],
+		});
+
+		// WHEN its next steps are worked out
+		const steps = stepsOf(post, fresh);
+
+		// THEN beat 0 is fetched on its own, then the world, then beat 1
+		expect(names(post, fresh)).toEqual(["image_generate", "user", "or beat_set", "image_generate"]);
+		expect(steps[0]?.args).toMatchObject({ beat: "0", dryRun: true });
+		expect(steps[3]?.args).toMatchObject({ beat: "1", dryRun: true });
+	});
+
+	it("should not fetch apart a paid image the run can't fetch without the world", () => {
+		// GIVEN beat 0's image in flight, its request no longer what the beat asks for
+		const post = inDream(withImages);
+		const fresh = without([dream("gone", [0, 1])], {
+			images: [image(0, "pending"), image(1, "none")],
+		});
+
+		// WHEN its next steps are worked out
+		// THEN the world comes before every image
+		expect(names(post, fresh)).toEqual(["user", "or beat_set", "image_generate"]);
+	});
+
+	it("should keep a flagged image's two choices together, after the world's steps", () => {
+		// GIVEN the safety checker flagged beat 1's image, and its world is broken
+		const post = inDream(withImages);
+		const fresh = without([dream("broken", [1])], { images: [image(1, "none", true)] });
+
+		// WHEN its next steps are worked out
+		// THEN the note about the flag, the world's fix, then a new prompt or a reroll
+		expect(names(post, fresh)).toEqual([
+			"agent",
+			"user",
+			"world_check",
+			"beat_set",
+			"or image_generate",
+		]);
+	});
+
+	it("should put the world before both of an explorer's choices", () => {
+		// GIVEN an explorer's post with every image and no draft, and a broken world
+		const post = inDream({ ...withImages, mode: "explorer" });
+
+		// WHEN its next steps are worked out
+		// THEN the world is fixed before trying looks or rendering, which both need it
+		expect(names(post, without([dream("broken", [1])]))).toEqual([
+			"user",
+			"world_check",
+			"image_generate",
+			"or draft_render",
+		]);
+	});
+
+	it("should leave steps that need no world as they are", () => {
+		// GIVEN posts that need a transcript, prompts or a review, or are published or archived
+		const final = { file: "final.mp4", hash: "f", at: "2026-11-05T09:00:00.000Z" };
+		const posted = {
+			...drafted(true, "approve"),
+			final,
+			published: [
+				{ platform: "instagram", url: "https://x", at: "2026-11-05T10:00:00.000Z" } as const,
+			],
+		};
+		const beats = readyForImages().beats;
+		const noPrompts: PostFields = {
+			...withImages,
+			...(beats && {
+				beats: { ...beats, items: beats.items.map(({ prompt: _prompt, ...beat }) => beat) },
+			}),
+		};
+		const cases: ReadonlyArray<readonly [PostFields, Partial<Freshness>]> = [
+			[withImages, { transcript: "none" }],
+			[noPrompts, {}],
+			[drafted(false), {}],
+			[posted, STALE],
+			[{ ...posted, archivedAt: "2026-11-06T09:00:00.000Z" }, STALE],
+		];
+
+		for (const [fields, fresh] of cases) {
+			// WHEN a world they use is gone
+			const post = inDream(fields);
+			// THEN their steps are what they'd be with it there
+			expect(stepsOf(post, without([dream("gone", [0, 1])], fresh))).toEqual(
+				stepsOf(post, { ...UP_TO_DATE, ...fresh }),
+			);
+		}
+	});
+
+	describe("with the world's file on disk", () => {
+		/** A post ready for its draft with beat 1 in dream. */
+		const seedInDream = async (ctx: Context) => {
+			const { items, ...beats } = withImages.beats ?? { inputHash: "b", items: [] };
+			return seedUpToDate(ctx, SLUG, {
+				...withImages,
+				beats: {
+					...beats,
+					items: items.map((beat) =>
+						beat.index === 1 && beat.image !== undefined
+							? {
+									...beat,
+									world: "dream",
+									image: { ...beat.image, world: "dream" },
+								}
+							: beat,
+					),
+				},
+			}).then(() => approveAsIs(ctx, SLUG));
+		};
+		const show = (ctx: Context) => run(postShow.run({ post: SLUG }, ctx, MODE));
+
+		it("should name what's wrong with a broken file, and go on once it's fixed", async () => {
+			// GIVEN a post ready for its draft, its world's style key misspelt by hand
+			const ctx = withWorlds(testContext());
+			await seedInDream(ctx);
+			seedWorld(ctx, "dream", { stile: "pastel haze" });
+
+			// WHEN it's shown
+			const broken = await show(ctx);
+
+			// THEN the user's step names the file, the beat and the key
+			expect(broken.nextSteps.map((step) => step.tool ?? step.by)).toEqual([
+				"user",
+				"world_check",
+				"draft_render",
+			]);
+			expect(broken.nextSteps[0]?.note).toContain(worldFile(ctx, "dream"));
+			expect(broken.nextSteps[0]?.note).toContain("beat 1");
+			expect(broken.nextSteps[0]?.note).toContain("stile");
+
+			// WHEN the file is right again
+			seedWorld(ctx, "dream", { style: "pastel haze" });
+
+			// THEN the draft is next
+			expect((await show(ctx)).nextSteps.map((step) => step.tool)).toEqual(["draft_render"]);
+		});
+
+		it("should say a deleted world is gone", async () => {
+			// GIVEN a post ready for its draft, its world deleted
+			const ctx = withWorlds(testContext());
+			await seedInDream(ctx);
+			rmSync(worldFile(ctx, "dream"));
+
+			// WHEN it's shown
+			const [restore] = (await show(ctx)).nextSteps;
+
+			// THEN the user restores it
+			expect(restore?.note).toContain("the user restores");
+			expect(restore?.note).toContain("is gone");
+		});
+
+		it("should go back to the export of an approved draft once the same file is back", async () => {
+			// GIVEN an approved draft rendered with its world's grade
+			const ctx = testContext();
+			const graded = { style: "pastel haze", draft: { grade: "faded" } };
+			seedWorld(ctx, "dream", graded);
+			const { beats, ...fields } = drafted(false, "approve");
+			const made = beats?.items.map((beat) =>
+				beat.image === undefined ? beat : { ...beat, image: { ...beat.image, world: "dream" } },
+			);
+			const post = { ...fields, world: "dream", beats: { inputHash: "b", items: made ?? [] } };
+			await seedUpToDate(ctx, SLUG, approvedAsIs(post));
+
+			// WHEN the world is deleted, then restored as it was
+			rmSync(worldFile(ctx, "dream"));
+			const away = await show(ctx);
+			seedWorld(ctx, "dream", graded);
+			const back = await show(ctx);
+
+			// THEN the world comes first while it's away, and the export once it's back
+			expect(away.nextSteps[0]?.note).toContain("the user restores");
+			expect(away.nextSteps.map((step) => step.tool)).toContain("post_finalize");
+			expect(back.nextSteps[0]?.tool).toBe("capcut_export");
+		});
+
+		it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+			"should still show the post when the file can't be opened",
+			async () => {
+				// GIVEN a post ready for its draft, and no permission to read its world
+				const ctx = withWorlds(testContext());
+				await seedInDream(ctx);
+				const file = worldFile(ctx, "dream");
+				chmodSync(file, 0o000);
+
+				// WHEN it's shown
+				const [fix] = (await show(ctx)).nextSteps;
+				const error = await runFailure(usableWorld(ctx, "dream"));
+				chmodSync(file, 0o644);
+
+				// THEN the user makes the file readable
+				expect(fix?.note).toContain(`the user makes ${file} readable`);
+				// AND a command that needs the world stops with the same step
+				expect(error.nextSteps?.[0]).toMatchObject({
+					by: "user",
+					note: `the user makes ${file} readable: the world dream can't be opened`,
+				});
+			},
+		);
+
+		it("should not read a broken file as gone when it isn't JSON", async () => {
+			// GIVEN a world's file cut off mid-way
+			const ctx = withWorlds(testContext());
+			await seedInDream(ctx);
+			writeFileSync(worldFile(ctx, "dream"), '{"style": "pas');
+
+			// WHEN it's shown
+			const [fix] = (await show(ctx)).nextSteps;
+
+			// THEN the user fixes it
+			expect(fix?.note).toContain("the user fixes");
+		});
 	});
 });

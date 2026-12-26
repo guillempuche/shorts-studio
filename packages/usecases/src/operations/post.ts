@@ -18,6 +18,7 @@ import {
 	agentNote,
 	agentStep,
 	BEAT_ITEM,
+	beatsNamed,
 	daysNow,
 	definedArgs,
 	fail,
@@ -31,10 +32,12 @@ import { Brands } from "../brand/ports.ts";
 import type { Context } from "../context.ts";
 import type { Budget } from "../ledger.ts";
 import { type PostStatus, postStatusOf } from "../manifest/post-status.ts";
+import { scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
 import { createPost, DATED, postDir, unknownKeysFix, unknownKeysOf } from "../post-store.ts";
+import { fetchedBeforeWorlds, withWorldSteps } from "../posts/world-steps.ts";
 import { worldsFolder } from "../world-files.ts";
 import { knownWorld, worldNames } from "../worlds.ts";
 
@@ -118,16 +121,12 @@ const reviewNotes = (post: Post): ReadonlyArray<NextStep> => {
 	];
 };
 
-/** `beat 4`, or `beats 4, 6`. */
-export const beatsCalled = (beats: ReadonlyArray<number>): string =>
-	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
-
 /**
  * How to fix beats whose image request the provider's safety checker flagged, for an error's fix:
  * the same request is skipped, so each needs a new prompt or a new seed.
  */
 export const flaggedFix = (slug: string, beats: ReadonlyArray<number>): string =>
-	`The image provider's safety checker flagged ${beatsCalled(beats)}. Change the prompt with beat set (a new prompt needs the user's script approve), or reroll: image generate --post ${slug} --beat ${beats.join(",")} --reroll --dry-run`;
+	`The image provider's safety checker flagged ${beatsNamed(beats)}. Change the prompt with beat set (a new prompt needs the user's script approve), or reroll: image generate --post ${slug} --beat ${beats.join(",")} --reroll --dry-run`;
 
 /** What happened to flagged images, for one beat or several. */
 export const keptOff = (beats: ReadonlyArray<number>): string =>
@@ -141,13 +140,13 @@ const flaggedSteps = (slug: string, beats: ReadonlyArray<number>): ReadonlyArray
 		? []
 		: [
 				agentNote(
-					`the image provider's safety checker flagged ${beatsCalled(beats)}: ${keptOff(beats)}; the same request isn't sent again`,
+					`the image provider's safety checker flagged ${beatsNamed(beats)}: ${keptOff(beats)}; the same request isn't sent again`,
 				),
 				agentStep(
 					"beat_set",
 					{ post: slug, beats: "<beats>" },
 					{
-						note: `a new prompt for ${beatsCalled(beats)}, which needs the user's script approve`,
+						note: `a new prompt for ${beatsNamed(beats)}, which needs the user's script approve`,
 					},
 				),
 				agentStep(
@@ -222,8 +221,8 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 		return post.script?.approvedHash === post.script?.hash
 			? audioSteps(post)
 			: [
-					userStep(
-						`script approve --post ${post.slug}`,
+					scriptApprovalStep(
+						post.slug,
 						"the user's check of the changed script, in their terminal",
 					),
 				];
@@ -297,12 +296,7 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 	if (!isScriptApproved(post)) {
 		const changed = changesSinceApproval(post);
 		const why = changed.length === 0 ? "" : `; changed since approval: ${changed.join(", ")}`;
-		return [
-			userStep(
-				`script approve --post ${post.slug}`,
-				`the user's morning check, in their terminal${why}`,
-			),
-		];
+		return [scriptApprovalStep(post.slug, `the user's morning check, in their terminal${why}`)];
 	}
 	if (audio === undefined) return audioSteps(post);
 	if (fresh.clipRequests.length > 0) {
@@ -321,10 +315,13 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 	const flagged = fresh.images.filter((image) => image.flagged === true).map(({ beat }) => beat);
 	const toImport = fresh.images.filter((image) => image.imported && image.why === "file-gone");
 	// A flagged beat's own request is skipped by a plain run, so it needs a new prompt or seed first.
-	const toMake = fresh.images.filter(
+	const needsWork = fresh.images.filter(
 		(image) => image.flagged !== true && !(image.imported && image.why === "file-gone"),
 	);
-	if (flagged.length > 0 || toMake.length > 0 || toImport.length > 0) {
+	if (flagged.length > 0 || needsWork.length > 0 || toImport.length > 0) {
+		const toRedo = [...flagged, ...needsWork.map(({ beat }) => beat)];
+		const toFetch = fetchedBeforeWorlds(fresh, toRedo);
+		const toMake = needsWork.filter(({ beat }) => !toFetch.includes(beat));
 		// A dry run first, so the user sees the estimate; its own next step is the real run. It
 		// names the beats only while some beat has a usable image, so the rest aren't planned.
 		const makesEveryBeat = toMake.length === (beats?.items.length ?? 0);
@@ -334,6 +331,15 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 				(beat.characters ?? []).length > 0 && toMake.some((image) => image.beat === beat.index),
 		);
 		return [
+			...(toFetch.length === 0
+				? []
+				: [
+						agentStep(
+							"image_generate",
+							{ ...thisPost, beat: toFetch.join(","), dryRun: true },
+							{ note: "fetches images already paid for, at no cost" },
+						),
+					]),
 			...flaggedSteps(post.slug, flagged),
 			...(toMake.length === 0
 				? []
@@ -436,7 +442,7 @@ export const nextStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextSt
 	if (stageOf(post) === "archived") return [];
 	const carousel = fresh.carouselSteps;
 	if (fresh.carouselOnly) return carousel;
-	const video = videoStepsOf(post, fresh);
+	const video = withWorldSteps(post, fresh, videoStepsOf(post, fresh));
 	return [
 		...(fresh.carouselInProgress ? video.filter((step) => step.tool !== "post_archive") : video),
 		...carousel,
@@ -472,7 +478,7 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 						),
 					];
 		case "rejected":
-			return fresh.draft === "stale"
+			return fresh.draft === "stale" && fresh.canJudgeDraft
 				? [agentStep("draft_render", thisPost), ...reviewSteps(post)]
 				: [
 						userStep(
@@ -480,9 +486,11 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 							"the user rejected the draft: ask them whether to rework the post or archive it",
 						),
 					];
-		case "approved":
+		case "approved": {
+			// The user approved it, so it isn't rendered and reviewed again while a world can't be read.
+			const draftStands = fresh.exportMatches || !fresh.canJudgeDraft;
 			// A storyteller's draft is the finished video: no editing in CapCut.
-			if (modeOf(post) === "storyteller" && fresh.exportMatches) {
+			if (modeOf(post) === "storyteller" && draftStands) {
 				return [
 					agentStep(
 						"post_finalize",
@@ -493,13 +501,14 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 					),
 				];
 			}
-			return fresh.exportMatches
+			return draftStands
 				? [
 						agentStep("capcut_export", thisPost),
 						polishStep(post),
 						agentStep("post_finalize", { ...thisPost, file: "<final.mp4>" }),
 					]
 				: [agentStep("draft_render", thisPost), ...reviewSteps(post)];
+		}
 		default:
 			return [agentStep("draft_render", thisPost)];
 	}
@@ -675,11 +684,14 @@ export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
 		);
 	}
 	const notes = reviewNotes(post).map((step) => step.note ?? "");
+	const render = withWorldSteps(post, yield* postStatusOf(ctx, post), [
+		agentStep("draft_render", { post: slug }),
+	]);
 	return yield* fail(
 		"conflict",
 		`The user asked for fixes to ${slug}'s draft, so ${command} can't run yet.`,
-		`${notes.length === 0 ? "Make the fixes" : `Make the fixes: ${notes.join("; ")}`}. Then draft render --post ${slug}; the user reviews the new draft.`,
-		[...reviewNotes(post), agentStep("draft_render", { post: slug })],
+		`${notes.length === 0 ? "Make the fixes" : `Make the fixes: ${notes.join("; ")}`}. Then ${nextText(render)}; the user reviews the new draft.`,
+		[...reviewNotes(post), ...render],
 	);
 });
 
@@ -847,4 +859,4 @@ const defaultBrandNote = (ctx: Context) =>
  * default model may not. Which one, and its price, is the user's choice.
  */
 const castNote = (cast: ReadonlyArray<{ readonly index: number }>): string =>
-	`${beatsCalled(cast.map((beat) => beat.index))} show characters: add model with one that takes reference pictures (models list), after telling the user its price`;
+	`${beatsNamed(cast.map((beat) => beat.index))} show characters: add model with one that takes reference pictures (models list), after telling the user its price`;

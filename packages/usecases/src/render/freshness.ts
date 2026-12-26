@@ -14,16 +14,10 @@ import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post"
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import { hashOf } from "@shorts-studio/kernel";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { carouselFreshness } from "../carousel-checks.ts";
 import type { Context } from "../context.ts";
-import {
-	type BeatHints,
-	hasHints,
-	type KnownHints,
-	knownHintsOf,
-	NO_HINTS,
-} from "../draft-hints.ts";
+import { type BeatHints, hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { lookFontsHash } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import type { ClipWhy, Freshness } from "../manifest/freshness.ts";
@@ -106,19 +100,16 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 /**
  * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
  * the look split was rendered before clips, music beds and hints existed, so any means it's out of
- * date: its older hash can't see them. While a world can't be read (`unknown`), a draft rendered
- * without hints is judged without them: a world can only have changed one rendered with them.
+ * date: its older hash can't see them.
  */
 export const ownInputsMatch = (
 	ctx: Context,
 	post: Post,
 	videoVersion: number,
-	known: KnownHints,
+	hints: BeatHints,
 ): boolean => {
 	const draft = post.draft;
 	if (draft === undefined) return false;
-	if (known === "unknown" && draft.hinted === true) return false;
-	const hints = known === "unknown" ? NO_HINTS : known;
 	if (draft.look !== undefined)
 		return draft.inputHash === draftInputHash(post, videoVersion, hints);
 	// Its older hash can see neither clips, music beds, caption edits nor hints, all of which came later.
@@ -207,14 +198,18 @@ export const renderFreshness = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
 		const look = yield* draftLook(ctx);
-		const hints = yield* knownHintsOf(ctx, post);
+		const known = yield* knownHintsOf(ctx, post);
 		const beats = post.beats?.items ?? [];
 		const clips = beats.flatMap((beat) => {
 			const why = clipWhy(ctx, post, beat);
 			return why === undefined ? [] : [{ beat: beat.index, why }];
 		});
 		const draft = post.draft;
-		const exportMatches = ownInputsMatch(ctx, post, renderer.videoVersion, hints);
+		// While a world can't be read, a draft rendered without hints is judged without them: a world
+		// can only have changed one rendered with them.
+		const canJudgeDraft = Result.isSuccess(known) || draft?.hinted !== true;
+		const hints = Result.getOrElse(known, () => NO_HINTS);
+		const exportMatches = canJudgeDraft && ownInputsMatch(ctx, post, renderer.videoVersion, hints);
 		const draftFreshness = (): Freshness["draft"] => {
 			if (draft === undefined) return "none";
 			if (!exportMatches || !existsSync(join(postDir(ctx, post.slug), draft.file))) return "stale";
@@ -222,11 +217,12 @@ export const renderFreshness = (ctx: Context, post: Post) =>
 		};
 		const share: Pick<
 			Freshness,
-			"clips" | "clipRequests" | "draft" | "exportMatches" | "carousel"
+			"clips" | "clipRequests" | "draft" | "canJudgeDraft" | "exportMatches" | "carousel"
 		> = {
 			clips,
 			clipRequests: beats.flatMap((beat) => (beat.clipRequest === undefined ? [] : [beat.index])),
 			draft: draftFreshness(),
+			canJudgeDraft,
 			exportMatches,
 			carousel: yield* carouselFreshness(ctx, post),
 		};

@@ -13,6 +13,7 @@ import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import {
+	beatsNamed,
 	fail,
 	fileHash,
 	MediaTools,
@@ -48,10 +49,6 @@ import { type InRenderSlot, withRender } from "../slots.ts";
 import { flaggedFix, NextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";
-
-/** `beat 1`, or `beats 1, 3`. */
-const beatsNamed = (beats: ReadonlyArray<number>): string =>
-	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
 
 /**
  * Fails unless every clip can be shown: its working copy is there, and it covers its beat, which

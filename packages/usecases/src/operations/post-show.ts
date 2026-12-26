@@ -21,7 +21,13 @@ import {
 } from "@shorts-studio/domain/post";
 import { noteLine } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
-import { ErrorReport, reportOf, UnknownKey, unknownKeyLine } from "@shorts-studio/kernel";
+import {
+	beatsNamed,
+	ErrorReport,
+	reportOf,
+	UnknownKey,
+	unknownKeyLine,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { characterStates } from "../characters.ts";
@@ -33,7 +39,7 @@ import { freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p } from "../operation.ts";
 import { statusOf } from "../post-status.ts";
 import { postDir, readPost, readPosts, unknownKeysOf } from "../post-store.ts";
-import { beatsCalled, NextFields, nextOfFresh } from "./post.ts";
+import { NextFields, nextOfFresh } from "./post.ts";
 
 /** One line per platform with copy: its cover hook and how long its caption is. */
 export const copyLines = (post: Post): ReadonlyArray<string> =>
@@ -255,7 +261,7 @@ export const worldLines = (
 		...(restyled.length === 0
 			? []
 			: [
-					`    ${beatsCalled(restyled)} ${restyled.length === 1 ? "was" : "were"} made with its older style or another model, and stay${restyled.length === 1 ? "s" : ""} as ${restyled.length === 1 ? "it is" : "they are"}; for the new look: image generate --post ${slug} --beat ${restyled.join(",")} --reroll --dry-run`,
+					`    ${beatsNamed(restyled)} ${restyled.length === 1 ? "was" : "were"} made with its older style or another model, and stay${restyled.length === 1 ? "s" : ""} as ${restyled.length === 1 ? "it is" : "they are"}; for the new look: image generate --post ${slug} --beat ${restyled.join(",")} --reroll --dry-run`,
 				]),
 	]);
 

@@ -22,7 +22,6 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - The review page reads again only the post that changed, and keeps the choices you haven't confirmed yet when you reload it.
 - A storyteller skill for agents working with someone who has no film words, published over MCP like `make-shorts`.
 - New posts record their mode, and continuity, offers and forks add fields to post.json and history.jsonl. An older shorts-studio refuses to change a post with them: update every machine that shares your posts.
-
 - The installed binary tells you when a new release is out: once a day, after a command succeeds in your terminal, with the command that updates it. It checks in the background, so no run waits for the network, and `doctor` reports it for agents. `SHORTS_NO_UPDATE_CHECK=1` turns it off.
 - `tools.ffmpeg` and `tools.ffprobe` in `config.json` (or `SHORTS_TOOLS_FFMPEG`, `SHORTS_TOOLS_FFPROBE`) name the FFmpeg to run, for Homebrew's keg-only `ffmpeg-full` or an MCP server started by an app with a short PATH. The ffprobe and ffplay beside a named FFmpeg come with it. `doctor` names the program it ran and where it came from, or the PATH it searched.
 - A world's draft hints shape the draft: a motion speed (0.5 to 2), a colour grade (`warm-film`, `cool`, `faded`, `mono`), grain, glow, and how its beats are cut into (`hard`, `crossfade`, `dip-white`), set with `world add --motion-speed --grade --grain --glow --cut`. A dream sequence moves slower, looks softer and crossfades in; every beat still starts on its frame, and a draft without hints renders exactly as before. Covers and previews show a beat's grade, grain and glow, and `capcut export` bakes them into its clips and lists the cuts in its README. Changing a hint makes the draft out of date and needs a new review, never its images. The `still-dream` and `dusk-film` examples come with hints. An older release refuses a world with `draft` hints as broken, and won't change a post whose draft or cover was made with them, so upgrade every machine that shares the data or posts folder.
@@ -32,6 +31,9 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - Decide on the review page. `review serve` opens on an inbox of everything waiting on you: scripts with their prompts, worlds and reference pictures, image attempts side by side, drafts and slides. Approve, review, pick or reject, and edit the script, hook, prompts or a caption word; one passkey touch (Touch ID, Windows Hello, a PIN or a security key) confirms the whole batch. Without a passkey the page gives the terminal commands. An agent may start `review serve` (over MCP too) and hears back with `review wait`; it can't decide there.
 - `review passkey add|list|remove`: enrol, once per machine and browser, the passkey that confirms your decisions. Enrolling and removing need your own terminal.
 - A desktop notification while the review page is served, when new decisions wait for you. `doctor` says whether this machine can show one, and checks that passkey signatures verify.
+- Google's Nano Banana 3 (`nano-banana-3`, on FAL): 9:16 images at 2K, up to 14 reference pictures, about $0.075 an image.
+- `character add --traits "…"` saves what never changes about a character (age, hair, build, usual clothes); every beat that names it repeats them in its prompt. New traits keep the approval and the images already made, and `character list` shows them.
+- `beat set`, `world add` and `world check` warn, and still save, about quality tags ("masterpiece", "8k"), "no …" phrases for a model that draws what they name, and prompts longer than the image model in use reads best.
 
 ### Changed
 
@@ -42,12 +44,6 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - Decisions record where they came from (`via`: terminal or page, with the passkey and batch from the page), and `needs-approval`'s fix names the review page once a passkey is enrolled. A post with these fields can't be written by an older shorts-studio: update every machine that shares your posts.
 - `doctor`'s fixes fit the machine: `brew install ffmpeg-full` and the `tools.ffmpeg` line on macOS, apt on Debian and Ubuntu, winget on Windows; `nix develop` only from a clone. yt-dlp installs with brew, pipx or winget instead of pip, and a missing key's fix is in your shell's own words (PowerShell and fish included).
 - With `render.text: "takumi"`, an FFmpeg without libass is a warning, not a blocking problem: Takumi draws the text itself.
-- Google's Nano Banana 3 (`nano-banana-3`, on FAL): 9:16 images at 2K, up to 14 reference pictures, about $0.075 an image.
-- `character add --traits "…"` saves what never changes about a character (age, hair, build, usual clothes); every beat that names it repeats them in its prompt. New traits keep the approval and the images already made, and `character list` shows them.
-- `beat set`, `world add` and `world check` warn, and still save, about quality tags ("masterpiece", "8k"), "no …" phrases for a model that draws what they name, and prompts longer than the image model in use reads best.
-
-### Changed
-
 - `nano-banana-3` is the default image model when `config.json` names none, in place of `flux-schnell`: about $0.075 an image instead of $0.012. The dry run shows the price before anything is spent; set `image.model` to `flux-schnell` to keep the old one.
 - Image prompts are now sentences, as image models' makers ask: the beat's prompt, then which pictures show whom (each character's, with its traits) and which only set the world's look, then the world's style and the brand's. A beat with nothing to add sends its prompt as written. Images already made stay current: nothing is bought again for the new wording.
 - **Breaking for worlds with an avoid list on FLUX:** it no longer reaches every model as "no …" words. GPT Image and Nano Banana get a "Leave out: …" sentence (a test on Nano Banana 3 drew signs and handwriting without it, and none with it), a model with a negative-prompt field gets it there, and the FLUX models get nothing, as Black Forest Labs advises; the dry run and `world check` say so. For FLUX, say what the images show in the world's style instead, e.g. "clean, unmarked surfaces".
@@ -56,6 +52,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 - On Windows, rendering over a `draft.mp4` (or writing any post file) that another program has open, such as a video player or an antivirus scan, tries again for a few seconds, then fails with a fix that says to close that program, instead of a bare permission error.
 - On Windows, `post.json` saved image, clip and audio paths with `\`, which a Mac or Linux machine sharing the posts folder couldn't read; they now use `/` everywhere. The outbox also removes stale copies there now, and `doctor`'s `ass fonts` row no longer fails on every Windows machine.
+- When a world a post uses is deleted or has a mistake, `post show` sends you to its file first, naming the world, its beats and what's wrong, instead of to `draft render` or another command that can only fail. For a deleted world it also offers setting another one, saying what that costs. An approved draft keeps its export, and `cover render` and `draft preview --at` need only the world of the beat they draw.
 
 ## [2026.12.11-0] - 2026-12-11
 

@@ -585,6 +585,15 @@ describe("nextStepsOf", () => {
 			{ ...UP_TO_DATE, images: [{ beat: 0, imported: true, why: "file-gone" }] },
 		],
 		["a stale draft", { ...UP_TO_DATE, draft: "stale", exportMatches: false }],
+		...(["gone", "broken", "unopenable"] as const).map((why): readonly [string, Freshness] => [
+			`a world ${why}`,
+			{
+				...UP_TO_DATE,
+				unreadableWorlds: [
+					{ why, name: "dream", file: "dream.json", problem: "a typo", beats: [0] },
+				],
+			},
+		]),
 	];
 
 	it("should only name MCP tools the server offers, with their own fields and command", () => {

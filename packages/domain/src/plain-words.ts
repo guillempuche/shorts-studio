@@ -62,3 +62,43 @@ export const beatWords = (beat: {
  */
 export const beatCalled = (index: number): string =>
 	index === 0 ? "the opening" : `beat ${index}`;
+
+/** "the opening", "the opening and beats 2, 3": several beats in plain words. */
+export const beatsInWords = (beats: ReadonlyArray<number>): string => {
+	const later = beats.filter((beat) => beat !== 0);
+	return [
+		...(beats.includes(0) ? [beatCalled(0)] : []),
+		...(later.length === 0 ? [] : [`beat${later.length === 1 ? "" : "s"} ${later.join(", ")}`]),
+	].join(" and ");
+};
+
+/**
+ * What the user does about a look whose file is gone, has a mistake or won't open. A look is a
+ * world in plain words, not the brand's look.
+ */
+export const lookFixWords = (
+	look: {
+		readonly why: "gone" | "broken" | "unopenable";
+		readonly name: string;
+		readonly file: string;
+		readonly problem: string;
+	},
+	usedBy: string,
+): string => {
+	const called = `the look ${look.name}, on ${usedBy},`;
+	switch (look.why) {
+		case "gone":
+			return `the user puts ${look.file} back: ${called} is gone`;
+		case "broken":
+			return `the user corrects ${look.file}: ${called} has a mistake in it (${look.problem})`;
+		case "unopenable":
+			return `the user makes ${look.file} readable: ${called} can't be opened`;
+	}
+};
+
+/**
+ * Choosing another look instead, with what that costs. `item` is how `beat set` takes each beat;
+ * `hasDraft`, whether there's a video to make again.
+ */
+export const otherLookWords = (usedBy: string, item: string, hasDraft: boolean): string =>
+	`once the user chose another look for ${usedBy} (world list), ${item}: the story then needs the user's OK again, and pictures made in the old look are made and paid for again, except ones the user brought. One the user picked stays only if neither look has example pictures and the picture it carries on from stays too${hasDraft ? ". If any picture or its colours change, the video is made again for the user to watch" : ""}`;

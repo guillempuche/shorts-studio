@@ -17,17 +17,18 @@ import { sameReferences } from "@shorts-studio/domain/characters";
 import {
 	continuityOf,
 	gapWords,
+	plannedTogether,
 	previousBeat,
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
 import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
-import { agentStep, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
+import { agentStep, beatsNamed, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { avoidRouteOf, fitsBeat, type SentWorld, sentWorldOf } from "../image-look.ts";
-import { imageInputHash, rerolledSeed } from "../images/freshness.ts";
+import { imageFits, imageInputHash, rerolledSeed } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
@@ -38,7 +39,6 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import {
-	beatsNamed,
 	callsProvider,
 	checkCanRun,
 	checkFetchable,
@@ -46,7 +46,6 @@ import {
 	fetchSavedFix,
 	fitPictures,
 	freeFetchSteps,
-	imageFits,
 	requestCost,
 	runPlan,
 	STEP_ASIDE_WORDS,
@@ -309,15 +308,6 @@ const planOf = (
 ): ReadonlyArray<Step> => {
 	const items = [...(post.beats?.items ?? [])].sort((a, b) => a.index - b.index);
 	const rerolled = new Set(reroll ? chosen.map((beat) => beat.index) : []);
-	// Whether `beat` would be sent the new image of `earlier`, made in this run: same world, the
-	// earlier beat showing its own image, and this one free to be made.
-	const carriesOn = (earlier: Beat, beat: Beat) =>
-		(earlier.clip === undefined || earlier.clip.ai !== undefined) &&
-		earlier.clipRequest === undefined &&
-		worldNameOf(post, earlier) === worldNameOf(post, beat) &&
-		beat.prompt !== undefined &&
-		beat.clipRequest === undefined;
-
 	// Each beat to plan, with the later beat that needs it made first; undefined for a chosen one.
 	// Walking back from each chosen beat adds every out-of-date beat it continues from.
 	const wanted = new Map<number, number | undefined>(chosen.map((beat) => [beat.index, undefined]));
@@ -327,7 +317,7 @@ const planOf = (
 		while (
 			earlier !== undefined &&
 			!wanted.has(earlier.index) &&
-			carriesOn(earlier, later) &&
+			plannedTogether(post, earlier, later) &&
 			earlier.image?.source !== "imported" &&
 			planBeat(ctx, setup, post, earlier, false).action === "generate"
 		) {
@@ -345,7 +335,7 @@ const planOf = (
 		const followsRemade =
 			earlier !== undefined &&
 			remade.has(earlier.index) &&
-			carriesOn(earlier, beat) &&
+			plannedTogether(post, earlier, beat) &&
 			(beat.clip === undefined || named?.has(beat.index) === true);
 		if (!wanted.has(beat.index) && !followsRemade) continue;
 		const planned = planBeat(ctx, setup, post, beat, rerolled.has(beat.index));
