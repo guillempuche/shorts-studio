@@ -129,6 +129,29 @@ describe("capcut export", () => {
 		expect(existsSync(join(dir, "capcut"))).toBe(false);
 	});
 
+	it("should send a fix to the broken world before draft render, after the notes", async () => {
+		// GIVEN a draft the user asked to fix, and beat 1's world broken since
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze" });
+		await reviewed(ctx, "fix", { beatNotes: "1:too dark", world: "dream" });
+		seedWorld(ctx, "dream", { stile: "pastel haze" });
+
+		// WHEN it is exported
+		const error = await runFailure(
+			capcutExport.run({ post: SLUG, mute: false, project: false }, ctx, MODE),
+		);
+
+		// THEN the steps are the note, the user's fix of the world, its check, then the render
+		expect(error.nextSteps?.map((step) => step.tool ?? step.by)).toEqual([
+			"agent",
+			"user",
+			"world_check",
+			"draft_render",
+		]);
+		// AND the text a terminal shows names the world before the render too
+		expect(error.fix).toMatch(/Then the user fixes .*dream\.json.*draft render/);
+	});
+
 	it("should refuse to export when an image file is gone, naming how to make it again", async () => {
 		// GIVEN an approved draft whose beat 1 image file was deleted
 		const ctx = testContext();

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { fail, type ShortsError } from "@shorts-studio/kernel";
+import { beatsNamed, fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import type { SentWorld } from "../image-look.ts";
@@ -16,7 +16,7 @@ import { imageInputHash, rerolledSeed } from "../images/freshness.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
-import { beatsNamed, fetchSavedFix, type Step, sendableBy } from "./image-requests.ts";
+import { fetchSavedFix, type Step, sendableBy } from "./image-requests.ts";
 
 /**
  * Refuses to try on a beat whose own request, not a try's, is paid for and not fetched: that one

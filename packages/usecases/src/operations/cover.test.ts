@@ -430,6 +430,37 @@ describe("cover render in a world with a finish", () => {
 		// THEN the cover's picture is out of date
 		expect(shown.covers?.instagram?.stale).toEqual(["picture"]);
 	});
+
+	it("should need only the world of the beat it shows", async () => {
+		// GIVEN beat 0 in a faded world, and beat 1 in one whose file is broken
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+		seedWorld(ctx, "neon", { stile: "neon signs" });
+		const items = BEATS.map((beat) => (beat.index === 1 ? { ...beat, world: "neon" } : beat));
+		const { renderer, ports } = await seeded(ctx, {
+			world: "dream",
+			beats: { inputHash: "b", items },
+		});
+
+		// WHEN a cover of each is drawn
+		const drawn = await run(cover(ctx, { beat: 0 }), ports);
+		const error = await runFailure(cover(ctx, { beat: 1 }), ports);
+
+		// THEN beat 0's is drawn with its finish, and beat 1's stops at its world's file
+		expect(drawn.picture).toMatchObject({ beat: 0, finish: { grade: "faded" } });
+		expect(error.fix).toContain("neon.json");
+		expect(renderer.stills).toHaveLength(1);
+
+		// WHEN beat 0's world turns mono, then can't be read either
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+		const mono = await run(postShow.run({ post: SLUG }, ctx, MODE), ports);
+		seedWorld(ctx, "dream", { stile: "pastel haze" });
+		const unreadable = await run(postShow.run({ post: SLUG }, ctx, MODE), ports);
+
+		// THEN the cover is out of date by its own world, and an unreadable one blames nothing
+		expect(mono.covers?.instagram?.stale).toEqual(["picture"]);
+		expect(unreadable.covers?.instagram?.stale).toEqual([]);
+	});
 });
 
 describe("post show with covers", () => {

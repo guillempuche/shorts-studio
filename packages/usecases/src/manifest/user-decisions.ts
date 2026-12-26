@@ -1,7 +1,7 @@
 // Checking the user is there before a command records their decision. Every context with a
 // decision asks this; review says whether a passkey is enrolled, through PasskeyStatus.
 
-import { fail, userStep } from "@shorts-studio/kernel";
+import { fail, type NextStep, userStep } from "@shorts-studio/kernel";
 import { Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
 import { pageDeciderFor } from "../review-page/decider.ts";
@@ -18,6 +18,17 @@ export class PasskeyStatus extends Services.Service<
 /** Whether the review page may record decisions: `review.pageDecisions` in config.json, on by default. */
 export const pageDecisionsOn = (ctx: Context): boolean =>
 	ctx.config.review?.pageDecisions !== false;
+
+// One string builds the step and recognises it, so a renamed command can't be missed.
+const scriptApprovalCommand = (slug: string): string => `script approve --post ${slug}`;
+
+/** The step that asks the user to approve the post's script; `note` says why now. */
+export const scriptApprovalStep = (slug: string, note: string): NextStep =>
+	userStep(scriptApprovalCommand(slug), note);
+
+/** Whether `step` asks the user to approve the script of the post `slug`. */
+export const isScriptApproval = (step: NextStep, slug: string): boolean =>
+	step.cli === scriptApprovalCommand(slug);
 
 /** The decisions the review page can record, by their command's first two words. */
 const PAGE_DECISIONS = new Set([

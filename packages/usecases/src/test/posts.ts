@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import type { Context } from "../context.ts";
 import { hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
@@ -176,8 +176,7 @@ export const seedUpToDate = async (
 			if (draft === undefined) return Effect.succeed(planned);
 			placeFile(ctx, slug, draft.file);
 			return Effect.gen(function* () {
-				const known = yield* knownHintsOf(ctx, planned);
-				const hints = known === "unknown" ? NO_HINTS : known;
+				const hints = Result.getOrElse(yield* knownHintsOf(ctx, planned), () => NO_HINTS);
 				const inputHash = draftInputHash(planned, renderer.videoVersion, hints);
 				const look = yield* draftLook(ctx).pipe(
 					Effect.provideService(Renderer, renderer),

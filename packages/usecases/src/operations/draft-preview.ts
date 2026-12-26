@@ -12,6 +12,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs
 import { extname, join } from "node:path";
 import { frameAt } from "@shorts-studio/domain/manifest/frames";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import type { DraftHints } from "@shorts-studio/domain/manifest/world-file";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import {
 	beatAtFrame,
@@ -23,6 +24,7 @@ import {
 } from "@shorts-studio/domain/preview";
 import { PREVIEW } from "@shorts-studio/domain/render/numbers";
 import {
+	beatsNamed,
 	beatWhere,
 	busyPost,
 	clockTime,
@@ -32,9 +34,9 @@ import {
 	withLock,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
 import type { Context } from "../context.ts";
-import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
+import { type BeatHints, beatHintOf, beatHintsOf, hintOf, knownHintsOf } from "../draft-hints.ts";
 import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost } from "../post-store.ts";
@@ -69,6 +71,10 @@ const staleWarnings = (fresh: Freshness): ReadonlyArray<string> => [
 			? `beat ${beat}'s clip file is gone`
 			: `beat ${beat}'s clip is shorter than the beat`,
 	),
+	...fresh.unreadableWorlds.map(
+		({ name, beats, file }) =>
+			`the world ${name}, used by ${beatsNamed(beats)}, can't be read: a render needs ${file}`,
+	),
 ];
 
 /** The previews folder, made if needed. */
@@ -93,33 +99,33 @@ const SheetCell = Schema.Struct({
 const SheetResult = Schema.Struct({ file: Schema.String, cells: Schema.Array(SheetCell) });
 
 /**
- * Draws frame `frame`, in `beat`, with `text` and its world's `hints` into `output`; returns what
+ * Draws frame `frame`, in `beat`, with `text` and its world's `hint` into `output`; returns what
  * it showed.
  */
 const drawFrame = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
-	hints: BeatHints,
+	hint: DraftHints | undefined,
 	shot: { readonly beat: Beat; readonly frame: number },
 	width: number,
 	output: string,
 ) {
 	const { beat, frame } = shot;
-	const picture = withFile(
-		pictureAt(postDir(ctx, post.slug), beat, frame, hintOf(post, hints, beat)),
-		existsSync,
-	);
+	const picture = withFile(pictureAt(postDir(ctx, post.slug), beat, frame, hint), existsSync);
 	yield* (yield* Renderer).still({ picture, frame, text, width, output });
 	return picture;
 });
+
+/** The `draftInputHash` of what a preview shows, drawn with `hints`. */
+const inputHashOf = (post: Post, hints: BeatHints) =>
+	Effect.map(Renderer, ({ videoVersion }) => draftInputHash(post, videoVersion, hints));
 
 /** `--at`: one frame, written as `previews/frame.jpg` (`frame.png` at full size). */
 const previewAt = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
-	hints: BeatHints,
 	at: string,
 	full: boolean,
 ) {
@@ -128,17 +134,20 @@ const previewAt = Effect.fnUntraced(function* (
 	if ("refused" in asked) {
 		return yield* fail("usage", asked.refused, "Ask for a moment inside the video.");
 	}
+	const beat = beatAtFrame(beats, asked.frame) as Beat;
+	// Read before drawing, so a world edited meanwhile never gives this picture its hash.
+	const known = yield* knownHintsOf(ctx, post);
+	const hint = yield* beatHintOf(ctx, post, beat);
 	const dir = yield* previewsDir(ctx, post.slug);
 	const file = join(dir, full ? "frame.png" : "frame.jpg");
 	// Drawn beside its place under a name of its own, then renamed in, so a reader never sees
 	// half a picture and two previews at once never write the same file.
 	const drawing = join(dir, `.frame-${process.pid}-${randomUUID()}${extname(file)}`);
-	const beat = beatAtFrame(beats, asked.frame) as Beat;
 	const picture = yield* drawFrame(
 		ctx,
 		post,
 		text,
-		hints,
+		hint,
 		{ beat, frame: asked.frame },
 		full ? FRAME.width : PREVIEW.width,
 		drawing,
@@ -146,6 +155,7 @@ const previewAt = Effect.fnUntraced(function* (
 	yield* fileStep(() => renameSync(drawing, file), `Check that ${dir} can be written.`);
 	return {
 		files: [file],
+		...(Result.isSuccess(known) ? { inputHash: yield* inputHashOf(post, known.success) } : {}),
 		at: {
 			frame: asked.frame,
 			time: clockTime(asked.frame / FRAME.fps),
@@ -181,7 +191,7 @@ const drawSheet = Effect.fnUntraced(function* (
 					ctx,
 					post,
 					text,
-					hints,
+					hintOf(post, hints, beat),
 					{ beat, frame },
 					grid.cell.width,
 					output,
@@ -217,10 +227,10 @@ const previewSheets = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	text: DraftText,
-	hints: BeatHints,
 	mode: RunMode,
 ) {
 	const { beats } = yield* previewable(ctx, post);
+	const hints = yield* beatHintsOf(ctx, post);
 	const dir = yield* previewsDir(ctx, post.slug);
 	return yield* Effect.scoped(
 		Effect.gen(function* () {
@@ -245,7 +255,11 @@ const previewSheets = Effect.fnUntraced(function* (
 				),
 			);
 			yield* swapIn(ctx, post.slug, drawing, join(dir, SHEETS));
-			return { files: sheets.map((sheet) => sheet.file), sheets };
+			return {
+				files: sheets.map((sheet) => sheet.file),
+				inputHash: yield* inputHashOf(post, hints),
+				sheets,
+			};
 		}),
 	);
 });
@@ -278,8 +292,11 @@ export const draftPreview = defineOperation({
 	output: Schema.Struct({
 		/** The pictures drawn, in order. */
 		files: Schema.Array(Schema.String),
-		/** `draftInputHash` when drawn: whether these pictures show what the draft now shows. */
-		inputHash: Schema.String,
+		/**
+		 * `draftInputHash` when drawn: whether these pictures show what the draft now shows. Left out
+		 * while a world another beat uses can't be read, since the hash covers every beat's.
+		 */
+		inputHash: Schema.optionalKey(Schema.String),
 		/** What a render would refuse that the preview drew anyway. */
 		stale: Schema.Array(Schema.String),
 		at: Schema.optionalKey(AtResult),
@@ -308,17 +325,11 @@ export const draftPreview = defineOperation({
 		// Fails before the fonts and layout load, so a post without beats gets its next step.
 		yield* previewable(ctx, post);
 		const { text } = yield* draftTextAndCaptions(ctx, post);
-		const hints = yield* beatHintsOf(ctx, post);
 		const drawn =
 			input.at === undefined
-				? yield* previewSheets(ctx, post, text, hints, mode)
-				: yield* previewAt(ctx, post, text, hints, input.at, input.full);
-		const renderer = yield* Renderer;
-		return {
-			...drawn,
-			inputHash: draftInputHash(post, renderer.videoVersion, hints),
-			stale: staleWarnings(yield* freshnessOf(ctx, post)),
-		};
+				? yield* previewSheets(ctx, post, text, mode)
+				: yield* previewAt(ctx, post, text, input.at, input.full);
+		return { ...drawn, stale: staleWarnings(yield* freshnessOf(ctx, post)) };
 	}),
 	render: (o) =>
 		[

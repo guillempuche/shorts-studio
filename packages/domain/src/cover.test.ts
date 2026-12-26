@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { coverStaleness, gridProblems, hookOf } from "./cover.ts";
 import { type Layout, SHIPPED_LAYOUTS } from "./layouts.ts";
@@ -26,6 +26,9 @@ const beats = (image = "img-0", clip = "clip-1"): NonNullable<Post["beats"]> =>
 			{ index: 1, start: 1, end: 2, text: "b", clip: { file: "clips/1.mp4", hash: clip } },
 		] as unknown as ReadonlyArray<Beat>,
 	}) as NonNullable<Post["beats"]>;
+
+/** A beat whose world finishes nothing. */
+const NO_FINISH = Result.succeed(undefined);
 
 const coverHook = SHIPPED_LAYOUTS.find((layout) => layout.name === "cover-hook") as Layout;
 
@@ -155,7 +158,7 @@ describe("coverStaleness", () => {
 		// GIVEN a cover drawn from the current hook, picture and look
 		// WHEN its staleness is asked for
 		// THEN there's none
-		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", undefined)).toEqual([]);
+		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", NO_FINISH)).toEqual([]);
 	});
 
 	it("should name each thing that changed since", () => {
@@ -163,7 +166,7 @@ describe("coverStaleness", () => {
 		const changed = post({ copy: { instagram: { hook: "New words" } }, beats: beats("img-0b") });
 		// WHEN the cover's staleness is asked for
 		// THEN each is named
-		expect(coverStaleness(changed, "instagram", cover(), "look-2", "edited", undefined)).toEqual([
+		expect(coverStaleness(changed, "instagram", cover(), "look-2", "edited", NO_FINISH)).toEqual([
 			"hook",
 			"picture",
 			"look",
@@ -182,7 +185,7 @@ describe("coverStaleness", () => {
 				cover({ hook: "Typed", hookFrom: "text" }),
 				"unavailable",
 				"png",
-				undefined,
+				NO_FINISH,
 			),
 		).toEqual([]);
 	});
@@ -215,7 +218,7 @@ describe("coverStaleness", () => {
 		});
 		// WHEN its staleness is asked for
 		// THEN its picture is out of date
-		expect(coverStaleness(recut, "instagram", atFrame40, "look-1", "png", undefined)).toEqual([
+		expect(coverStaleness(recut, "instagram", atFrame40, "look-1", "png", NO_FINISH)).toEqual([
 			"picture",
 		]);
 	});
@@ -224,7 +227,7 @@ describe("coverStaleness", () => {
 		// GIVEN a recorded cover whose PNG isn't there
 		// WHEN its staleness is asked for
 		// THEN the file is named
-		expect(coverStaleness(current, "instagram", cover(), "look-1", undefined, undefined)).toEqual([
+		expect(coverStaleness(current, "instagram", cover(), "look-1", undefined, NO_FINISH)).toEqual([
 			"file",
 		]);
 	});
@@ -237,7 +240,7 @@ describe("coverStaleness with a world's finish", () => {
 		// GIVEN a cover recorded with no finish, its beat in a world without one
 		// WHEN its staleness is asked for
 		// THEN there's none
-		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", undefined)).toEqual([]);
+		expect(coverStaleness(current, "instagram", cover(), "look-1", "png", NO_FINISH)).toEqual([]);
 	});
 
 	it("should call the picture out of date when its beat's world changes its grade", () => {
@@ -248,10 +251,26 @@ describe("coverStaleness with a world's finish", () => {
 
 		// WHEN its beat's world is mono now, then when the world can't be read
 		// THEN the picture is out of date, and an unreadable world blames nothing
-		expect(coverStaleness(current, "instagram", faded, "look-1", "png", { grade: "mono" })).toEqual(
-			["picture"],
-		);
-		expect(coverStaleness(current, "instagram", faded, "look-1", "png", "unknown")).toEqual([]);
+		expect(
+			coverStaleness(
+				current,
+				"instagram",
+				faded,
+				"look-1",
+				"png",
+				Result.succeed({ grade: "mono" }),
+			),
+		).toEqual(["picture"]);
+		expect(
+			coverStaleness(
+				current,
+				"instagram",
+				faded,
+				"look-1",
+				"png",
+				Result.fail("its world is gone"),
+			),
+		).toEqual([]);
 	});
 });
 

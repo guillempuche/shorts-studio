@@ -148,6 +148,7 @@ describe("plain words", () => {
 });
 
 describe("the next step by mode", () => {
+	const PICKED = { world: "daylight", attempt: "a1", at: "2026-12-12T10:00:00.000Z" };
 	const prompts = readyForImages();
 	const unapproved: PostFields = {
 		...prompts,
@@ -210,6 +211,32 @@ describe("the next step by mode", () => {
 		// THEN it's post finalize with the draft, not CapCut
 		expect(steps.map((step) => step.tool)).toEqual(["post_finalize"]);
 		expect(steps[0]?.note).toContain("draft.mp4");
+	});
+
+	it("should speak of looks and the opening when a storyteller post's world can't be read", () => {
+		// GIVEN a storyteller post ready for its draft, whose world can't be read
+		const { draft: _, ...images } = withDraft();
+		const post = postWith({ ...images, mode: "storyteller", lookPicked: PICKED });
+		const notesWhen = (why: "gone" | "broken" | "unopenable") =>
+			stepsOf(post, {
+				...UP_TO_DATE,
+				unreadableWorlds: [
+					{ why, name: "daylight", file: "daylight.json", problem: "a typo", beats: [0, 1] },
+				],
+			}).map((step) => step.note);
+
+		// WHEN its next steps are worked out for each reason
+		// THEN the notes say look and the opening, never world and beat 0
+		expect(notesWhen("gone").slice(0, 2)).toEqual([
+			"the user puts daylight.json back: the look daylight, on the opening and beat 1, is gone",
+			'once the user chose another look for the opening and beat 1 (world list), each as {"beat": 0, "world": "<world>"}: the story then needs the user\'s OK again, and pictures made in the old look are made and paid for again, except ones the user brought. One the user picked stays only if neither look has example pictures and the picture it carries on from stays too',
+		]);
+		expect(notesWhen("broken")[0]).toBe(
+			"the user corrects daylight.json: the look daylight, on the opening and beat 1, has a mistake in it (a typo)",
+		);
+		expect(notesWhen("unopenable")[0]).toBe(
+			"the user makes daylight.json readable: the look daylight, on the opening and beat 1, can't be opened",
+		);
 	});
 
 	it("should point an explorer with images at trying other looks before the draft", () => {

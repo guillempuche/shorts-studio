@@ -9,9 +9,9 @@ import type { Covers } from "@shorts-studio/domain/manifest/cover";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
 import { fileHash, hashOf } from "@shorts-studio/kernel";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
-import { hintOf, knownHintsOf } from "./draft-hints.ts";
+import { beatHintOf } from "./draft-hints.ts";
 import { lookFontsHash } from "./fonts.ts";
 import { layoutNamed } from "./layouts.ts";
 import { postDir } from "./post-store.ts";
@@ -49,7 +49,6 @@ export const coverStates = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const covers: Covers = post.covers ?? {};
 		const look = resolveLook(ctx.brand.look);
-		const hints = yield* knownHintsOf(ctx, post);
 		const states: { [Platform in CoverPlatform]?: CoverState } = {};
 		for (const [platform, cover] of Object.entries(covers) as ReadonlyArray<
 			[CoverPlatform, NonNullable<Covers[CoverPlatform]>]
@@ -62,19 +61,15 @@ export const coverStates = (ctx: Context, post: Post) =>
 			const hashNow = existsSync(file)
 				? yield* fileHash(file).pipe(Effect.orElseSucceed(() => undefined))
 				: undefined;
+			const shown = post.beats?.items.find((beat) => beat.index === cover.picture.beat);
+			const hint =
+				shown === undefined
+					? Result.succeed(undefined)
+					: yield* Effect.result(beatHintOf(ctx, post, shown));
 			states[platform] = {
 				file,
 				hook: cover.hook,
-				stale: coverStaleness(
-					post,
-					platform,
-					cover,
-					lookNow,
-					hashNow,
-					hints === "unknown"
-						? "unknown"
-						: finishOf(hintOf(post, hints, { index: cover.picture.beat })),
-				),
+				stale: coverStaleness(post, platform, cover, lookNow, hashNow, Result.map(hint, finishOf)),
 			};
 		}
 		return states;

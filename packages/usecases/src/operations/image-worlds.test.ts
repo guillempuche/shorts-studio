@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { mapBeats } from "@shorts-studio/domain/post";
+import { type Beat, mapBeats } from "@shorts-studio/domain/post";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -186,6 +186,10 @@ describe("image generate in a world", () => {
 		// THEN it stops naming the world, nothing is spent, and post show still works
 		expect(error.code).toBe("not-found");
 		expect(error.message).toContain("daylight");
+		expect(error.nextSteps?.[0]).toMatchObject({
+			by: "user",
+			note: `the user restores ${worldFile(ctx, "daylight")}: the world daylight is gone`,
+		});
 		expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
 		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE), ports);
 		expect(shown.worlds?.[0]?.problem).toContain("daylight");
@@ -513,6 +517,87 @@ describe("review fixes", () => {
 		const error = await runFailure(generateImages(ctx, SLUG, { beat: "1" }), ports);
 		expect(error.code).toBe("not-found");
 	});
+
+	const changeBeat = (ctx: Context, index: number, fields: Partial<Beat>) =>
+		Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(mapBeats(post, (b) => (b.index === index ? { ...b, ...fields } : b))),
+			),
+		);
+
+	it.each([
+		{ request: "as it was sent", change: async () => {}, fetchable: true },
+		{
+			request: "whose beat has another prompt since",
+			change: (ctx: Context) => changeBeat(ctx, 0, { prompt: "a blue door" }),
+			fetchable: false,
+		},
+		{
+			request: "another beat carries on from",
+			change: (ctx: Context) => changeBeat(ctx, 1, { continues: true }),
+			fetchable: false,
+		},
+		{
+			request: "a beat in another world carries on from",
+			change: (ctx: Context) => changeBeat(ctx, 1, { continues: true, world: "dream" }),
+			fetchable: true,
+		},
+		{ request: "of a try, with no image beside it", tried: true, fetchable: false },
+		{ request: "of a try beside an image that fits", tried: true, hasImage: true, fetchable: true },
+	])(
+		"should call a paid request $request fetchable only if the run fetches it with the world gone ($fetchable)",
+		async ({ change, tried, hasImage, fetchable }) => {
+			// GIVEN beat 0's request paid for and not fetched, then its world's file deleted
+			const { ctx, maker, ports } = await ready();
+			if (hasImage) await generate(ctx, ports, { beat: "0" });
+			await leaveRequestSaved(ctx, SLUG, maker, ports, {
+				beat: "0",
+				// A try with the seed of the beat's own image would be skipped, so it takes the next one.
+				...(tried ? { try: true, reroll: hasImage === true } : {}),
+			});
+			await change?.(ctx);
+			await approve(ctx);
+			rmSync(worldFile(ctx, "daylight"));
+
+			// WHEN its freshness is read, and the run is tried
+			const { images } = await run(freshnessOf(ctx, await postOf(ctx)));
+			const runSucceeds = await dryRun(ctx, ports, { beat: "0" }).then(
+				() => true,
+				() => false,
+			);
+
+			// THEN both say the same
+			expect(images.find(({ beat }) => beat === 0)?.fetchable ?? false).toBe(fetchable);
+			expect(runSucceeds).toBe(fetchable);
+		},
+	);
+
+	it.each([
+		{ pictures: [], action: "skip" },
+		{ pictures: ["daylight"], action: "generate" },
+		{ pictures: ["dream"], action: "generate" },
+	])(
+		"should plan $action for a picked image moved from daylight to dream when $pictures has pictures",
+		async ({ pictures, action }) => {
+			// GIVEN beat 0's image, made in daylight and picked by the user
+			const ctx = testContext({ brand: { imagePrompt: { suffix: "film grain" } } });
+			for (const world of pictures) seedWorldPictures(ctx, world, "cloud");
+			const { ports } = await ready({ ctx });
+			await generate(ctx, ports, { beat: "0", model: "fake-cast" });
+			const image = (await postOf(ctx)).beats?.items[0]?.image;
+			if (image !== undefined) await changeBeat(ctx, 0, { image: { ...image, picked: true } });
+
+			// WHEN the beat moves to dream, and its images are planned
+			await moveBeat(ctx, 0, "dream");
+			await approve(ctx);
+			const dry = await dryRun(ctx, ports, { beat: "0", model: "fake-cast" });
+			const { images } = await run(freshnessOf(ctx, await postOf(ctx)), ports);
+
+			// THEN it's kept only when neither world has pictures, as the next step's note says
+			expect(dry.planned.map((plan) => plan.action)).toEqual([action]);
+			expect(images.some(({ beat }) => beat === 0)).toBe(action === "generate");
+		},
+	);
 
 	it("should take a world named like an object's own method", async () => {
 		// GIVEN a post in a world called constructor

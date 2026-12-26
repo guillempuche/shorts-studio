@@ -50,6 +50,18 @@ export const previousBeat = (post: Post, beat: Beat): Beat | undefined =>
 		: undefined;
 
 /**
+ * Whether `beat`, which continues from `earlier`, would be sent a new image of it, so that
+ * `image generate` plans the two together: they're in the same world, `earlier` shows its own
+ * image, and `beat` is free to be made.
+ */
+export const plannedTogether = (post: Post, earlier: Beat, beat: Beat): boolean =>
+	(earlier.clip === undefined || earlier.clip.ai !== undefined) &&
+	earlier.clipRequest === undefined &&
+	worldNameOf(post, earlier) === worldNameOf(post, beat) &&
+	beat.prompt !== undefined &&
+	beat.clipRequest === undefined;
+
+/**
  * What `beat`, made in `world`, takes from the beat before; undefined when it doesn't continue. The
  * world defaults to the beat's own, and differs only for a try in another world.
  */

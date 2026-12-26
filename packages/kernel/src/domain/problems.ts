@@ -36,6 +36,10 @@ export const wordsWhere = (first: number, last: number, startSec: number): strin
 export const beatWhere = (index: number, startSec: number): string =>
 	`beat ${index} (${clockTime(startSec)})`;
 
+/** Several beats by number: `beat 4`, or `beats 1, 4`. */
+export const beatsNamed = (beats: ReadonlyArray<number>): string =>
+	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
+
 /** One line per problem, for a message a person reads. */
 export const problemLines = (problems: ReadonlyArray<Problem>): string =>
 	problems

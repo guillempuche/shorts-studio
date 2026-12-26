@@ -5,20 +5,21 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { hasTries, offersOf } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
-import { referencesFor } from "@shorts-studio/domain/continuity";
+import { plannedTogether, previousBeat, referencesFor } from "@shorts-studio/domain/continuity";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import type { Beat, Post } from "@shorts-studio/domain/post";
+import { type Beat, type Post, withoutPending } from "@shorts-studio/domain/post";
 import { hashOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
-import { legacyImageText, type SentWorld } from "../image-look.ts";
+import { fitsBeat, legacyImageText, type SentWorld } from "../image-look.ts";
 import { SEED_LIMIT, seedOf } from "../manifest/beat-seed.ts";
 import type { Freshness, ImageWhy } from "../manifest/freshness.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
+import { worldsInUseOf } from "../worlds.ts";
 
 /** The seed a reroll makes a beat's image with. */
 export const rerolledSeed = (slug: string, beat: Beat): number =>
@@ -77,6 +78,68 @@ export const imageWhy = (ctx: Context, post: Post, beat: Beat): ImageWhy | undef
 	return sameInputs ? undefined : "changed";
 };
 
+/** A saved request sent by `--try` with the beat's next seed, so fetching it needs `--reroll`. */
+export const triedRerolled = (slug: string, beat: Beat): boolean =>
+	beat.pending?.tried === true && beat.pending.seed !== seedOf(slug, beat);
+
+/**
+ * Whether `beat`'s saved request still fits the beat as approved: the same prompt, seed and
+ * pictures, whatever model, style or world sent it. One sent before prompts were recorded is
+ * judged by its hash with today's style, as earlier versions did.
+ */
+export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean => {
+	const saved = beat.pending;
+	if (saved === undefined || beat.prompt === undefined) return false;
+	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
+	const references = referencesFor(post, beat, worldNameOf(post, beat), saved.continuity);
+	return fitsBeat(
+		saved,
+		beat,
+		seed,
+		references,
+		worldNameOf(post, beat),
+		() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
+	);
+};
+
+/** Whether `beat`'s image still fits the beat made with `seed`, by `savedRequestFits`'s rule. */
+export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): boolean => {
+	const image = beat.image;
+	if (image === undefined) return false;
+	const references = referencesFor(post, beat, worldNameOf(post, beat), image.continuity);
+	return fitsBeat(
+		image,
+		beat,
+		seed,
+		references,
+		worldNameOf(post, beat),
+		() => image.inputHash === imageInputHash(ctx, image.model, beat, seed, references),
+	);
+};
+
+/**
+ * Whether a plain `image generate` fetches the beat's saved request without reading its world,
+ * since it then sends nothing for the beat.
+ */
+const fetchableFor = (ctx: Context, post: Post, beat: Beat): boolean => {
+	if (beat.pending === undefined || beat.prompt === undefined) return false;
+
+	// `image generate` plans beats that carry on from each other together, so none is fetched alone.
+	const inChain = (post.beats?.items ?? []).some((later) => {
+		const earlier = previousBeat(post, later);
+		if (earlier === undefined || !plannedTogether(post, earlier, later)) return false;
+		return earlier.index === beat.index || later.index === beat.index;
+	});
+	if (inChain) return false;
+
+	// Nothing is sent while the request still fits the beat, or the beat's own image does. A try's
+	// world and model are part of what it is, so a plain run fetches one only beside such an image.
+	return (
+		(beat.pending.tried !== true && savedRequestFits(ctx, post, beat)) ||
+		imageWhy(ctx, post, withoutPending(beat)) === undefined
+	);
+};
+
 /**
  * The beat's image needs work, and the request for its prompt and seed came back flagged, so
  * running `image generate` unchanged skips it. A request in flight is resumed instead, and a lost
@@ -99,8 +162,8 @@ export const openingPrompt = (post: Post) =>
 
 /**
  * Images' share of a post's freshness: the beats whose image needs work (a beat with a clip shows
- * the clip, so never these), the worlds the opening beat was offered in, and whether any image was
- * tried beside a beat's own.
+ * the clip, so never these), the worlds the opening beat was offered in, whether any image was
+ * tried beside a beat's own, and the worlds in use that can't be read.
  */
 export const imagesFreshness = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
@@ -109,15 +172,31 @@ export const imagesFreshness = (ctx: Context, post: Post) =>
 			if (why === undefined) return [];
 			const imported = beat.image?.source === "imported";
 			const flagged = flaggedFor(post, beat, why, imported);
-			return [{ beat: beat.index, imported, why, ...(flagged ? { flagged: true as const } : {}) }];
+			const fetchable = fetchableFor(ctx, post, beat);
+			return [
+				{
+					beat: beat.index,
+					imported,
+					why,
+					...(flagged ? { flagged: true as const } : {}),
+					...(fetchable ? { fetchable: true as const } : {}),
+				},
+			];
 		});
 		const history = yield* readHistory(ctx, post.slug);
-		const share: Pick<Freshness, "images" | "offeredWorlds" | "tried"> = {
+		const [, unreadable] = yield* worldsInUseOf(ctx, post);
+		const share: Pick<Freshness, "images" | "offeredWorlds" | "tried" | "unreadableWorlds"> = {
 			images,
 			offeredWorlds: [
 				...new Set(offersOf(history, openingPrompt(post)).flatMap((offer) => offer.world ?? [])),
 			],
 			tried: hasTries(history),
+			unreadableWorlds: unreadable.map((world) => ({
+				...world,
+				beats: (post.beats?.items ?? [])
+					.filter((beat) => worldNameOf(post, beat) === world.name)
+					.map((beat) => beat.index),
+			})),
 		};
 		return share;
 	});

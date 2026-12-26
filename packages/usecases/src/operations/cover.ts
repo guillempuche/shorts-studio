@@ -34,7 +34,7 @@ import {
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { coverLookOf } from "../covers.ts";
-import { type BeatHints, beatHintsOf, hintOf } from "../draft-hints.ts";
+import { beatHintOf } from "../draft-hints.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { layoutNamed } from "../layouts.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
@@ -112,45 +112,42 @@ const shotOf = (
 };
 
 /** The moment `frame` of the video, as the draft shows it there, zoom, grade and all. */
-const shotAtFrame = (
+const shotAtFrame = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
-	hints: BeatHints,
 	beats: ReadonlyArray<Beat>,
 	frame: number,
-) => {
+) {
 	// `previewable` made sure there are beats, and `beatAtFrame` falls back to the last one.
 	const beat = beatAtFrame(beats, frame) as Beat;
-	const picture = pictureAt(postDir(ctx, post.slug), beat, frame, hintOf(post, hints, beat));
-	return shotOf(post, beat, frame, picture, true);
-};
+	const hint = yield* beatHintOf(ctx, post, beat);
+	const picture = pictureAt(postDir(ctx, post.slug), beat, frame, hint);
+	return yield* shotOf(post, beat, frame, picture, true);
+});
 
 /**
  * Beat `index`'s picture as it is: its image unzoomed, even when a clip shows instead (the still
  * the clip was made from), else the clip's middle frame. Either finished as its world finishes it.
  */
-const shotOfBeat = (
+const shotOfBeat = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
-	hints: BeatHints,
 	beats: ReadonlyArray<Beat>,
 	index: number,
-) => {
+) {
 	const beat = beats.find((b) => b.index === index);
 	if (beat === undefined) {
-		return Effect.fail(
-			fail(
-				"usage",
-				`${post.slug} has no beat ${index}: its beats are 0 to ${beats.length - 1}.`,
-				`See them with: post show --post ${post.slug}`,
-			),
+		return yield* fail(
+			"usage",
+			`${post.slug} has no beat ${index}: its beats are 0 to ${beats.length - 1}.`,
+			`See them with: post show --post ${post.slug}`,
 		);
 	}
 	const dir = postDir(ctx, post.slug);
-	const hint = hintOf(post, hints, beat);
+	const hint = yield* beatHintOf(ctx, post, beat);
 	if (beat.image === undefined) {
 		const middle = middleFrame(beat);
-		return shotOf(post, beat, middle, pictureAt(dir, beat, middle, hint), false);
+		return yield* shotOf(post, beat, middle, pictureAt(dir, beat, middle, hint), false);
 	}
 	const finish = finishOf(hint);
 	const picture: StillPicture = {
@@ -159,14 +156,13 @@ const shotOfBeat = (
 		view: AS_IT_IS,
 		...(finish === undefined ? {} : { finish }),
 	};
-	return shotOf(post, beat, frameOf(beat.start), picture, false);
-};
+	return yield* shotOf(post, beat, frameOf(beat.start), picture, false);
+});
 
 /** The shot `--at` or `--beat` asks for, else the one the platform's last cover used. */
 const chooseShot = (
 	ctx: Context,
 	post: Post,
-	hints: BeatHints,
 	platform: CoverPlatform,
 	input: { readonly at: string | undefined; readonly beat: number | undefined },
 ) =>
@@ -177,9 +173,9 @@ const chooseShot = (
 			if ("refused" in asked) {
 				return yield* fail("usage", asked.refused, "Ask for a moment inside the video.");
 			}
-			return yield* shotAtFrame(ctx, post, hints, beats, asked.frame);
+			return yield* shotAtFrame(ctx, post, beats, asked.frame);
 		}
-		if (input.beat !== undefined) return yield* shotOfBeat(ctx, post, hints, beats, input.beat);
+		if (input.beat !== undefined) return yield* shotOfBeat(ctx, post, beats, input.beat);
 		const last = post.covers?.[platform]?.picture;
 		if (last === undefined) {
 			return yield* fail(
@@ -188,7 +184,7 @@ const chooseShot = (
 				`Pick it: --at <time> for a moment of the video (12.3, 0:12.3 or 370f), or --beat <n> for a beat's picture as it is.`,
 			);
 		}
-		if (last.frame === undefined) return yield* shotOfBeat(ctx, post, hints, beats, last.beat);
+		if (last.frame === undefined) return yield* shotOfBeat(ctx, post, beats, last.beat);
 		// The video may have got shorter since: that moment may no longer be in it.
 		const lastMoment = frameAt(`${last.frame}f`, audio.durationSec);
 		if ("refused" in lastMoment) {
@@ -198,7 +194,7 @@ const chooseShot = (
 				"Pick it again: --at <time> for a moment of the video, or --beat <n> for a beat's picture as it is.",
 			);
 		}
-		return yield* shotAtFrame(ctx, post, hints, beats, lastMoment.frame);
+		return yield* shotAtFrame(ctx, post, beats, lastMoment.frame);
 	});
 
 /** The shot drawn as the draft shows it, without its text: a 1080×1920 PNG's bytes. */
@@ -368,8 +364,7 @@ export const coverRender = defineOperation({
 				`Give one with --text "<hook>", or save it: copy set --post ${post.slug} --platform ${input.platform} --hook "<hook>", or script set --post ${post.slug} --hook "<hook>".`,
 			);
 		}
-		const hints = yield* beatHintsOf(ctx, post);
-		const shot = yield* chooseShot(ctx, post, hints, input.platform, input);
+		const shot = yield* chooseShot(ctx, post, input.platform, input);
 		const look = resolveLook(ctx.brand.look);
 		const layout = yield* layoutNamed(ctx, input.layout ?? look.coverLayout, "cover", look);
 		const fonts = yield* loadTextFonts(ctx, look);

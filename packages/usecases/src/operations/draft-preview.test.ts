@@ -12,6 +12,7 @@ import { fakeLayoutDrawer } from "../test/fonts.ts";
 import { withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
+import { seedWorld } from "../test/worlds.ts";
 import { draftPreview } from "./draft-preview.ts";
 
 const SLUG = "2026-11-04-preview";
@@ -275,5 +276,78 @@ describe("draft preview --sheet", () => {
 		// THEN it warns about beat 0's image
 		expect(result.stale).toContain("beat 0's image no longer matches its prompt and seed");
 		expect(existsSync(result.files[0] as string)).toBe(true);
+	});
+});
+
+describe("draft preview's input hash", () => {
+	it("should be of the worlds as they were drawn, not as edited meanwhile", async () => {
+		// GIVEN two beats in a faded world, and the hash a preview gives
+		const ctx = testContext();
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+		const { renderer, ports } = await seeded(ctx, 2);
+		await changeBeats(ctx, (items) => items.map((beat) => ({ ...beat, world: "dream" })));
+		const { inputHash: faded } = await run(preview(ctx, { sheet: true }), ports);
+
+		// WHEN the world turns mono while the next sheet is drawn
+		const editing = {
+			...renderer,
+			still: (...args: Parameters<typeof renderer.still>) => {
+				seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "mono" } });
+				return renderer.still(...args);
+			},
+		};
+		const during = await run(
+			preview(ctx, { sheet: true }),
+			fakePorts({ renderer: editing, layoutDrawer: fakeLayoutDrawer() }),
+		);
+
+		// THEN its hash is still the faded one the sheet shows
+		expect(faded).toBeDefined();
+		expect(during.inputHash).toBe(faded);
+	});
+});
+
+describe("draft preview while a world can't be read", () => {
+	/** Two beats: 0 in a faded world, 1 in a world whose file is broken. */
+	const withBrokenWorld = async (ctx: Context) => {
+		seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+		seedWorld(ctx, "neon", { stile: "neon signs" });
+		const fakes = await seeded(ctx, 2);
+		await changeBeats(ctx, (items) =>
+			items.map((beat) => ({ ...beat, world: beat.index === 0 ? "dream" : "neon" })),
+		);
+		return fakes;
+	};
+
+	it("should draw a frame of a beat in another world, naming the broken one", async () => {
+		// GIVEN beat 1's world broken
+		const ctx = testContext();
+		const { renderer, ports } = await withBrokenWorld(ctx);
+
+		// WHEN a frame of beat 0 is previewed
+		const result = await run(preview(ctx, { at: "0" }), ports);
+
+		// THEN it's drawn with beat 0's look
+		expect(renderer.stills[0]?.picture).toMatchObject({ finish: { grade: "faded" } });
+		// AND it says what a render would refuse, with no hash of a draft nobody can work out
+		expect(result.stale.join()).toContain("the world neon, used by beat 1, can't be read");
+		expect(result).not.toHaveProperty("inputHash");
+	});
+
+	it.each([
+		["a frame of its own beat", { at: "2.5" }],
+		["a sheet of every beat", { sheet: true }],
+	])("should stop at the broken world for %s, drawing nothing", async (_what, input) => {
+		// GIVEN beat 1's world broken
+		const ctx = testContext();
+		const { renderer, ports } = await withBrokenWorld(ctx);
+
+		// WHEN the preview needs that world
+		const error = await runFailure(preview(ctx, input), ports);
+
+		// THEN nothing is drawn, and the error names the world's file
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain("neon.json");
+		expect(renderer.stills).toEqual([]);
 	});
 });

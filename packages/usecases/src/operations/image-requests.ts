@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import type { ContinuityStepAside, Reference } from "@shorts-studio/domain/manifest/characters";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
 import {
 	type Beat,
@@ -25,6 +24,7 @@ import {
 } from "@shorts-studio/domain/post";
 import {
 	agentStep,
+	beatsNamed,
 	ensureDir,
 	fail,
 	failBecause,
@@ -42,8 +42,8 @@ import { Effect, Layer } from "effect";
 import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
-import { avoidRouteOf, fitsBeat, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
-import { imageInputHash } from "../images/freshness.ts";
+import { avoidRouteOf, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
+import { imageFits, imageInputHash, savedRequestFits, triedRerolled } from "../images/freshness.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
@@ -72,16 +72,8 @@ export const requestCost = (model: NamedModel, pictures: number) => {
 	};
 };
 
-/** `beat 4`, or `beats 1, 4`. */
-export const beatsNamed = (beats: ReadonlyArray<number>): string =>
-	beats.length === 1 ? `beat ${beats[0]}` : `beats ${beats.join(", ")}`;
-
 export const withBeat = (post: Post, index: number, change: (beat: Beat) => Beat): Post =>
 	mapBeats(post, (b) => (b.index === index ? change(b) : b));
-
-/** A saved request sent by `--try` with the beat's next seed, so fetching it needs `--reroll`. */
-const triedRerolled = (slug: string, beat: Beat): boolean =>
-	beat.pending?.tried === true && beat.pending.seed !== seedOf(slug, beat);
 
 /**
  * The command that runs a request's own step again with `--yes`: a plain run of the post, or the
@@ -155,41 +147,6 @@ const fetchAlsoGenerates = (ctx: Context, post: Post, beat: Beat): boolean => {
 		!savedRequestFits(ctx, post, beat) &&
 		!imageFits(ctx, post, beat, seed) &&
 		beat.image?.source !== "imported"
-	);
-};
-
-/**
- * Whether `beat`'s saved request still fits the beat as approved: the same prompt, seed and
- * pictures, whatever model, style or world sent it. One sent before prompts were recorded is
- * judged by its hash with today's style, as earlier versions did.
- */
-export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean => {
-	const saved = beat.pending;
-	if (saved === undefined || beat.prompt === undefined) return false;
-	const seed = triedRerolled(post.slug, beat) ? saved.seed : seedOf(post.slug, beat);
-	const references = referencesFor(post, beat, worldNameOf(post, beat), saved.continuity);
-	return fitsBeat(
-		saved,
-		beat,
-		seed,
-		references,
-		worldNameOf(post, beat),
-		() => saved.inputHash === imageInputHash(ctx, saved.model, beat, seed, references),
-	);
-};
-
-/** Whether `beat`'s image still fits the beat made with `seed`, by `savedRequestFits`'s rule. */
-export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): boolean => {
-	const image = beat.image;
-	if (image === undefined) return false;
-	const references = referencesFor(post, beat, worldNameOf(post, beat), image.continuity);
-	return fitsBeat(
-		image,
-		beat,
-		seed,
-		references,
-		worldNameOf(post, beat),
-		() => image.inputHash === imageInputHash(ctx, image.model, beat, seed, references),
 	);
 };
 
