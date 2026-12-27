@@ -4,10 +4,18 @@
 // quote their paths.
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll } from "vitest";
+import { afterAll, beforeAll } from "vitest";
 
 const made: Array<string> = [];
 afterAll(() => {
@@ -51,6 +59,11 @@ export const writeFiles = (root: string, files: Readonly<Record<string, string>>
 	}
 };
 
+/** Commits what's staged in `root`, without the maintenance git would start as one more program. */
+export const commitStaged = (root: string): void => {
+	git(root, "-c", "maintenance.auto=false", "commit", "-q", "-m", "start");
+};
+
 /** A repository on `main` with one commit holding `files`. */
 export const makeRepo = (files: Readonly<Record<string, string>>): string => {
 	const root = join(tempFolder(), "repo");
@@ -58,8 +71,29 @@ export const makeRepo = (files: Readonly<Record<string, string>>): string => {
 	git(root, "init", "-q", "-b", "main");
 	writeFiles(root, files);
 	git(root, "add", "-A");
-	git(root, "commit", "-q", "-m", "start");
+	commitStaged(root);
 	return root;
+};
+
+/**
+ * Called once at the top of a test file, returns a function that makes a repository on `main`
+ * tracking `files`, with no commit. Each is a copy of one empty repository, so making it starts git
+ * once, not three times as `makeRepo` does: starting a program is slow on a busy Windows runner.
+ */
+export const trackedRepos = (): ((files: Readonly<Record<string, string>>) => string) => {
+	let empty = "";
+	beforeAll(() => {
+		empty = tempFolder();
+		// No template: its sample hooks would be copied for every test.
+		git(empty, "init", "-q", "-b", "main", "--template=");
+	});
+	return (files) => {
+		const root = join(tempFolder(), "repo");
+		cpSync(empty, root, { recursive: true });
+		writeFiles(root, files);
+		git(root, "add", "-A");
+		return root;
+	};
 };
 
 /** A linked worktree of `root` at `path`, on a new branch. */

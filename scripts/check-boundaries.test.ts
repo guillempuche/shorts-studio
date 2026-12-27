@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { boundaryProblems, type ContextsFile, contextOf } from "./check-boundaries.ts";
-import { makeRepo } from "./test/git.ts";
+import { trackedRepos } from "./test/git.ts";
+
+const makeTracked = trackedRepos();
 
 /** Two packages: `low` (kernel) and `high` (story), where story may depend on kernel. */
 const WORKSPACE = {
@@ -20,7 +22,7 @@ const CONTEXTS: ContextsFile = {
 describe("boundaryProblems", () => {
 	it("should find nothing when every import keeps to what its context may depend on", () => {
 		// GIVEN story importing kernel, which it may
-		const root = makeRepo(WORKSPACE);
+		const root = makeTracked(WORKSPACE);
 
 		// WHEN the boundaries are checked
 		// THEN nothing is wrong
@@ -29,7 +31,7 @@ describe("boundaryProblems", () => {
 
 	it("should name both contexts, the file and its import when a context reaches upward", () => {
 		// GIVEN kernel importing story through a relative path
-		const root = makeRepo({
+		const root = makeTracked({
 			...WORKSPACE,
 			"packages/low/src/steps.ts":
 				'import { beats } from "../../high/src/beats.ts";\nexport const s = beats;\n',
@@ -44,7 +46,7 @@ describe("boundaryProblems", () => {
 
 	it("should allow what a context reaches through the contexts it depends on", () => {
 		// GIVEN render depending on story, which depends on kernel, and render importing kernel
-		const root = makeRepo({
+		const root = makeTracked({
 			...WORKSPACE,
 			"packages/top/package.json": JSON.stringify({ name: "@shorts-studio/top" }),
 			"packages/top/src/draft.ts":
@@ -63,7 +65,7 @@ describe("boundaryProblems", () => {
 
 	it("should pass a crossing listed as known, and fail a known one that no longer happens", () => {
 		// GIVEN kernel importing story, listed as known, and a second known crossing that isn't there
-		const root = makeRepo({
+		const root = makeTracked({
 			...WORKSPACE,
 			"packages/low/src/steps.ts": 'export { beats } from "@shorts-studio/high/beats";\n',
 		});
@@ -78,7 +80,7 @@ describe("boundaryProblems", () => {
 
 	it("should name a source file that belongs to no context", () => {
 		// GIVEN a package whose sources contexts.json doesn't map
-		const root = makeRepo({
+		const root = makeTracked({
 			...WORKSPACE,
 			"packages/new/package.json": JSON.stringify({ name: "@shorts-studio/new" }),
 			"packages/new/src/thing.ts": "export const thing = 1;\n",
@@ -93,7 +95,7 @@ describe("boundaryProblems", () => {
 
 	it("should leave tests and test helpers out", () => {
 		// GIVEN a kernel test and a kernel test helper that import story
-		const root = makeRepo({
+		const root = makeTracked({
 			...WORKSPACE,
 			"packages/low/src/errors.test.ts": 'import { beats } from "@shorts-studio/high/beats";\n',
 			"packages/low/src/test/fakes.ts": 'import { beats } from "@shorts-studio/high/beats";\n',
@@ -106,7 +108,7 @@ describe("boundaryProblems", () => {
 
 	it("should report a cycle in dependsOn and a context that doesn't exist", () => {
 		// GIVEN kernel and story depending on each other, and story on a misspelt context
-		const root = makeRepo(WORKSPACE);
+		const root = makeTracked(WORKSPACE);
 		const contexts = { ...CONTEXTS, dependsOn: { kernel: ["story"], story: ["kernel", "kernal"] } };
 
 		// WHEN the boundaries are checked
@@ -140,7 +142,7 @@ describe("boundaryProblems on context packages", () => {
 
 	it("should find nothing when a package declares and imports only what its context may", () => {
 		// GIVEN story's package declaring kernel's, and importing it by name
-		const root = makeRepo(PACKAGES);
+		const root = makeTracked(PACKAGES);
 
 		// WHEN the boundaries are checked
 		// THEN nothing is wrong
@@ -149,7 +151,7 @@ describe("boundaryProblems on context packages", () => {
 
 	it("should name a package that declares a context's package above it", () => {
 		// GIVEN kernel's package declaring story's
-		const root = makeRepo({
+		const root = makeTracked({
 			...PACKAGES,
 			"packages/kernel/package.json": JSON.stringify({
 				name: "@shorts-studio/kernel",
@@ -166,7 +168,7 @@ describe("boundaryProblems on context packages", () => {
 
 	it("should name a context's package that declares a package of no context", () => {
 		// GIVEN kernel's package declaring a layer package, which holds every context
-		const root = makeRepo({
+		const root = makeTracked({
 			...PACKAGES,
 			"packages/usecases/package.json": JSON.stringify({ name: "@shorts-studio/usecases" }),
 			"packages/kernel/package.json": JSON.stringify({
@@ -184,7 +186,7 @@ describe("boundaryProblems on context packages", () => {
 
 	it("should follow an import by a package's name to its index", () => {
 		// GIVEN kernel's index re-exporting a story file
-		const root = makeRepo({
+		const root = makeTracked({
 			...PACKAGES,
 			"packages/kernel/src/index.ts": 'export * from "../../story/src/beats.ts";\n',
 			"packages/story/src/upward.ts":

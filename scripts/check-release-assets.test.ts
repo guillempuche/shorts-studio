@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempFolder } from "./test/git.ts";
@@ -55,6 +55,39 @@ describe("check-release-assets.sh", () => {
 		// THEN it fails, naming that binary
 		expect(run.status).toBe(1);
 		expect(run.stderr).toContain("changed: shorts-studio-linux-x64-musl");
+	});
+
+	it("should fail when a binary's hash file names another binary", () => {
+		// GIVEN a changed binary whose hash file holds the hash of an unchanged one
+		const dir = tested();
+		writeFileSync(join(dir, "shorts-studio-linux-x64"), "something else");
+		copyFileSync(
+			join(dir, "shorts-studio-linux-arm64.sha256"),
+			join(dir, "shorts-studio-linux-x64.sha256"),
+		);
+
+		// WHEN the folder is checked
+		const run = check(dir);
+
+		// THEN it fails, naming the binary nothing vouches for
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain("changed: shorts-studio-linux-x64 ");
+	});
+
+	it("should fail on a wrong hash even when another hash file holds the right one", () => {
+		// GIVEN one binary with a wrong hash, and its real hash in another binary's file
+		const dir = tested();
+		const name = "shorts-studio-linux-x64";
+		const real = readFileSync(join(dir, `${name}.sha256`), "utf8");
+		writeFileSync(join(dir, `${name}.sha256`), `${"0".repeat(64)}  ${name}\n`);
+		appendFileSync(join(dir, "shorts-studio-linux-arm64.sha256"), real);
+
+		// WHEN the folder is checked
+		const run = check(dir);
+
+		// THEN it fails, naming that binary
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain(`changed: ${name} `);
 	});
 
 	it("should fail when a platform's binary is missing", () => {

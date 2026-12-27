@@ -2,7 +2,8 @@
 # Checks a folder of release binaries before they're published: exactly the expected six, each
 # with the SHA-256 its build job wrote right after its smoke test, and unchanged since.
 #   sh scripts/check-release-assets.sh <folder>
-# Prints one line per binary and exits 1 on the first problem. release.yml runs it in `publish`.
+# Prints one line per binary or problem, and exits 1 if there was any problem. release.yml runs it
+# in `publish`.
 
 set -eu
 
@@ -17,6 +18,17 @@ shorts-studio-windows-x64.exe"
 
 cd "$dir"
 status=0
+
+# One sha256sum for all the files, not one each: starting a program is slow on Windows, where CI also
+# runs this script's tests.
+set --
+for name in $expected; do
+	if [ -f "$name" ] && [ -f "$name.sha256" ]; then set -- "$@" "$name.sha256"; fi
+done
+results=
+# It exits 1 when any file fails; each binary's own line below says which.
+if [ "$#" -gt 0 ]; then results=$(sha256sum -c "$@") || true; fi
+
 for name in $expected; do
 	if [ ! -f "$name" ]; then
 		echo "missing: $name (its build job didn't upload it)" >&2
@@ -24,11 +36,25 @@ for name in $expected; do
 	elif [ ! -f "$name.sha256" ]; then
 		echo "missing: $name.sha256 (the hash its smoke-tested file had)" >&2
 		status=1
-	elif ! sha256sum -c --status "$name.sha256"; then
-		echo "changed: $name no longer matches the file its smoke test ran" >&2
-		status=1
 	else
-		echo "ok: $name"
+		# FAILED comes first, so an OK for the same name from another hash file can't hide it.
+		case "
+$results
+" in
+		*"
+$name: FAILED"*) unchanged=no ;;
+		*"
+$name: OK
+"*) unchanged=yes ;;
+		# No result for this name, as when its hash file names another binary.
+		*) unchanged=no ;;
+		esac
+		if [ "$unchanged" = yes ]; then
+			echo "ok: $name"
+		else
+			echo "changed: $name no longer matches the file its smoke test ran" >&2
+			status=1
+		fi
 	fi
 done
 for file in shorts-studio-*; do
