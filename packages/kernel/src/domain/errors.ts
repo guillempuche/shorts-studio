@@ -208,7 +208,16 @@ export const failWithProblems = (
 	message: string,
 	fix: string,
 	problems: ReadonlyArray<Problem>,
-): ShortsError => failBecause(new ChecksFound({ message, fix, problems }));
+	nextSteps?: ReadonlyArray<NextStep>,
+): ShortsError =>
+	failBecause(
+		new ChecksFound({
+			message,
+			fix,
+			problems,
+			...(nextSteps === undefined ? {} : { nextSteps }),
+		}),
+	);
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 

@@ -141,15 +141,14 @@ describe("capcut export", () => {
 			capcutExport.run({ post: SLUG, mute: false, project: false }, ctx, MODE),
 		);
 
-		// THEN the steps are the note, the user's fix of the world, its check, then the render
+		// THEN the steps are the note, the world's repair, then the render
 		expect(error.nextSteps?.map((step) => step.tool ?? step.by)).toEqual([
 			"agent",
-			"user",
-			"world_check",
+			"world_add",
 			"draft_render",
 		]);
 		// AND the text a terminal shows names the world before the render too
-		expect(error.fix).toMatch(/Then the user fixes .*dream\.json.*draft render/);
+		expect(error.fix).toMatch(/world add --name dream --repair show.*dream\.json.*draft render/);
 	});
 
 	it("should refuse to export when an image file is gone, naming how to make it again", async () => {

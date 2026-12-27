@@ -35,6 +35,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - A desktop notification while the review page is served, when new decisions wait for you. `doctor` says whether this machine can show one, and checks that passkey signatures verify.
 - Google's Nano Banana 3 (`nano-banana-3`, on FAL): 9:16 images at 2K, up to 14 reference pictures, about $0.075 an image.
 - `character add --traits "…"` saves what never changes about a character (age, hair, build, usual clothes); every beat that names it repeats them in its prompt. New traits keep the approval and the images already made, and `character list` shows them.
+- An agent can repair a world whose file has a mistake, once you say yes, so you don't have to edit it by hand. `world add --name <name> --repair show` saves nothing and says what it would keep, rename and drop; the command it names then saves exactly what was shown, and keeps the broken file beside it. `post show` and every error about a broken world name it. A deleted world can be made again the same way in the chat, and `post history` gives the world, style and avoid list each image was made with. A world file that starts with a byte order mark, as some Windows editors write it, is read, and one that isn't UTF-8 is named instead of putting broken characters in every prompt.
 - `beat set`, `world add` and `world check` warn, and still save, about quality tags ("masterpiece", "8k"), "no …" phrases for a model that draws what they name, and prompts longer than the image model in use reads best.
 
 ### Changed
@@ -57,7 +58,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - `review wait --post <slug>` fails at once when there's no such post, instead of waiting out its timeout as if the review were pending.
 - On Windows, rendering over a `draft.mp4` (or writing any post file) that another program has open, such as a video player or an antivirus scan, tries again for a few seconds, then fails with a fix that says to close that program, instead of a bare permission error.
 - On Windows, `post.json` saved image, clip and audio paths with `\`, which a Mac or Linux machine sharing the posts folder couldn't read; they now use `/` everywhere. The outbox also removes stale copies there now, and `doctor`'s `ass fonts` row no longer fails on every Windows machine.
-- When a world a post uses is deleted or has a mistake, `post show` sends you to its file first, naming the world, its beats and what's wrong, instead of to `draft render` or another command that can only fail. For a deleted world it also offers setting another one, saying what that costs. An approved draft keeps its export, and `cover render` and `draft preview --at` need only the world of the beat they draw.
+- When a world a post uses is deleted or has a mistake, `post show` starts with the world's fix, naming the world, its beats and what's wrong, instead of with `draft render` or another command that can only fail. For a deleted world it also offers making it again, or setting another one and what that costs. An approved draft keeps its export, and `cover render` and `draft preview --at` need only the world of the beat they draw.
 
 ## [2026.12.11-0] - 2026-12-11
 

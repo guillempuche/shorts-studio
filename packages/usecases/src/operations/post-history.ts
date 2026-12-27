@@ -23,6 +23,12 @@ const Attempt = Schema.Struct({
 	model: Schema.String,
 	seed: Schema.optionalKey(Schema.Int),
 	prompt: Schema.optionalKey(Schema.String),
+	/** The world it was made in. */
+	world: Schema.optionalKey(Schema.String),
+	/** The styles added to its prompt: its world's, then the brand's. */
+	style: Schema.optionalKey(Schema.String),
+	/** What its world asked it to leave out, when its model was sent the list. */
+	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** What it cost; unknown for an image made before history was kept. */
 	usd: Schema.optionalKey(Schema.Finite),
 	experiment: Schema.optionalKey(Schema.String),
@@ -60,7 +66,7 @@ const BeatAttempts = Schema.Struct({
 export const postHistory = defineOperation({
 	name: "post_history",
 	description:
-		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
+		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, world, style, avoid list, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -97,6 +103,9 @@ export const postHistory = defineOperation({
 				model: attempt.model,
 				...(attempt.seed === undefined ? {} : { seed: attempt.seed }),
 				...(attempt.prompt === undefined ? {} : { prompt: attempt.prompt }),
+				...(attempt.world === undefined ? {} : { world: attempt.world }),
+				...(attempt.style === undefined ? {} : { style: attempt.style }),
+				...(attempt.avoid === undefined ? {} : { avoid: attempt.avoid }),
 				...(attempt.usd === undefined ? {} : { usd: attempt.usd }),
 				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
 				tried: attempt.tried === true,

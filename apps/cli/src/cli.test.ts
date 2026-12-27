@@ -845,7 +845,9 @@ describe("batching posts on the CLI", () => {
 		};
 		const nextOf = new Map(results.map(({ post, result }) => [post, result.next]));
 		expect(ok).toBe(true);
-		expect(nextOf.get("2026-11-04-a")).toMatch(/^the user fixes .*dream\.json/);
+		expect(nextOf.get("2026-11-04-a")).toMatch(
+			/^world add --name dream --repair show .*dream\.json/,
+		);
 		expect(nextOf.get("2026-11-04-b")).toMatch(/^draft render/);
 	});
 

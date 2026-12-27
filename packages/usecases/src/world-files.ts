@@ -11,3 +11,10 @@ export const worldFile = (ctx: Context, name: string): string =>
 
 export const worldPicturesFolder = (ctx: Context, name: string): string =>
 	join(worldsFolder(ctx), name);
+
+/**
+ * Where a repair keeps a world's broken file, named by its hash so a second mistake never
+ * overwrites the first copy. The dot keeps it from being read as a world of its own.
+ */
+export const brokenWorldFile = (ctx: Context, name: string, hash: string): string =>
+	join(worldsFolder(ctx), `${name}.broken-${hash.slice(0, 8)}.json`);

@@ -2,13 +2,18 @@
 // that needs it. Which steps need a world is decided here alone, from the finished steps.
 
 import { modeOf } from "@shorts-studio/domain/mode";
-import { beatsInWords, lookFixWords, otherLookWords } from "@shorts-studio/domain/plain-words";
+import {
+	beatsInWords,
+	lookFixWords,
+	otherLookWords,
+	sameLookWords,
+} from "@shorts-studio/domain/plain-words";
 import type { Post } from "@shorts-studio/domain/post";
-import { agentStep, beatsNamed, type NextStep, userStep } from "@shorts-studio/kernel";
+import { agentStep, beatsNamed, type NextStep } from "@shorts-studio/kernel";
 import type { WorldToFix } from "../manifest/freshness.ts";
 import type { PostStatus } from "../manifest/post-status.ts";
 import { isScriptApproval } from "../manifest/user-decisions.ts";
-import { worldCheckStep, worldFixNote } from "../worlds.ts";
+import { worldFixNote, worldFixStep, worldRemakeStep } from "../worlds.ts";
 
 /** The beats of an `image_generate` step: every beat of the post when it names none. */
 const beatsOfStep = (post: Post, { args }: NextStep): ReadonlyArray<number> => {
@@ -64,22 +69,26 @@ const worldsInTheWay = (
 	}
 };
 
-/** What to do about a world that can't be read: the user's fix, then what the agent can do. */
+/** What to do about a world that can't be read: its fix, then what else helps when it's gone. */
 const worldSteps = (post: Post, world: WorldToFix): ReadonlyArray<NextStep> => {
 	const plain = modeOf(post) === "storyteller";
 	const usedBy = plain ? beatsInWords(world.beats) : beatsNamed(world.beats);
-	const fix = userStep(
-		undefined,
+	const fix = worldFixStep(
+		world,
 		plain ? lookFixWords(world, usedBy) : worldFixNote(world, usedBy),
 	);
 	switch (world.why) {
-		case "broken":
-			return [fix, worldCheckStep];
 		case "gone": {
 			const hasDraft = post.draft !== undefined;
 			const item = `each as {"beat": ${world.beats[0]}, "world": "<world>"}`;
 			return [
 				fix,
+				worldRemakeStep(
+					world.name,
+					plain
+						? sameLookWords(hasDraft)
+						: `makes it again, with the style the user says or confirms, never one you invent: post history has the style of each image made in ${world.name}, with the brand's own at its end, its model, and the avoid list if that model was sent it. Pass the avoid list and model too if the world had them, and ask about its draft hints and test scenes, which aren't recorded. Images already made stay${hasDraft ? ", and so does the draft if its draft hints are the same" : ""}; if it had reference pictures and they're gone too, the script needs the user's approval again, and its images may be made and paid for again`,
+				),
 				agentStep(
 					"beat_set",
 					{ post: post.slug, beats: "<beats>" },
@@ -92,6 +101,7 @@ const worldSteps = (post: Post, world: WorldToFix): ReadonlyArray<NextStep> => {
 				),
 			];
 		}
+		case "broken":
 		case "unopenable":
 			return [fix];
 	}

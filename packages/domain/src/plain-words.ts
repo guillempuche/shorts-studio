@@ -73,8 +73,8 @@ export const beatsInWords = (beats: ReadonlyArray<number>): string => {
 };
 
 /**
- * What the user does about a look whose file is gone, has a mistake or won't open. A look is a
- * world in plain words, not the brand's look.
+ * What to do about a look whose file is gone, has a mistake or won't open: a mistake is the agent's
+ * to repair once the user says yes. A look is a world in plain words, not the brand's look.
  */
 export const lookFixWords = (
 	look: {
@@ -90,11 +90,15 @@ export const lookFixWords = (
 		case "gone":
 			return `the user puts ${look.file} back: ${called} is gone`;
 		case "broken":
-			return `the user corrects ${look.file}: ${called} has a mistake in it (${look.problem})`;
+			return `${called} has a mistake in it (${look.problem}). This saves nothing: tell the user what's wrong and what it would change, and save only after their yes`;
 		case "unopenable":
 			return `the user makes ${look.file} readable: ${called} can't be opened`;
 	}
 };
+
+/** Making a look whose file is gone again; `hasDraft`, whether there's a video made with it. */
+export const sameLookWords = (hasDraft: boolean): string =>
+	`makes the look again, as the user says it was, never one you invent: post history has how each picture in it was described, with the brand's own look at the end, the image model, and what it was told to leave out if it was sent that, for the user to say yes to. Ask how the look moved and was coloured in the video, which isn't kept there. Pictures already made stay${hasDraft ? ", and so does the video if the look's movement and colours are the same" : ""}; if the look had example pictures and they're gone too, the story needs the user's OK again, and its pictures may be made and paid for again`;
 
 /**
  * Choosing another look instead, with what that costs. `item` is how `beat set` takes each beat;

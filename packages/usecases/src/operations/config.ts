@@ -392,7 +392,7 @@ const worldsCheck = (ctx: Context): Effect.Effect<ReadonlyArray<Check>, never, I
 				name: "worlds",
 				status: "fail" as const,
 				detail: problemLines(problems),
-				fix: "Fix each file it names; world check checks them again.",
+				fix: "For a file it names, world add --name <name> --repair show says what a repair would change; or correct it by hand. world check checks them again.",
 				code: "failed" as const,
 			},
 		];

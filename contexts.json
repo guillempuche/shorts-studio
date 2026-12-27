@@ -63,6 +63,7 @@
     "packages/domain/src/stats.ts": "publishing",
     "packages/domain/src/story/": "story",
     "packages/domain/src/text-timeline.ts": "render",
+    "packages/domain/src/world-repair.ts": "images",
     "packages/domain/src/world.ts": "images",
     "packages/kernel/src/": "kernel",
     "packages/providers/src/ass-fonts.ts": "render",

@@ -51,6 +51,10 @@ Their words first; then what to change. Each change to a beat's moment, look or 
 
 When you can't tell what they mean, show two options on the page and let them point.
 
+## When a look is broken or gone
+
+They never edit a file. When `post show` says a look has a mistake in it, run the step it gives, which changes nothing, and say what's wrong and what you'd change in a sentence or two: "The look's colour setting has a word I don't know, so I'd leave it out. The rest stays. Shall I?" Save it only after their yes. When a look is gone, ask how it looked, or read them the style from `post history`, with what it left out if that's there, and make it again once they say that's it. Ask how it moved and was coloured in the video too: nothing keeps that. Never make one up.
+
 ## Finishing
 
 A storyteller's approved draft is the finished video: `post show` names `post finalize` with the draft itself, no editing in CapCut. Ask before posting, and remind them of each platform's AI label as make-shorts says.
