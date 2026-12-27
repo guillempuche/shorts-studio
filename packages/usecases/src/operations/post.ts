@@ -36,6 +36,7 @@ import { scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
+import { dateNote } from "../post-names.ts";
 import { createPost, DATED, postDir, unknownKeysFix, unknownKeysOf } from "../post-store.ts";
 import { fetchedBeforeWorlds, withWorldSteps } from "../posts/world-steps.ts";
 import { worldsFolder } from "../world-files.ts";
@@ -207,12 +208,14 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 	const { audio, beats } = post;
 	if (audio === undefined && post.script === undefined) {
 		return [
-			agentStep("source_import", {
-				...thisPost,
-				file: "<audio-or-video>",
-				origin: "mine",
-				kind: "speech",
-			}),
+			agentStep(
+				"source_import",
+				{ ...thisPost, file: "<audio-or-video>", origin: "mine", kind: "speech" },
+				{
+					// A note, not a step: an agent's step must be callable over MCP, and downloads aren't.
+					note: `for a reel or TikTok link, in a terminal (CLI only): source download --url <url> --post ${post.slug}`,
+				},
+			),
 			agentStep("script_set", { ...thisPost, text: "<script>" }, { or: true }),
 		];
 	}
@@ -752,6 +755,8 @@ export const postCreate = defineOperation({
 	},
 	output: Schema.Struct({
 		slug: Schema.String,
+		/** Today's date went in front of the name given: whether later commands can leave it out. */
+		dateNote: Schema.optionalKey(Schema.String),
 		dir: Schema.String,
 		mode: Mode,
 		/** The brand profile it records; absent for brand.json. */
@@ -777,6 +782,8 @@ export const postCreate = defineOperation({
 		// One clock read, so the slug's date and createdAt agree even at midnight.
 		const { at, today } = daysNow(ctx);
 		const slug = yield* newSlug(input.post, today);
+		// Before the post is made, so it doesn't count itself.
+		const dated = yield* dateNote(ctx, input.post, slug);
 		const brief = {
 			...(input.title !== undefined ? { title: input.title } : {}),
 			...(input.notes !== undefined ? { notes: input.notes } : {}),
@@ -799,6 +806,7 @@ export const postCreate = defineOperation({
 		});
 		return {
 			slug,
+			...(dated === undefined ? {} : { dateNote: dated }),
 			dir: postDir(ctx, slug),
 			mode,
 			...(profile === undefined ? {} : { brand: profile.name }),
@@ -812,6 +820,7 @@ export const postCreate = defineOperation({
 		[
 			`Created ${o.slug}${o.brand === undefined ? "" : ` for ${o.brand}`}${o.world === undefined ? "" : ` in ${o.world}`}${o.mode === DEFAULT_MODE ? "" : `, as a ${o.mode}`}`,
 			`  ${o.dir}`,
+			...(o.dateNote === undefined ? [] : [`  ${o.dateNote}`]),
 			...(o.brandNote === undefined ? [] : [`! ${o.brandNote}`]),
 			...(o.worldNote === undefined ? [] : [`! ${o.worldNote}`]),
 			`Next: ${o.next}`,

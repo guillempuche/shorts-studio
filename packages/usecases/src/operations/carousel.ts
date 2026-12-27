@@ -141,6 +141,7 @@ export const carouselSet = defineOperation({
 	spends: false,
 	perPost: ["slides", "from"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: (_, post) => (post.carousel === undefined ? undefined : "it already has slides"),
 	run: Effect.fn("carousel_set")(function* (input, ctx) {
 		const inputs = yield* slidesOf(input);
 		const platforms = yield* platformsOf(input.platforms);

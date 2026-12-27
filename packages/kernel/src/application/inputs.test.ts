@@ -72,6 +72,19 @@ describe("inputFile", () => {
 		expect(error.message).toBe(`No file at ${resolve("nothing-here.md")}.`);
 	});
 
+	it.each(["https://example.com/a.mp4", "HTTP://example.com/a.mp4"])(
+		"should say %s is a link, not look for it as a path",
+		async (link) => {
+			// GIVEN a link
+			// WHEN it is checked as a file
+			const error = await failureOf(inputFile(link, "Check the path."));
+
+			// THEN it is a usage error naming the link as it was given
+			expect(error.code).toBe("usage");
+			expect(error.message).toBe(`${link} is a link, and this takes a file.`);
+		},
+	);
+
 	it("should refuse a folder, naming it", async () => {
 		// GIVEN a folder
 		const dir = join(tempDir(), "audio");

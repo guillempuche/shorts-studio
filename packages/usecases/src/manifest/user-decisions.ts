@@ -30,7 +30,7 @@ export const scriptApprovalStep = (slug: string, note: string): NextStep =>
 export const isScriptApproval = (step: NextStep, slug: string): boolean =>
 	step.cli === scriptApprovalCommand(slug);
 
-/** The decisions the review page can record, by their command's first two words. */
+/** The user's decisions, all of which the review page can record, by their command's first two words. */
 const PAGE_DECISIONS = new Set([
 	"script approve",
 	"post review",
@@ -40,6 +40,10 @@ const PAGE_DECISIONS = new Set([
 	"world pick",
 ]);
 
+/** Whether `command`, such as `post review --post …`, records a decision that is the user's. */
+export const isUserDecision = (command: string): boolean =>
+	PAGE_DECISIONS.has(command.split(" ").slice(0, 2).join(" "));
+
 /**
  * Whether the review page can take `command` instead: it's one of the page's decisions, the page
  * may record them, and a passkey is enrolled to sign them.
@@ -48,7 +52,7 @@ const pageRouteOpen = (
 	ctx: Context,
 	command: string,
 ): Effect.Effect<boolean, never, PasskeyStatus> =>
-	PAGE_DECISIONS.has(command.split(" ").slice(0, 2).join(" ")) && pageDecisionsOn(ctx)
+	isUserDecision(command) && pageDecisionsOn(ctx)
 		? PasskeyStatus.use((passkeys) => passkeys.confirmed(ctx))
 		: Effect.succeed(false);
 

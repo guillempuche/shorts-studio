@@ -8,16 +8,19 @@
 
 import { renameSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
-import { Kind, Origin } from "@shorts-studio/domain/post";
+import { Kind, Origin, type Post } from "@shorts-studio/domain/post";
 import {
+	cliOf,
 	ensureDir,
 	fail,
 	fileHash,
 	fileStep,
 	inputFile,
+	isLink,
 	MediaTools,
 	RELATIVE_PATH,
 	type ShortsError,
+	userStep,
 } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import {
@@ -38,10 +41,14 @@ const AUDIO_FILE = posix.join("audio", "audio.m4a");
  */
 export const SILENT_DB = -60;
 
+/** Why new audio needs the post's full slug: no copy is kept of the audio it replaces. */
+export const replacesAudio = (post: Post): string | undefined =>
+	post.audio === undefined ? undefined : "it already has audio";
+
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit.",
+		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit. Takes a file, not a link: for a reel or TikTok link, source download --url <url> --post <slug> in a terminal (CLI only; without one, ask the user to run it).",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -61,7 +68,25 @@ export const sourceImport = defineOperation({
 	spends: false,
 	perPost: ["file"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: (_, post) => replacesAudio(post),
 	run: Effect.fn("source_import")(function* (input, ctx) {
+		if (isLink(input.file)) {
+			// The post first, so the command it gives is one that can run.
+			yield* refuseArchived(yield* readPost(ctx, input.post), "source import");
+			const { post, file: url, origin, kind } = input;
+			const download = cliOf("source_download", { url, post, origin, kind });
+			return yield* fail(
+				"usage",
+				`${url} is a link, and source import takes a file.`,
+				`Ask the user to download it into the post in their terminal, or run it yourself if you have one (CLI only): ${download}`,
+				[
+					userStep(
+						download,
+						"downloads the link and imports its audio, in a terminal; an agent that has one may run it",
+					),
+				],
+			);
+		}
 		const source = yield* inputFile(input.file, "Check the path and try again.");
 		const media = yield* MediaTools;
 		const streams = yield* media.audioStreams(source);

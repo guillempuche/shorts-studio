@@ -74,6 +74,8 @@ export const postFinalize = defineOperation({
 	spends: false,
 	perPost: ["file"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: (_, post) =>
+		post.final === undefined ? undefined : "it already has a final video",
 	run: Effect.fn("post_finalize")(function* (input, ctx) {
 		const source = yield* inputFile(
 			input.file,
@@ -188,6 +190,7 @@ export const postPublish = defineOperation({
 	spends: false,
 	perPost: ["url", "aiLabel"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: () => "a publication can't be taken off a post once recorded",
 	run: Effect.fn("post_publish")(function* (input, ctx) {
 		if (!isAddress(input.url)) {
 			return yield* fail(

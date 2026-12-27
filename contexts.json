@@ -185,6 +185,7 @@
     "packages/usecases/src/paid-request.ts": "spending",
     "packages/usecases/src/post-brand.ts": "brand",
     "packages/usecases/src/post-captions.ts": "story",
+    "packages/usecases/src/post-names.ts": "manifest",
     "packages/usecases/src/post-status.ts": "app",
     "packages/usecases/src/post-store.ts": "manifest",
     "packages/usecases/src/posts/": "posts",

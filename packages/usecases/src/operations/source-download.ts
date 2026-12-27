@@ -2,8 +2,9 @@
 // (urls.txt, downloaded.txt, audio/, transcripts/), and single reels downloaded into a post.
 //
 // Downloads keep a list of what was downloaded, so running again fetches only new posts. They
-// are CLI-only: an agent shouldn't fetch from platforms with your browser session. Platform
-// terms and rights are your responsibility.
+// are CLI-only. Both use your browser session, so an agent may fetch the one link you gave it, but a
+// collection is yours to download: it goes through many posts. Platform terms and rights are your
+// responsibility.
 
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -39,7 +40,7 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { nextAfterDryRun } from "./post.ts";
-import { sourceImport } from "./source.ts";
+import { replacesAudio, sourceImport } from "./source.ts";
 
 const COLLECTION_NAME = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
@@ -96,6 +97,7 @@ export const sourceDownload = defineOperation({
 	surface: "cli-only",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: true },
+	needsFullSlug: (_, post) => replacesAudio(post),
 	run: Effect.fn("source_download")(function* (input, ctx, mode) {
 		const downloader = yield* Downloader;
 		if (input.collection !== undefined) {

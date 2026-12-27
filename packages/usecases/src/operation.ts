@@ -5,6 +5,7 @@
 // and the `schema` command's output) and its CLI flag, so the CLI and MCP can't drift apart.
 // Every input is a flag, never a positional argument, so people and agents use the same shape.
 
+import type { Post } from "@shorts-studio/domain/post";
 import type { ShortsError } from "@shorts-studio/kernel";
 import { failWith } from "@shorts-studio/kernel";
 import { Effect, Option, Schema } from "effect";
@@ -144,6 +145,17 @@ export interface Operation<P extends Params = Params, O = unknown, R = never> {
 	// Declared as methods: TypeScript checks method parameters more loosely (bivariantly), so a
 	// specific operation fits the registry's `Operation` without a cast.
 	run(input: InputOf<P>, ctx: Context, mode: RunMode): Effect.Effect<O, ShortsError, R>;
+	/**
+	 * Whether the operation knows `name` as it is though no post has it, such as a deleted post still
+	 * in the ledger. Then `name` isn't taken as short for a post with a date in front.
+	 */
+	knowsName?(name: string, ctx: Context): Effect.Effect<boolean>;
+	/**
+	 * Why a run on `post` needs its full slug, such as "it already has audio", or undefined when a
+	 * name without its date will do. For a run that replaces work no copy is kept of, or records
+	 * what can't be undone: on the wrong post, that would be lost.
+	 */
+	needsFullSlug?(input: InputOf<P>, post: Post, ctx: Context): string | undefined;
 	/** Human-readable output; JSON is printed when absent or with `--json`. */
 	render?(output: O): string;
 	/**
@@ -155,6 +167,24 @@ export interface Operation<P extends Params = Params, O = unknown, R = never> {
 
 /** Any operation, whatever it needs: for code that reads its name, params and output only. */
 export type AnyOperation = Operation<Params, unknown, unknown>;
+
+/**
+ * `input` as the arguments of a step that runs `op` the same way: its own parameters only, since the
+ * CLI's input holds batch flags too. A list goes as JSON text, which both surfaces read.
+ */
+export const stepArgs = (
+	op: AnyOperation,
+	input: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, string | number | true>> =>
+	Object.fromEntries(
+		Object.keys(op.params).flatMap((key) => {
+			const value = input[key];
+			if (value === undefined || value === false) return [];
+			return typeof value === "string" || typeof value === "number" || value === true
+				? [[key, value] as const]
+				: [[key, JSON.stringify(value)] as const];
+		}),
+	);
 
 /**
  * Registers an operation. A step that throws instead of failing (a defect) still reaches the user

@@ -109,8 +109,16 @@ describe("post create", () => {
 			),
 		);
 
-		// THEN its slug starts with today's date
+		// THEN its slug starts with today's date, and the result says so
 		expect(created.slug).toBe("2026-11-04-morning-routine");
+		expect(created.dateNote).toContain("Today's date went in front");
+		// AND its first step imports a file, and names the way in for a link
+		expect(created.nextSteps[0]).toMatchObject({
+			tool: "source_import",
+			note: expect.stringContaining(
+				"source download --url <url> --post 2026-11-04-morning-routine",
+			),
+		});
 	});
 
 	it("should date a post made just after midnight by the local day", async () => {
@@ -190,6 +198,7 @@ describe("post create", () => {
 
 		// THEN the slug is used as given
 		expect(created.slug).toBe("2026-12-01-advent");
+		expect(created.dateNote).toBeUndefined();
 	});
 });
 

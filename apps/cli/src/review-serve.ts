@@ -12,6 +12,7 @@ import { fail, type ShortsError } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context, PostMemo } from "@shorts-studio/usecases/context";
 import { defineOperation, p } from "@shorts-studio/usecases/operation";
+import { withPostNames } from "@shorts-studio/usecases/post-names";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { makeNonces, RP_ID } from "@shorts-studio/usecases/review-page/signature";
 import { Console, Deferred, Effect, Layer, Ref, Schema, Semaphore } from "effect";
@@ -190,35 +191,39 @@ const startedLines = (o: {
 
 /** `review serve`, for both the CLI and MCP: the page's address and how many decisions wait. */
 export const reviewServe = (ports: Layer.Layer<Ports>) =>
-	defineOperation({
-		name: "review_serve",
-		description:
-			"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit, confirming each batch with their passkey. Nothing is recorded without that passkey. An agent may start it; over MCP it keeps running with the server, and calling again adds posts.",
-		params: {
-			post: p.optional(p.string("Post slugs to show, comma-separated")),
-			day: p.optional(p.string("Show the posts of this day as they come: today or YYYY-MM-DD")),
-			inStage: p.optional(p.literals(Stage.literals, "Show the posts at this stage as they come")),
-			port: p.optional(p.int("The port to listen on, on 127.0.0.1 (default: a free one)")),
-		},
-		output: Schema.Struct({
-			address: Schema.String,
-			/** Decisions waiting across the posts shown. */
-			waiting: Schema.Int,
-			showing: Schema.String,
+	withPostNames(
+		defineOperation({
+			name: "review_serve",
+			description:
+				"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit, confirming each batch with their passkey. Nothing is recorded without that passkey. An agent may start it; over MCP it keeps running with the server, and calling again adds posts.",
+			params: {
+				post: p.optional(p.string("Post slugs to show, comma-separated")),
+				day: p.optional(p.string("Show the posts of this day as they come: today or YYYY-MM-DD")),
+				inStage: p.optional(
+					p.literals(Stage.literals, "Show the posts at this stage as they come"),
+				),
+				port: p.optional(p.int("The port to listen on, on 127.0.0.1 (default: a free one)")),
+			},
+			output: Schema.Struct({
+				address: Schema.String,
+				/** Decisions waiting across the posts shown. */
+				waiting: Schema.Int,
+				showing: Schema.String,
+			}),
+			surface: "cli-and-mcp",
+			spends: false,
+			keepsRunning: true,
+			hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+			run: Effect.fn("review_serve")(function* (input, commandCtx) {
+				const ctx: Context = { ...commandCtx, postMemo: pagePostMemo };
+				const { describe, selected } = yield* selectionOf(ctx, input);
+				const page = yield* openPage(ctx, ports, selected, input.port ?? 0);
+				const inbox = yield* readInbox(ctx, yield* selected);
+				return { address: page.address, waiting: inbox.entries.length, showing: describe };
+			}),
+			render: startedLines,
 		}),
-		surface: "cli-and-mcp",
-		spends: false,
-		keepsRunning: true,
-		hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
-		run: Effect.fn("review_serve")(function* (input, commandCtx) {
-			const ctx: Context = { ...commandCtx, postMemo: pagePostMemo };
-			const { describe, selected } = yield* selectionOf(ctx, input);
-			const page = yield* openPage(ctx, ports, selected, input.port ?? 0);
-			const inbox = yield* readInbox(ctx, yield* selected);
-			return { address: page.address, waiting: inbox.entries.length, showing: describe };
-		}),
-		render: startedLines,
-	});
+	);
 
 /** `post watch`, kept for a release: it runs `review serve` and says so. */
 export const postWatchCommand = (ctx: Context, ports: Layer.Layer<Ports>) => {

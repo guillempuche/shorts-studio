@@ -1,4 +1,4 @@
-import { cpSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { commandPath, type ErrorCode, fail } from "@shorts-studio/kernel";
@@ -151,6 +151,23 @@ describe("CLI output", () => {
 		expect(parsed.ok).toBe(true);
 		expect(parsed.command).toBe("post list");
 		expect(parsed.result.posts.map((p) => p.slug)).toEqual(["2026-11-04-demo"]);
+	});
+
+	it("should answer a link given to source import with a command that can be copied as it is", async () => {
+		// GIVEN a post
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-reel");
+		const link = "https://example.com/reel/1/";
+
+		// WHEN a link is given as the file
+		const argv = ["source", "import", "--post", "2026-11-04-reel", "--file", link];
+		const run = await runCli(ctx, [...argv, "--origin", "others", "--kind", "speech", "--json"]);
+
+		// THEN the step has the link, the post and what was said about the audio, and nothing else
+		expect(run.exitCode).toBe(2);
+		expect(JSON.parse(run.out).error.nextSteps[0].cli).toBe(
+			`source download --url ${link} --post 2026-11-04-reel --origin others --kind speech`,
+		);
 	});
 
 	it("should print the error's code, message and fix as JSON when a command fails", async () => {
@@ -1823,5 +1840,220 @@ describe("values that belong to one post", () => {
 		expect(asked[0]).toContain("--decision approve");
 		// AND the note for every post is refused
 		expect(noted.exitCode).toBe(2);
+	});
+});
+
+describe("a post named without its date", () => {
+	const A = "2026-11-04-a";
+
+	it("should run the command after post create on the name it was given", async () => {
+		// GIVEN a post created as demo
+		const ctx = testContext();
+		const created = await runCli(ctx, ["post", "create", "--post", "demo"]);
+
+		// WHEN it is shown as demo
+		const shown = await runCli(ctx, ["post", "show", "--post", "demo", "--json"]);
+
+		// THEN creating it said the date went in front
+		expect(created.out).toContain("Today's date went in front, so the post is 2026-11-04-demo.");
+		// AND stdout holds one object, naming the post in full
+		expect(shown.exitCode).toBe(0);
+		expect(JSON.parse(shown.out)).toMatchObject({
+			ok: true,
+			post: "2026-11-04-demo",
+			result: { slug: "2026-11-04-demo" },
+		});
+		// AND stderr says which post demo is
+		expect(shown.err).toContain("demo is 2026-11-04-demo");
+	});
+
+	it("should name the post in --json, and say nothing more, for the full slug", async () => {
+		// GIVEN three posts
+		const ctx = await threePosts();
+
+		// WHEN one is shown by its full slug
+		const run = await runCli(ctx, ["post", "show", "--post", A, "--json"]);
+
+		// THEN the object names it, and stderr is empty
+		expect(JSON.parse(run.out).post).toBe(A);
+		expect(run.err).toBe("");
+	});
+
+	it("should run once on a post named both ways", async () => {
+		// GIVEN three posts
+		const ctx = await threePosts();
+
+		// WHEN a is shown with and without its date
+		const run = await runCli(ctx, ["post", "show", "--post", `a,${A}`, "--json"]);
+
+		// THEN it's a run on one post
+		expect(JSON.parse(run.out)).toMatchObject({ ok: true, post: A });
+	});
+
+	it("should fail an unknown name on its own in a batch, and run the rest", async () => {
+		// GIVEN three posts
+		const ctx = await threePosts();
+
+		// WHEN a and a name no post has are shown
+		const run = await runCli(ctx, ["post", "show", "--post", "a,nope", "--json"]);
+
+		// THEN a's result is under its full slug, and nope fails as not found
+		const { results } = JSON.parse(run.out);
+		expect(results).toEqual([
+			expect.objectContaining({ post: A, ok: true }),
+			expect.objectContaining({
+				post: "nope",
+				ok: false,
+				error: expect.objectContaining({ code: "not-found" }),
+			}),
+		]);
+	});
+
+	it("should archive nothing when one post of a batch is named without its date", async () => {
+		// GIVEN three posts
+		const ctx = await threePosts();
+
+		// WHEN two are archived, one as a
+		const run = await runCli(ctx, ["post", "archive", "--post", "a,2026-11-04-b"]);
+
+		// THEN it is a usage error giving one command with both in full
+		expect(run.exitCode).toBe(2);
+		expect(run.err).toContain("post archive --post 2026-11-04-a,2026-11-04-b");
+		// AND neither is archived
+		for (const slug of [A, "2026-11-04-b"]) {
+			expect((await Effect.runPromise(readPost(ctx, slug))).archivedAt).toBeUndefined();
+		}
+	});
+
+	it("should estimate, but not spend, on the name without its date", async () => {
+		// GIVEN a post ready for images
+		const ctx = testContext();
+		await seedPost(ctx, A, readyForImages());
+
+		// WHEN its images are dry-run, and then made with --yes
+		const dry = await runCli(ctx, ["image", "generate", "--post", "a", "--dry-run", "--json"]);
+		const real = await runCli(ctx, ["image", "generate", "--post", "a", "--yes", "--json"]);
+
+		// THEN the estimate's next step has the full slug
+		expect(JSON.parse(dry.out).result.nextSteps[0].args).toMatchObject({ post: A, yes: true });
+		// AND the real run is refused with nothing spent
+		expect(real.exitCode).toBe(2);
+		expect(JSON.parse(real.out).error.nextSteps[0].cli).toBe(
+			`image generate --post ${A} --dry-run`,
+		);
+		expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
+	});
+
+	it.each(["a", "a,2026-11-04-b", "a,b"])(
+		"should ask to confirm %s with a command that is accepted as it is",
+		async (post) => {
+			// GIVEN two posts ready for images
+			const ctx = testContext();
+			await seedPost(ctx, A, readyForImages());
+			await seedPost(ctx, "2026-11-04-b", readyForImages());
+			const maker = fakeImageMaker();
+			const ports = fakePorts({ imageMaker: maker });
+
+			// WHEN their images are asked for by these names without --yes
+			const asked = await runCli(ctx, ["image", "generate", "--post", post, "--json"], ports);
+			const { error } = JSON.parse(asked.out);
+			expect(error.code).toBe("needs-confirmation");
+			expect(maker.submits).toHaveLength(0);
+
+			// AND the command the fix gives is run word for word
+			const command = error.fix.split("run: ")[1];
+			const real = await runCli(ctx, command.split(" "), ports);
+
+			// THEN it makes every post's images
+			expect(real.exitCode).toBe(0);
+			expect(maker.submits).toHaveLength(post === "a" ? 2 : 4);
+			// AND the steps give the same confirmed run
+			expect(error.nextSteps[0]).toMatchObject({ tool: "image_generate", args: { yes: true } });
+			expect(error.nextSteps[0].cli).not.toMatch(/--post [ab]\b/);
+		},
+	);
+
+	it("should not replace an older post's script when creating the new one failed", async () => {
+		// GIVEN an older post called demo with a script, and a create that failed
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-03-demo");
+		await runCli(ctx, ["script", "set", "--post", "demo", "--text", "The older story."]);
+		const failed = await runCli(ctx, ["post", "create", "--post", "demo", "--world", "nope"]);
+		expect(failed.exitCode).not.toBe(0);
+
+		// WHEN the new post's script is set as demo
+		const run = await runCli(ctx, ["script", "set", "--post", "demo", "--text", "A new story."]);
+
+		// THEN it's refused, saying which post demo is and what it has
+		expect(run.exitCode).toBe(2);
+		expect(run.err).toContain("demo is 2026-11-03-demo, and it already has a script");
+		// AND the older script is as it was
+		expect(readFileSync(join(postDir(ctx, "2026-11-03-demo"), "script.md"), "utf8")).toBe(
+			"The older story.",
+		);
+	});
+
+	it("should take one post's value on a post named both ways", async () => {
+		// GIVEN a post with no script
+		const ctx = testContext();
+		await seedPost(ctx, A);
+
+		// WHEN a script is set on it by both its names
+		const run = await runCli(ctx, ["script", "set", "--post", `a,${A}`, "--text", "A story."]);
+
+		// THEN it's one post's script, and is saved
+		expect(run.exitCode).toBe(0);
+	});
+
+	it("should say a value is one post's before asking for full slugs", async () => {
+		// GIVEN three posts
+		const ctx = await threePosts();
+
+		// WHEN one publication is recorded on two of them, one named without its date
+		const argv = ["post", "publish", "--post", "a,2026-11-04-b", "--platform", "tiktok"];
+		const run = await runCli(ctx, [...argv, "--url", "https://example.com/1"]);
+
+		// THEN it says so, and gives no command that would be refused again
+		expect(run.exitCode).toBe(2);
+		expect(run.err).toContain("can't run on several posts");
+	});
+
+	it("should run without --yes when there's nothing left to pay", async () => {
+		// GIVEN a post whose images are all made
+		const ctx = testContext();
+		await seedPost(ctx, A, readyForImages());
+		const maker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker: maker });
+		await runCli(ctx, ["image", "generate", "--post", A, "--yes"], ports);
+		const paid = maker.submits.length;
+
+		// WHEN its images are asked for again as a, without --yes
+		const run = await runCli(ctx, ["image", "generate", "--post", "a"], ports);
+
+		// THEN it ends well, as with the full slug, and sends nothing new
+		expect(run.exitCode).toBe(0);
+		expect(paid).toBe(2);
+		expect(maker.submits).toHaveLength(paid);
+	});
+
+	it("should not ask the user about a decision on the name without its date", async () => {
+		// GIVEN a draft to review, and a person at the terminal
+		const asked: Array<string> = [];
+		const ctx = testContext({
+			confirmDecision: async (question) => {
+				asked.push(question);
+				return "yes";
+			},
+		});
+		await seedPost(ctx, A, withDraft());
+
+		// WHEN they approve it as a
+		const run = await runCli(ctx, ["post", "review", "--post", "a", "--decision", "approve"]);
+
+		// THEN it exits 3 with the command in full, having asked and recorded nothing
+		expect(run.exitCode).toBe(3);
+		expect(run.err).toContain(`post review --post ${A} --decision approve`);
+		expect(asked).toEqual([]);
+		expect((await Effect.runPromise(readPost(ctx, A))).review).toBeUndefined();
 	});
 });

@@ -4,6 +4,7 @@
 import type { Ports } from "../app-ports.ts";
 import type { Operation, Params } from "../operation.ts";
 import { withPostBrand } from "../post-brand.ts";
+import { withPostNames } from "../post-names.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
 import { audioMusic } from "./audio-music.ts";
@@ -131,5 +132,10 @@ const all: Array<AppOperation> = [
 // `schema show` describes every operation, itself included.
 all.push(makeSchemaShow(() => all));
 
-/** Each runs with its post's brand profile, when the post records one. */
-export const operations: ReadonlyArray<AppOperation> = all.map(withPostBrand);
+/**
+ * Each runs on its post's full slug, then with that post's brand profile, when it records one. In
+ * that order, since the brand is read from the post named.
+ */
+export const operations: ReadonlyArray<AppOperation> = all.map((op) =>
+	withPostNames(withPostBrand(op)),
+);

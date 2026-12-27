@@ -49,13 +49,25 @@ export const requireKey = (
 		),
 	);
 
+/** Whether `path` is a web address, as when an agent passes on a link the user pasted. */
+export const isLink = (path: string): boolean => /^https?:\/\//i.test(path);
+
 /**
  * The full path of a file to read, or a failure that names that full path: `not-found` when
- * nothing is there, `usage` when it's a folder or something else. A relative path is read from
- * the folder shorts-studio runs in, which for MCP is where the server started.
+ * nothing is there, `usage` when it's a folder, a link or something else. A relative path is read
+ * from the folder shorts-studio runs in, which for MCP is where the server started.
  */
 export const inputFile = (path: string, fix: string): Effect.Effect<string, ShortsError> =>
 	Effect.suspend(() => {
+		if (isLink(path)) {
+			return Effect.fail(
+				fail(
+					"usage",
+					`${path} is a link, and this takes a file.`,
+					"Save it to this machine first, then give the file's path.",
+				),
+			);
+		}
 		const full = resolve(path);
 		const stat = statSync(full, { throwIfNoEntry: false });
 		if (stat === undefined) return Effect.fail(fail("not-found", `No file at ${full}.`, fix));

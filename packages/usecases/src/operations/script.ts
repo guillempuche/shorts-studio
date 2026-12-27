@@ -203,6 +203,7 @@ export const scriptSet = defineOperation({
 	spends: false,
 	perPost: ["text", "file", "hook"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: (_, post) => (post.script === undefined ? undefined : "it already has a script"),
 	run: Effect.fn("script_set")(function* (input, ctx) {
 		const text = yield* scriptText(input);
 		const hook = yield* checkHook(input.hook);

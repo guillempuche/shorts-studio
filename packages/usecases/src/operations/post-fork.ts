@@ -20,6 +20,7 @@ import { attemptFile, clipAttemptFile, newAttemptId, readHistory } from "../hist
 import { seedOf } from "../manifest/beat-seed.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { defineOperation, p } from "../operation.ts";
+import { dateNote } from "../post-names.ts";
 import { createPost, postDir, readPost, withImagesLock } from "../post-store.ts";
 import { knownWorld } from "../worlds.ts";
 
@@ -215,6 +216,8 @@ export const postFork = defineOperation({
 	},
 	output: Schema.Struct({
 		slug: Schema.String,
+		/** Today's date went in front of the name given: whether later commands can leave it out. */
+		dateNote: Schema.optionalKey(Schema.String),
 		dir: Schema.String,
 		forkedFrom: Schema.String,
 		/** How many images and clips were copied, each at no cost. */
@@ -234,6 +237,8 @@ export const postFork = defineOperation({
 					);
 		const { at, today } = daysNow(ctx);
 		const slug = yield* newSlug(input.post, today);
+		// Before the post is made, so it doesn't count itself.
+		const dated = yield* dateNote(ctx, input.post, slug);
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* readPost(ctx, input.from);
 		// Held while the files are copied, so no run of the source changes its images meanwhile.
@@ -261,6 +266,7 @@ export const postFork = defineOperation({
 		const post = fork.post;
 		return {
 			slug,
+			...(dated === undefined ? {} : { dateNote: dated }),
 			dir: postDir(ctx, slug),
 			forkedFrom: input.from,
 			copied: fork.copied,
@@ -272,6 +278,7 @@ export const postFork = defineOperation({
 		[
 			`Forked ${o.forkedFrom} as ${o.slug}${o.world === undefined ? "" : ` in ${o.world}`}, copying ${o.copied} image${o.copied === 1 ? "" : "s"} and clip${o.copied === 1 ? "" : "s"} at no cost`,
 			`  ${o.dir}`,
+			...(o.dateNote === undefined ? [] : [`  ${o.dateNote}`]),
 			`Next: ${o.next}`,
 		].join("\n"),
 });
