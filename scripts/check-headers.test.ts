@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { blockHeaders, hasBlockHeader } from "./check-headers.ts";
-import { makeRepo } from "./test/git.ts";
+import { trackedRepos } from "./test/git.ts";
+
+const makeTracked = trackedRepos();
 
 const LINE_HEADER = "// What this file is for.\n\nimport { a } from './a.ts';\n";
 const BLOCK_HEADER = "/**\n * What this file is for.\n */\n\nimport { a } from './a.ts';\n";
@@ -42,7 +44,7 @@ describe("hasBlockHeader", () => {
 describe("blockHeaders", () => {
 	it("should name the source files with a /** */ header and skip vendored code", () => {
 		// GIVEN a repository with one good header, one block header, and a vendored block header
-		const root = makeRepo({
+		const root = makeTracked({
 			"src/good.ts": LINE_HEADER,
 			"src/bad.ts": BLOCK_HEADER,
 			"docs/vendors/lib/index.ts": BLOCK_HEADER,
