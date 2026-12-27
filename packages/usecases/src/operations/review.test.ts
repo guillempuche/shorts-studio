@@ -140,6 +140,22 @@ describe("review wait", () => {
 		expect(result.status).toBe("pending");
 	});
 
+	it("should fail at once for a name no post has, instead of waiting for it", async () => {
+		// GIVEN no post called nope
+		const ctx = testContext();
+		await seed(ctx);
+
+		// WHEN an agent waits for it
+		const error = await run(
+			reviewWait
+				.run({ ...WAIT, post: "nope" }, ctx, { dryRun: false, confirmed: true })
+				.pipe(Effect.flip),
+		);
+
+		// THEN it isn't found
+		expect(error.code).toBe("not-found");
+	});
+
 	it("should refuse a timeout that isn't a time", async () => {
 		const ctx = testContext();
 		const error = await run(

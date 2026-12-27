@@ -14,8 +14,9 @@ import { ErrorReport, reportOf } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";
-import { toolInputSchema } from "@shorts-studio/usecases/operation";
+import { type RunMode, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
+import { fullNames, shortNameLine, shortNamesIn } from "@shorts-studio/usecases/post-names";
 import { Effect, Layer, Logger, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";
@@ -112,21 +113,47 @@ const withPictures =
 	});
 
 /**
- * Registers `toolkit` through a server whose `addTool` attaches pictures for the operations that
- * name them, so those tools keep the toolkit's schemas, decoding and errors.
+ * `registration` with a line after the result's JSON, or the error's, for each post its input named
+ * without the date, saying which post it was.
  */
-const registerWithPictures = <Tools extends Record<string, Tool.Any>>(
+const withShortNames =
+	(op: AppOperation, ctx: Context) =>
+	(registration: ToolRegistration): ToolRegistration => ({
+		...registration,
+		handle: (payload: unknown) =>
+			Effect.gen(function* () {
+				// Before the run: a fork may be named like its source, and then two posts have the name.
+				const shortNames = yield* shortNamesIn(op, payload, ctx);
+				const result = yield* registration.handle(payload);
+				if (shortNames.length === 0 || !(result instanceof McpSchema.CallToolResult)) return result;
+				const text = shortNames.map(shortNameLine).join("\n");
+				return new McpSchema.CallToolResult({
+					...result,
+					content: [...result.content, { type: "text", text }],
+				});
+			}),
+	});
+
+/**
+ * Registers `toolkit` through a server whose `addTool` adds what goes after a result's JSON: the
+ * posts named without their date, and the pictures of the operations that name them. The tools
+ * keep the toolkit's schemas, decoding and errors.
+ */
+const registerWithExtras = <Tools extends Record<string, Tool.Any>>(
 	toolkit: Toolkit.Toolkit<Tools>,
 	ops: ReadonlyArray<AppOperation>,
+	ctx: Context,
 ) =>
 	Layer.effectDiscard(
 		Effect.gen(function* () {
 			const server = yield* McpServer.McpServer;
-			const pictured = new Map(
-				ops.filter((op) => op.pictures !== undefined).map((op) => [op.name, withPictures(op)]),
-			);
-			const addTool: AddTool = (registration) =>
-				server.addTool(pictured.get(registration.tool.name)?.(registration) ?? registration);
+			const byName = new Map(ops.map((op) => [op.name, op]));
+			const addTool: AddTool = (registration) => {
+				const op = byName.get(registration.tool.name);
+				if (op === undefined) return server.addTool(registration);
+				const named = withShortNames(op, ctx)(registration);
+				return server.addTool(op.pictures === undefined ? named : withPictures(op)(named));
+			};
 			yield* McpServer.registerToolkit(toolkit).pipe(
 				Effect.provideService(McpServer.McpServer, McpServer.McpServer.of({ ...server, addTool })),
 			);
@@ -147,36 +174,30 @@ export const mcpRegistrations = (operations: ReadonlyArray<AppOperation>, ctx: C
 				ops.map((op) => [
 					op.name,
 					// The input arrives decoded through the tool's Schema, so a boolean left out is false.
-					({ dryRun, yes, ...input }: Record<string, unknown>) => {
+					({ dryRun, yes, ...args }: Record<string, unknown>) => {
 						const asked = { dryRun: dryRun === true, yes: yes === true };
 						const unconfirmed = needsConfirmation(op, asked);
-						return op
-							.run(input, ctx, {
-								dryRun: asked.dryRun || unconfirmed,
-								// A tool with needsYes false, such as transcription, runs without yes, as on the CLI.
-								confirmed: asked.yes || op.needsYes === false,
-								via: "mcp",
-							})
-							.pipe(
-								Effect.flatMap((planned) =>
-									unconfirmed
-										? afterDryRun(op, op.name, input, planned, ctx, "mcp").pipe(
-												Effect.flatMap(({ result, error }) =>
-													error === undefined ? Effect.succeed(result) : Effect.fail(error),
-												),
-											)
-										: Effect.succeed(planned),
-								),
-								Effect.mapError(reportOf),
-								Effect.provide(services),
-							);
+						const mode: RunMode = {
+							dryRun: asked.dryRun || unconfirmed,
+							// A tool with needsYes false, such as transcription, runs without yes, as on the CLI.
+							confirmed: asked.yes || op.needsYes === false,
+							via: "mcp",
+						};
+						return Effect.gen(function* () {
+							// Here too, so what an unconfirmed run leads to names its post in full.
+							const { input } = yield* fullNames(op, args, ctx, mode);
+							const planned = yield* op.run(input, ctx, mode);
+							if (!unconfirmed) return planned;
+							const { result, error } = yield* afterDryRun(op, op.name, input, planned, ctx, "mcp");
+							return error === undefined ? result : yield* error;
+						}).pipe(Effect.mapError(reportOf), Effect.provide(services));
 					},
 				]),
 			),
 		);
 	});
 	return Layer.mergeAll(
-		registerWithPictures(toolkit, ops).pipe(Layer.provide(toolkit.toLayer(handlers))),
+		registerWithExtras(toolkit, ops, ctx).pipe(Layer.provide(toolkit.toLayer(handlers))),
 		skillsLayer,
 	);
 };

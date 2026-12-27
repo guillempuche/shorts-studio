@@ -220,6 +220,8 @@ Your review is still a command in your own terminal: from the phone, open an SSH
 { "download": { "cookiesFromBrowser": "chrome" } }
 ```
 
+For one reel or TikTok, `source download --url <url> --post <slug>` downloads it and makes it the post's audio, in place of `source import`. It counts as someone else's audio (`--origin others`) unless you say `--origin mine` or `ai`. It runs in a terminal only, not over MCP.
+
 Put a collection's post URLs in `<posts>/saved/<name>/urls.txt`, one per line. To get them, open the collection in the browser, scroll to the end, and copy the links from the developer console. Then run `source download --collection <name>` and `source transcribe --collection <name>`.
 
 You are responsible for following each platform's terms when you download and reuse other people's content.

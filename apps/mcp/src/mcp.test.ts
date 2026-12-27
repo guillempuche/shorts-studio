@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
@@ -424,6 +424,195 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		const post = await Effect.runPromise(readPost(ctx, "2026-11-04-mcp"));
 		expect(post.beats?.items.every((b) => b.image !== undefined)).toBe(true);
 		expect(maker.submits).toHaveLength(2);
+	});
+
+	describe("on a post named without its date", () => {
+		const DEMO = "2026-11-04-demo";
+		/** What each of a result's text parts says. */
+		const textsOf = (result: {
+			readonly content: ReadonlyArray<{ type: string; text?: string }>;
+		}) => result.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+
+		it("should run, and say which post it was after the result", async () => {
+			// GIVEN a post created as demo
+			const ctx = testContext();
+			const [short, full] = await withClient(ctx, fakePorts(), (client) =>
+				Effect.gen(function* () {
+					yield* client.callTool({ name: "post_create", arguments: { post: "demo" } });
+
+					// WHEN it is shown as demo, and by its full slug
+					return yield* Effect.all([
+						client.callTool({ name: "post_show", arguments: { post: "demo" } }),
+						client.callTool({ name: "post_show", arguments: { post: DEMO } }),
+					]);
+				}),
+			);
+
+			// THEN both give the same post
+			expect(short.isError).not.toBe(true);
+			expect(short.structuredContent).toEqual(full.structuredContent);
+			// AND only the short name's result ends with which post it was
+			expect(textsOf(short).slice(1)).toEqual([`demo is ${DEMO}`]);
+			expect(textsOf(full)).toHaveLength(1);
+		});
+
+		it("should name the source of a fork that takes the same name", async () => {
+			// GIVEN a post called demo from the day before
+			const ctx = testContext();
+			await seedUpToDate(ctx, "2026-11-03-demo", { script: { file: "script.md", hash: "s" } });
+			writeFileSync(join(postDir(ctx, "2026-11-03-demo"), "script.md"), "A story.");
+
+			// WHEN it is forked as demo, which makes a second demo today
+			const result = await withClient(ctx, fakePorts(), (client) =>
+				client.callTool({ name: "post_fork", arguments: { from: "demo", post: "demo" } }),
+			);
+
+			// THEN the line names the source, and the result says the name is taken
+			expect(textsOf(result).at(-1)).toBe("demo is 2026-11-03-demo");
+			expect(result.structuredContent).toMatchObject({
+				slug: DEMO,
+				forkedFrom: "2026-11-03-demo",
+				dateNote: expect.stringContaining("2026-11-03-demo has the same name"),
+			});
+		});
+
+		it("should answer a reel's link given as the file with the user's download step", async () => {
+			// GIVEN a post called demo
+			const ctx = testContext();
+			await seedPost(ctx, DEMO);
+
+			// WHEN a client passes on a link the user pasted
+			const result = await withClient(ctx, fakePorts(), (client) =>
+				client.callTool({
+					name: "source_import",
+					arguments: {
+						post: "demo",
+						file: "https://example.com/reel/1/",
+						origin: "others",
+						kind: "speech",
+					},
+				}),
+			);
+
+			// THEN it's a usage error, whose step has the link and the full slug filled in
+			expect(result.isError).toBe(true);
+			expect(reportIn(result)).toMatchObject({
+				code: "usage",
+				nextSteps: [
+					{
+						by: "user",
+						cli: `source download --url https://example.com/reel/1/ --post ${DEMO} --origin others --kind speech`,
+					},
+				],
+			});
+		});
+
+		it("should refuse to archive it, giving the call with the full slug", async () => {
+			// GIVEN a post called demo
+			const ctx = testContext();
+			await seedPost(ctx, DEMO);
+
+			// WHEN a client archives demo
+			const result = await withClient(ctx, fakePorts(), (client) =>
+				client.callTool({ name: "post_archive", arguments: { post: "demo" } }),
+			);
+
+			// THEN it's a usage error whose step names the post in full, and says which post it was
+			expect(result.isError).toBe(true);
+			expect(reportIn(result)).toMatchObject({
+				code: "usage",
+				nextSteps: [{ tool: "post_archive", args: { post: DEMO } }],
+			});
+			expect(textsOf(result).slice(1)).toEqual([`demo is ${DEMO}`]);
+			expect((await Effect.runPromise(readPost(ctx, DEMO))).archivedAt).toBeUndefined();
+		});
+
+		it("should say which post it was when the error doesn't", async () => {
+			// GIVEN a post called demo with no audio
+			const ctx = testContext();
+			await seedPost(ctx, DEMO);
+
+			// WHEN a file that isn't there is imported into demo
+			const result = await withClient(ctx, fakePorts(), (client) =>
+				client.callTool({
+					name: "source_import",
+					arguments: { post: "demo", file: "nope.m4a", origin: "mine", kind: "speech" },
+				}),
+			);
+
+			// THEN the error is about the file, and the line after it names the post
+			expect(reportIn(result)).toMatchObject({ code: "not-found" });
+			expect(textsOf(result).at(-1)).toBe(`demo is ${DEMO}`);
+		});
+
+		it("should ask to confirm it with a call that is accepted as it is", async () => {
+			// GIVEN a post called demo, ready for images
+			const ctx = testContext();
+			await seedPost(ctx, DEMO, readyForImages());
+			const maker = fakeImageMaker();
+			const { asked, real } = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+				Effect.gen(function* () {
+					// WHEN a client asks for its images as demo without yes, then takes the error's step
+					const asked = yield* client.callTool({
+						name: "image_generate",
+						arguments: { post: "demo" },
+					});
+					const [step] = (reportIn(asked) as { nextSteps: Array<{ tool: string; args: object }> })
+						.nextSteps;
+					const real = yield* client.callTool({
+						name: step?.tool ?? "",
+						arguments: { ...step?.args },
+					});
+					return { asked, real };
+				}),
+			);
+
+			// THEN the fix names the post in full too
+			expect(reportIn(asked)).toMatchObject({
+				code: "needs-confirmation",
+				fix: expect.stringContaining(`image generate --post ${DEMO} --yes`),
+			});
+			// AND the step makes the images
+			expect(real.isError).not.toBe(true);
+			expect(maker.submits).toHaveLength(2);
+		});
+
+		it("should refuse yes on it, but run without yes when nothing is left to pay", async () => {
+			// GIVEN a post called demo, ready for images
+			const ctx = testContext();
+			await seedPost(ctx, DEMO, readyForImages());
+			const maker = fakeImageMaker();
+			const [paid, free] = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+				Effect.gen(function* () {
+					// WHEN a client asks for its images as demo with yes
+					const paid = yield* client.callTool({
+						name: "image_generate",
+						arguments: { post: "demo", yes: true },
+					});
+					expect(maker.submits).toHaveLength(0);
+
+					// AND pays for them by the full slug, then asks as demo without yes
+					yield* client.callTool({
+						name: "image_generate",
+						arguments: { post: DEMO, yes: true },
+					});
+					const free = yield* client.callTool({
+						name: "image_generate",
+						arguments: { post: "demo" },
+					});
+					return [paid, free] as const;
+				}),
+			);
+
+			// THEN yes needs the full slug, starting from its dry run
+			expect(reportIn(paid)).toMatchObject({
+				code: "usage",
+				nextSteps: [{ tool: "image_generate", args: { post: DEMO, dryRun: true } }],
+			});
+			// AND the free run ends well, with nothing sent twice
+			expect(free.isError).not.toBe(true);
+			expect(maker.submits).toHaveLength(2);
+		});
 	});
 
 	it("should take no yes on transcription, which runs without it", async () => {

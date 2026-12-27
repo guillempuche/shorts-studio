@@ -37,6 +37,37 @@ describe("source import", () => {
 		expect(result.file).toBe(join(postDir(ctx, SLUG), "audio", "audio.m4a"));
 	});
 
+	it("should answer a link with the command that downloads it into the post", async () => {
+		// GIVEN a post, and a reel's link with characters a shell reads
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		const before = manifestOf(ctx);
+		const link = "https://example.com/reel/1/?a=1&b=$(id)";
+
+		// WHEN the link is given as the file
+		const error = await runFailure(
+			sourceImport.run({ post: SLUG, file: link, origin: "others", kind: "music" }, ctx, MODE),
+		);
+
+		// THEN it is a usage error saying it's a link
+		expect(error.code).toBe("usage");
+		expect(error.message).toBe(`${link} is a link, and source import takes a file.`);
+		// AND the user's step downloads it, with the link quoted and what was said about the audio kept
+		const command = `source download --url '${link}' --post ${SLUG} --origin others --kind music`;
+		expect(error.fix).toContain(command);
+		expect(error.nextSteps).toEqual([expect.objectContaining({ by: "user", cli: command })]);
+		expect(manifestOf(ctx)).toBe(before);
+	});
+
+	it("should say the post isn't there before how to download a link into it", async () => {
+		// GIVEN no post
+		// WHEN a link is given as the file
+		const error = await runFailure(importFile(testContext(), "https://example.com/reel/1/"));
+
+		// THEN the post isn't found
+		expect(error.code).toBe("not-found");
+	});
+
 	it.each([
 		[
 			"a file ffmpeg can't read",

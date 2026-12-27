@@ -104,12 +104,12 @@ describe("review serve", () => {
 		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
 		const input = { day: undefined, inStage: undefined, port: undefined };
 
-		// WHEN an agent asks for the page twice, over MCP, for each post
+		// WHEN an agent asks for the page twice, over MCP, for each post, the second without its date
 		const first = await Effect.runPromise(
 			op.run({ ...input, post: SLUG }, ctx, mode).pipe(Effect.provide(fakePorts())),
 		);
 		const second = await Effect.runPromise(
-			op.run({ ...input, post: "2026-12-06-other" }, ctx, mode).pipe(Effect.provide(fakePorts())),
+			op.run({ ...input, post: "other" }, ctx, mode).pipe(Effect.provide(fakePorts())),
 		);
 
 		// THEN it's served at localhost, counting the draft that waits, and both calls share one page

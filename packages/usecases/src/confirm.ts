@@ -2,12 +2,18 @@
 // MCP. It runs its dry run, so the user sees the estimate, then decides from that dry run. Both
 // surfaces use this, so an agent meets the same rule whichever it drives.
 
-import { fail, NextStep, type ShortsError } from "@shorts-studio/kernel";
+import { agentStep, fail, NextStep, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Predicate, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { Budget } from "./ledger.ts";
 import { usd } from "./money.ts";
-import type { AnyOperation, Operation, Params, RunMode } from "./operation.ts";
+import {
+	type AnyOperation,
+	type Operation,
+	type Params,
+	type RunMode,
+	stepArgs,
+} from "./operation.ts";
 
 /** Whether a run of `op` stands in a dry run for a confirmation it wasn't given. */
 export const needsConfirmation = (
@@ -41,19 +47,25 @@ const nextStepsOf = (result: unknown): ReadonlyArray<NextStep> | undefined =>
 
 /**
  * The run could go ahead, but wasn't confirmed. `estimateUsd` is what it would spend, for one run
- * or a whole batch; the steps are its dry run's, whose real-run step carries `yes`.
+ * or a whole batch. `input` names its posts by their full slugs, as the confirmed run needs, so the
+ * fix gives that command whole: the one typed may have had a name without its date. The steps are
+ * its dry run's, when it has any.
  */
 export const confirmationError = (
+	op: AnyOperation,
 	label: string,
-	estimateUsd?: number,
+	input: Readonly<Record<string, unknown>>,
+	estimateUsd: number,
 	nextSteps?: ReadonlyArray<NextStep>,
-): ShortsError =>
-	fail(
+): ShortsError => {
+	const confirmed = agentStep(op.name, stepArgs(op, input), { yes: true });
+	return fail(
 		"needs-confirmation",
-		`${label} would spend ${estimateUsd === undefined ? "money" : `about ${usd(estimateUsd)}`}; nothing was spent.`,
-		"Show the user the estimate; it fits the caps. Once they've seen it, run the same command with --yes (yes: true over MCP).",
-		nextSteps,
+		`${label} would spend about ${usd(estimateUsd)}; nothing was spent.`,
+		`Show the user the estimate; it fits the caps. Once they've seen it, run: ${confirmed.cli}`,
+		nextSteps ?? [confirmed],
 	);
+};
 
 /** The error the real run would fail with, from what stopped its dry run, with its steps. */
 export const refusalOf = (budget: Budget, nextSteps?: ReadonlyArray<NextStep>): ShortsError =>
@@ -94,6 +106,6 @@ export const afterDryRun = <R>(
 		}
 		return {
 			result: planned,
-			error: confirmationError(label, estimateOf(planned), nextStepsOf(planned)),
+			error: confirmationError(op, label, input, estimateOf(planned), nextStepsOf(planned)),
 		};
 	});

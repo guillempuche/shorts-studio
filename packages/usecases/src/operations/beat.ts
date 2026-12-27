@@ -183,6 +183,10 @@ export const beatPlan = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: ({ force }, post) =>
+		force && post.beats?.items.some((beat) => beat.prompt !== undefined)
+			? "its beats have prompts, which planning again drops"
+			: undefined,
 	run: Effect.fn("beat_plan")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);
 		yield* refuseArchived(post, "beat plan");

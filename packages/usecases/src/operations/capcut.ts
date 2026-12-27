@@ -10,7 +10,7 @@
 // experiment (capcut-project.ts). The plain media is always written first, and a project that
 // can't be written is only reported, so the experiment never costs a post its export.
 
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MUSIC } from "@shorts-studio/domain/audio/numbers";
 import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
@@ -415,6 +415,8 @@ export const capcutExport = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
+	needsFullSlug: (_, post, ctx) =>
+		existsSync(join(postDir(ctx, post.slug), FOLDER)) ? "it already has an export" : undefined,
 	run: Effect.fn("capcut_export")(function* (input, ctx, mode: RunMode) {
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		yield* readPost(ctx, input.post);

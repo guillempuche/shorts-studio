@@ -135,6 +135,8 @@ export const reviewWait = defineOperation({
 				"review wait --post <slug>, or --day today.",
 			);
 		}
+		// A name no post has would wait for nothing, so it fails as on any other command.
+		if (input.post !== undefined) yield* readPost(ctx, input.post);
 		const seconds = yield* timeoutSeconds(input.timeout, mode.via ?? "cli");
 		const day = input.day === "today" ? daysNow(ctx).today : input.day;
 		if (day !== undefined && !isDay(day)) {

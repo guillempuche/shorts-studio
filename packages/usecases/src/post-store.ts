@@ -46,11 +46,15 @@ export const checkSlug = (slug: string): Effect.Effect<string, ShortsError> =>
 /** A slug that starts with its post's date, as `post create` makes them: 2026-11-04-morning. */
 export const DATED = /^\d{4}-\d{2}-\d{2}-/;
 
+/** Whether `slug` is a post's folder: one with a post.json in it. */
+export const postExists = (ctx: Context, slug: string): boolean =>
+	existsSync(manifestPath(ctx, slug));
+
 /** A valid slug whose post exists; checked before taking its lock, which needs the folder. */
 const existingPost = (ctx: Context, slug: string): Effect.Effect<string, ShortsError> =>
 	checkSlug(slug).pipe(
 		Effect.flatMap((checked) =>
-			existsSync(manifestPath(ctx, slug)) ? Effect.succeed(checked) : notFound(ctx, slug),
+			postExists(ctx, slug) ? Effect.succeed(checked) : notFound(ctx, slug),
 		),
 	);
 
@@ -59,12 +63,10 @@ const existingPost = (ctx: Context, slug: string): Effect.Effect<string, ShortsE
  * post that is the given slug with a date in front, newest first, with a `post_show` step each.
  */
 const notFound = (ctx: Context, slug: string): Effect.Effect<never, ShortsError> =>
-	listSlugs(ctx).pipe(
+	datedSlugs(ctx, slug).pipe(
 		// A folder that can't be listed only loses the suggestion; the post is still not found.
-		Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
-		Effect.flatMap((slugs) => {
-			// listSlugs gives them newest first.
-			const dated = slugs.filter((name) => DATED.test(name) && name.replace(DATED, "") === slug);
+		Effect.orElseSucceed(() => []),
+		Effect.flatMap((dated) => {
 			const message = `No post "${slug}" in ${minePath(ctx)}.`;
 			if (dated.length === 0) {
 				return Effect.fail(
@@ -375,6 +377,15 @@ export const listSlugs = (ctx: Context): Effect.Effect<ReadonlyArray<string>, Sh
 		`Check that ${dir} is a folder you can read.`,
 	);
 };
+
+/** The posts called `name` once the date in front is left out, newest first. */
+export const datedSlugs = (
+	ctx: Context,
+	name: string,
+): Effect.Effect<ReadonlyArray<string>, ShortsError> =>
+	Effect.map(listSlugs(ctx), (slugs) =>
+		slugs.filter((slug) => DATED.test(slug) && slug.replace(DATED, "") === name),
+	);
 
 /** The post's transcript, beside its post.json. */
 export const TRANSCRIPT_FILE = "transcript.json";

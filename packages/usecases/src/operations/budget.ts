@@ -81,6 +81,13 @@ export const budgetShow = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+	// A deleted post's charges stay in the ledger under its own name. A ledger that can't be read is
+	// the run's own failure to report.
+	knowsName: (name, ctx) =>
+		readLedger(ctx).pipe(
+			Effect.map((entries) => entries.some((entry) => entry.post === name)),
+			Effect.orElseSucceed(() => false),
+		),
 	run: Effect.fn("budget_show")(function* (input, ctx) {
 		const entries = yield* readLedger(ctx);
 		const days = daysNow(ctx);

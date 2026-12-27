@@ -32,11 +32,17 @@ import {
 	type SettingsIssue,
 	settingsIssueLine,
 } from "@shorts-studio/usecases/context";
-import { p, type RunMode } from "@shorts-studio/usecases/operation";
+import { p, type RunMode, stepArgs } from "@shorts-studio/usecases/operation";
 import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { contextForInput } from "@shorts-studio/usecases/post-brand";
+import {
+	MAKES_A_POST,
+	refuseShortNames,
+	resolveNames,
+	shortNameLine,
+} from "@shorts-studio/usecases/post-names";
 import { readPosts } from "@shorts-studio/usecases/post-store";
 import { Console, Effect, Layer, Option, Result, Schema } from "effect";
 import {
@@ -254,9 +260,6 @@ const onlyOnePost = (op: AppOperation): boolean => {
 	);
 };
 
-/** The commands whose `post` names the new post they make, not one that exists. */
-const MAKES_A_POST = new Set(["post_create", "post_fork"]);
-
 /** A command acting on one existing post (a required `post`) can run on several. */
 export const isBatchable = (op: AppOperation): boolean =>
 	op.params["post"] !== undefined &&
@@ -447,20 +450,8 @@ export const batchError = (
 const againFor =
 	(op: AppOperation, input: Readonly<Record<string, unknown>>, shared: SharedFlags) =>
 	(posts: ReadonlyArray<string>): string => {
-		const args: Record<string, string | boolean> = { post: posts.join(",") };
-		for (const key of Object.keys(op.params)) {
-			const value = input[key];
-			if (key === "post" || value === undefined) continue;
-			args[key] =
-				typeof value === "string" || typeof value === "boolean"
-					? value
-					: typeof value === "number"
-						? String(value)
-						: JSON.stringify(value);
-		}
-		if (shared.dryRun) args["dryRun"] = true;
-		if (shared.yes) args["yes"] = true;
-		return cliOf(op.name, args);
+		const args = stepArgs(op, { ...input, post: posts.join(",") });
+		return cliOf(op.name, { ...args, dryRun: shared.dryRun, yes: shared.yes });
 	};
 
 /** A batch as it runs: its posts, each one's outcome once it's done, and how many have printed. */
@@ -565,7 +556,7 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 	 * `--json` prints, built only when asked for, and the error the command ends with, if any.
 	 */
 	const attempt = Effect.fnUntraced(function* (
-		input: Record<string, unknown> & Selection,
+		typed: Record<string, unknown> & Selection,
 		shared: SharedFlags,
 		batch: BatchProgress,
 	) {
@@ -581,7 +572,15 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 		// command with `needsYes: false` runs for real without --yes.
 		const unconfirmedRun = needsConfirmation(op, shared);
 		const mode: RunMode = { dryRun: shared.dryRun || unconfirmedRun, confirmed: shared.yes };
+		// Before the posts are counted and picked, so one named both ways runs once, and a command
+		// that needs full slugs refuses the whole batch before any post runs.
+		const named = yield* resolveNames(op, typed, ctx);
+		const { input, shortNames } = named;
 		if (batchable) yield* refusePerPost(op, input, label);
+		yield* refuseShortNames(op, named, ctx, mode);
+		yield* Effect.forEach(shortNames, (short) => Console.error(`→ ${shortNameLine(short)}`), {
+			discard: true,
+		});
 		const posts = batchable ? yield* selectPosts(ctx, input) : undefined;
 		if (!SHOWS_SETTINGS.has(op.name)) {
 			yield* warnBrands(op.name, ctx, posts?.map((post) => ({ ...input, post })) ?? [input]);
@@ -608,7 +607,14 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 			const single = posts === undefined ? input : { ...input, post: posts[0] };
 			const { result, error } = yield* afterRun(single, yield* op.run(single, ctx, mode));
 			if (!shared.json) yield* Console.log(render(result));
-			return { fields: () => ({ result: encode(result) }), error };
+			return {
+				// The full slug, as each of a batch's results has it.
+				fields: () => ({
+					...(posts === undefined ? {} : { post: posts[0] }),
+					result: encode(result),
+				}),
+				error,
+			};
 		}
 
 		// Each post prints as soon as every post before it has, so the output keeps the selection's
@@ -670,7 +676,7 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 			}),
 			error:
 				unconfirmed > 0
-					? confirmationError(label, plannedUsd)
+					? confirmationError(op, label, { ...input, post: posts.join(",") }, plannedUsd)
 					: failures.length === 0
 						? undefined
 						: batchError(failures, posts.length, againFor(op, input, shared)),
