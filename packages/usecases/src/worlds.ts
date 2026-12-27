@@ -9,6 +9,7 @@ import {
 	decodeWorld,
 	type World,
 	World as WorldSchema,
+	worldTextOf,
 } from "@shorts-studio/domain/manifest/world-file";
 import { type Post, worldsInUse } from "@shorts-studio/domain/post";
 import type { NextStep } from "@shorts-studio/kernel";
@@ -56,22 +57,29 @@ const parseJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknow
 const lenientWorld = Schema.decodeUnknownResult(WorldSchema, { errors: "all" });
 
 /**
- * Why `text` isn't a world, or its World. A misspelt key is named with the field it most likely
+ * Why `json` isn't a world, or its World. A misspelt key is named with the field it most likely
  * meant, and what else is wrong is said beside it.
  */
-const worldOf = (text: string): Result.Result<World, string> =>
-	Result.flatMap(Result.mapError(parseJson(text), issueLine), (json) => {
-		const strict = decodeWorld(json);
-		if (Result.isSuccess(strict)) return Result.succeed(strict.success);
-		const unknownKeys = unknownKeysIn(strict.failure.issue).map(unknownKeyLine);
-		const lenient = lenientWorld(json);
-		const otherIssues = Result.isFailure(lenient) ? [issueLine(lenient.failure)] : [];
-		return Result.fail(
-			unknownKeys.length === 0
-				? issueLine(strict.failure)
-				: [...unknownKeys, ...otherIssues].join(" "),
-		);
-	});
+const worldFromJson = (json: unknown): Result.Result<World, string> => {
+	const strict = decodeWorld(json);
+	if (Result.isSuccess(strict)) return Result.succeed(strict.success);
+	const unknownKeys = unknownKeysIn(strict.failure.issue).map(unknownKeyLine);
+	const lenient = lenientWorld(json);
+	const otherIssues = Result.isFailure(lenient) ? [issueLine(lenient.failure)] : [];
+	return Result.fail(
+		unknownKeys.length === 0
+			? issueLine(strict.failure)
+			: [...unknownKeys, ...otherIssues].join(" "),
+	);
+};
+
+/** Why a file's bytes aren't a world, or its World. */
+export const worldFromBytes = (bytes: Uint8Array): Result.Result<World, string> => {
+	const json = Result.flatMap(worldTextOf(bytes), (text) =>
+		Result.mapError(parseJson(text), issueLine),
+	);
+	return Result.flatMap(json, worldFromJson);
+};
 
 /** A world's file as read, without its pictures: all the draft needs of it. */
 export type WorldFileEntry = Omit<WorldEntry, "pictures">;
@@ -87,8 +95,8 @@ export const readWorldFile = Effect.fn("worlds.readFile")(function* (
 	const names = yield* worldNames(ctx);
 	if (!names.includes(name)) return yield* missingWorld(ctx, name, names);
 	const file = worldFile(ctx, name);
-	const text = yield* fileStep(
-		() => readFileSync(file, "utf8"),
+	const bytes = yield* fileStep(
+		() => readFileSync(file),
 		`Check that ${file} is readable, then run it again.`,
 	).pipe(
 		Effect.mapError(({ message, fix }) =>
@@ -97,7 +105,7 @@ export const readWorldFile = Effect.fn("worlds.readFile")(function* (
 			]),
 		),
 	);
-	const read = worldOf(text);
+	const read = worldFromBytes(bytes);
 	return {
 		name,
 		file,
@@ -118,7 +126,7 @@ export interface UnreadableWorld {
 }
 
 /** `problem` loses its full stop, since each message puts it inside a sentence of its own. */
-const brokenWorld = ({ name, file, problem }: WorldFileEntry): UnreadableWorld => ({
+export const brokenWorld = ({ name, file, problem }: WorldFileEntry): UnreadableWorld => ({
 	why: "broken",
 	name,
 	file,
@@ -153,8 +161,9 @@ export const worldsInUseOf = (ctx: Context, post: Post) =>
 	Effect.partition(worldsInUse(post), (name) => readableWorld(ctx, name));
 
 /**
- * What the user does about a world that can't be read, as a step's note. `usedBy` names the beats
- * that use it, for a post's own steps.
+ * What to do about a world that can't be read, as its step's note: a broken one is the agent's to
+ * repair once the user says yes, the others are the user's. `usedBy` names the beats that use it,
+ * for a post's own steps.
  */
 export const worldFixNote = (
 	{ why, name, file, problem }: UnreadableWorld,
@@ -166,21 +175,27 @@ export const worldFixNote = (
 		case "gone":
 			return `the user restores ${file}: ${world} is gone`;
 		case "broken":
-			return `the user fixes ${file}: ${world} can't be used (${problem})`;
+			return `${world} can't be used (${problem}). This saves nothing: tell the user what's wrong and what it would change, and save only after their yes. They can also correct ${file} by hand`;
 		case "unopenable":
 			return `the user makes ${file} readable: ${world} can't be opened`;
 	}
 };
 
-/** The user's step for a world that can't be read, as every error that names one starts. */
-const worldFixStep = (world: UnreadableWorld): NextStep => userStep(undefined, worldFixNote(world));
+/** The first step for a world that can't be read, in a post's steps and in every error alike. */
+export const worldFixStep = (world: UnreadableWorld, note = worldFixNote(world)): NextStep =>
+	world.why === "broken"
+		? agentStep("world_add", { name: world.name, repair: "show" }, { note })
+		: userStep(undefined, note);
 
-/** Checks a world's file again, once the user fixed it. */
-export const worldCheckStep = agentStep(
-	"world_check",
-	{},
-	{ note: "run it after the fix: it names what's still wrong with any world" },
-);
+/**
+ * Makes a deleted world again under its name; `note` says where its style comes from. It stands in
+ * for the user's step before it (`or`), restoring the file, unless it's the only step.
+ */
+export const worldRemakeStep = (
+	name: WorldName,
+	note = "if it was deleted, makes it again: with the style the user says or confirms, never one you invent, and its avoid list, model, draft hints and test scenes if it had them",
+	or = true,
+): NextStep => agentStep("world_add", { name, style: "<style>" }, { or, note });
 
 /** One world with its reference pictures. Fails `not-found` when there's no such world. */
 export const readWorld = Effect.fn("worlds.read")(function* (ctx: Context, name: WorldName) {
@@ -200,7 +215,7 @@ export interface UsableWorld extends WorldEntry {
 	readonly world: World;
 }
 
-/** Fails `usage` when `entry`'s file breaks the World schema: it can't be used until fixed. */
+/** Fails `usage` when `entry`'s file breaks the World schema: it can't be used until repaired. */
 export const usableEntry = <E extends WorldFileEntry>(
 	entry: E,
 ): Effect.Effect<E & { readonly world: World }, ShortsError> => {
@@ -210,8 +225,8 @@ export const usableEntry = <E extends WorldFileEntry>(
 		fail(
 			"usage",
 			`The world ${broken.name} can't be used: ${broken.problem}.`,
-			`Fix ${broken.file}; world check names what's wrong with every world.`,
-			[worldFixStep(broken), worldCheckStep],
+			`See what a repair would change with world add --name ${broken.name} --repair show, or correct ${broken.file} by hand; world check names what's wrong with every world.`,
+			[worldFixStep(broken)],
 		),
 	);
 };
@@ -237,7 +252,11 @@ const missingWorld = (
 		near === undefined
 			? `Restore ${file}, or add it with world add --name ${name}.`
 			: `Restore ${file}, or did you mean ${near}?`,
-		[worldFixStep({ why: "gone", name, file, problem }), agentStep("world_list", {})],
+		[
+			worldFixStep({ why: "gone", name, file, problem }),
+			worldRemakeStep(name),
+			agentStep("world_list", {}),
+		],
 	);
 };
 

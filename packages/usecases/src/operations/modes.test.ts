@@ -227,12 +227,13 @@ describe("the next step by mode", () => {
 
 		// WHEN its next steps are worked out for each reason
 		// THEN the notes say look and the opening, never world and beat 0
-		expect(notesWhen("gone").slice(0, 2)).toEqual([
+		expect(notesWhen("gone").slice(0, 3)).toEqual([
 			"the user puts daylight.json back: the look daylight, on the opening and beat 1, is gone",
+			"makes the look again, as the user says it was, never one you invent: post history has how each picture in it was described, with the brand's own look at the end, the image model, and what it was told to leave out if it was sent that, for the user to say yes to. Ask how the look moved and was coloured in the video, which isn't kept there. Pictures already made stay; if the look had example pictures and they're gone too, the story needs the user's OK again, and its pictures may be made and paid for again",
 			'once the user chose another look for the opening and beat 1 (world list), each as {"beat": 0, "world": "<world>"}: the story then needs the user\'s OK again, and pictures made in the old look are made and paid for again, except ones the user brought. One the user picked stays only if neither look has example pictures and the picture it carries on from stays too',
 		]);
 		expect(notesWhen("broken")[0]).toBe(
-			"the user corrects daylight.json: the look daylight, on the opening and beat 1, has a mistake in it (a typo)",
+			"the look daylight, on the opening and beat 1, has a mistake in it (a typo). This saves nothing: tell the user what's wrong and what it would change, and save only after their yes",
 		);
 		expect(notesWhen("unopenable")[0]).toBe(
 			"the user makes daylight.json readable: the look daylight, on the opening and beat 1, can't be opened",

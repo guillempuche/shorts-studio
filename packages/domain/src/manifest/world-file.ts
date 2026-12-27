@@ -1,7 +1,7 @@
 // A world's file in the data folder (world.json): its style, scenes, motion and draft hints. Every
 // context reads it, as it reads post.json, so its schema sits with post.json's.
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { Glow, Grade, Grain } from "./looks.ts";
 import { Cut, MOTION_SPEED } from "./world-motion.ts";
 
@@ -64,6 +64,19 @@ export const World = Schema.Struct({
 }).annotate({ description: "A world: a named look for a post's pictures." });
 
 export type World = typeof World.Type;
+
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * A world's file as text, without the byte order mark some Windows editors start it with (the
+ * decoder drops it). Bytes that aren't UTF-8 fail: read loosely, "café" would become "caf�" in
+ * every prompt, and nobody would be told.
+ */
+export const worldTextOf = (bytes: Uint8Array): Result.Result<string, string> =>
+	Result.try({
+		try: () => utf8.decode(bytes),
+		catch: () => "it isn't saved as UTF-8, so its characters can't be trusted",
+	});
 
 /** A hand-edited file is read strictly, so a misspelt key is named instead of ignored. */
 export const decodeWorld = Schema.decodeUnknownResult(World, {

@@ -14,8 +14,10 @@ import { readyForImages, seedPost } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { worldFile } from "../world-files.ts";
 import { attemptPick, attemptReport } from "./attempt.ts";
+import { postHistory } from "./post-history.ts";
 import { postShow } from "./post-show.ts";
 import { scriptApprove } from "./script.ts";
+import { worldAdd } from "./world.ts";
 import { worldFrom } from "./world-make.ts";
 
 const SLUG = "2026-11-04-worlds";
@@ -87,6 +89,75 @@ const moveBeat = (ctx: Context, index: number, world: string) =>
 			Effect.succeed(mapBeats(post, (b) => (b.index === index ? { ...b, world } : b))),
 		),
 	);
+
+describe("a broken world repaired", () => {
+	it("should keep the approval and every image, whatever the repair did to its words", async () => {
+		// GIVEN an approved post whose images were made in daylight, with a picture, its file broken
+		// since: another style, misspelt, and no avoid list
+		const ctx = testContext({ brand: { imagePrompt: { suffix: "film grain" } } });
+		seedWorldPictures(ctx, "daylight", "sky");
+		const { maker, ports } = await ready({ ctx });
+		await generate(ctx, ports, { model: "fake-cast" });
+		seedWorld(ctx, "daylight", { stile: "hard noon light" });
+
+		// WHEN its repair is shown and saved
+		const add = (input: object) =>
+			run(worldAdd.run({ name: "daylight", ...input } as never, ctx, MODE));
+		const { repair } = await add({ repair: "show" });
+		await add({ repair: "save", repairHash: repair?.repairHash });
+
+		// THEN nothing is made or approved again, as the repair said
+		expect(repair?.effects).toMatch(/^Images already made stay, and no script needs approving/);
+		const dry = await dryRun(ctx, ports, { model: "fake-cast" });
+		expect(dry.planned.map(({ action }) => action)).toEqual(["skip", "skip"]);
+		// AND the approval still lets a new image go out, in the repaired style
+		await generate(ctx, ports, { beat: "0", reroll: true, model: "fake-cast" });
+		expect(maker.submits.at(-1)?.prompt).toContain("Style: hard noon light.");
+	});
+});
+
+describe("a deleted world made again", () => {
+	it("should find its avoid list and model in post history, when the model was sent the list", async () => {
+		// GIVEN an image made in daylight, which avoids text and logos, by a model that's sent the list
+		const { ctx, ports } = await ready();
+		await generate(ctx, ports, { beat: "0", model: "fake-exclude" });
+		await generate(ctx, ports, { beat: "1" });
+		rmSync(worldFile(ctx, "daylight"));
+
+		// WHEN its history is read
+		const history = await run(postHistory.run({ post: SLUG, beat: undefined }, ctx, MODE));
+
+		// THEN that image has both, and the one whose model wasn't sent the list says nothing of it
+		expect(history.beats[0]?.attempts[0]).toMatchObject({
+			model: "fake-exclude",
+			avoid: ["text", "logos"],
+		});
+		expect(history.beats[1]?.attempts[0]).not.toHaveProperty("avoid");
+	});
+
+	it("should get its style from post history, and need no image made again", async () => {
+		// GIVEN a post whose images were made in daylight, which was then deleted
+		const { ctx, ports } = await ready();
+		await generate(ctx, ports);
+		const before = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		rmSync(worldFile(ctx, "daylight"));
+
+		// WHEN its history is read, and the world made again with the style that was its own
+		const history = await run(postHistory.run({ post: SLUG, beat: undefined }, ctx, MODE));
+		await run(worldAdd.run({ name: "daylight", style: "soft daylight" } as never, ctx, MODE));
+
+		// THEN each attempt has the world, and its style with the brand's after it
+		expect(history.beats.map(({ attempts }) => attempts[0])).toEqual([
+			expect.objectContaining({ world: "daylight", style: "soft daylight, film grain" }),
+			expect.objectContaining({ world: "daylight", style: "soft daylight, film grain" }),
+		]);
+		// AND the post goes on as before, with every image kept
+		const after = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		expect(after.nextSteps).toEqual(before.nextSteps);
+		const dry = await dryRun(ctx, ports);
+		expect(dry.planned.map(({ action }) => action)).toEqual(["skip", "skip"]);
+	});
+});
 
 describe("image generate in a world", () => {
 	it("should send the beat's prompt, then the world's style and the brand's, each a sentence", async () => {

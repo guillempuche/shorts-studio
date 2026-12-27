@@ -23,6 +23,7 @@ import { usableWorld } from "../worlds.ts";
 import { beatSet } from "./beat.ts";
 import { postCreate } from "./post.ts";
 import { postShow } from "./post-show.ts";
+import { worldAdd } from "./world.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
 const SLUG = "2026-11-04-worlds";
@@ -209,7 +210,7 @@ describe("next steps when a world can't be read", () => {
 	/** As STALE, for a draft made with hints while one of its worlds can't be read. */
 	const UNJUDGED = { ...STALE, canJudgeDraft: false } as const;
 
-	it("should send the user to fix a broken world before the draft", () => {
+	it("should show a broken world's repair before the draft, and save only after the user's yes", () => {
 		// GIVEN a post ready for its draft, the world of beat 1 with a misspelt key
 		const post = inDream(withImages);
 		const fresh = without([dream("broken", [1])]);
@@ -217,25 +218,30 @@ describe("next steps when a world can't be read", () => {
 		// WHEN its next steps are worked out
 		const [fix] = stepsOf(post, fresh);
 
-		// THEN the user fixes the file, the agent checks it, then the draft renders
-		expect(names(post, fresh)).toEqual(["user", "world_check", "draft_render"]);
+		// THEN the agent shows the repair and asks the user, then the draft renders
+		expect(names(post, fresh)).toEqual(["world_add", "draft_render"]);
+		expect(fix?.args).toEqual({ name: "dream", repair: "show" });
 		expect(fix?.note).toBe(
-			`the user fixes ${FILE}: the world dream, used by beat 1, can't be used (no field takes "stile")`,
+			`the world dream, used by beat 1, can't be used (no field takes "stile"). This saves nothing: tell the user what's wrong and what it would change, and save only after their yes. They can also correct ${FILE} by hand`,
 		);
 	});
 
-	it("should offer another world for a deleted one, with what that costs, before the approval", () => {
+	it("should offer to make a deleted world again, or another with what that costs, before the approval", () => {
 		// GIVEN a post whose script waits for approval, the world of both beats deleted
 		const post = { ...inDream(withImages), script: { file: "script.md", hash: "s" } };
 		const fresh = without([dream("gone", [0, 1])]);
 
 		// WHEN its next steps are worked out
-		const [restore, another] = stepsOf(post, fresh);
+		const [restore, again, another] = stepsOf(post, fresh);
 
-		// THEN the user restores the file, or picks another world, before the approval
-		expect(names(post, fresh)).toEqual(["user", "or beat_set", "script approve"]);
+		// THEN the user restores the file, has it made again or picks another, before the approval
+		expect(names(post, fresh)).toEqual(["user", "or world_add", "or beat_set", "script approve"]);
 		expect(restore?.note).toBe(
 			`the user restores ${FILE}: the world dream, used by beats 0, 1, is gone`,
+		);
+		expect(again?.args).toEqual({ name: "dream", style: "<style>" });
+		expect(again?.note).toBe(
+			"makes it again, with the style the user says or confirms, never one you invent: post history has the style of each image made in dream, with the brand's own at its end, its model, and the avoid list if that model was sent it. Pass the avoid list and model too if the world had them, and ask about its draft hints and test scenes, which aren't recorded. Images already made stay; if it had reference pictures and they're gone too, the script needs the user's approval again, and its images may be made and paid for again",
 		);
 		expect(another?.fill).toEqual(["beats"]);
 		expect(another?.note).toBe(
@@ -248,9 +254,10 @@ describe("next steps when a world can't be read", () => {
 		const post = inDream(drafted(true, "approve"));
 
 		// WHEN its next steps are worked out
-		const another = stepsOf(post, without([dream("gone", [0, 1])], UNJUDGED))[1];
+		const [, again, another] = stepsOf(post, without([dream("gone", [0, 1])], UNJUDGED));
 
-		// THEN the price of another world includes the draft
+		// THEN the draft stays only with the same hints, and the price of another world includes it
+		expect(again?.note).toContain("so does the draft if its draft hints are the same");
 		expect(another?.note).toMatch(
 			/If any image or draft hint changes, the draft needs a new render and review$/,
 		);
@@ -278,9 +285,9 @@ describe("next steps when a world can't be read", () => {
 		// THEN each has its fix, then what the agent can do about it
 		expect(names(post, fresh)).toEqual([
 			"user",
+			"or world_add",
 			"or beat_set",
-			"user",
-			"world_check",
+			"world_add",
 			"draft_render",
 		]);
 	});
@@ -296,6 +303,7 @@ describe("next steps when a world can't be read", () => {
 			// THEN the world comes first, and nothing is rendered or reviewed again
 			expect(names(post, fresh)).toEqual([
 				"user",
+				"or world_add",
 				"or beat_set",
 				"capcut_export",
 				"user",
@@ -315,6 +323,7 @@ describe("next steps when a world can't be read", () => {
 		expect(names(plain, without(gone))).toEqual(["post_finalize"]);
 		expect(names(hinted, without(gone, UNJUDGED))).toEqual([
 			"user",
+			"or world_add",
 			"or beat_set",
 			"post_finalize",
 		]);
@@ -343,7 +352,7 @@ describe("next steps when a world can't be read", () => {
 
 		// THEN the note comes first, then the world's fix, then the render
 		expect(steps[0]?.note).toContain("slower");
-		expect(names(post, fresh)).toEqual(["agent", "user", "world_check", "draft_render"]);
+		expect(names(post, fresh)).toEqual(["agent", "world_add", "draft_render"]);
 	});
 
 	it("should put the world before the new render of a hinted draft that waits for its review", () => {
@@ -353,13 +362,7 @@ describe("next steps when a world can't be read", () => {
 
 		// WHEN its next steps are worked out
 		// THEN the world is fixed before the render and the review
-		expect(names(post, fresh)).toEqual([
-			"user",
-			"world_check",
-			"draft_render",
-			"user",
-			"post review",
-		]);
+		expect(names(post, fresh)).toEqual(["world_add", "draft_render", "user", "post review"]);
 	});
 
 	it("should make another beat's image without waiting for the world", () => {
@@ -384,9 +387,15 @@ describe("next steps when a world can't be read", () => {
 		const steps = stepsOf(post, fresh);
 
 		// THEN beat 0 is fetched on its own, then the world, then beat 1
-		expect(names(post, fresh)).toEqual(["image_generate", "user", "or beat_set", "image_generate"]);
+		expect(names(post, fresh)).toEqual([
+			"image_generate",
+			"user",
+			"or world_add",
+			"or beat_set",
+			"image_generate",
+		]);
 		expect(steps[0]?.args).toMatchObject({ beat: "0", dryRun: true });
-		expect(steps[3]?.args).toMatchObject({ beat: "1", dryRun: true });
+		expect(steps[4]?.args).toMatchObject({ beat: "1", dryRun: true });
 	});
 
 	it("should not fetch apart a paid image the run can't fetch without the world", () => {
@@ -398,7 +407,7 @@ describe("next steps when a world can't be read", () => {
 
 		// WHEN its next steps are worked out
 		// THEN the world comes before every image
-		expect(names(post, fresh)).toEqual(["user", "or beat_set", "image_generate"]);
+		expect(names(post, fresh)).toEqual(["user", "or world_add", "or beat_set", "image_generate"]);
 	});
 
 	it("should keep a flagged image's two choices together, after the world's steps", () => {
@@ -408,13 +417,7 @@ describe("next steps when a world can't be read", () => {
 
 		// WHEN its next steps are worked out
 		// THEN the note about the flag, the world's fix, then a new prompt or a reroll
-		expect(names(post, fresh)).toEqual([
-			"agent",
-			"user",
-			"world_check",
-			"beat_set",
-			"or image_generate",
-		]);
+		expect(names(post, fresh)).toEqual(["agent", "world_add", "beat_set", "or image_generate"]);
 	});
 
 	it("should put the world before both of an explorer's choices", () => {
@@ -424,8 +427,7 @@ describe("next steps when a world can't be read", () => {
 		// WHEN its next steps are worked out
 		// THEN the world is fixed before trying looks or rendering, which both need it
 		expect(names(post, without([dream("broken", [1])]))).toEqual([
-			"user",
-			"world_check",
+			"world_add",
 			"image_generate",
 			"or draft_render",
 		]);
@@ -497,10 +499,9 @@ describe("next steps when a world can't be read", () => {
 			// WHEN it's shown
 			const broken = await show(ctx);
 
-			// THEN the user's step names the file, the beat and the key
+			// THEN the repair's step names the file, the beat and the key
 			expect(broken.nextSteps.map((step) => step.tool ?? step.by)).toEqual([
-				"user",
-				"world_check",
+				"world_add",
 				"draft_render",
 			]);
 			expect(broken.nextSteps[0]?.note).toContain(worldFile(ctx, "dream"));
@@ -552,6 +553,34 @@ describe("next steps when a world can't be read", () => {
 			expect(back.nextSteps[0]?.tool).toBe("capcut_export");
 		});
 
+		it.each([
+			["the same", { grade: "faded" }, "capcut_export"],
+			["other", {}, "draft_render"],
+		] as const)(
+			"should need a new draft after a repair only when the hints change (%s hints)",
+			async (_, flags, next) => {
+				// GIVEN an approved draft rendered with its world's grade, which was then mistyped
+				const ctx = testContext();
+				seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "faded" } });
+				const { beats, ...fields } = drafted(false, "approve");
+				const made = beats?.items.map((beat) =>
+					beat.image === undefined ? beat : { ...beat, image: { ...beat.image, world: "dream" } },
+				);
+				const post = { ...fields, world: "dream", beats: { inputHash: "b", items: made ?? [] } };
+				await seedUpToDate(ctx, SLUG, approvedAsIs(post));
+
+				// WHEN the repair is saved, with or without the grade it had
+				const add = (input: object) =>
+					run(worldAdd.run({ name: "dream", ...flags, ...input } as never, ctx, MODE));
+				seedWorld(ctx, "dream", { style: "pastel haze", draft: { grade: "sepia" } });
+				const { repair } = await add({ repair: "show" });
+				await add({ repair: "save", repairHash: repair?.repairHash });
+
+				// THEN the draft stands only with the hints it was made with
+				expect((await show(ctx)).nextSteps[0]?.tool).toBe(next);
+			},
+		);
+
 		it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 			"should still show the post when the file can't be opened",
 			async () => {
@@ -585,8 +614,8 @@ describe("next steps when a world can't be read", () => {
 			// WHEN it's shown
 			const [fix] = (await show(ctx)).nextSteps;
 
-			// THEN the user fixes it
-			expect(fix?.note).toContain("the user fixes");
+			// THEN its repair is shown
+			expect(fix?.args).toEqual({ name: "dream", repair: "show" });
 		});
 	});
 });
