@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -13,7 +14,8 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { startFakeTogether } from "../packages/providers/src/test/together-server.ts";
-import { addWorktree, cleanEnv, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
+import { addWorktree, cleanEnv, git, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
+import { payFirstRun } from "./test/programs.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -60,13 +62,6 @@ const checkoutFiles = (): Record<string, string> => ({
 	].join("\n"),
 });
 
-/** A main checkout and a linked worktree of it, where Claude Code puts its worktrees. */
-const repoWithWorktree = () => {
-	const main = makeRepo(checkoutFiles());
-	const worktree = addWorktree(main, join(main, ".claude", "worktrees", "lane"), "lane");
-	return { main, worktree };
-};
-
 /** The user's environment: their own name, Node on PATH, nothing set for shorts-studio. */
 const userEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv =>
 	cleanEnv({
@@ -76,6 +71,36 @@ const userEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv =>
 		CLAUDECODE: "",
 		...extra,
 	});
+
+/**
+ * A main checkout, a linked worktree of it where Claude Code puts its worktrees, and the same files
+ * outside git. They're made once for the whole file, so macOS checks each bin only once
+ * (`payFirstRun`).
+ */
+const makeCheckouts = () => {
+	const main = makeRepo(checkoutFiles());
+	const worktree = addWorktree(main, join(main, ".claude", "worktrees", "lane"), "lane");
+	const loose = join(tempFolder(), "loose");
+	mkdirSync(loose);
+	writeFiles(loose, checkoutFiles());
+	// A value the sandbox refuses stops bin before it makes a folder or starts the CLI.
+	for (const checkout of [main, worktree, loose]) {
+		payFirstRun(join(checkout, "bin/shorts-studio"), [], {
+			env: userEnv({ SHORTS_SANDBOX: "refused" }),
+		});
+	}
+	return { main, worktree, loose };
+};
+
+const shared = makeCheckouts();
+
+/** The checkouts as they were made: a run leaves only `.sandbox`, which this removes. */
+const checkouts = () => {
+	for (const checkout of Object.values(shared)) {
+		rmSync(join(checkout, ".sandbox"), { recursive: true, force: true });
+	}
+	return shared;
+};
 
 /**
  * Runs bin as the user would from their own terminal: `script` gives it a pseudo-terminal.
@@ -112,10 +137,21 @@ const runBin = (bin: string, env: NodeJS.ProcessEnv = {}) => {
 	};
 };
 
+/** `runBin` without waiting for it, for a test whose runs don't depend on each other. */
+const startBin = (bin: string, env: NodeJS.ProcessEnv = {}) =>
+	new Promise<{ status: unknown; stdout: string; stderr: string }>((resolve) => {
+		execFile(
+			bin,
+			["post", "list", "--json"],
+			{ env: userEnv(env), encoding: "utf8" },
+			(error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }),
+		);
+	});
+
 describe("bin/shorts-studio in a worktree", () => {
 	it("should keep a worktree's posts and data in its .sandbox folder", () => {
 		// GIVEN a linked worktree and nothing set for shorts-studio
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN its bin runs
 		const run = runBin(join(worktree, "bin/shorts-studio"));
@@ -146,7 +182,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should replace the folders the user's environment sets", () => {
 		// GIVEN the user's shell exports their real folders
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN a worktree's bin runs
 		const run = runBin(join(worktree, "bin/shorts-studio"), {
@@ -170,7 +206,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should use the folder SHORTS_SANDBOX_DIR names, as the verify skill sets it", () => {
 		// GIVEN a scratch folder chosen by the verify skill
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const scratch = join(tempFolder(), "verify run");
 
 		// WHEN a worktree's bin runs with it
@@ -185,7 +221,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should refuse a SHORTS_SANDBOX_DIR on the data folder older releases used", () => {
 		// GIVEN a worktree, and the application-data folder where releases before ~/shorts-studio kept the data
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const home = tempFolder();
 		const old =
 			process.platform === "darwin"
@@ -201,34 +237,36 @@ describe("bin/shorts-studio in a worktree", () => {
 		expect(run.stderr).toContain(old);
 	});
 
-	it("should refuse a SHORTS_SANDBOX_DIR that holds or sits inside the user's real data", () => {
+	it("should refuse a SHORTS_SANDBOX_DIR that holds or sits inside the user's real data", async () => {
 		// GIVEN a worktree, and the user's real data folder where the CLI would look by default
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const home = tempFolder();
 		const real = join(home, "shorts-studio");
 		const bin = join(worktree, "bin/shorts-studio");
 		const env = { HOME: home };
 
 		// WHEN an agent points the sandbox at that folder, at a folder holding it, or inside it
-		const runs = [real, home, join(real, "sub")].map((dir) =>
-			runBin(bin, { ...env, SHORTS_SANDBOX_DIR: dir }),
+		const overlapping = [real, home, join(real, "sub")].map((dir) =>
+			startBin(bin, { ...env, SHORTS_SANDBOX_DIR: dir }),
 		);
 		// AND at a data folder the user's environment names
-		const named = runBin(bin, { SHORTS_DATA_DIR: "/real/data", SHORTS_SANDBOX_DIR: "/real" });
+		const named = startBin(bin, { SHORTS_DATA_DIR: "/real/data", SHORTS_SANDBOX_DIR: "/real" });
+		// AND, at the same time, at a scratch folder elsewhere
+		const elsewhere = startBin(bin, { ...env, SHORTS_SANDBOX_DIR: join(tempFolder(), "s") });
 
 		// THEN each stops before the CLI starts, naming the real data
-		for (const run of [...runs, named]) {
+		for (const run of await Promise.all([...overlapping, named])) {
 			expect(run.status).toBe(2);
 			expect(run.stdout).toBe("");
 			expect(run.stderr).toContain("real data");
 		}
-		// AND a scratch folder elsewhere is still fine
-		expect(runBin(bin, { ...env, SHORTS_SANDBOX_DIR: join(tempFolder(), "s") }).status).toBe(0);
+		// AND the scratch folder is still fine
+		expect((await elsewhere).status).toBe(0);
 	});
 
 	it("should refuse a SHORTS_SANDBOX_DIR that isn't an absolute path", () => {
 		// GIVEN a relative sandbox folder
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN a worktree's bin runs with it
 		const run = runBin(join(worktree, "bin/shorts-studio"), { SHORTS_SANDBOX_DIR: "tmp/x" });
@@ -242,7 +280,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should send every paid provider to the dead port with a fake key, and hide the Keychain", () => {
 		// GIVEN two providers in the code, and a test-only one
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN a worktree's bin runs
 		const seen = runBin(join(worktree, "bin/shorts-studio")).seen();
@@ -263,7 +301,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should print nothing on standard output besides the command's own", () => {
 		// GIVEN a linked worktree
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN its bin runs a command with JSON output
 		const run = runBin(join(worktree, "bin/shorts-studio"));
@@ -276,7 +314,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should still use the sandbox when git's hook variables point at the main checkout", () => {
 		// GIVEN GIT_DIR and GIT_WORK_TREE as git exports them to a hook in the main checkout
-		const { main, worktree } = repoWithWorktree();
+		const { main, worktree } = checkouts();
 
 		// WHEN a worktree's bin runs from such a hook
 		const run = runBin(join(worktree, "bin/shorts-studio"), {
@@ -290,7 +328,7 @@ describe("bin/shorts-studio in a worktree", () => {
 
 	it("should decide from where bin really is, when it's reached through a symbolic link", () => {
 		// GIVEN a link to a worktree's bin from a folder outside any checkout
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const link = join(tempFolder(), "shorts-studio");
 		symlinkSync(join(worktree, "bin/shorts-studio"), link);
 
@@ -342,8 +380,10 @@ describe("local fakes in the sandbox", () => {
 				return false;
 			}
 		};
+		// git's own program, not the first `git` on PATH: macOS's /usr/bin/git only looks for one, and
+		// in the Nix shell it would find this link and start itself without end.
+		symlinkSync(join(git(ROOT, "--exec-path"), "git"), join(bin, "git"));
 		for (const tool of [
-			"git",
 			"grep",
 			"tr",
 			"wc",
@@ -364,7 +404,7 @@ describe("local fakes in the sandbox", () => {
 
 	it("should send a provider to the fake the sandbox folder names, once it answers the token", async () => {
 		// GIVEN a worktree, and the fake started for provider alpha in a verify sandbox
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const sandbox = join(tempFolder(), "verify run");
 		const fake = await startFake(sandbox);
 
@@ -386,7 +426,7 @@ describe("local fakes in the sandbox", () => {
 		"should keep the dead port for an address the sandbox can't trust",
 		async () => {
 			// GIVEN a worktree, a running fake, and files naming addresses that aren't that fake
-			const { worktree } = repoWithWorktree();
+			const { worktree } = checkouts();
 			const sandbox = join(tempFolder(), "verify run");
 			const fake = await startFake(sandbox);
 			const port = fake.url.split(":").at(-1);
@@ -417,7 +457,7 @@ describe("local fakes in the sandbox", () => {
 
 	it("should ignore an address from the environment, and a machine without curl", async () => {
 		// GIVEN a worktree and a running fake whose file is correct
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 		const sandbox = join(tempFolder(), "verify run");
 		const fake = await startFake(sandbox);
 		const bin = join(worktree, "bin/shorts-studio");
@@ -441,7 +481,7 @@ describe("local fakes in the sandbox", () => {
 describe("bin/shorts-studio elsewhere", () => {
 	it("should leave the main checkout on the user's own folders and keys", () => {
 		// GIVEN the main checkout and the user's real folders in the environment
-		const { main } = repoWithWorktree();
+		const { main } = checkouts();
 
 		// WHEN its bin runs
 		const seen = runBin(join(main, "bin/shorts-studio"), { SHORTS_DATA_DIR: "/real/data" }).seen();
@@ -453,9 +493,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should leave a copy outside git on the user's own folders", () => {
 		// GIVEN the same files in a folder that isn't a git checkout
-		const loose = join(tempFolder(), "loose");
-		mkdirSync(loose);
-		writeFiles(loose, checkoutFiles());
+		const { loose } = checkouts();
 
 		// WHEN its bin runs
 		const seen = runBin(join(loose, "bin/shorts-studio")).seen();
@@ -466,7 +504,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should turn the sandbox off in a worktree with SHORTS_SANDBOX=0 from the user's own terminal", () => {
 		// GIVEN a worktree, with the sandbox switched off in the user's terminal
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN its bin runs there
 		const run = runBinInTerminal(join(worktree, "bin/shorts-studio"), {
@@ -481,7 +519,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should refuse SHORTS_SANDBOX=0 in a worktree from an agent's shell", () => {
 		// GIVEN a worktree, and an agent that switches the sandbox off to reach a real post
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN its bin runs in the agent's shell
 		const run = runBin(join(worktree, "bin/shorts-studio"), {
@@ -497,7 +535,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should refuse SHORTS_SANDBOX=0 in a worktree when no terminal is attached", () => {
 		// GIVEN a worktree, and a caller with no terminal, as any agent's shell is
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN its bin runs with the sandbox switched off
 		const run = runBin(join(worktree, "bin/shorts-studio"), { SHORTS_SANDBOX: "0" });
@@ -509,7 +547,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should accept SHORTS_SANDBOX=0 in the main checkout from any shell", () => {
 		// GIVEN the main checkout, where the sandbox is off anyway, and an agent's shell
-		const { main } = repoWithWorktree();
+		const { main } = checkouts();
 
 		// WHEN its bin runs with the sandbox switched off
 		const run = runBin(join(main, "bin/shorts-studio"), {
@@ -525,7 +563,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should turn the sandbox on in the main checkout with SHORTS_SANDBOX=1", () => {
 		// GIVEN the main checkout, with the sandbox switched on
-		const { main } = repoWithWorktree();
+		const { main } = checkouts();
 
 		// WHEN its bin runs
 		const seen = runBin(join(main, "bin/shorts-studio"), { SHORTS_SANDBOX: "1" }).seen();
@@ -536,7 +574,7 @@ describe("bin/shorts-studio elsewhere", () => {
 
 	it("should refuse a SHORTS_SANDBOX that is neither 0 nor 1", () => {
 		// GIVEN a value that could be read either way
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN a worktree's bin runs with it
 		const run = runBin(join(worktree, "bin/shorts-studio"), { SHORTS_SANDBOX: "yes" });
@@ -575,7 +613,7 @@ describe("the verify skill's sandbox.sh", () => {
 
 	it("should let bin run in the shell it set up, on the sandbox's folders", () => {
 		// GIVEN a worktree and the main checkout
-		const { main, worktree } = repoWithWorktree();
+		const { main, worktree } = checkouts();
 
 		for (const dir of [worktree, main]) {
 			// WHEN the verify skill sources sandbox.sh there and then runs bin
@@ -594,7 +632,7 @@ describe("the verify skill's sandbox.sh", () => {
 
 	it("should leave the shell's own folder settings as they were", () => {
 		// GIVEN a shell whose user names their real data folder, and sets no posts folder
-		const { worktree } = repoWithWorktree();
+		const { worktree } = checkouts();
 
 		// WHEN sandbox.sh is sourced there
 		const run = runAfterSandbox(worktree, { SHORTS_DATA_DIR: "/real/data" });

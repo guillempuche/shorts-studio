@@ -68,7 +68,8 @@ export const commitStaged = (root: string): void => {
 export const makeRepo = (files: Readonly<Record<string, string>>): string => {
 	const root = join(tempFolder(), "repo");
 	mkdirSync(root);
-	git(root, "init", "-q", "-b", "main");
+	// No template: `committedRepos` would copy its sample hooks for every test.
+	git(root, "init", "-q", "-b", "main", "--template=");
 	writeFiles(root, files);
 	git(root, "add", "-A");
 	commitStaged(root);
@@ -92,6 +93,23 @@ export const trackedRepos = (): ((files: Readonly<Record<string, string>>) => st
 		cpSync(empty, root, { recursive: true });
 		writeFiles(root, files);
 		git(root, "add", "-A");
+		return root;
+	};
+};
+
+/**
+ * Called once at the top of a test file, returns a function that makes a repository on `main` with
+ * one commit holding `files`, for tests that each need a fresh one. Each is a copy of the first, so
+ * making it starts no git at all.
+ */
+export const committedRepos = (files: Readonly<Record<string, string>>): (() => string) => {
+	let first = "";
+	beforeAll(() => {
+		first = makeRepo(files);
+	});
+	return () => {
+		const root = join(tempFolder(), "repo");
+		cpSync(first, root, { recursive: true });
 		return root;
 	};
 };
