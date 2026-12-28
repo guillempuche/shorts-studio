@@ -42,6 +42,8 @@ export type Unreadable = "heic" | "gif" | "video" | "cut-off" | "unknown";
 /** The keywords the text map uses for what XMP holds. */
 export const XMP_DESCRIPTION = "xmp:description";
 export const XMP_GUID = "xmp:guid";
+/** XMP's digital source type, an IPTC address: a camera's, or `…/trainedAlgorithmicMedia` for AI. */
+export const XMP_SOURCE_TYPE = "xmp:source-type";
 
 const ascii = (bytes: Uint8Array, from = 0, to = bytes.length): string =>
 	String.fromCharCode(...bytes.subarray(from, to));
@@ -173,14 +175,19 @@ const ENTITIES: Readonly<Record<string, string>> = {
 const unescapeXml = (text: string): string =>
 	text.replace(/&(?:amp|lt|gt|quot|apos);/gu, (entity) => ENTITIES[entity] ?? entity);
 
-/** The two things XMP may say that matching needs: the description and the image's GUID. */
+/** What XMP may say that matching needs: the description, the image's GUID and how it was made. */
 const addXmp = (text: Map<string, string>, xmp: string): void => {
 	const description = /<dc:description>[\s\S]*?<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/u.exec(xmp)?.[1];
 	if (description !== undefined) text.set(XMP_DESCRIPTION, unescapeXml(description).trim());
+	// IPTC spells it `DigImageGUID`; the longer spelling is read too.
 	const guid =
-		/DigitalImageGUID="([^"]+)"/u.exec(xmp)?.[1] ??
-		/<[\w-]+:DigitalImageGUID>([^<]+)</u.exec(xmp)?.[1];
+		/Dig(?:ital)?ImageGUID="([^"]+)"/u.exec(xmp)?.[1] ??
+		/<[\w-]+:Dig(?:ital)?ImageGUID>([^<]+)</u.exec(xmp)?.[1];
 	if (guid !== undefined) text.set(XMP_GUID, unescapeXml(guid).trim());
+	const sourceType =
+		/DigitalSourceType="([^"]+)"/u.exec(xmp)?.[1] ??
+		/<[\w-]+:DigitalSourceType>([^<]+)</u.exec(xmp)?.[1];
+	if (sourceType !== undefined) text.set(XMP_SOURCE_TYPE, unescapeXml(sourceType).trim());
 };
 
 // --- JPEG ----------------------------------------------------------------------------------
@@ -338,7 +345,14 @@ const webpChunks = (source: ByteSource, riffEnd: number): ReadonlyArray<Part> | 
 		parts.push(part);
 		at += part.length;
 	}
-	return parts.length === MAX_PARTS ? undefined : parts;
+	// A chunk with another after it is whole, so only the last one's end needs checking. Its padding
+	// byte may be missing: decoders accept that.
+	const last = parts.at(-1);
+	const cutOff =
+		last !== undefined &&
+		last.dataLength > 0 &&
+		source.read(last.dataAt + last.dataLength - 1, 1).length === 0;
+	return cutOff || parts.length === MAX_PARTS ? undefined : parts;
 };
 
 const VP8X_EXIF = 0x08;

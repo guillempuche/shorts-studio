@@ -1,11 +1,12 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import { postDir, updatePost } from "../post-store.ts";
 import { testContext } from "../test/context.ts";
+import { run } from "../test/fakes.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
-import { changesBetween, type PostSnapshot, watchChanges } from "./changes.ts";
+import { changesBetween, type PostSnapshot, snapshotOf, watchChanges } from "./changes.ts";
 
 const SLUG = "2026-12-06-watch";
 
@@ -15,6 +16,7 @@ const snapshot = (fields: Partial<PostSnapshot> = {}): PostSnapshot => ({
 	slides: ",",
 	covers: ",,",
 	sheets: "none",
+	exported: "none",
 	unreadable: undefined,
 	...fields,
 });
@@ -59,6 +61,24 @@ describe("changesBetween", () => {
 		expect(changesBetween(new Map([[SLUG, snapshot()]]), new Map([[SLUG, snapshot()]]))).toEqual(
 			[],
 		);
+	});
+});
+
+describe("snapshotOf", () => {
+	it("should tell a post exported for Midjourney, which changes nothing in post.json", async () => {
+		// GIVEN a look at a post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		const look = async () => new Map([[SLUG, await run(snapshotOf(ctx, SLUG))]]);
+		const before = await look();
+
+		// WHEN image export writes its record
+		const folder = join(postDir(ctx, SLUG), "midjourney");
+		mkdirSync(folder);
+		writeFileSync(join(folder, "export.json"), "{}");
+
+		// THEN the page reloads the post's details, where its copy buttons are
+		expect(changesBetween(before, await look())).toEqual([{ slug: SLUG, parts: ["post"] }]);
 	});
 });
 

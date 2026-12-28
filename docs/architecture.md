@@ -78,23 +78,27 @@ When the fix names a step, the error also holds `nextSteps`, in the shape result
 ### Images made in Midjourney
 
 Midjourney has no API, and its terms forbid automating it ([providers](providers.md#midjourney)), so it isn't a provider. The user makes the images in its own app.
-- **Export.** `image export --for midjourney` (`operations/image-export.ts`) writes one line per beat of an approved script. `midjourneyLineOf` in `image-look.ts` builds each line: the prompt, the characters' traits, the world's style and the brand's, then `--no` with the avoid list and the pinned `--ar 9:16 --v 9`. The export copies the pictures to upload into the post's `midjourney/` folder, beside `prompts.txt` and `export.json`, its record of each beat's line and the lines before it.
-- **The review page** shows the same line on each beat of an exported post, with a copy button.
-- **Import without `--beat`.** `image import` reads a folder (by default `paths.downloads`, which `resolvePaths` takes from `SHORTS_DOWNLOADS_DIR`, Linux's `XDG_DOWNLOAD_DIR` or `~/Downloads`). It opens only image names, and only their headers.
+- **Export.** `image export --for midjourney` (`operations/image-export.ts`) writes one line per beat of an approved script. `midjourneyLineOf` in `image-look.ts` builds each line: the prompt, the characters' traits, the world's style and the brand's, then `--no` with the avoid list and the pinned `--ar 9:16 --v 9`. The export copies the pictures to upload into the post's `midjourney/` folder, beside `prompts.txt` and `export.json`, its record of each beat's line, the look it was written with, the pictures copied for it, and the lines before it. The next export deletes only the pictures recorded there, while their bytes are still the copy's: any other file is the user's, and a picture whose name is taken gets the next number. An export that fails leaves the last one whole.
+- **The review page** shows the same line on each beat of an exported post, with a copy button. `changes.ts` watches `export.json` too, so an open page gets the buttons after an export.
+- **Import without `--beat`.** `image import` reads a folder (by default `paths.downloads`, which `resolvePaths` takes from `SHORTS_DOWNLOADS_DIR`, Linux's `XDG_DOWNLOAD_DIR` or `~/Downloads`). It opens only image names, and only their headers, until a file has a beat or its job is already imported. A name makes a file Midjourney's only with a display name, a prompt and a job id: phones and apps name the user's own photos with a UUID too. An image GUID in its XMP counts only beside the source type for AI, since photo software writes one too.
 - **Matching.** Each download is matched to a beat by `matchDownload` (`packages/domain/src/images/midjourney.ts`), through three ranks:
-  1. the prompt Midjourney wrote into it equals the beat's exported line;
+  1. the prompt Midjourney wrote into it equals a line exported from the beat's prompt;
   2. else the beat's own prompt starts it, ending at a sentence;
   3. else, for a file saved without it, its name holds the start of the prompt.
+
+  The prompts a beat had before compete in the last two, and the longest wins. The beat that has the winning prompt now gets the download, so a prompt moved to another beat takes its downloads along.
 - **Files that don't land on a beat:**
   - one that fits two beats is skipped as ambiguous;
-  - one made from a line the beat had before is skipped as stale;
+  - one made from a prompt the beat had before is skipped as stale;
   - one that looks like Midjourney's and matches nothing is listed with its closest beat;
   - the rest are only counted.
-- **Duplicates are skipped:** the same bytes, stripped or raw, in this post's history, or the same job and image in any post's.
+- **Duplicates are skipped:** the same bytes, stripped or raw, in this post's history, or the same Midjourney image in any post's, known by its job and index, or by its bytes when a renamed file doesn't say its index. One file named by the user is looked up in this post alone, so another post's image can be used here too. A download already imported says so, whatever its beat's prompt says since.
 - **Recording.** One `withImagesLock` and one `updatePost` (`recordAttempts`) record every attempt.
   - Each Midjourney attempt has `provider: midjourney`, `model: midjourney-v<N>`, `origin: ai` and `billed: subscription`, plus its `jobId` and `index`. It has no `usd`.
-  - The newest download of a beat becomes its image unless the user picked one or approved the draft. The others wait beside it.
-  - `aiPartsOf` and `post report` count `origin: ai`, and `attempt report` shows the rows as billed by the plan.
+  - `export.json` gives the attempt its look, since the world may have changed after the export.
+  - The newest download of a beat, by the date Midjourney wrote into it, becomes its image unless the user picked one or approved the draft. The others wait beside it.
+  - `aiPartsOf` and `post report` count `origin: ai`, and `attempt report` and `post history` show them as billed by the plan.
+- **The next step** (`nextAfterImport`) fetches what's already paid for, then sends the beats left to Midjourney. A fetch that would also pay for a new image, such as in a chain of beats that carry on from each other, is a dry run. The post's own next step comes back when none is left, the script needs approval, or an AI clip is being made.
 
 `clip import` puts a video on a beat, in place of its image (`packages/usecases/src/operations/clip.ts`). Every clip source fills this one slot (`BeatClip` in `packages/domain/src/clip.ts`): the user's footage now, AI clips later. ffprobe says what the video is, as shown: a file with no video stream, cover art in an audio file or a still image is refused with `usage`. The clip is converted once (`packages/providers/src/ffmpeg-clip.ts`) into a working copy in `clips/`: from `--from`, at most 60 s, upright, 30 fps at a steady rate, SDR BT.709, scaled so a 1080×1920 crop fits whole (`workingSize`). HDR (HLG, PQ, and Dolby Vision through its HLG or HDR10 base layer) is tone-mapped with ffmpeg's `zscale`; without it, or for colours that can't be converted safely (Dolby Vision profile 5, wide gamut with no transfer tag), the import fails with `missing-tool`, and `doctor` warns ahead of time. The copy is named by the original's hash, the start frame and the converter's version (`ClipTools.convertVersion`), so the same clip from the same start is converted once, and a new way of converting never reuses an old copy. Every new start makes another copy, and `clips/` isn't cleaned up. Converting holds the post's render lock and a render slot, like a render. A clip must cover its beat, counted in the working copy's frames, unless `--hold` keeps its last frame; the import checks before converting, from the probe, and again after, from the copy. `clip remove` takes it off and keeps the copy.
 

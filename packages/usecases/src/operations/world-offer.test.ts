@@ -183,6 +183,15 @@ describe("world offer", () => {
 
 		// THEN it's world offer, which needs no approval, not a try, which does
 		expect(fetch.cli).toBe(`world offer --post ${SLUG} --name <worlds>`);
+
+		// AND it stays free when the next beat carries on from the opening: an offer draws only that
+		const [opening, next] = post.beats?.items ?? [];
+		if (opening === undefined || next === undefined) throw new Error("the post needs two beats");
+		const chained = {
+			...post,
+			beats: { inputHash: "b", items: [opening, { ...next, continues: true }] },
+		};
+		expect(fetchSavedFix(ctx, chained, [opening]).what).toContain("at no cost");
 	});
 
 	it("should run again to fetch a look paid for in a world not named now", async () => {

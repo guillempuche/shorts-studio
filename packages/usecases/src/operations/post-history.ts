@@ -31,6 +31,8 @@ const Attempt = Schema.Struct({
 	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** What it cost; unknown for an image made before history was kept. */
 	usd: Schema.optionalKey(Schema.Finite),
+	/** Made in an app the user's own plan pays for, such as Midjourney, so it has no cost here. */
+	billed: Schema.optionalKey(Schema.Literal("subscription")),
 	experiment: Schema.optionalKey(Schema.String),
 	/** Made by `image generate --try`. */
 	tried: Schema.Boolean,
@@ -52,6 +54,13 @@ const Attempt = Schema.Struct({
 	/** Its file is still there to pick; `post archive` removes the files of the ones not kept. */
 	fileThere: Schema.Boolean,
 });
+
+const costOf = (attempt: typeof Attempt.Type): string =>
+	attempt.usd !== undefined
+		? usd(attempt.usd)
+		: attempt.billed === "subscription"
+			? "billed by your own plan"
+			: "cost unknown";
 
 const BeatAttempts = Schema.Struct({
 	beat: Schema.Int,
@@ -107,6 +116,7 @@ export const postHistory = defineOperation({
 				...(attempt.style === undefined ? {} : { style: attempt.style }),
 				...(attempt.avoid === undefined ? {} : { avoid: attempt.avoid }),
 				...(attempt.usd === undefined ? {} : { usd: attempt.usd }),
+				...(attempt.billed === undefined ? {} : { billed: attempt.billed }),
 				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
 				tried: attempt.tried === true,
 				...(attempt.offered === true ? { offeredIn: attempt.world ?? "" } : {}),
@@ -170,7 +180,7 @@ export const postHistory = defineOperation({
 				[
 					`  ${a.current ? "*" : " "} ${a.id}  ${a.job === "clip" ? "clip " : ""}${a.model}`,
 					a.seed === undefined ? "" : ` seed ${a.seed}`,
-					a.usd === undefined ? "  cost unknown" : `  ${usd(a.usd)}`,
+					`  ${costOf(a)}`,
 					a.offeredIn !== undefined ? `  look offered in ${a.offeredIn}` : a.tried ? "  tried" : "",
 					a.from === undefined ? "" : `  copied from ${a.from}`,
 					a.flagged ? "  flagged" : "",

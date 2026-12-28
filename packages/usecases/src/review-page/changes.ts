@@ -1,7 +1,8 @@
 // What changed in the watched posts, as a stream the review page listens to. Every second it reads
-// each post's `post.json` and the strip of beats' folder, and compares them with the last look.
-// Polling, not file watching: renders replace files by renaming new ones over them, which
-// macOS's file watching loses track of, and a few small reads a second cost nothing.
+// each post's `post.json`, the strip of beats' folder and what was exported for Midjourney, and
+// compares them with the last look. Polling, not file watching: renders replace files by renaming
+// new ones over them, which macOS's file watching loses track of, and a few small reads a second
+// cost nothing.
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
 import { type Duration, Effect, Schedule, Stream } from "effect";
 import type { Context } from "../context.ts";
+import { exportRecordFile } from "../operations/image-export.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { SHEETS_DIR } from "./files.ts";
 
@@ -30,45 +32,53 @@ export interface PostSnapshot {
 	readonly slides: string;
 	/** Each platform's cover hash, joined. */
 	readonly covers: string;
-	/** The sheets folder's identity, from `sheetsStamp`. */
+	/** The sheets folder's identity: `draft preview --sheet` replaces it whole, as a new folder. */
 	readonly sheets: string;
+	/** `export.json`'s identity: `image export` writes it and leaves `post.json` as it is. */
+	readonly exported: string;
 	/** Why `post.json` couldn't be read, when it couldn't. */
 	readonly unreadable: string | undefined;
 }
 
-/** The sheets folder's identity: `draft preview --sheet` replaces it whole, as a new folder. */
-const sheetsStamp = (dir: string): string => {
+/** What tells a file or folder replaced from the one before; `none` when it isn't there. */
+const stampOf = (path: string): string => {
 	try {
-		const stat = statSync(join(dir, SHEETS_DIR));
+		const stat = statSync(path);
 		return `${stat.ino}:${stat.mtimeMs}`;
 	} catch {
 		return "none";
 	}
 };
 
-const snapshotOfPost = (post: Post, sheets: string): PostSnapshot => ({
+/** The parts of a look that aren't in `post.json`. */
+type Stamps = Pick<PostSnapshot, "sheets" | "exported">;
+
+const snapshotOfPost = (post: Post, stamps: Stamps): PostSnapshot => ({
 	revision: post.revision,
 	draft: post.draft?.hash,
 	slides: CarouselPlatform.literals
 		.map((platform) => post.carousel?.[platform]?.render?.id ?? "")
 		.join(","),
 	covers: CoverPlatform.literals.map((platform) => post.covers?.[platform]?.hash ?? "").join(","),
-	sheets,
+	...stamps,
 	unreadable: undefined,
 });
 
 /** A look at the post `slug` now; one that can't be read is a snapshot too, never a failure. */
 export const snapshotOf = (ctx: Context, slug: string): Effect.Effect<PostSnapshot> => {
-	const sheets = sheetsStamp(postDir(ctx, slug));
+	const stamps = {
+		sheets: stampOf(join(postDir(ctx, slug), SHEETS_DIR)),
+		exported: stampOf(exportRecordFile(ctx, slug)),
+	};
 	return readPost(ctx, slug).pipe(
-		Effect.map((post) => snapshotOfPost(post, sheets)),
+		Effect.map((post) => snapshotOfPost(post, stamps)),
 		Effect.catch((error) =>
 			Effect.succeed({
 				revision: undefined,
 				draft: undefined,
 				slides: "",
 				covers: "",
-				sheets,
+				...stamps,
 				unreadable: error.message,
 			}),
 		),
@@ -88,7 +98,7 @@ const partsChanged = (before: PostSnapshot, after: PostSnapshot): ReadonlyArray<
 	}
 	if (before.unreadable !== undefined) return EVERY_PART;
 	const parts: Array<ChangedPart> = [];
-	if (before.revision !== after.revision) parts.push("post");
+	if (before.revision !== after.revision || before.exported !== after.exported) parts.push("post");
 	if (before.draft !== after.draft) parts.push("draft");
 	if (before.slides !== after.slides) parts.push("slides");
 	if (before.covers !== after.covers) parts.push("covers");

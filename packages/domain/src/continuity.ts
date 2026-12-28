@@ -62,6 +62,14 @@ export const plannedTogether = (post: Post, earlier: Beat, beat: Beat): boolean 
 	beat.clipRequest === undefined;
 
 /**
+ * Whether a new image of `earlier` makes `beat`, which continues from it, be made again: they're
+ * planned together, and `beat` doesn't show an image the user brought, which stays until they
+ * reroll it.
+ */
+export const madeAgainAfter = (post: Post, earlier: Beat, beat: Beat): boolean =>
+	plannedTogether(post, earlier, beat) && beat.image?.source !== "imported";
+
+/**
  * What `beat`, made in `world`, takes from the beat before; undefined when it doesn't continue. The
  * world defaults to the beat's own, and differs only for a try in another world.
  */

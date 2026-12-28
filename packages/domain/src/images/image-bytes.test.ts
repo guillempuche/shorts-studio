@@ -129,6 +129,19 @@ describe("imageFactsOf", () => {
 		expect(readable(webp)).toMatchObject({ width: 720, height: 1280 });
 	});
 
+	it("should tell a WebP cut inside its last chunk, but not one without its padding byte", () => {
+		// GIVEN a WebP whose image data has an odd length, so a padding byte ends it
+		const webp = webpFile({ chunks: [webpChunk("VP8L", new Uint8Array(9))] });
+
+		// WHEN it loses the padding byte, and then its last byte of image data too
+		const unpadded = factsOf(webp.subarray(0, webp.length - 1));
+		const cut = factsOf(webp.subarray(0, webp.length - 2));
+
+		// THEN the first still reads, as decoders accept it, and the other is cut off
+		expect(Result.isSuccess(unpadded)).toBe(true);
+		expect(Result.isFailure(cut) && cut.failure).toBe("cut-off");
+	});
+
 	it.each([
 		[
 			"HEIC",

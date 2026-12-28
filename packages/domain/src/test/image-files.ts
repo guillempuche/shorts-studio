@@ -80,7 +80,7 @@ export const midjourneyDescription = (line: string, jobId: string): string =>
 export const midjourneyPng = (
 	line: string,
 	jobId: string,
-	{ width = 816, height = 1456, author = "someone", index = 0 } = {},
+	{ width = 816, height = 1456, author = "someone", index = 0, made = "2026-12-14T09:00:00Z" } = {},
 ): Uint8Array =>
 	pngFile({
 		width,
@@ -89,11 +89,44 @@ export const midjourneyPng = (
 		before: [
 			pngText("Description", midjourneyDescription(line, jobId)),
 			pngText("Author", author),
-			pngText("Creation Time", "2026-12-14T09:00:00Z"),
+			pngText("Creation Time", made),
 			// Stands for the pixels, which differ between images: kept when metadata is stripped.
 			pngChunk("faKe", latin1(`${jobId}/${index}`)),
 		],
 	});
+
+/**
+ * A download with the shape of one V9 download of another user's image, seen on 2026-12-28: its
+ * date, its XMP in a `tEXt` chunk, parameters before `--v`, and a name that keeps the prompt's full
+ * stop and is cut in the middle of a word. Every value is invented.
+ */
+export const DOWNLOAD_AS_SEEN = {
+	prompt:
+		"A paper lantern drifting over a frozen canal. A fox watches from the bridge, soft morning light on the snow",
+	jobId: "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
+	name: "lantern_walker_A_paper_lantern_drifting_over_a_frozen_canal._A_fox_watches_from_the_bri_5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c_2",
+	made: "Thu, 17 Dec 2026 07:12:45 GMT",
+};
+
+/** That download's bytes; `described` off leaves only the XMP to say its job. */
+export const downloadAsSeen = ({ described = true } = {}): Uint8Array => {
+	const { prompt, jobId, made } = DOWNLOAD_AS_SEEN;
+	const description = `${prompt} --ar 9:16 --raw --stylize 250 --v 9 Job ID: ${jobId}`;
+	return pngFile({
+		width: 816,
+		height: 1456,
+		pixels: false,
+		before: [
+			...(described ? [pngText("Description", description)] : []),
+			pngText("Author", "lantern_walker"),
+			pngText("Creation Time", made),
+			pngText(
+				"XML:com.adobe.xmp",
+				`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" iptcExt:DigImageGUID="${jobId}" iptcExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>`,
+			),
+		],
+	});
+};
 
 /** One JPEG marker segment with its length. */
 export const jpegSegment = (marker: number, data: Uint8Array): Uint8Array =>
@@ -120,7 +153,7 @@ export const xmpSegment = (xmp: string): Uint8Array =>
 
 /** XMP as Midjourney writes it, with its description and the job's GUID. */
 export const xmpOf = (description: string, guid: string): string =>
-	`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" iptcExt:DigitalImageGUID="${guid}"><dc:description><rdf:Alt><rdf:li xml:lang="x-default">${description}</rdf:li></rdf:Alt></dc:description></rdf:Description></rdf:RDF></x:xmpmeta>`;
+	`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:iptcExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" iptcExt:DigImageGUID="${guid}"><dc:description><rdf:Alt><rdf:li xml:lang="x-default">${description}</rdf:li></rdf:Alt></dc:description></rdf:Description></rdf:RDF></x:xmpmeta>`;
 
 /**
  * A JPEG's headers: APP0, the `segments` given, an ICC APP2, a baseline frame `width`×`height`, a

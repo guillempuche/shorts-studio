@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Post } from "@shorts-studio/domain/post";
 import { describe, expect, it } from "vitest";
@@ -78,16 +78,21 @@ describe("image export", () => {
 			result.lines[0]?.line,
 		);
 		const record = JSON.parse(readFileSync(join(folderOf(ctx), "export.json"), "utf8"));
+		const look = { world: "film", style: "soft film grain", avoid: ["text", "logos"] };
 		expect(record.beats).toEqual([
 			{
 				beat: 0,
 				prompt: "a lighthouse at dusk,",
 				text: "a lighthouse at dusk. Style: soft film grain.",
+				look,
+				pictures: [],
 			},
 			{
 				beat: 1,
 				prompt: "a quiet harbour at night",
 				text: "a quiet harbour at night. Style: soft film grain.",
+				look,
+				pictures: [],
 			},
 		]);
 		// AND the next step is the user's, in Midjourney, then the import
@@ -148,6 +153,220 @@ describe("image export", () => {
 		expect(existsSync(join(folderOf(ctx), "beat-00", "maria-2.jpg"))).toBe(true);
 		// AND maria's photos are said to be public on Midjourney
 		expect(attach?.publicPeople).toEqual(["maria"]);
+	});
+
+	/** Approves beat 0 showing maria, with the pictures given, and exports it. */
+	const exportMaria = async (ctx: Context, pictures: ReadonlyArray<string>) => {
+		handEdit(ctx, SLUG, (post) => ({
+			...post,
+			script: {
+				file: "script.md",
+				hash: "s",
+				...(post["script"] as object),
+				approvedPictures: { maria: [...pictures].sort() },
+			},
+		}));
+		return run(exportOf(ctx));
+	};
+
+	it("should delete only the pictures it copied, and never write over the user's", async () => {
+		// GIVEN beat 0 exported with maria's two pictures
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front", "side");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })]),
+		);
+		await exportMaria(ctx, maria);
+		const inBeat = (name: string) => join(folderOf(ctx), "beat-00", name);
+		const namedBefore = new Map(
+			["maria-1.jpg", "maria-2.jpg"].map((name) => [name, readFileSync(inBeat(name))]),
+		);
+		// AND the user's own files beside them, named as an export names pictures
+		writeFileSync(inBeat("photo-1.jpg"), "mine");
+		writeFileSync(inBeat("style-1.jpg"), "mine too");
+
+		// WHEN maria has one picture and the world gains its first, and it is exported again
+		const world = seedWorldPictures(ctx, "film", "harbour");
+		handEdit(ctx, SLUG, (post) => ({
+			...post,
+			script: {
+				file: "script.md",
+				hash: "s",
+				...(post["script"] as object),
+				approvedWorldPictures: { film: [...world] },
+			},
+		}));
+		const result = await exportMaria(ctx, maria.slice(0, 1));
+
+		// THEN the picture still in use keeps the name it had, and the other is gone
+		const [kept = ""] = result.lines[0]?.attach.characters ?? [];
+		expect(readFileSync(inBeat(kept))).toEqual(namedBefore.get(kept));
+		expect(
+			readdirSync(join(folderOf(ctx), "beat-00")).filter((f) => f.startsWith("maria")),
+		).toEqual([kept]);
+		// AND the user's files are as they were, and the world's picture has the next free name
+		expect(readFileSync(inBeat("photo-1.jpg"), "utf8")).toBe("mine");
+		expect(readFileSync(inBeat("style-1.jpg"), "utf8")).toBe("mine too");
+		expect(result.lines[0]?.attach.styles).toEqual(["style-2.jpg"]);
+		expect(existsSync(inBeat("style-2.jpg"))).toBe(true);
+	});
+
+	it("should copy nothing when a picture is missing", async () => {
+		// GIVEN beats 0 and 1 show maria and pedro, and pedro's approved picture is gone
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost(
+				[
+					beat(0, "maria waves", { characters: ["maria"] }),
+					beat(1, "pedro waves back", { characters: ["pedro"] }),
+				],
+				{
+					script: {
+						file: "script.md",
+						hash: "s",
+						approvedPictures: { maria: [...maria], pedro: ["0".repeat(64)] },
+					},
+				},
+			),
+		);
+		seedCharacter(ctx, "pedro", "front");
+
+		// WHEN it is exported
+		const error = await runFailure(exportOf(ctx));
+
+		// THEN it fails before copying maria's, which no record would name
+		expect(error.code).toBe("not-found");
+		expect(existsSync(folderOf(ctx))).toBe(false);
+	});
+
+	it("should keep a file the user saved under a copied picture's name", async () => {
+		// GIVEN maria's picture copied, then replaced by the user with their own
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })]),
+		);
+		await exportMaria(ctx, maria);
+		const inBeat = (name: string) => join(folderOf(ctx), "beat-00", name);
+		writeFileSync(inBeat("maria-1.jpg"), "mine");
+
+		// WHEN it is exported twice more
+		const second = await exportMaria(ctx, maria);
+		const third = await exportMaria(ctx, maria);
+
+		// THEN the user's file stays, and the copy has the next name, the same both times
+		expect(readFileSync(inBeat("maria-1.jpg"), "utf8")).toBe("mine");
+		expect(second.lines[0]?.attach.characters).toEqual(["maria-2.jpg"]);
+		expect(third.lines[0]?.attach.characters).toEqual(["maria-2.jpg"]);
+		expect(readdirSync(join(folderOf(ctx), "beat-00")).sort()).toEqual([
+			"maria-1.jpg",
+			"maria-2.jpg",
+		]);
+	});
+
+	it("should keep a copy per name when a character's picture is also the world's", async () => {
+		// GIVEN one image kept as maria's picture and as the world's
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "harbour");
+		const world = seedWorldPictures(ctx, "film", "harbour");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
+				script: {
+					file: "script.md",
+					hash: "s",
+					approvedPictures: { maria: [...maria] },
+					approvedWorldPictures: { film: [...world] },
+				},
+			}),
+		);
+		await run(exportOf(ctx));
+
+		// WHEN it is exported again
+		const result = await run(exportOf(ctx));
+
+		// THEN each has its own copy, named by whose it is
+		expect(result.lines[0]?.attach).toMatchObject({
+			characters: ["maria-1.jpg"],
+			styles: ["style-1.jpg"],
+		});
+		expect(readdirSync(join(folderOf(ctx), "beat-00")).sort()).toEqual([
+			"maria-1.jpg",
+			"style-1.jpg",
+		]);
+	});
+
+	it.each(["prompts.txt", "export.json"])(
+		"should leave the last export whole when %s can't be written",
+		async (blocked) => {
+			// GIVEN an export with maria's front picture
+			const ctx = testContext();
+			filmWorld(ctx);
+			const [front = "", side = ""] = seedCharacter(ctx, "maria", "front", "side");
+			await seedPost(
+				ctx,
+				SLUG,
+				approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })]),
+			);
+			await exportMaria(ctx, [front]);
+			const whole = () => ({
+				prompts: readFileSync(join(folderOf(ctx), "prompts.txt"), "utf8"),
+				pictures: readdirSync(join(folderOf(ctx), "beat-00")),
+			});
+			const before = whole();
+
+			// WHEN another picture is approved, and the next export can't write one of its files
+			const file = join(folderOf(ctx), blocked);
+			const held = readFileSync(file);
+			const failing = { ...ctx, now: () => new Date(Number.NaN) };
+			if (blocked === "prompts.txt") {
+				rmSync(file);
+				mkdirSync(file);
+			}
+			await expect(
+				exportMaria(blocked === "prompts.txt" ? ctx : failing, [side]),
+			).rejects.toThrow();
+			if (blocked === "prompts.txt") rmSync(file, { recursive: true });
+			writeFileSync(file, held);
+
+			// THEN the pictures and the lines are the last export's
+			expect(whole()).toEqual(before);
+		},
+	);
+
+	it("should leave no copies behind when the export fails after making them", async () => {
+		// GIVEN beat 0 shows maria, and prompts.txt can't be written
+		const ctx = testContext();
+		filmWorld(ctx);
+		const maria = seedCharacter(ctx, "maria", "front", "side");
+		await seedPost(
+			ctx,
+			SLUG,
+			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })]),
+		);
+		const blocked = join(folderOf(ctx), "prompts.txt");
+		mkdirSync(blocked, { recursive: true });
+		await expect(exportMaria(ctx, maria)).rejects.toThrow();
+
+		// WHEN it can be, maria has one picture, and it is exported again
+		rmSync(blocked, { recursive: true });
+		const result = await exportMaria(ctx, maria.slice(0, 1));
+
+		// THEN the folder holds that picture alone
+		expect(result.lines[0]?.attach.characters).toEqual(["maria-1.jpg"]);
+		expect(readdirSync(join(folderOf(ctx), "beat-00"))).toEqual(["maria-1.jpg"]);
 	});
 
 	it("should leave the public lines out for a user with Stealth mode", async () => {

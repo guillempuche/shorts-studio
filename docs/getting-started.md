@@ -174,7 +174,7 @@ Create a post for one with `post create --post <slug> --brand north`. The post r
 
 `post fork --from <slug> --post <new>` makes a new post from another's story in any mode: the same audio, captions, beats and seeds, and copies of its images at no cost. `--world <name>` draws it in another look. A fork carries none of your decisions: its script waits for your approval, and it has its own per-post cap.
 
-A beat can carry on from the one before (`beat set --beat 4 --continues true`): the picture of the beat before goes with its request, so people, place and light carry over. You approve the link, not the picture. Making a beat again then makes every beat after it that carries on from it, one at a time, and the dry run counts them all.
+A beat can carry on from the one before (`beat set --beat 4 --continues true`): the picture of the beat before goes with its request, so people, place and light carry over. You approve the link, not the picture. Making a beat again then makes every beat after it that carries on from it, one at a time, up to one showing a picture you imported, and the dry run counts them all.
 
 ### Worlds
 

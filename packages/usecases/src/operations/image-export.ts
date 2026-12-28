@@ -7,9 +7,10 @@
 // on these lines too. It records what it exported in `midjourney/export.json`, so a download made
 // from a line since changed reads as stale rather than unknown.
 
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+	type CopiedPicture,
 	type ExportedBeat,
 	ExportRecord,
 	MIDJOURNEY,
@@ -31,14 +32,20 @@ import {
 	ensureDir,
 	fail,
 	fileStep,
+	hashBytes,
 	userStep,
 	writeFileAtomic,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Exit, Result, Schema } from "effect";
 import { pictureFile, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
-import { midjourneyLineOf, type SentWorld, sentWorldOf } from "../image-look.ts";
+import {
+	type MidjourneyLine,
+	midjourneyLineOf,
+	type SentWorld,
+	sentWorldOf,
+} from "../image-look.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived } from "../post-store.ts";
 import { usableWorld } from "../worlds.ts";
@@ -48,15 +55,18 @@ import { NextFields } from "./post.ts";
 export const exportFolder = (ctx: Context, slug: string): string =>
 	join(postDir(ctx, slug), "midjourney");
 
+/** Where an export keeps its record: which line, look and pictures each beat got. */
+export const exportRecordFile = (ctx: Context, slug: string): string =>
+	join(exportFolder(ctx, slug), "export.json");
+
 /** What the post last exported, or undefined when it never did or the record can't be read. */
 export const readExportRecord = (ctx: Context, slug: string): ExportRecord | undefined => {
-	const file = join(exportFolder(ctx, slug), "export.json");
+	const file = exportRecordFile(ctx, slug);
 	if (!existsSync(file)) return undefined;
 	// A record the user edited by hand only loses stale detection: the next export rewrites it.
-	const read = Schema.decodeUnknownResult(Schema.fromJsonString(ExportRecord))(
-		readFileSync(file, "utf8"),
+	return Result.getOrUndefined(
+		Schema.decodeUnknownResult(Schema.fromJsonString(ExportRecord))(readFileSync(file, "utf8")),
 	);
-	return Result.isSuccess(read) ? read.success : undefined;
 };
 
 /**
@@ -80,9 +90,6 @@ export const midjourneyLineFor = Effect.fnUntraced(function* (
 
 /** Whether a beat can get a Midjourney line: not a clip, nothing paid for waiting, a prompt. */
 export const canExport = (beat: Beat): boolean => skipReason(beat, false) === undefined;
-
-/** The names `copyPictures` gives: a character's (`maria-2.jpg`) or the world's (`style-1.jpg`). */
-const COPIED_NAME = /^[a-z0-9][a-z0-9-]*-\d+\.jpg$/u;
 
 /** At most this many pictures go with a line: the most Midjourney's character slots take. */
 const MAX_CHARACTER_PICTURES = 4;
@@ -215,7 +222,7 @@ export const imageExport = defineOperation({
 		const stealth = ctx.config.midjourney?.stealth === true;
 		const worlds = new Map<string, SentWorld>();
 		const lines: Array<typeof ExportedLine.Type> = [];
-		const exported: Array<ExportedBeat> = [];
+		const planned: Array<PlannedLine> = [];
 		const skipped: Array<typeof Skipped.Type> = [];
 		const warnings: Array<string> = [];
 		for (const beat of beats) {
@@ -238,33 +245,71 @@ export const imageExport = defineOperation({
 				warnings.push(
 					`Beat ${beat.index}: "--" or "::" was taken out of its words, since Midjourney reads them as settings.`,
 				);
-			const { people, ...attach } = yield* copyPictures(ctx, post, beat, worldName, folder);
-			lines.push({
-				beat: beat.index,
-				words: firstWords(beat.text),
-				line: made.line,
-				attach: { ...attach, ...(stealth || people.length === 0 ? {} : { publicPeople: people }) },
-			});
-			exported.push({ beat: beat.index, prompt, text: made.text });
-		}
-		for (const group of alikeBeats(exported)) {
-			warnings.push(`Beats ${group.join(", ")} start alike. ${DOWNLOAD}`);
+			// Every picture is found before any is copied, so a missing one stops the export early.
+			const pictures = yield* picturesOf(ctx, post, beat, worldName);
+			planned.push({ beat, prompt, made, pictures });
 		}
 
 		const notes = [
 			BILLING,
 			...(stealth ? [] : [PUBLIC]),
-			...(lines.length === 0 ? [] : [SHARP, DOWNLOAD]),
+			...(planned.length === 0 ? [] : [SHARP, DOWNLOAD]),
 		];
-		if (lines.length > 0) {
+		const lastRecord = readExportRecord(ctx, post.slug);
+		const lastCopies = (index: number): ReadonlyArray<CopiedPicture> =>
+			lastRecord?.beats.find((last) => last.beat === index)?.pictures ?? [];
+		const exported: Array<ExportedBeat> = [];
+		const write = Effect.gen(function* () {
+			for (const { beat, prompt, made, pictures } of planned) {
+				const dir = beatFolder(folder, beat.index);
+				const place = (picture: PictureToCopy) =>
+					placePicture(dir, picture, lastCopies(beat.index));
+				const characters = yield* Effect.forEach(pictures.characters, place);
+				const styles = yield* Effect.forEach(pictures.styles, place);
+				const people = [...new Set(pictures.characters.map(({ who }) => who))];
+				const continueFrom =
+					beat.continues === true ? all.find((b) => b.index === beat.index - 1)?.index : undefined;
+				lines.push({
+					beat: beat.index,
+					words: firstWords(beat.text),
+					line: made.line,
+					attach: {
+						...(characters.length + styles.length === 0 ? {} : { folder: dir }),
+						characters: characters.map(({ file }) => file),
+						styles: styles.map(({ file }) => file),
+						...(continueFrom === undefined ? {} : { continueFrom }),
+						...(stealth || people.length === 0 ? {} : { publicPeople: people }),
+					},
+				});
+				exported.push({
+					beat: beat.index,
+					prompt,
+					text: made.text,
+					look: made.look,
+					pictures: [...characters, ...styles],
+				});
+			}
+			if (lines.length === 0) return;
+
 			yield* ensureDir(folder);
-			yield* writeFileAtomic(join(folder, "prompts.txt"), `${textOf(lines, notes)}\n`);
-			const record = nextRecord(
-				readExportRecord(ctx, post.slug),
-				exported,
-				ctx.now().toISOString(),
+			yield* replaceText(join(folder, "prompts.txt"), `${textOf(lines, notes)}\n`);
+			const record = nextRecord(lastRecord, exported, ctx.now().toISOString());
+			yield* writeJsonFile(exportRecordFile(ctx, post.slug), ExportRecord, record);
+		});
+		// The scope ends with `write`: if it failed, each `acquireRelease` in it undoes its own file.
+		yield* Effect.scoped(write);
+
+		// Only once the record names the new copies: an export that fails leaves the last one whole.
+		for (const { beat, pictures = [] } of exported) {
+			const replaced = lastCopies(beat).filter(
+				(last) => !pictures.some((p) => p.file === last.file),
 			);
-			yield* writeJsonFile(join(folder, "export.json"), ExportRecord, record);
+			// One that can't be deleted is only left over, and the export is done.
+			yield* Effect.ignore(removeCopies(beatFolder(folder, beat), replaced));
+		}
+
+		for (const group of alikeBeats(exported)) {
+			warnings.push(`Beats ${group.join(", ")} start alike. ${DOWNLOAD}`);
 		}
 		return {
 			folder,
@@ -340,63 +385,119 @@ const refuseUnapproved = (post: Post) => {
 	);
 };
 
-/**
- * Copies the beat's pictures to upload into `<folder>/beat-NN/`, named by whose they are, after
- * clearing what an earlier export put there. Returns them as the user will see them.
- */
-const copyPictures = Effect.fnUntraced(function* (
+/** A picture to upload: where it is, and whose it is, which names its copy. */
+interface PictureToCopy {
+	readonly from: string;
+	readonly who: string;
+}
+
+interface PicturesToCopy {
+	readonly characters: ReadonlyArray<PictureToCopy>;
+	readonly styles: ReadonlyArray<PictureToCopy>;
+}
+
+/** A beat's line, made and checked, before anything is written. */
+interface PlannedLine {
+	readonly beat: Beat;
+	readonly prompt: string;
+	readonly made: MidjourneyLine;
+	readonly pictures: PicturesToCopy;
+}
+
+/** The beat's pictures to upload; fails when an approved one is missing. */
+const picturesOf = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	beat: Beat,
 	world: string | undefined,
-	folder: string,
 ) {
 	const { characters, styles } = picturesToUpload(referencesIn(post, beat, world));
-	const dir = join(folder, `beat-${String(beat.index).padStart(2, "0")}`);
-	// Only the pictures an earlier export copied go: anything else the user put there stays.
-	yield* fileStep(() => {
-		for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-			if (COPIED_NAME.test(name)) rmSync(join(dir, name), { force: true });
-		}
-	}, `Check that ${dir} can be written, then run it again.`);
-	const copy = Effect.fnUntraced(function* (reference: Reference, name: string) {
+	const find = Effect.fnUntraced(function* (reference: Reference) {
+		const who = "character" in reference ? reference.character : "style";
 		const from = pictureFile(ctx, post, reference);
 		if (from === undefined || !existsSync(from)) {
 			return yield* fail(
 				"not-found",
-				`Beat ${beat.index}'s approved picture ${name} is missing: ${from ?? "it has no file"}.`,
+				`Beat ${beat.index}'s approved picture of ${who} is missing: ${from ?? "it has no file"}.`,
 				`Restore it, or ask the user to approve the script again with the pictures there are: script approve --post ${post.slug}`,
 			);
 		}
-		yield* ensureDir(dir);
-		yield* fileStep(
-			() => copyFileSync(from, join(dir, name)),
-			`Check that ${dir} can be written, then run it again.`,
-		);
-		return name;
+		return { from, who };
 	});
-	const counts = new Map<string, number>();
-	const characterFiles: Array<string> = [];
-	for (const reference of characters) {
-		const who = "character" in reference ? reference.character : "picture";
-		const n = (counts.get(who) ?? 0) + 1;
-		counts.set(who, n);
-		characterFiles.push(yield* copy(reference, `${who}-${n}.jpg`));
-	}
-	const styleFiles: Array<string> = [];
-	for (const [i, reference] of styles.entries())
-		styleFiles.push(yield* copy(reference, `style-${i + 1}.jpg`));
-	const previous =
-		beat.continues === true ? post.beats?.items.find((b) => b.index === beat.index - 1) : undefined;
 	return {
-		...(characterFiles.length + styleFiles.length === 0 ? {} : { folder: dir }),
-		/** Whose photos go up with the line. */
-		people: [...counts.keys()],
-		characters: characterFiles,
-		styles: styleFiles,
-		...(previous === undefined ? {} : { continueFrom: previous.index }),
+		characters: yield* Effect.forEach(characters, find),
+		styles: yield* Effect.forEach(styles, find),
 	};
 });
+
+/** Where a beat's pictures to upload are copied. */
+const beatFolder = (folder: string, index: number) =>
+	join(folder, `beat-${String(index).padStart(2, "0")}`);
+
+/** Whether `file` still holds the bytes an export copied, not a file the user put in its place. */
+const isOurCopy = (dir: string, { file, hash }: CopiedPicture): boolean =>
+	existsSync(join(dir, file)) && hashBytes(readFileSync(join(dir, file))) === hash;
+
+/** The copy of a picture in `dir`: the last export's when it's still there, else a new one. */
+const placePicture = Effect.fnUntraced(function* (
+	dir: string,
+	{ from, who }: PictureToCopy,
+	lastCopies: ReadonlyArray<CopiedPicture>,
+) {
+	const { hash, kept } = yield* fileStep(() => {
+		const hash = hashBytes(readFileSync(from));
+		// By name too: one image may be a character's picture and the world's, with a copy for each.
+		const kept = lastCopies.find(
+			(last) =>
+				last.hash === hash && last.file.replace(/-\d+\.jpg$/u, "") === who && isOurCopy(dir, last),
+		);
+		return { hash, kept };
+	}, `Check that ${from} and ${dir} can be read, then run it again.`);
+	return kept ?? (yield* copyPicture(dir, from, who, hash));
+});
+
+/**
+ * Copies one picture into `dir`, named by whose it is and the first free number: a file there may
+ * be the user's, or the last export's. The copy is deleted if the export then fails, since no
+ * record would name it.
+ */
+const copyPicture = (dir: string, from: string, who: string, hash: string) =>
+	Effect.acquireRelease(
+		fileStep((): CopiedPicture => {
+			mkdirSync(dir, { recursive: true });
+			let n = 1;
+			while (existsSync(join(dir, `${who}-${n}.jpg`))) n += 1;
+			const file = `${who}-${n}.jpg`;
+			copyFileSync(from, join(dir, file), constants.COPYFILE_EXCL);
+			return { file, hash };
+		}, canWrite(dir)),
+		(copy, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.ignore(removeCopies(dir, [copy]))),
+	);
+
+/** Deletes from `dir` the copies that are still ours. */
+const removeCopies = (dir: string, copies: ReadonlyArray<CopiedPicture>) =>
+	fileStep(() => {
+		for (const copy of copies) if (isOurCopy(dir, copy)) rmSync(join(dir, copy.file));
+	}, canWrite(dir));
+
+/** Writes `text` to `file`, and puts back what it held if the export then fails. */
+const replaceText = (file: string, text: string) =>
+	Effect.acquireRelease(
+		fileStep(
+			() => (existsSync(file) ? readFileSync(file, "utf8") : undefined),
+			canWrite(file),
+		).pipe(Effect.tap(() => writeFileAtomic(file, text))),
+		(before, exit) => {
+			if (Exit.isSuccess(exit)) return Effect.void;
+			return Effect.ignore(
+				before === undefined
+					? fileStep(() => rmSync(file, { force: true }), canWrite(file))
+					: writeFileAtomic(file, before),
+			);
+		},
+	);
+
+const canWrite = (path: string) => `Check that ${path} can be written, then run it again.`;
 
 const nextAfterExport = (slug: string, lines: number) =>
 	lines === 0

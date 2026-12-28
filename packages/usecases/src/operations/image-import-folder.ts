@@ -1,7 +1,8 @@
 // What `image import` knows of a file before anything is copied: whether it can show on a beat, and
 // whether Midjourney made it. Also the folder route: reading a folder of downloads, often the
 // user's Downloads with hundreds of unrelated files, and deciding which file goes on which beat.
-// Only file names and headers are read here; the bytes of a file are read once it has a beat.
+// Only file names and headers are read here; the bytes of a file are read once it has a beat, or
+// when its Midjourney job is already imported.
 
 import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
@@ -13,21 +14,24 @@ import {
 	type Unreadable,
 	XMP_DESCRIPTION,
 	XMP_GUID,
+	XMP_SOURCE_TYPE,
 } from "@shorts-studio/domain/images/image-bytes";
 import {
 	type BeatToMatch,
 	type DownloadName,
 	downloadNameOf,
+	type EarlierPrompt,
 	type ExportRecord,
 	isNineBySixteen,
 	JobId,
+	madeFromBeatPrompt,
 	type WrittenPrompt,
 	writtenPromptOf,
 } from "@shorts-studio/domain/images/midjourney";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { Post } from "@shorts-studio/domain/post";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
-import { Effect, Result, Schema } from "effect";
+import { DateTime, Effect, Option, Order, Result, Schema } from "effect";
 
 /** A file `image import` was given or found, as its name and headers say. */
 export interface Inspected {
@@ -45,8 +49,8 @@ export interface Inspected {
 	readonly index?: number;
 	/** When it was saved, for telling the newest of a beat's downloads. */
 	readonly modified: number;
-	/** When Midjourney made it, as its metadata says. */
-	readonly made?: string;
+	/** When Midjourney made it, when its metadata says so in a form we read. */
+	readonly made: Option.Option<DateTime.DateTime>;
 }
 
 const WHY: Readonly<Record<Unreadable, string>> = {
@@ -58,6 +62,35 @@ const WHY: Readonly<Record<Unreadable, string>> = {
 };
 
 const isJobId = Schema.is(JobId);
+
+/**
+ * The job id in a file's XMP. Photo software writes a GUID there too, so it counts only in a file
+ * that says AI made it.
+ */
+const jobIdInXmp = (text: ReadonlyMap<string, string>): string | undefined => {
+	const guid = text.get(XMP_GUID)?.toLowerCase();
+	const madeByAi = text.get(XMP_SOURCE_TYPE)?.endsWith("/trainedAlgorithmicMedia") === true;
+	return madeByAi && guid !== undefined && isJobId(guid) ? guid : undefined;
+};
+
+const RFC_1123 = /^[a-z]{3}, \d{1,2} [a-z]{3} \d{4} \d{2}:\d{2}:\d{2} (?:GMT|[+-]\d{4})$/iu;
+const RFC_3339_OR_EXIF =
+	/^(\d{4})[-:](\d{2})[-:](\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$/iu;
+
+/**
+ * The time in a `Creation Time`. Midjourney doesn't document its form: it was RFC 1123 in one V9
+ * download of another user's image, 2026-12-28. RFC 3339, the other form PNG asks for, and EXIF's
+ * `2026:12:14 09:00:00` are read too, in case others differ; one with no zone is taken as UTC. Only
+ * these: `Date.parse` finds a date in any text that ends in a number.
+ */
+const madeAt = (text = ""): Option.Option<DateTime.DateTime> => {
+	const written = text.trim();
+	if (RFC_1123.test(written)) return DateTime.make(written);
+	const [, year, month, day, time, zone = "Z"] = RFC_3339_OR_EXIF.exec(written) ?? [];
+	return year === undefined
+		? Option.none()
+		: DateTime.make(`${year}-${month}-${day}T${time}${zone}`);
+};
 
 /** Reads only what is asked for, from an open file. */
 const fileSource = (fd: number, size: number): ByteSource => ({
@@ -82,30 +115,38 @@ export const inspectFile = (path: string): Inspected => {
 	} catch {
 		// Gone since the listing, or not ours to read: the parser's own bugs aren't caught here.
 		if (fd !== undefined) closeSync(fd);
-		return { path, problem: "it can't be read: check it's still there and readable", modified: 0 };
+		return {
+			path,
+			problem: "it can't be read: check it's still there and readable",
+			modified: 0,
+			made: Option.none(),
+		};
 	}
 	try {
 		const facts = imageFactsOf(fileSource(fd, size));
 		const name = downloadNameOf(basename(path, extname(path)));
 		if (Result.isFailure(facts)) {
-			return { path, problem: WHY[facts.failure], modified, ...(name && { name }) };
+			return {
+				path,
+				problem: WHY[facts.failure],
+				modified,
+				made: Option.none(),
+				...(name && { name }),
+			};
 		}
 		const text = facts.success.text;
 		const description = text.get("Description") ?? text.get(XMP_DESCRIPTION);
 		const written = description === undefined ? undefined : writtenPromptOf(description);
-		const guid = text.get(XMP_GUID)?.toLowerCase();
-		const jobId =
-			written?.jobId ?? (guid !== undefined && isJobId(guid) ? guid : undefined) ?? name?.jobId;
-		const made = text.get("Creation Time");
+		const jobId = written?.jobId ?? jobIdInXmp(text) ?? name?.jobId;
 		return {
 			path,
 			facts: facts.success,
 			modified,
+			made: madeAt(text.get("Creation Time")),
 			...(written === undefined ? {} : { written }),
 			...(name && { name }),
 			...(jobId === undefined ? {} : { jobId }),
 			...(name?.index === undefined ? {} : { index: name.index }),
-			...(made === undefined ? {} : { made }),
 			...(facts.success.animated
 				? { problem: "it's animated: only a still picture can show on a beat" }
 				: {}),
@@ -215,8 +256,8 @@ export const modifiedOf = (path: string): number => {
 // --- Which beat each download goes to ------------------------------------------------------
 
 /**
- * Each beat that can take an image, as matching knows it: its prompt, its last exported line,
- * and every line and prompt it had before, from the export, its attempts and its approval.
+ * Each beat that can take an image, as matching knows it: its prompt, the lines exported from it,
+ * and every prompt it had before, from the export, its attempts and its approval.
  */
 export const beatsToMatchOf = (
 	post: Post,
@@ -225,63 +266,119 @@ export const beatsToMatchOf = (
 ): ReadonlyArray<BeatToMatch> => {
 	const attempts = attemptsOf(lines);
 	const approved = post.script?.approvedPrompts ?? [];
+	const exported = [...(record?.beats ?? []), ...(record?.earlier ?? [])];
+	// A download put on a beat by hand records the whole line it was made from, which may be another
+	// beat's, with words added in Midjourney. The prompt behind that line is what compares with the
+	// beats' prompts: the longest that starts it, since one prompt may start another. The beat's own
+	// lines count only whole: cut to a shorter prompt of its own, an old download would look current.
+	const promptBehind = ({ prompt = "", jobId }: AttemptLine, beat: number): string =>
+		exported
+			.filter(
+				(line) =>
+					line.text === prompt ||
+					(jobId !== undefined && line.beat !== beat && madeFromBeatPrompt(prompt, line.prompt)),
+			)
+			.toSorted((a, b) => b.prompt.length - a.prompt.length)[0]?.prompt ?? prompt;
 	return (post.beats?.items ?? []).flatMap((beat, i): ReadonlyArray<BeatToMatch> => {
 		if (beat.prompt === undefined) return [];
-		const exported = record?.beats.find((last) => last.beat === beat.index);
-		// A line exported from a prompt the beat no longer has is an earlier one.
-		const line = exported?.prompt === beat.prompt ? exported?.text : undefined;
-		const earlier = [
-			...(exported === undefined || line !== undefined ? [] : [exported.text, exported.prompt]),
-			...(record?.earlier ?? [])
-				.filter((old) => old.beat === beat.index)
-				.flatMap((old) => [old.text, old.prompt]),
+		const ownLines = exported.filter((line) => line.beat === beat.index);
+		const earlier: ReadonlyArray<EarlierPrompt> = [
+			...ownLines.map(({ prompt, text }) => ({ prompt, line: text })),
 			...attempts
 				.filter((attempt) => attempt.job === "image" && attempt.beat === beat.index)
-				.flatMap((attempt) => (attempt.prompt === undefined ? [] : [attempt.prompt])),
-			...(approved[i] === undefined || approved[i] === "" ? [] : [approved[i] as string]),
-		].filter((old, at, all) => old !== beat.prompt && all.indexOf(old) === at);
+				.map((attempt) => ({ prompt: promptBehind(attempt, beat.index) }))
+				.filter(({ prompt }) => prompt !== ""),
+			...(approved[i] ? [{ prompt: approved[i] }] : []),
+		];
 		return [
-			{ beat: beat.index, prompt: beat.prompt, ...(line === undefined ? {} : { line }), earlier },
+			{
+				beat: beat.index,
+				prompt: beat.prompt,
+				lines: ownLines.filter((line) => line.prompt === beat.prompt).map((line) => line.text),
+				earlier: earlier.filter(({ prompt }) => prompt !== beat.prompt),
+			},
 		];
 	});
 };
 
-/** Where an attempt from the same Midjourney job and image already is: its post and beat. */
-export interface KnownJob {
+/** Where an image already is: its post, beat and attempt. */
+export interface KnownImport {
 	readonly post: string;
 	readonly beat: number | undefined;
 	readonly attempt: string;
 }
 
-/** `jobId/index` of every Midjourney attempt in `histories`, by post. */
-export const knownJobsOf = (
-	histories: ReadonlyArray<{ readonly slug: string; readonly lines: ReadonlyArray<HistoryLine> }>,
-): ReadonlyMap<string, KnownJob> => {
-	const known = new Map<string, KnownJob>();
-	for (const { slug, lines } of histories) {
+/** What posts already hold, by what tells an image again. */
+export interface KnownImports {
+	/** By Midjourney job and image index, for a file that names both. */
+	readonly byImage: ReadonlyMap<string, KnownImport>;
+	/** By the bytes kept: this post's images, and other posts' Midjourney ones. */
+	readonly byHash: ReadonlyMap<string, KnownImport>;
+	/** The Midjourney jobs some image came from. */
+	readonly jobs: ReadonlySet<string>;
+}
+
+/** A post's history, as `knownImportsOf` reads it. */
+export interface PostHistory {
+	readonly slug: string;
+	readonly lines: ReadonlyArray<HistoryLine>;
+}
+
+/** What `own`, this post's history, and `others` hold; an image in both is this post's. */
+export const knownImportsOf = (
+	own: PostHistory,
+	others: ReadonlyArray<PostHistory>,
+): KnownImports => {
+	const byImage = new Map<string, KnownImport>();
+	const byHash = new Map<string, KnownImport>();
+	const jobs = new Set<string>();
+	// This post's come last, so they replace the others'.
+	for (const { slug, lines } of [...others, own]) {
 		for (const attempt of attemptsOf(lines)) {
+			// The user's own image on another post may go on this one too, so it isn't known here.
+			if (slug !== own.slug && attempt.jobId === undefined) continue;
+			const known = { post: slug, beat: attempt.beat, attempt: attempt.id };
+			byHash.set(attempt.hash, known);
 			if (attempt.jobId === undefined) continue;
-			known.set(jobKey(attempt.jobId, attempt.index), {
-				post: slug,
-				beat: attempt.beat,
-				attempt: attempt.id,
-			});
+			jobs.add(attempt.jobId);
+			const image = imageKey(attempt);
+			if (image !== undefined) byImage.set(image, known);
 		}
 	}
-	return known;
+	return { byImage, byHash, jobs };
 };
 
-export const jobKey = (jobId: string, index: number | undefined): string =>
-	`${jobId}/${index ?? "?"}`;
+/** A job's image, when both are known: a renamed file says its job but not which image it is. */
+const imageKey = (image: {
+	readonly jobId?: string | undefined;
+	readonly index?: number | undefined;
+}): string | undefined =>
+	image.jobId === undefined || image.index === undefined
+		? undefined
+		: `${image.jobId}/${image.index}`;
+
+/** Whether two files are one Midjourney image, such as its PNG and its WebP. */
+export const isSameImage = (a: Inspected, b: Inspected): boolean =>
+	imageKey(a) !== undefined && imageKey(a) === imageKey(b);
+
+/** The import that has `inspected`'s job and image; undefined when its name doesn't say which. */
+export const knownImage = (known: KnownImports, inspected: Inspected): KnownImport | undefined => {
+	const image = imageKey(inspected);
+	return image === undefined ? undefined : known.byImage.get(image);
+};
 
 /**
- * Orders a beat's downloads newest first: by when Midjourney made them, then which of the job's
- * images, then when they were saved, which unzipping or syncing may have reset.
+ * A beat's downloads newest first: by when Midjourney made them, then which of the job's images,
+ * then when they were saved, which unzipping or syncing may have reset. A file with no readable
+ * date comes last: `Option.makeOrder` puts None below every date.
  */
-export const newestFirst = (a: Inspected, b: Inspected): number =>
-	(b.made ?? "").localeCompare(a.made ?? "") ||
-	(b.index ?? -1) - (a.index ?? -1) ||
-	b.modified - a.modified;
+export const newestFirst: Order.Order<Inspected> = Order.flip(
+	Order.combineAll([
+		Order.mapInput(Option.makeOrder(DateTime.Order), (file: Inspected) => file.made),
+		Order.mapInput(Order.Number, (file: Inspected) => file.index ?? -1),
+		Order.mapInput(Order.Number, (file: Inspected) => file.modified),
+	]),
+);
 
 /** The Midjourney fields an attempt line records for a download, by either route. */
 export const midjourneyFields = (inspected: Inspected, model: string): Partial<AttemptLine> =>
