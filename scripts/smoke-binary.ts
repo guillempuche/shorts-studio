@@ -605,13 +605,16 @@ async function renderChecks(): Promise<void> {
 		again,
 	);
 
+	// A Hebrew phrase, so the binary also puts mixed-direction text in order.
+	const mixedHook = ["--hook", "Say שלום עולם again"];
+	run(["script", "set", "--post", post, "--text", "A tone over a grey card.", ...mixedHook]);
 	const takumi = run(
 		["draft", "render", "--post", post, "--force", "--json"],
 		{ SHORTS_RENDER_TEXT: "takumi" },
 		RENDER_MS,
 	);
 	check(
-		"draft render draws the hook with Takumi",
+		"draft render draws a hook that mixes directions with Takumi",
 		takumi.status === 0 && lumaRange(draft) >= 100 && drafted(["look", "text"]) === "takumi",
 		takumi,
 	);

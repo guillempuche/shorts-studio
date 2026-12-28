@@ -13,6 +13,11 @@ import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/r
 import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
+import {
+	MIXED_TEXT_ORDER,
+	type TextOrder,
+	textOrderOf,
+} from "@shorts-studio/domain/text-direction";
 import { hashOf } from "@shorts-studio/kernel";
 import { Effect, Result } from "effect";
 import { carouselFreshness } from "../carousel-checks.ts";
@@ -21,6 +26,7 @@ import { type BeatHints, hasHints, knownHintsOf, NO_HINTS } from "../draft-hints
 import { lookFontsHash } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import type { ClipWhy, Freshness } from "../manifest/freshness.ts";
+import { postCaptions } from "../post-captions.ts";
 import { postDir } from "../post-store.ts";
 import { Renderer, type TextRenderer } from "./ports.ts";
 
@@ -146,27 +152,52 @@ export interface LookInputs {
 	readonly fonts: string;
 }
 
-/** The look of text drawn from `inputs`. Only Takumi animates text, so only its look has motion. */
-export const lookOf = (inputs: LookInputs): DraftLook => ({
+/**
+ * The look of text in `order` (`textOrderOf`) drawn from `inputs`. Only Takumi animates text and
+ * orders right-to-left lines itself, so only its look has motion and order.
+ */
+export const lookOf = (inputs: LookInputs, order: TextOrder): DraftLook => ({
 	text: inputs.text,
 	textVersion: inputs.textVersion,
 	hash: hashOf({
 		...inputs,
 		captionLimits: CAPTION_LIMITS,
-		...(inputs.text === "takumi" ? { textMotion: TEXT_MOTION } : {}),
+		...(inputs.text === "takumi" ? { textMotion: TEXT_MOTION, ...order } : {}),
 	}),
 });
 
+/** The texts a draft shows: its captions and its hook, if it has one. */
+export const shownTexts = (
+	captions: ReadonlyArray<{ readonly text: string }>,
+	hook: string | undefined,
+): ReadonlyArray<string> => [...captions.map((caption) => caption.text), hook ?? ""];
+
 /**
- * The look drafts get now. A text renderer that won't load, a font with no file or a layout that
- * can't be drawn reads as `unavailable`, never failing: `post show` must still work.
+ * The order of the draft's texts as they are now, or undefined when the transcript its captions
+ * come from is gone or can't be read.
  */
-export const draftLook = (ctx: Context) =>
+const draftTextOrder = (ctx: Context, post: Post) =>
+	postCaptions(ctx, post).pipe(
+		Effect.map(({ captions, transcriptHash }) => {
+			const gone =
+				post.audio?.kind === "speech" &&
+				post.transcript !== undefined &&
+				transcriptHash === undefined;
+			return gone ? undefined : textOrderOf(shownTexts(captions, post.script?.hook));
+		}),
+		Effect.orElseSucceed(() => undefined),
+	);
+
+/**
+ * The look the post's draft gets now. A text renderer that won't load, a font with no file or a
+ * layout that can't be drawn reads as `unavailable`, never failing: `post show` must still work.
+ */
+export const draftLook = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
 		const look = resolveLook(ctx.brand.look);
 		const unavailable = () => "unavailable" as const;
-		return lookOf({
+		const inputs: LookInputs = {
 			text: renderer.text,
 			textVersion: yield* renderer.textVersion.pipe(Effect.orElseSucceed(unavailable)),
 			style: captionStyle(ctx, look),
@@ -174,7 +205,15 @@ export const draftLook = (ctx: Context) =>
 				Effect.orElseSucceed(unavailable),
 			),
 			fonts: yield* lookFontsHash(ctx, look).pipe(Effect.orElseSucceed(unavailable)),
-		});
+		};
+		// Only Takumi's look depends on the captions.
+		const order = renderer.text === "takumi" ? yield* draftTextOrder(ctx, post) : {};
+		if (order !== undefined) return lookOf(inputs, order);
+		// Captions that can't be read never count as a changed look: the draft keeps the one it was
+		// drawn in, whichever way its captions were ordered.
+		const unmixed = lookOf(inputs, {});
+		const mixed = lookOf(inputs, MIXED_TEXT_ORDER);
+		return post.draft?.look?.hash === mixed.hash ? mixed : unmixed;
 	});
 
 export const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefined => {
@@ -197,7 +236,7 @@ export const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefin
 export const renderFreshness = (ctx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const renderer = yield* Renderer;
-		const look = yield* draftLook(ctx);
+		const look = yield* draftLook(ctx, post);
 		const known = yield* knownHintsOf(ctx, post);
 		const beats = post.beats?.items ?? [];
 		const clips = beats.flatMap((beat) => {

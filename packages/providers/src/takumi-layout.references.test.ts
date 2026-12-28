@@ -169,6 +169,181 @@ describe("caption layouts", () => {
 	}
 });
 
+describe("text that mixes directions", () => {
+	const layers = Effect.runSync(makeTextLayers(() => import("@takumi-rs/core")));
+
+	/**
+	 * The colours of the band's words from left to right, each once however many letters it has. A
+	 * column with both colours is skipped: it can't say which word comes first.
+	 */
+	const coloursAcross = (rgba: Uint8Array): ReadonlyArray<string> => {
+		const seen: Array<string> = [];
+		for (let x = 0; x < FRAME.width; x++) {
+			const colours = new Set<string>();
+			for (let i = 4 * x; i < rgba.length; i += 4 * FRAME.width) {
+				const [r = 0, g = 0, b = 0, a = 0] = rgba.subarray(i, i + 4);
+				if (a === 255 && r > 240 && g > 200) colours.add(b < 80 ? "spoken" : "waiting");
+			}
+			const [colour, other] = [...colours];
+			if (colour !== undefined && other === undefined && seen.at(-1) !== colour) seen.push(colour);
+		}
+		return seen;
+	};
+
+	it("should still wrap a text without spaces that has a Hebrew word in it", async () => {
+		// GIVEN a slide body of Japanese that ends in Hebrew: one long word, several lines tall
+		const job: PictureJob = {
+			layout: layout("photo-bottom"),
+			look: LOOK,
+			fonts: FONTS,
+			size: { width: 1080, height: 1350 },
+			text: { title: "Title", body: `${"日本語の長い文章".repeat(9)}שלום` },
+		};
+
+		// WHEN it's drawn
+		const png = decodePng(await Effect.runPromise(layers.drawer.draw(job)));
+
+		// THEN no letter reaches the slide's right edge, where an unwrapped line would run off
+		const atEdge = Array.from({ length: png.height }, (_, y) => (y + 1) * png.width - 1);
+		expect(atEdge.filter((at) => (png.rgba[at * 4] ?? 0) > 200)).toEqual([]);
+	});
+
+	/**
+	 * The widths of the words on a picture's first row of white letters, from left to right. The
+	 * shipped fonts have no Hebrew, so Takumi draws a box per letter: a long word is a wide one.
+	 * Those boxes are under 30 pixels apart in a word, and over 35 between two.
+	 */
+	const firstRowWidths = (rgba: Uint8Array): ReadonlyArray<number> => {
+		const isLetter = (x: number, y: number) =>
+			[0, 1, 2, 3].every((c) => (rgba[4 * (y * FRAME.width + x) + c] ?? 0) > 230);
+		const columns = Array.from({ length: FRAME.width }, (_, x) => x);
+		const rows = Array.from({ length: rgba.length / (4 * FRAME.width) }, (_, y) =>
+			columns.some((x) => isLetter(x, y)),
+		);
+		const top = rows.indexOf(true);
+		const middle = Math.round((top + rows.indexOf(false, top)) / 2);
+		const inked = columns.filter((x) => {
+			for (let y = top; y <= 2 * middle - top; y++) if (isLetter(x, y)) return true;
+			return false;
+		});
+		const widths: Array<number> = [];
+		let start = inked[0] ?? 0;
+		inked.forEach((x, i) => {
+			const next = inked[i + 1];
+			if (next !== undefined && next - x < 33) return;
+			widths.push(x - start);
+			start = next ?? 0;
+		});
+		return widths;
+	};
+
+	it("should run a hook's Hebrew phrase from the right inside English", async () => {
+		// GIVEN a hook of "I ‹one letter› ‹seven letters› ok"
+		const text = { ...captionOf([], 0, "bold-outline"), groups: [], hook: "I ב אבגדהוז ok" };
+
+		// WHEN it's drawn, once it has slid in
+		const rgba = await Effect.runPromise(layers.at(text, 20));
+
+		// THEN the long word, second in the phrase, is on the left of the short one
+		const [letterI = 0, long = 0, short = 0, ...rest] = firstRowWidths(rgba);
+		expect(rest).toHaveLength(1);
+		expect(long).toBeGreaterThan(4 * short);
+		expect(short).toBeGreaterThan(letterI);
+	});
+
+	it("should keep the order of the words around one too long for a line", async () => {
+		// GIVEN a slide title of a short and a long Hebrew word, then a link that wraps by itself
+		const job: PictureJob = {
+			layout: layout("photo-bottom"),
+			look: LOOK,
+			fonts: FONTS,
+			size: { width: 1080, height: 1350 },
+			text: { title: "ב אבגדהוז https://www.example.com/morning-walks-guide חט" },
+		};
+
+		// WHEN it's drawn
+		const png = decodePng(await Effect.runPromise(layers.drawer.draw(job)));
+
+		// THEN the first line still runs from the right: the long word is on the left
+		const [long = 0, short = 0, ...rest] = firstRowWidths(png.rgba);
+		expect(rest).toEqual([]);
+		expect(long).toBeGreaterThan(4 * short);
+	});
+
+	it("should box a wrapped Hebrew caption as wide as a wrapped English one", async () => {
+		// GIVEN captions of two lines, one in each language, on a box
+		const boxOf = async (words: ReadonlyArray<string>) => {
+			const rgba = await Effect.runPromise(layers.at(captionOf(words, 0, "boxed"), 20));
+			const inked = Array.from({ length: FRAME.width }, (_, x) => x).filter((x) => {
+				for (let i = 4 * x + 3; i < rgba.length; i += 4 * FRAME.width) if (rgba[i]) return true;
+				return false;
+			});
+			return [inked[0], inked.at(-1)];
+		};
+
+		// WHEN each is drawn
+		const hebrew = await boxOf(["אבגדהוז", "חטיכלמנ", "סעפצקרש", "תאבגד"]);
+		const english = await boxOf(["Abcdefghijk", "lmnopqrstuv", "wxyzabcdefg", "hijkl"]);
+
+		// THEN their boxes start and end in the same places
+		expect(hebrew).toEqual(english);
+	});
+
+	/** A highlighted caption of `words`, those after the first `spoken` said later. */
+	const captionOf = (words: ReadonlyArray<string>, spoken: number, layoutName: string) => ({
+		groups: [
+			{
+				start: 0,
+				end: 2,
+				text: words.join(" "),
+				words: words.map((word, i) => ({ text: word, start: i < spoken ? 0 : 1.5, end: 2 })),
+			},
+		],
+		hook: undefined,
+		style: { ...DEFAULT_CAPTION_STYLE, highlight: true },
+		look: LOOK,
+		layout: layout(layoutName),
+		fonts: FONTS,
+	});
+
+	it("should draw a caption whose transcript has an empty word, each word in its colour", async () => {
+		// GIVEN "‹empty› Say ‹first› ‹second› ok", with the words up to the first Hebrew one spoken
+		const text = captionOf(["", "Say", "שלום", "עולם", "ok"], 3, "bold-outline");
+
+		// WHEN a frame before the second Hebrew word is drawn
+		const rgba = await Effect.runPromise(layers.at(text, 20));
+
+		// THEN the colours are the same as without the empty word
+		expect(coloursAcross(rgba)).toEqual(["spoken", "waiting", "spoken", "waiting"]);
+	});
+
+	it("should leave no room for a line break at the end of a word", async () => {
+		// GIVEN one Hebrew caption twice, the second time with a word that ends in a line break
+		const at = (words: ReadonlyArray<string>) =>
+			Effect.runPromise(layers.at(captionOf(words, 1, "bold-outline"), 20));
+
+		// WHEN both are drawn
+		const [plain, broken] = [await at(["שלום", "עולם"]), await at(["שלום\n", "עולם"])];
+
+		// THEN they're the same picture
+		expect(Buffer.from(plain).equals(broken)).toBe(true);
+	});
+
+	for (const layoutName of ["bold-outline", "boxed"]) {
+		it(`should run a Hebrew phrase from the right inside English, in ${layoutName}`, async () => {
+			// GIVEN "Say ‹first› ‹second› ok" with its first two words spoken. The shipped fonts have no
+			// Hebrew, so Takumi draws boxes for it: their places are what counts.
+			const text = captionOf(["Say", "שלום", "עולם", "ok"], 2, layoutName);
+
+			// WHEN a frame before the third word is drawn
+			const rgba = await Effect.runPromise(layers.at(text, 20));
+
+			// THEN the phrase's second word, not spoken yet, is on the left of its first
+			expect(coloursAcross(rgba)).toEqual(["spoken", "waiting", "spoken", "waiting"]);
+		});
+	}
+});
+
 describe("slide and cover layouts", () => {
 	const drawer = Effect.runSync(makeTextLayers(() => import("@takumi-rs/core"))).drawer;
 	const text = {

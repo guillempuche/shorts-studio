@@ -395,7 +395,7 @@ export const coverRender = defineOperation({
 				hookFrom: hook.from,
 				picture: shot.record,
 				layout: layout.name,
-				look: yield* coverLookOf(ctx, layout),
+				look: yield* coverLookOf(ctx, layout, hook.hook),
 				at: ctx.now().toISOString(),
 			},
 			input.force,

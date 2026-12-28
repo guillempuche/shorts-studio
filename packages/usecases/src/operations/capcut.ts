@@ -178,7 +178,7 @@ const overlayPlan = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 		draw: false,
 		why:
 			now.text === drawn.text
-				? "the caption look (fonts, colours, layout or Takumi's version) changed since the draft, so a new overlay wouldn't match it"
+				? `the caption look (fonts, colours, layout, Takumi's version or how it orders right-to-left text) changed since the draft, so a new overlay wouldn't match it. For one that does, render the draft again (draft render --post ${post.slug} --force), then review it again`
 				: `render.text is now ${now.text}, and the draft's text was drawn by ${drawn.text}`,
 	} as const;
 });

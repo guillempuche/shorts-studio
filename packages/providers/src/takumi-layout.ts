@@ -28,6 +28,7 @@ import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
 import type { PicturePhoto } from "@shorts-studio/usecases/render/ports";
 import type { ContainerNode, Node, NodeMetadata } from "@takumi-rs/core";
+import type { Piece } from "./text-order.ts";
 
 /**
  * Bump when a box style, the scrim or the band draws differently: it's part of every Takumi
@@ -110,13 +111,6 @@ export const captionBand = (layout: Layout, style: CaptionStyle): TextBand => {
 	return { top: evenTop, height: Math.min(FRAME.height, evenUp(bottom)) - evenTop };
 };
 
-/** The first letter with a direction, of a script read right to left (Arabic, Hebrew…). */
-const RIGHT_TO_LEFT_START =
-	/^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
-
-/** Whether text reads right to left, by its first letter, as the Unicode bidi rules decide. */
-export const readsRightToLeft = (text: string): boolean => RIGHT_TO_LEFT_START.test(text);
-
 type Style = NonNullable<NodeMetadata["style"]>;
 
 /** A word and its colour: captions colour each word as it's spoken. */
@@ -125,49 +119,105 @@ interface Word {
 	readonly colour: string;
 }
 
+/** A text's lines in the order they're drawn, each from left to right (`orderedLines`). */
+export type Lines = ReadonlyArray<ReadonlyArray<Piece>>;
+
+/** The words of one block of text. */
+interface BlockText {
+	readonly words: ReadonlyArray<Word>;
+	/** Set for text with right-to-left letters; without them Takumi wraps the words itself. */
+	readonly lines: Lines | undefined;
+	/** The edge of its block the text grows from. */
+	readonly edge: Style["justifyContent"];
+}
+
+/** The space between two words. */
+const WORD_GAP = "0.25em";
+
+const wrapsInside = (piece: Piece): boolean => piece !== "gap" && piece.wraps === true;
+
 /**
- * Words as flex items, so each can take its own colour. Takumi orders neither flex items nor
- * inline runs right to left, so right-to-left text reverses the row: the first word on the right,
- * lines still filling from the top. Lines wrap greedily, not balanced.
+ * Lines whose breaks and order are already known: one row each, which never wraps unless its word
+ * is too long for a line. Text of several lines takes its block's whole width, as text Takumi wraps
+ * does, so a box around either is as wide.
  */
-const wordRow = (words: ReadonlyArray<Word>, extra: Style, fill?: string): ContainerNode => ({
+const orderedRows = (
+	{ words, edge }: BlockText,
+	lines: Lines,
+	extra: Style,
+	fill?: string,
+): ContainerNode => ({
 	type: "container",
 	style: {
 		display: "flex",
-		flexDirection: readsRightToLeft(words.map((word) => word.text).join(" "))
-			? "row-reverse"
-			: "row",
-		flexWrap: "wrap",
-		justifyContent: "center",
-		alignContent: "inherit",
-		columnGap: "0.25em",
+		flexDirection: "column",
+		alignItems: "center",
+		justifyContent: edge ?? "flex-start",
+		...(lines.length > 1 || lines.flat().some(wrapsInside) ? { width: "100%" } : {}),
 		...extra,
 	},
-	children: words.map((word) => ({
-		type: "text",
-		text: word.text,
-		style: { color: fill ?? word.colour },
+	children: lines.map((line) => ({
+		type: "container",
+		style: { display: "flex", flexDirection: "row" },
+		children: line.map(
+			(piece): Node =>
+				piece === "gap"
+					? { type: "container", style: { width: WORD_GAP }, children: [] }
+					: {
+							type: "text",
+							text: piece.text,
+							style: {
+								color: fill ?? words[piece.word]?.colour,
+								...(wrapsInside(piece) ? {} : { whiteSpace: "nowrap" }),
+							},
+						},
+		),
 	})),
 });
+
+/**
+ * Words as flex items, so each can take its own colour. Takumi keeps them in reading order from
+ * left to right, so text with right-to-left letters is drawn from its `lines` instead. Lines wrap
+ * greedily, not balanced.
+ */
+const wordRow = (text: BlockText, extra: Style, fill?: string): ContainerNode =>
+	text.lines !== undefined
+		? orderedRows(text, text.lines, extra, fill)
+		: {
+				type: "container",
+				style: {
+					display: "flex",
+					flexDirection: "row",
+					flexWrap: "wrap",
+					justifyContent: "center",
+					alignContent: "inherit",
+					columnGap: WORD_GAP,
+					...extra,
+				},
+				children: text.words.map((word) => ({
+					type: "text",
+					text: word.text,
+					style: { color: fill ?? word.colour },
+				})),
+			};
+
+/** A text's words. Without spaces (Japanese) it's one, which Takumi wraps between letters. */
+export const wordsIn = (text: string): ReadonlyArray<string> =>
+	/\s/.test(text.trim()) ? text.trim().split(/\s+/) : [text];
 
 /**
  * The outline style: one block drawn twice in the same place, first as its outline and shadow,
  * then filled on top. Takumi draws a stroke over the letters (`paint-order` is ignored), which
  * would thin them, so the outline gets its own layer underneath.
  */
-const outlined = (
-	box: Style,
-	words: ReadonlyArray<Word>,
-	outline: number,
-	sizing: Sizing,
-): ContainerNode => {
+const outlined = (box: Style, text: BlockText, outline: number, sizing: Sizing): ContainerNode => {
 	const layer = { position: "absolute", inset: 0 } as const;
 	return {
 		type: "container",
 		style: box,
 		children: [
 			wordRow(
-				words,
+				text,
 				{
 					...layer,
 					// A stroke straddles the letters' edge; the letters layer covers its inner half.
@@ -178,7 +228,7 @@ const outlined = (
 			),
 			// In a stack the letters set the box's height, the outline lying over the same rows. They
 			// stay positioned, so they paint over it.
-			wordRow(words, sizing === "by-text" ? { position: "relative" } : layer),
+			wordRow(text, sizing === "by-text" ? { position: "relative" } : layer),
 		],
 	};
 };
@@ -187,7 +237,7 @@ const outlined = (
  * The boxed style: the words on a rounded box in the look's background colour, as tight as the
  * text, at the block's edge its text grows from (the caption's bottom, the hook's top).
  */
-const boxed = (box: Style, words: ReadonlyArray<Word>, look: ResolvedLook): ContainerNode => ({
+const boxed = (box: Style, text: BlockText, look: ResolvedLook): ContainerNode => ({
 	type: "container",
 	style: {
 		...box,
@@ -197,7 +247,7 @@ const boxed = (box: Style, words: ReadonlyArray<Word>, look: ResolvedLook): Cont
 		alignItems: "center",
 	},
 	children: [
-		wordRow(words, {
+		wordRow(text, {
 			flexGrow: 0,
 			maxWidth: "100%",
 			backgroundColor: cssColour(look.colours.background),
@@ -208,11 +258,11 @@ const boxed = (box: Style, words: ReadonlyArray<Word>, look: ResolvedLook): Cont
 });
 
 /** The plain style: bold letters with a soft shadow, for text over a scrim or a colour. */
-const plain = (box: Style, words: ReadonlyArray<Word>): ContainerNode => ({
+const plain = (box: Style, text: BlockText): ContainerNode => ({
 	type: "container",
 	style: box,
 	children: [
-		wordRow(words, { textShadow: `${SHADOW.offset}px ${SHADOW.offset}px 0 ${SHADOW.colour}` }),
+		wordRow(text, { textShadow: `${SHADOW.offset}px ${SHADOW.offset}px 0 ${SHADOW.colour}` }),
 	],
 });
 
@@ -226,13 +276,15 @@ const styled = (
 	style: BoxStyle,
 	box: Style,
 	words: ReadonlyArray<Word>,
+	lines: Lines | undefined,
 	look: ResolvedLook,
 	outline: number,
 	sizing: Sizing = "by-block",
 ): ContainerNode => {
-	if (style === "outline") return outlined(box, words, outline, sizing);
-	if (style === "boxed") return boxed(box, words, look);
-	return plain(box, words);
+	const text: BlockText = { words, lines, edge: box.alignContent };
+	if (style === "outline") return outlined(box, text, outline, sizing);
+	if (style === "boxed") return boxed(box, text, look);
+	return plain(box, text);
 };
 
 /** How far an entrance has got, eased out: 0 on its first frame, 1 once settled. */
@@ -255,11 +307,19 @@ export interface CaptionDesign {
 	readonly look: ResolvedLook;
 }
 
+/** The font size a band's text is drawn at, in pixels. */
+export const bandFontSize = (
+	role: "caption" | "hook",
+	design: CaptionDesign,
+	emPerAssSize: number,
+): number => design.style.fontSize * (stackOf(design.layout, role)?.box.size ?? 1) * emPerAssSize;
+
 const captionBlock = (
 	caption: NonNullable<TextFrame["caption"]>,
 	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
+	lines: Lines | undefined,
 ): Node | undefined => {
 	const entry = stackOf(design.layout, "caption");
 	if (entry === undefined) return undefined;
@@ -278,7 +338,7 @@ const captionBlock = (
 			top: 0,
 			bottom: band.top + band.height - edgeRow,
 			alignContent: "flex-end",
-			fontSize: design.style.fontSize * box.size * emPerAssSize,
+			fontSize: bandFontSize("caption", design, emPerAssSize),
 			transform: `scale(${scale.toFixed(4)})`,
 			transformOrigin: "50% 100%",
 		},
@@ -286,6 +346,7 @@ const captionBlock = (
 			text,
 			colour: cssColour(i < caption.spoken ? colours.accent : colours.text),
 		})),
+		lines,
 		design.look,
 		OUTLINE.caption,
 	);
@@ -296,6 +357,7 @@ const hookBlock = (
 	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
+	lines: Lines | undefined,
 ): Node | undefined => {
 	const entry = stackOf(design.layout, "hook");
 	if (entry === undefined) return undefined;
@@ -312,11 +374,12 @@ const hookBlock = (
 			top: stack.edge - band.top - distance * (1 - progress),
 			bottom: 0,
 			alignContent: "flex-start",
-			fontSize: design.style.fontSize * box.size * emPerAssSize,
+			fontSize: bandFontSize("hook", design, emPerAssSize),
 			opacity: progress.toFixed(4),
 		},
 		// Word by word, so every wrapped line is centred, as with captions.
-		hook.text.split(/\s+/).map((text) => ({ text, colour: cssColour(design.style.colours.text) })),
+		wordsIn(hook.text).map((text) => ({ text, colour: cssColour(design.style.colours.text) })),
+		lines,
 		design.look,
 		OUTLINE.hook,
 	);
@@ -324,6 +387,12 @@ const hookBlock = (
 
 const fontFamilyOf = (families: ReadonlyArray<string>): Style =>
 	families.length === 0 ? {} : { fontFamily: families.map((f) => JSON.stringify(f)).join(", ") };
+
+/** The lines of a band's texts, for those with right-to-left letters. */
+export interface BandLines {
+	readonly caption?: Lines | undefined;
+	readonly hook?: Lines | undefined;
+}
 
 /**
  * The band's picture for one text state, in the caption font and its fallbacks; with no families,
@@ -334,6 +403,7 @@ export const captionLayer = (
 	design: CaptionDesign,
 	band: TextBand,
 	fonts: LayoutFonts,
+	lines: BandLines = {},
 ): ContainerNode => ({
 	type: "container",
 	style: {
@@ -346,10 +416,12 @@ export const captionLayer = (
 		lineHeight: LINE_HEIGHT,
 	},
 	children: [
-		...(state.hook === undefined ? [] : [hookBlock(state.hook, design, band, fonts.emPerAssSize)]),
+		...(state.hook === undefined
+			? []
+			: [hookBlock(state.hook, design, band, fonts.emPerAssSize, lines.hook)]),
 		...(state.caption === undefined
 			? []
-			: [captionBlock(state.caption, design, band, fonts.emPerAssSize)]),
+			: [captionBlock(state.caption, design, band, fonts.emPerAssSize, lines.caption)]),
 	].filter((node): node is Node => node !== undefined),
 });
 
@@ -364,6 +436,8 @@ export interface PictureDesign {
 	readonly photo: PicturePhoto | undefined;
 	/** Each box's font families, in fallback order, by the font role it's drawn in. */
 	readonly families: (box: Box) => ReadonlyArray<string>;
+	/** Each box's lines, for text with right-to-left letters; left out while they're measured. */
+	readonly lines?: (box: Box) => Lines | undefined;
 }
 
 /** A box's font size in pixels: the look's text size times the box's own. */
@@ -376,14 +450,6 @@ const weightOf = (box: Box): number => (box.role === "body" ? 400 : 700);
 export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
 	const text = design.text[box.role] ?? "";
 	const fontSize = boxFontSize(box, design.look);
-	const words =
-		// Words as flex items wrap only at spaces, so text without them (Japanese) is one item.
-		/\s/.test(text.trim())
-			? text
-					.trim()
-					.split(/\s+/)
-					.map((word) => ({ text: word, colour: cssColour(design.look.colours.text) }))
-			: [{ text, colour: cssColour(design.look.colours.text) }];
 	return styled(
 		box.style,
 		{
@@ -395,7 +461,8 @@ export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
 			lineHeight: LINE_HEIGHT,
 			...fontFamilyOf(design.families(box)),
 		},
-		words,
+		wordsIn(text).map((word) => ({ text: word, colour: cssColour(design.look.colours.text) })),
+		design.lines?.(box),
 		design.look,
 		outlineWidth(fontSize),
 		"by-text",
