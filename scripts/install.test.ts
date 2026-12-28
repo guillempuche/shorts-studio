@@ -13,9 +13,10 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempFolder } from "./test/git.ts";
+import { payFirstRun } from "./test/programs.ts";
 
 const INSTALL = readFileSync(join(import.meta.dirname, "..", "install.sh"), "utf8");
 const UNINSTALL = join(import.meta.dirname, "..", "uninstall.sh");
@@ -66,8 +67,50 @@ const release = (
 };
 
 /**
- * Fake `uname`, `sysctl`, `sw_vers` and `curl` ahead of the system's own on PATH. The fake curl
- * answers the `releases/latest` redirect with `latestTag`, and serves other URLs from `served`.
+ * Fake `uname`, `sysctl`, `sw_vers` and `curl`, which read what to answer from the `answers` file
+ * beside the link they're started through. They're written once for the whole file, so macOS checks
+ * each only once (`payFirstRun`).
+ */
+const makeFakePrograms = (): ReadonlyArray<string> => {
+	const dir = tempFolder();
+	const answering = (body: string) => `. "\${0%/*}/answers"\n${body}`;
+	const programs = {
+		uname: answering('case "$1" in -s) echo "$os" ;; -m) echo "$cpu" ;; esac'),
+		sysctl: answering('echo "$translated"'),
+		sw_vers: answering('echo "$macos"'),
+		curl: answering(
+			[
+				'out="" url=""',
+				'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -w|--connect-timeout|--retry|--retry-delay) shift ;; -*) ;; *) url=$1 ;; esac; shift; done',
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, for the fake curl
+				'if [ -n "${FAKE_CURL_DOWN:-}" ]; then echo "curl: (6) Could not resolve host: github.com" >&2; exit 6; fi',
+				'case "$url" in */releases/latest) echo "https://github.com/x/y/releases/tag/$latest_tag"; exit 0 ;; esac',
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, for the fake curl
+				'if [ -n "${FAKE_HTTP_STATUS:-}" ]; then printf "%s" "$FAKE_HTTP_STATUS"; exit 0; fi',
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, for the fake curl
+				'file="$served/${url##*/}"',
+				'if [ -f "$file" ]; then cp "$file" "$out"; printf 200; else printf 404; fi',
+			].join("\n"),
+		),
+	};
+	return Object.entries(programs).map(([name, body]) => {
+		const file = join(dir, name);
+		executable(file, body);
+		// Read-only: a test that writes to its machine's link fails, instead of changing every machine.
+		chmodSync(file, 0o555);
+		// With no `answers` beside it, it stops at its first line.
+		payFirstRun(file);
+		return file;
+	});
+};
+
+const fakePrograms = makeFakePrograms();
+
+/**
+ * A computer with the fake programs ahead of the system's own on PATH: links in a folder of its
+ * own, beside its own answers, so a test can remove or add a program without touching another's.
+ * The fake curl answers the `releases/latest` redirect with `latestTag`, and serves other URLs from
+ * `served`.
  */
 const machine = (computer: Computer, served?: string, latestTag = "v2026.12.9-0") => {
 	const root = tempFolder();
@@ -81,25 +124,20 @@ const machine = (computer: Computer, served?: string, latestTag = "v2026.12.9-0"
 		computer.cpuinfo ?? "flags : fpu sse4_1 sse4_2 avx2\n",
 	);
 	const bin = tempFolder();
-	executable(
-		join(bin, "uname"),
-		`case "$1" in -s) echo ${computer.os ?? "Linux"} ;; -m) echo ${computer.cpu ?? "x86_64"} ;; esac`,
-	);
-	executable(join(bin, "sysctl"), `echo ${computer.translated ?? "0"}`);
-	executable(join(bin, "sw_vers"), `echo ${computer.macos ?? "15.2"}`);
-	executable(
-		join(bin, "curl"),
-		[
-			'out="" url=""',
-			'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -w|--connect-timeout|--retry|--retry-delay) shift ;; -*) ;; *) url=$1 ;; esac; shift; done',
-			// biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, for the fake curl
-			'if [ -n "${FAKE_CURL_DOWN:-}" ]; then echo "curl: (6) Could not resolve host: github.com" >&2; exit 6; fi',
-			`case "$url" in */releases/latest) echo "https://github.com/x/y/releases/tag/${latestTag}"; exit 0 ;; esac`,
-			// biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, for the fake curl
-			'if [ -n "${FAKE_HTTP_STATUS:-}" ]; then printf "%s" "$FAKE_HTTP_STATUS"; exit 0; fi',
-			`file="${served ?? "/nonexistent"}/\${url##*/}"`,
-			'if [ -f "$file" ]; then cp "$file" "$out"; printf 200; else printf 404; fi',
-		].join("\n"),
+	for (const program of fakePrograms) symlinkSync(program, join(bin, basename(program)));
+	const answers = {
+		os: computer.os ?? "Linux",
+		cpu: computer.cpu ?? "x86_64",
+		translated: computer.translated ?? "0",
+		macos: computer.macos ?? "15.2",
+		latest_tag: latestTag,
+		served: served ?? "/nonexistent",
+	};
+	writeFileSync(
+		join(bin, "answers"),
+		Object.entries(answers)
+			.map(([name, value]) => `${name}='${value}'\n`)
+			.join(""),
 	);
 	const home = tempFolder();
 	return { root, bin, home };

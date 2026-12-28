@@ -5,11 +5,21 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { addWorktree, cleanEnv, git, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
+import {
+	addWorktree,
+	cleanEnv,
+	committedRepos,
+	git,
+	makeRepo,
+	tempFolder,
+	writeFiles,
+} from "./test/git.ts";
+import { payFirstRun } from "./test/programs.ts";
 
 const HOOK = join(import.meta.dirname, "worktree-hook.sh");
 
@@ -36,9 +46,7 @@ const CHECKOUT = {
  * folder of GNU-like tools that must never reach the agent's PATH. Each call is logged to the
  * file FAKE_CALLS_LOG names, which every test sets to its own.
  *
- * They're written once for the whole file: macOS checks a new executable the first time it runs,
- * which takes a few hundred milliseconds, so new ones for every test made each test take
- * seconds, and more than vitest's 5 s on a busy machine.
+ * They're written once for the whole file, so macOS checks each only once (`payFirstRun`).
  */
 const makeFakePrograms = () => {
 	const root = tempFolder();
@@ -72,13 +80,12 @@ printf '{"variables":{"PATH":{"type":"exported","value":"%s"}}}' "${gnu}:${tools
 		"nix/nix": nix,
 	});
 	const nixDir = join(root, "nix");
-	// Each runs once here, so macOS's first-run check is paid before any test starts its clock.
 	const warmUp = join(root, "warm-up");
 	mkdirSync(warmUp);
 	for (const folder of [system, tools, gnu, nixDir]) {
 		for (const program of readdirSync(folder)) {
 			chmodSync(join(folder, program), 0o755);
-			spawnSync(join(folder, program), ["--version"], {
+			payFirstRun(join(folder, program), ["--version"], {
 				cwd: warmUp,
 				env: { ...process.env, FAKE_CALLS_LOG: join(warmUp, "calls.log") },
 			});
@@ -149,6 +156,9 @@ const runHookInBackground = (run: HookRun) =>
 		child.stdin.end(JSON.stringify(run.input ?? {}));
 	});
 
+// Before the `beforeAll` below: this registers its own, which makes the repository that one copies.
+const newCheckout = committedRepos(CHECKOUT);
+
 /** A main checkout with worktrees on the branches the hook has to recognise. */
 let main: string;
 let lanes: Record<"named" | "desktop" | "other" | "detached" | "old", string>;
@@ -156,7 +166,7 @@ let fakes: Fakes;
 
 beforeAll(() => {
 	fakes = makeFakes();
-	main = makeRepo(CHECKOUT);
+	main = newCheckout();
 	const at = (name: string) => join(main, ".claude", "worktrees", name);
 	lanes = {
 		named: addWorktree(main, at("brand-look"), "brand-look"),
@@ -166,9 +176,8 @@ beforeAll(() => {
 		old: addWorktree(main, at("old"), "renderer-text-layers"),
 	};
 	git(main, "worktree", "add", "-q", "--detach", lanes.detached);
-	// A branch from before the sandbox existed.
-	git(lanes.old, "rm", "-q", "scripts/dev-sandbox.sh");
-	git(lanes.old, "commit", "-q", "-m", "before the sandbox");
+	// A checkout from before the sandbox existed: the hook looks for the file, not in the history.
+	rmSync(join(lanes.old, "scripts/dev-sandbox.sh"));
 	// Every lane already has its packages, so the line tests below don't install.
 	for (const lane of Object.values(lanes)) {
 		writeFiles(lane, { "node_modules/.modules.yaml": "ok\n" });
@@ -177,7 +186,7 @@ beforeAll(() => {
 
 /** A fresh main checkout and worktree, for tests that install or write caches. */
 const freshLane = (branch = "brand-look") => {
-	const repo = makeRepo(CHECKOUT);
+	const repo = newCheckout();
 	const lane = addWorktree(repo, join(repo, ".claude", "worktrees", branch), branch);
 	return { repo, lane, fakes: makeFakes() };
 };
@@ -286,7 +295,7 @@ describe("worktree-hook.sh session-start: what it says", () => {
 	});
 
 	it("should warn first when the branch predates the sandbox", () => {
-		// GIVEN a worktree whose branch has no scripts/dev-sandbox.sh
+		// GIVEN a worktree without scripts/dev-sandbox.sh, as on a branch older than the sandbox
 		// WHEN a session opens there
 		const run = runHook({
 			from: lanes.old,
