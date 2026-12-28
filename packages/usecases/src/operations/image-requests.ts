@@ -43,7 +43,13 @@ import { approvedPictureBytes, traitsByName } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
-import { imageFits, imageInputHash, savedRequestFits, triedRerolled } from "../images/freshness.ts";
+import {
+	imageFits,
+	imageInputHash,
+	inChain,
+	savedRequestFits,
+	triedRerolled,
+} from "../images/freshness.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
@@ -175,16 +181,56 @@ export const fetchSavedFix = (ctx: Context, post: Post, beats: ReadonlyArray<Bea
 	const cli = fetchGroups(post.slug, saved)
 		.map((group) => freeFetch(post.slug, group, group[0]?.pending?.model).cli)
 		.join(", then ");
-	const changed = saved.filter((beat) => fetchAlsoGenerates(ctx, post, beat)).map((b) => b.index);
 	const fetches = `fetches ${saved.length === 1 ? "the image" : `the ${saved.length} images`} already paid for`;
+	const pays = whatFetchPays(ctx, post, saved);
 	return {
 		cli,
 		what:
-			changed.length === 0
+			pays === undefined
 				? `${fetches}, at no cost`
-				: `${fetches}, and pays for a new one for ${beatsNamed(changed)}, changed since its request: check its estimate with a dry run first`,
+				: `${fetches}, and ${pays}: check its estimate with a dry run first`,
 	};
 };
+
+/**
+ * What fetching `beats`' saved requests would, or may, pay for besides; undefined when it's free.
+ * A beat in a chain only may: the dry run plans the chain, and says.
+ */
+const whatFetchPays = (
+	ctx: Context,
+	post: Post,
+	beats: ReadonlyArray<Beat>,
+): string | undefined => {
+	// `world offer` fetches a look it offered: that makes no image for the beat or its chain.
+	const planned = beats.filter((beat) => beat.pending?.offered !== true);
+	const changed = planned.filter((beat) => fetchAlsoGenerates(ctx, post, beat)).map((b) => b.index);
+	if (changed.length > 0)
+		return `pays for a new one for ${beatsNamed(changed)}, changed since its request`;
+	// A try makes only its own beat's image, so nothing follows it.
+	const chained = planned.filter((beat) => beat.pending?.tried !== true && inChain(post, beat));
+	return chained.length === 0
+		? undefined
+		: `may pay for a new one for another beat in the same chain as ${beatsNamed(chained.map((b) => b.index))}`;
+};
+
+/**
+ * `fetchSavedFix` as the agent's steps, one per command. One that would also pay is a dry run: a
+ * plain run would be refused, and its fix says to pay.
+ */
+export const fetchSavedSteps = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>) =>
+	fetchGroups(post.slug, beats).map((group) => {
+		const fetch = freeFetch(post.slug, group, group[0]?.pending?.model);
+		const pays = whatFetchPays(ctx, post, group);
+		return pays === undefined
+			? agentStep(fetch.tool, fetch.args, { note: fetch.what })
+			: agentStep(
+					fetch.tool,
+					{ ...fetch.args, dryRun: true },
+					{
+						note: `shows the cost first: fetching what's already paid for ${pays}`,
+					},
+				);
+	});
 
 /**
  * The free fetches of `beats`' saved requests as agent's steps, without `--yes`: they pay for

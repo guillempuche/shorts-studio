@@ -7,7 +7,12 @@
 // paid image be paid for again: `--reroll` and `--try` do that, when the user asks.
 
 import { ownerOf, sameReferences } from "@shorts-studio/domain/characters";
-import { LINE_PARAMETERS, lostInPaste, pasteable } from "@shorts-studio/domain/images/midjourney";
+import {
+	type ExportedLook,
+	LINE_PARAMETERS,
+	lostInPaste,
+	pasteable,
+} from "@shorts-studio/domain/images/midjourney";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Model } from "@shorts-studio/domain/models";
@@ -149,6 +154,8 @@ export interface MidjourneyLine {
 	readonly line: string;
 	/** Whether `--` or `::` was taken out of the beat's own words. */
 	readonly cleaned: boolean;
+	/** The look it was written with, for the record of the images made from it. */
+	readonly look: ExportedLook;
 }
 
 /**
@@ -181,6 +188,7 @@ export const midjourneyLineOf = (
 			" ",
 		),
 		cleaned: lostInPaste(written),
+		look: lookRecordOf(ctx, world),
 	};
 };
 
@@ -214,6 +222,16 @@ export const styleOf = (ctx: Context, world?: SentWorld): string | undefined =>
 	[world?.style, brandStyle(ctx)]
 		.filter((style) => style !== undefined && style !== "")
 		.join(", ") || undefined;
+
+/** The look of an image made in `world`, as its attempt records it: empty with no look at all. */
+export const lookRecordOf = (ctx: Context, world?: SentWorld): ExportedLook => {
+	const style = styleOf(ctx, world);
+	return {
+		...(world === undefined ? {} : { world: world.name }),
+		...(style === undefined ? {} : { style }),
+		...(world === undefined || world.avoid.length === 0 ? {} : { avoid: world.avoid }),
+	};
+};
 
 /** What an image or a saved request was made from, as it records it. */
 export interface MadeFrom {

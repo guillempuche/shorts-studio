@@ -11,16 +11,17 @@
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { EXTENSION, stripMetadata } from "@shorts-studio/domain/images/image-bytes";
 import {
 	closestBeat,
+	type ExportRecord,
+	exportedLineOf,
 	madeFromBeatPrompt,
 	matchDownload,
 	modelOf,
 } from "@shorts-studio/domain/images/midjourney";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
+import { type Beat, currentReview, isScriptApproved, type Post } from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	ensureDir,
@@ -34,7 +35,7 @@ import {
 	userStep,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
-import { Effect, Result, Schema } from "effect";
+import { Array as Arr, Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import {
 	type AttemptToRecord,
@@ -43,26 +44,30 @@ import {
 	readHistory,
 	recordAttempts,
 } from "../history.ts";
-import { sentWorldOf, styleOf } from "../image-look.ts";
+import { lookRecordOf, sentWorldOf } from "../image-look.ts";
 import { clipRequestHeld, refuseClipRequest } from "../manifest/clip-requests.ts";
+import type { AttemptHistory } from "../manifest/ports.ts";
 import { defineOperation, p } from "../operation.ts";
 import { listSlugs, postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { usableWorld } from "../worlds.ts";
-import { readExportRecord } from "./image-export.ts";
+import { canExport, readExportRecord } from "./image-export.ts";
 import {
 	beatsToMatchOf,
 	fitOf,
 	type Inspected,
 	inspectFile,
-	jobKey,
-	type KnownJob,
-	knownJobsOf,
+	isSameImage,
+	type KnownImport,
+	type KnownImports,
+	knownImage,
+	knownImportsOf,
 	type Listed,
 	listFolder,
 	midjourneyFields,
 	newestFirst,
+	type PostHistory,
 } from "./image-import-folder.ts";
-import { fetchSavedFix } from "./image-requests.ts";
+import { fetchSavedFix, fetchSavedSteps } from "./image-requests.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 const Imported = Schema.Struct({
@@ -215,6 +220,7 @@ const importOne = Effect.fn("image_import.one")(function* (
 	// Read first outside the lock: a post that isn't there has no folder to lock.
 	yield* refuseArchived(yield* readPost(ctx, slug), "image import");
 	const warnings: Array<string> = [];
+	const record = readExportRecord(ctx, slug);
 	const done = yield* withImagesLock(
 		ctx,
 		slug,
@@ -243,7 +249,7 @@ const importOne = Effect.fn("image_import.one")(function* (
 			// The user named the beat: a download made from another prompt only warns.
 			const prompt = madeFromPrompt(inspected, beat, warnings);
 			const copy = yield* keepCopy(ctx, slug, inspected, index, warnings);
-			const look = yield* lookOf(ctx, before, beat, inspected);
+			const look = yield* lookOf(ctx, before, beat, inspected, record);
 			const written = yield* recordAttempts(ctx, slug, "image import", [
 				{ line: lineOf(ctx, copy, inspected, index, prompt, look, false), current: true },
 			]);
@@ -261,7 +267,7 @@ const importOne = Effect.fn("image_import.one")(function* (
 		downloading: 0,
 		zips: 0,
 		warnings,
-		...(yield* nextOf(ctx, done.post)),
+		...(yield* nextAfterImport(ctx, done.post, record !== undefined)),
 	};
 });
 
@@ -275,8 +281,8 @@ interface Copy {
 	readonly bytes: Uint8Array;
 }
 
-/** The file's bytes without their metadata, named for its beat and its own attempt. */
-const strippedCopy = Effect.fnUntraced(function* (inspected: Inspected, index: number) {
+/** The file's bytes without their metadata, and their hash before and after. */
+const strippedBytes = Effect.fnUntraced(function* (inspected: Inspected) {
 	const raw = yield* fileStep(
 		() => new Uint8Array(readFileSync(inspected.path)),
 		`Check that ${inspected.path} is readable, then run it again.`,
@@ -289,17 +295,22 @@ const strippedCopy = Effect.fnUntraced(function* (inspected: Inspected, index: n
 			"Save it again, then run it again.",
 		);
 	}
-	const id = newAttemptId();
-	// Named by what it holds, so a PNG called .jpg is saved as .png, and by its own attempt, so the
-	// image it replaces stays.
 	return {
-		id,
-		file: attemptFile(index, id, EXTENSION[inspected.facts.format]),
 		hash: hashBytes(stripped.bytes),
 		rawHash: hashBytes(raw),
 		bytes: stripped.bytes,
 		removed: stripped.removed,
+		format: inspected.facts.format,
 	};
+});
+
+/** The file's bytes without their metadata, named for its beat and its own attempt. */
+const strippedCopy = Effect.fnUntraced(function* (inspected: Inspected, index: number) {
+	const { format, ...stripped } = yield* strippedBytes(inspected);
+	const id = newAttemptId();
+	// Named by what it holds, so a PNG called .jpg is saved as .png, and by its own attempt, so the
+	// image it replaces stays.
+	return { id, file: attemptFile(index, id, EXTENSION[format]), ...stripped };
 });
 
 /** Writes the copy into the post's images folder. */
@@ -373,31 +384,29 @@ const lineOf = (
 });
 
 /**
- * The look a Midjourney line was written with, as a generated image records it: the beat's world,
- * its style and the brand's, and its avoid list, so `world from` can take the look from it. A world
- * gone since is named without its style; the user's own image records none.
+ * The look a Midjourney line was written with, as a generated image records it: the world, its
+ * style and the brand's, and its avoid list, so `world from` can take the look from it. `record`
+ * holds it for each exported line; without one there, it's the beat's look now. A world gone since
+ * is named without its style; the user's own image records none.
  */
 const lookOf = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
-	beat: Beat | undefined,
+	beat: Beat,
 	inspected: Inspected,
+	record: ExportRecord | undefined,
 ) {
-	if (inspected.jobId === undefined || beat === undefined) return {};
+	if (inspected.jobId === undefined) return {};
+	const exported =
+		record === undefined ? undefined : exportedLineOf(record, beat.index, inspected.written)?.look;
+	if (exported !== undefined) return exported;
+
 	const name = worldNameOf(post, beat);
-	if (name === undefined) {
-		const style = styleOf(ctx);
-		return style === undefined ? {} : { style };
-	}
+	if (name === undefined) return lookRecordOf(ctx);
 	const usable = yield* Effect.result(usableWorld(ctx, name));
-	if (Result.isFailure(usable)) return { world: name };
-	const world = sentWorldOf(usable.success);
-	const style = styleOf(ctx, world);
-	return {
-		world: name,
-		...(style === undefined ? {} : { style }),
-		...(world.avoid.length === 0 ? {} : { avoid: world.avoid }),
-	};
+	return Result.isFailure(usable)
+		? { world: name }
+		: lookRecordOf(ctx, sentWorldOf(usable.success));
 });
 
 const importedOf = (
@@ -457,8 +466,18 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 	const post = yield* readPost(ctx, slug);
 	yield* refuseArchived(post, "image import");
 	const record = readExportRecord(ctx, slug);
-	const beats = beatsToMatchOf(post, record, yield* readHistory(ctx, slug));
+	const own = { slug, lines: yield* readHistory(ctx, slug) };
+	const beats = beatsToMatchOf(post, record, own.lines);
+	const knownHere = knownImportsOf(own, []);
 	const fileGiven = folder === undefined;
+	// Read once, and only when a download needs it: a folder may hold none. A file the user names for
+	// this post is wanted here, whatever other post has it.
+	const otherPosts = fileGiven
+		? Effect.succeed([])
+		: yield* Effect.cached(otherHistories(ctx, slug));
+	const knownAnywhere = yield* Effect.cached(
+		Effect.map(otherPosts, (others) => knownImportsOf(own, others)),
+	);
 	const exportedAt = record === undefined ? undefined : Date.parse(record.at);
 
 	const found: Array<Found> = [];
@@ -477,12 +496,29 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 			continue;
 		}
 		const match = matchDownload(downloadOf(inspected), beats);
+		if (match.kind === "beat") {
+			found.push({ inspected, beat: match.beat });
+			continue;
+		}
+		// Only downloads since this post's export can be its own: without one, a Downloads folder's
+		// older Midjourney files from other posts would all be listed.
+		const recent =
+			exportedAt !== undefined && !Number.isNaN(exportedAt) && inspected.modified >= exportedAt;
+		const worthListing =
+			match.kind !== "none" || fileGiven || (inspected.jobId !== undefined && recent);
+		// Imported once, a file needs nothing more, whatever its beat's prompt says since. One that
+		// would only be counted is looked up in this post alone, so other posts' files never fill the list.
+		if (inspected.jobId !== undefined) {
+			const known = worthListing ? yield* knownAnywhere : knownHere;
+			const already = yield* importedBefore(known, inspected);
+			if (already !== undefined) {
+				skipped.push(skippedAsKnown(slug, path, already));
+				continue;
+			}
+		}
 		const byHand = (beat: number | string) =>
 			`image import --post ${slug} --file "${path}" --beat ${beat}`;
 		switch (match.kind) {
-			case "beat":
-				found.push({ inspected, beat: match.beat });
-				break;
 			case "ambiguous":
 				skipped.push({
 					file: path,
@@ -498,11 +534,7 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 				});
 				break;
 			case "none": {
-				// Only downloads since this post's export can be its own: without one, a Downloads
-				// folder's older Midjourney files from other posts would all be listed.
-				const recent =
-					exportedAt !== undefined && !Number.isNaN(exportedAt) && inspected.modified >= exportedAt;
-				if (fileGiven || (inspected.jobId !== undefined && recent)) {
+				if (worthListing) {
 					const beat = closestBeat(downloadOf(inspected), beats);
 					nearMisses.push({
 						file: path,
@@ -518,8 +550,9 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 		if (skipped.length === 0 && nearMisses.length === 0) {
 			return yield* nothingMatched(slug, listed, folder);
 		}
-		// One file named by the user that lands on no beat is a failure to say, not a count.
-		if (fileGiven) {
+		// One file named by the user that lands on no beat is a failure to say, not a count; one that
+		// is imported already is done.
+		if (fileGiven && skipped[0]?.already !== true) {
 			const skip = skipped[0];
 			const miss = nearMisses[0];
 			return yield* fail(
@@ -540,7 +573,7 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 			downloading: listed.downloading,
 			zips: listed.zips,
 			warnings: [],
-			...(yield* nextOf(ctx, post)),
+			...(yield* nextAfterImport(ctx, post, record !== undefined)),
 		};
 	}
 
@@ -549,7 +582,7 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 		ctx,
 		slug,
 		"image import",
-		putOnBeats(ctx, slug, found, skipped, warnings),
+		putOnBeats(ctx, slug, found, { record, otherPosts, skipped, warnings }),
 	);
 	warnings.push(
 		...fitWarnings(done.imported.map(({ inspected }) => inspected)),
@@ -579,6 +612,52 @@ const downloadOf = (inspected: Inspected) => ({
 });
 
 /**
+ * Where `inspected`, a Midjourney download, was imported before: by its job and image, else by its
+ * bytes, read only when some image of its job was.
+ */
+const importedBefore = Effect.fnUntraced(function* (known: KnownImports, inspected: Inspected) {
+	const sameImage = knownImage(known, inspected);
+	if (sameImage !== undefined) return sameImage;
+	if (inspected.jobId === undefined || !known.jobs.has(inspected.jobId)) return undefined;
+	// A file that can't be read isn't known, which mustn't stop the import of the others.
+	return yield* strippedBytes(inspected).pipe(
+		Effect.map(({ hash, rawHash }) => known.byHash.get(hash) ?? known.byHash.get(rawHash)),
+		Effect.orElseSucceed(() => undefined),
+	);
+});
+
+/** A file skipped because `known` has it, or because it came twice in this run. */
+const skippedAsKnown = (
+	slug: string,
+	file: string,
+	known: KnownImport | undefined,
+): typeof Skipped.Type => ({
+	file,
+	reason:
+		known === undefined
+			? "it's already imported"
+			: known.post === slug
+				? `it's already imported (attempt ${known.attempt})`
+				: `it's already on ${known.post}${known.beat === undefined ? "" : ` beat ${known.beat}`}`,
+	already: true,
+});
+
+/** What matching hands to `putOnBeats`, which adds to `skipped` and `warnings`. */
+interface MatchedRun {
+	readonly record: ExportRecord | undefined;
+	readonly otherPosts: Effect.Effect<ReadonlyArray<PostHistory>, ShortsError, AttemptHistory>;
+	readonly skipped: Array<typeof Skipped.Type>;
+	readonly warnings: Array<string>;
+}
+
+/** A file copied for its beat, and the attempt to record for it. */
+interface Kept extends AttemptToRecord {
+	readonly inspected: Inspected;
+	readonly beat: number;
+	readonly copy: Copy;
+}
+
+/**
  * Under the post's images lock: each found file checked against the post as it is now and
  * against what was imported before, copied, and recorded in one update.
  */
@@ -586,102 +665,80 @@ const putOnBeats = Effect.fnUntraced(function* (
 	ctx: Context,
 	slug: string,
 	found: ReadonlyArray<Found>,
-	skipped: Array<typeof Skipped.Type>,
-	warnings: Array<string>,
+	{ record, otherPosts, skipped, warnings }: MatchedRun,
 ) {
 	const post = yield* readPost(ctx, slug);
-	const own = yield* readHistory(ctx, slug, { locked: true });
-	const ownHashes = new Map(attemptsOf(own).map((a) => [a.hash, a.id] as const));
-	// A job's image comes back as another file (saved as WebP once, PNG once): its id tells.
-	const knownJobs = found.some(({ inspected }) => inspected.jobId !== undefined)
-		? knownJobsOf([{ slug, lines: own }, ...(yield* otherHistories(ctx, slug))])
-		: new Map<string, KnownJob>();
-	const seen = new Set<string>();
-	const kept: Array<{ inspected: Inspected; beat: number; copy: Copy; current: boolean }> = [];
+	const own = { slug, lines: yield* readHistory(ctx, slug, { locked: true }) };
+	const known = knownImportsOf(
+		own,
+		found.some(({ inspected }) => inspected.jobId !== undefined) ? yield* otherPosts : [],
+	);
+	const kept: Array<Kept> = [];
 	const byBeat = Map.groupBy(found, ({ beat }) => beat);
 	for (const [index, files] of byBeat) {
 		const beat = post.beats?.items.find((b) => b.index === index);
-		const refusal =
-			beat === undefined
-				? { reason: `beat ${index} is gone`, fix: `See the beats: post show --post ${slug}` }
-				: beatRefusal(ctx, post, beat);
+		const skipAll = (why: Refusal) => {
+			for (const { inspected } of files) skipped.push({ file: inspected.path, ...why });
+		};
+		if (beat === undefined) {
+			skipAll({
+				reason: `beat ${index} is gone`,
+				fix: `See the beats: post show --post ${slug}`,
+			});
+			continue;
+		}
+		const refusal = beatRefusal(ctx, post, beat);
 		if (refusal !== undefined) {
-			for (const { inspected } of files) skipped.push({ file: inspected.path, ...refusal });
+			skipAll(refusal);
 			continue;
 		}
 		// A picked image, or one in a draft the user approved, is the user's choice: new ones wait beside it.
 		const keepCurrent =
-			beat?.image?.picked === true ||
-			(beat?.image !== undefined && currentReview(post)?.decision === "approve");
+			beat.image?.picked === true ||
+			(beat.image !== undefined && currentReview(post)?.decision === "approve");
 		// Unless the beat keeps its image, the newest download becomes it; the rest wait beside it.
 		let current = !keepCurrent;
-		for (const { inspected } of [...files].sort((a, b) => newestFirst(a.inspected, b.inspected))) {
-			const job =
-				inspected.jobId === undefined ? undefined : jobKey(inspected.jobId, inspected.index);
-			const elsewhere = job === undefined ? undefined : knownJobs.get(job);
-			if (elsewhere !== undefined) {
-				skipped.push({
-					file: inspected.path,
-					reason:
-						elsewhere.post === slug
-							? `it's already imported (attempt ${elsewhere.attempt})`
-							: `it's already on ${elsewhere.post}${elsewhere.beat === undefined ? "" : ` beat ${elsewhere.beat}`}`,
-					already: true,
-				});
+		for (const { inspected } of Arr.sortWith(files, (file) => file.inspected, newestFirst)) {
+			// A job's image comes back as another file (saved as WebP once, PNG once): its name tells.
+			const sameImage = knownImage(known, inspected);
+			if (sameImage !== undefined) {
+				skipped.push(skippedAsKnown(slug, inspected.path, sameImage));
 				continue;
 			}
 			const { removed, ...copy } = yield* strippedCopy(inspected, index);
-			const before = ownHashes.get(copy.hash) ?? ownHashes.get(copy.rawHash);
-			if (before !== undefined || seen.has(copy.hash)) {
-				skipped.push({
-					file: inspected.path,
-					reason: `it's already imported${before === undefined ? "" : ` (attempt ${before})`}`,
-					already: true,
-				});
+			const sameBytes = known.byHash.get(copy.hash) ?? known.byHash.get(copy.rawHash);
+			const twice = kept.some(
+				(other) => other.copy.hash === copy.hash || isSameImage(other.inspected, inspected),
+			);
+			if (sameBytes !== undefined || twice) {
+				skipped.push(skippedAsKnown(slug, inspected.path, sameBytes));
 				continue;
 			}
-			seen.add(copy.hash);
 			if (removed)
 				warnings.push(
 					`Took the metadata (prompt, names, place, camera) out of the copy of ${basename(inspected.path)}.`,
 				);
-			kept.push({ inspected, beat: index, copy, current });
+			// Only a Midjourney download was made from the beat's prompt.
+			const prompt = inspected.jobId === undefined ? undefined : beat.prompt;
+			const look = yield* lookOf(ctx, post, beat, inspected, record);
+			const line = lineOf(ctx, copy, inspected, index, prompt, look, !current);
+			kept.push({ inspected, beat: index, copy, line, current });
 			current = false;
 		}
 	}
 	for (const { copy } of kept) yield* writeCopy(ctx, slug, copy);
-	const attempts: ReadonlyArray<AttemptToRecord> = yield* Effect.forEach(
-		kept,
-		({ inspected, beat, copy, current }) =>
-			lookOf(
-				ctx,
-				post,
-				post.beats?.items.find((b) => b.index === beat),
-				inspected,
-			).pipe(
-				Effect.map((look) => ({
-					line: lineOf(ctx, copy, inspected, beat, promptOf(post, beat, inspected), look, !current),
-					current,
-				})),
-			),
-	);
-	const written =
-		attempts.length === 0 ? post : yield* recordAttempts(ctx, slug, "image import", attempts);
+	const written = kept.length === 0 ? post : yield* recordAttempts(ctx, slug, "image import", kept);
 	return { post: written, imported: kept };
 });
 
-/** The beat's prompt a matched download was made from. */
-const promptOf = (post: Post, index: number, inspected: Inspected): string | undefined =>
-	inspected.jobId === undefined
-		? undefined
-		: post.beats?.items.find((b) => b.index === index)?.prompt;
+/** A skip's reason and fix. */
+interface Refusal {
+	readonly reason: string;
+	readonly fix: string;
+}
 
-/** Why a beat can't take an image now, as a skip's reason and fix; undefined when it can. */
-const beatRefusal = (
-	ctx: Context,
-	post: Post,
-	beat: Beat,
-): { readonly reason: string; readonly fix: string } | undefined => {
+/** Why a beat can't take an image now; undefined when it can. */
+const beatRefusal = (ctx: Context, post: Post, beat: Beat): Refusal | undefined => {
 	if (beat.pending !== undefined) {
 		const fetch = fetchSavedFix(ctx, post, [beat]);
 		return {
@@ -751,20 +808,34 @@ const nothingMatched = (slug: string, listed: Listed, folder: string | undefined
 		),
 	);
 
-/** After an import: the rest of the beats to make in Midjourney, or the post's own next step. */
+/**
+ * After an import on an exported post: fetch what's already paid for, then make the rest in
+ * Midjourney, where the post's own next step would offer to pay for them. That own step is given
+ * only when no beat is left, or when the user's approval or an AI clip being made comes first.
+ */
 const nextAfterImport = Effect.fn("image_import.next")(function* (
 	ctx: Context,
 	post: Post,
 	exported: boolean,
 ) {
-	const missing = (post.beats?.items ?? []).filter(
-		(b) => b.image === undefined && b.clip === undefined && b.prompt !== undefined,
-	);
-	if (!exported || missing.length === 0) return yield* nextOf(ctx, post);
-	const list = missing.map((b) => b.index).join(", ");
+	const beats = post.beats?.items ?? [];
+	const missing = beats.filter((beat) => beat.image === undefined && canExport(beat));
+	const clipWaiting = beats.some((beat) => beat.clipRequest !== undefined);
+	if (!exported || missing.length === 0 || clipWaiting || !isScriptApproved(post))
+		return yield* nextOf(ctx, post);
+	const fetches = fetchSavedSteps(ctx, post, beats);
+	const list = missing.map((beat) => beat.index).join(", ");
+	const [need, them] =
+		missing.length === 1
+			? [`Beat ${list} still needs`, "it"]
+			: [`Beats ${list} still need`, "them"];
 	return {
-		next: `Beats ${list} still need a picture: make them in Midjourney (image export --post ${post.slug} --missing lists them), then image import --post ${post.slug} again.`,
+		next: [
+			...fetches.map(({ cli, note }) => `${cli} (${note}).`),
+			`${need} a picture: make ${them} in Midjourney (image export --post ${post.slug} --missing lists ${them}), then image import --post ${post.slug} again.`,
+		].join(" "),
 		nextSteps: [
+			...fetches,
 			userStep(undefined, "the user makes the rest in Midjourney and downloads them"),
 			agentStep("image_export", { post: post.slug, missing: true }),
 		],

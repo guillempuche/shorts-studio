@@ -55,7 +55,7 @@ A continuing beat's image SHALL record the hash of the image it continued from, 
 
 ### Requirement: A run SHALL make a chain in beat order
 
-A run that makes or resumes a beat SHALL also make the beats that continue from it, even when `--beat` names only the first, except a beat that shows a clip and wasn't named. It SHALL make each continuing beat only after the one before has its image, never in parallel. When an earlier beat fails, the later ones SHALL be skipped, named in the result, with nothing reserved for them.
+A run that makes or resumes a beat SHALL also make the beats that continue from it, even when `--beat` names only the first, except a beat that shows a clip and wasn't named, or one that shows an imported image and isn't rerolled. It SHALL make each continuing beat only after the one before has its image, never in parallel. When an earlier beat fails, the later ones SHALL be skipped, named in the result, with nothing reserved for them.
 
 #### Scenario: Naming only the first beat
 

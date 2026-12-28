@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { hasTries, offersOf } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
-import { plannedTogether, previousBeat, referencesFor } from "@shorts-studio/domain/continuity";
+import { madeAgainAfter, previousBeat, referencesFor } from "@shorts-studio/domain/continuity";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
@@ -118,19 +118,25 @@ export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): b
 };
 
 /**
+ * Whether `beat` carries on from another beat, or another from it: `image generate` plans the two
+ * together, so naming one may also make the other. Not when the later one shows an image the user
+ * brought, which a new image before it leaves alone.
+ */
+export const inChain = (post: Post, beat: Beat): boolean =>
+	(post.beats?.items ?? []).some((later) => {
+		const earlier = previousBeat(post, later);
+		if (earlier === undefined || !madeAgainAfter(post, earlier, later)) return false;
+		return earlier.index === beat.index || later.index === beat.index;
+	});
+
+/**
  * Whether a plain `image generate` fetches the beat's saved request without reading its world,
  * since it then sends nothing for the beat.
  */
 const fetchableFor = (ctx: Context, post: Post, beat: Beat): boolean => {
 	if (beat.pending === undefined || beat.prompt === undefined) return false;
 
-	// `image generate` plans beats that carry on from each other together, so none is fetched alone.
-	const inChain = (post.beats?.items ?? []).some((later) => {
-		const earlier = previousBeat(post, later);
-		if (earlier === undefined || !plannedTogether(post, earlier, later)) return false;
-		return earlier.index === beat.index || later.index === beat.index;
-	});
-	if (inChain) return false;
+	if (inChain(post, beat)) return false;
 
 	// Nothing is sent while the request still fits the beat, or the beat's own image does. A try's
 	// world and model are part of what it is, so a plain run fetches one only beside such an image.

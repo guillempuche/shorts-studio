@@ -114,6 +114,47 @@ describe("continuity between beats", () => {
 		expect(maker.submits[1]?.prompt).toContain("the moment just before this one");
 	});
 
+	it("should keep an imported image when the beat before it is made, until it is rerolled", async () => {
+		// GIVEN beat 1, which carries on from beat 0, shows the user's own picture
+		const { ctx, maker, ports } = await ready();
+		const file = join(postDir(ctx, SLUG), "mine.png");
+		writeFileSync(file, fakePng("mine"));
+		await run(imageImport.run({ post: SLUG, beat: 1, file, from: undefined }, ctx, MODE));
+
+		// WHEN beat 0 is made
+		const result = await generate(ctx, ports, { beat: "0" });
+
+		// THEN only beat 0 is paid for, and beat 1 keeps the picture
+		expect(result.planned.map((item) => item.beat)).toEqual([0]);
+		expect(maker.submits).toHaveLength(1);
+		expect((await imageOf(ctx, 1)).source).toBe("imported");
+		// AND rerolling both makes beat 1 from beat 0's new image
+		const both = await dryRun(ctx, ports, { beat: "0,1", reroll: true });
+		expect(both.planned.map((item) => [item.beat, item.follows])).toContainEqual([1, 0]);
+	});
+
+	it("should not pay for the beat before an imported image unless that image is made again", async () => {
+		// GIVEN beat 1 shows the user's picture, and beat 0's image no longer fits its prompt
+		const { ctx, ports } = await ready();
+		await generate(ctx, ports, { beat: "0" });
+		const file = join(postDir(ctx, SLUG), "mine.png");
+		writeFileSync(file, fakePng("mine"));
+		await run(imageImport.run({ post: SLUG, beat: 1, file, from: undefined }, ctx, MODE));
+		await editBeats(ctx, (beat) => (beat.index === 0 ? { ...beat, prompt: "a green door" } : beat));
+		await approveAsIs(ctx, SLUG);
+
+		// WHEN beat 1 is named, then named to be made again
+		const kept = await dryRun(ctx, ports, { beat: "1" });
+		const rerolled = await dryRun(ctx, ports, { beat: "1", reroll: true });
+
+		// THEN beat 0 is made first only for the reroll, which sends its image
+		expect(kept.planned.map((item) => [item.beat, item.action])).toEqual([[1, "skip"]]);
+		expect(rerolled.planned.slice(0, 2).map((item) => [item.beat, item.neededBy])).toEqual([
+			[0, 1],
+			[1, undefined],
+		]);
+	});
+
 	it("should make the beats that continue from a rerolled beat, in order, after it", async () => {
 		// GIVEN a chain whose images are all made
 		const { ctx, maker, ports } = await ready();

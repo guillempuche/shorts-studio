@@ -17,6 +17,7 @@ import { sameReferences } from "@shorts-studio/domain/characters";
 import {
 	continuityOf,
 	gapWords,
+	madeAgainAfter,
 	plannedTogether,
 	previousBeat,
 	referencesFor,
@@ -295,8 +296,9 @@ const planBeat = (
  * - before them, an out-of-date beat a chosen one continues from, made first so a picture that no
  *   longer fits its own beat is never sent (`neededBy`);
  * - after them, every beat that continues from one this run makes or resumes, in the same world,
- *   made once that image is saved (`follows`). A beat that shows a clip joins only when named, and
- *   one with a clip paid for never does: its clip is made from the image it shows now.
+ *   made once that image is saved (`follows`). An image the user brought stays unless its beat is
+ *   rerolled. A beat that shows a clip joins only when named, and one with a clip paid for never
+ *   does: its clip is made from the image it shows now.
  * A follower is priced with the image it will be sent, which doesn't exist yet.
  */
 const planOf = (
@@ -308,6 +310,12 @@ const planOf = (
 ): ReadonlyArray<Step> => {
 	const items = [...(post.beats?.items ?? [])].sort((a, b) => a.index - b.index);
 	const rerolled = new Set(reroll ? chosen.map((beat) => beat.index) : []);
+	// Whether a new image of `earlier` is sent for `beat`: an image the user brought stays unless rerolled.
+	const madeWith = (earlier: Beat, beat: Beat): boolean =>
+		rerolled.has(beat.index)
+			? plannedTogether(post, earlier, beat)
+			: madeAgainAfter(post, earlier, beat);
+
 	// Each beat to plan, with the later beat that needs it made first; undefined for a chosen one.
 	// Walking back from each chosen beat adds every out-of-date beat it continues from.
 	const wanted = new Map<number, number | undefined>(chosen.map((beat) => [beat.index, undefined]));
@@ -317,7 +325,7 @@ const planOf = (
 		while (
 			earlier !== undefined &&
 			!wanted.has(earlier.index) &&
-			plannedTogether(post, earlier, later) &&
+			madeWith(earlier, later) &&
 			earlier.image?.source !== "imported" &&
 			planBeat(ctx, setup, post, earlier, false).action === "generate"
 		) {
@@ -335,7 +343,7 @@ const planOf = (
 		const followsRemade =
 			earlier !== undefined &&
 			remade.has(earlier.index) &&
-			plannedTogether(post, earlier, beat) &&
+			madeWith(earlier, beat) &&
 			(beat.clip === undefined || named?.has(beat.index) === true);
 		if (!wanted.has(beat.index) && !followsRemade) continue;
 		const planned = planBeat(ctx, setup, post, beat, rerolled.has(beat.index));

@@ -5,8 +5,9 @@
 //
 // Names and written prompts aren't documented by Midjourney; the shapes here are the ones
 // community tools read (`<name>_<prompt>_<job uuid>_<0–3>.png`, a `Description` text chunk ending
-// in `Job ID: <uuid>`). Matching tries the written prompt first and the name second, so either may
-// change without losing the other.
+// in `Job ID: <uuid>`), seen in one V9 download of another user's image, 2026-12-28. The name is
+// the image's creator's, not whoever downloaded it. Matching tries the written prompt first and the
+// name second, so either may change without losing the other.
 
 import { Schema } from "effect";
 
@@ -78,13 +79,21 @@ const DOWNLOAD_NAME = new RegExp(
 	"iu",
 );
 
-/** What a download's name says, without its extension; undefined for a name with no job id. */
+/** A display name, a `_`, then a prompt: a letter or digit on both sides of the `_`. */
+const NAME_AND_PROMPT = /[\p{L}\p{N}].*_.*[\p{L}\p{N}]/u;
+
+/**
+ * What a download's name says, without its extension. Undefined for a name that isn't
+ * Midjourney's: one with no job id, or a UUID alone or after one word, as phones and apps name
+ * the user's own photos.
+ */
 export const downloadNameOf = (base: string): DownloadName | undefined => {
 	const groups = DOWNLOAD_NAME.exec(base)?.groups;
-	if (groups === undefined) return undefined;
+	const stem = groups?.["stem"] ?? "";
+	if (groups === undefined || !NAME_AND_PROMPT.test(stem)) return undefined;
 	const index = groups["index"];
 	return {
-		stem: groups["stem"] ?? "",
+		stem,
 		jobId: (groups["job"] ?? "").toLowerCase(),
 		...(index === undefined ? {} : { index: Number(index) }),
 	};
@@ -125,12 +134,34 @@ export const modelOf = (written: WrittenPrompt | undefined): string =>
 
 // --- What was exported ---------------------------------------------------------------------
 
+/** The look a line was written with, as an image's attempt records it; empty when it had none. */
+export const ExportedLook = Schema.Struct({
+	world: Schema.optionalKey(Schema.String),
+	style: Schema.optionalKey(Schema.String),
+	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ExportedLook = typeof ExportedLook.Type;
+
+/**
+ * A picture an export copied: a character's (`maria-2.jpg`) or its world's (`style-1.jpg`), and the
+ * hash of its bytes, since a later export deletes it only while it is still that copy. The record
+ * can be edited by hand, so a name can't hold a path.
+ */
+export const CopiedPicture = Schema.Struct({
+	file: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*-\d+\.jpg$/u)),
+	hash: Schema.String,
+});
+export type CopiedPicture = typeof CopiedPicture.Type;
+
 /** One beat's line in an export, and the beat's own prompt it was made from. */
 export const ExportedBeat = Schema.Struct({
 	beat: Schema.Int,
 	prompt: Schema.String,
 	/** The line to paste, without its parameters. */
 	text: Schema.String,
+	look: Schema.optionalKey(ExportedLook),
+	/** The pictures copied for the user to upload with it. */
+	pictures: Schema.optionalKey(Schema.Array(CopiedPicture)),
 });
 export type ExportedBeat = typeof ExportedBeat.Type;
 
@@ -168,16 +199,43 @@ export const nextRecord = (
 	};
 };
 
+/**
+ * The exported line a download on `beat` was made from: the one its written prompt equals, the
+ * beat's own first since beats in two worlds can have the same line, else the beat's last one.
+ * Undefined when neither was exported.
+ */
+export const exportedLineOf = (
+	record: ExportRecord,
+	beat: number,
+	written: WrittenPrompt | undefined,
+): ExportedBeat | undefined => {
+	const text = written === undefined ? undefined : promptKey(written.prompt);
+	const sameText = [...record.beats, ...(record.earlier ?? [])].filter(
+		(line) => promptKey(line.text) === text,
+	);
+	return (
+		sameText.find((line) => line.beat === beat) ??
+		sameText[0] ??
+		record.beats.find((line) => line.beat === beat)
+	);
+};
+
 // --- Matching a download to a beat ---------------------------------------------------------
 
-/** What matching knows of a beat: its prompt now, its exported line, and older ones. */
+/** A prompt a beat had before, and its exported line when it had one. */
+export interface EarlierPrompt {
+	readonly prompt: string;
+	readonly line?: string;
+}
+
+/** What matching knows of a beat: its prompt now, the lines exported from it, and older prompts. */
 export interface BeatToMatch {
 	readonly beat: number;
 	readonly prompt: string;
-	/** Its line in the last export, without parameters; none when it wasn't exported. */
-	readonly line?: string;
-	/** Lines and prompts it had before, to tell a stale download from an unknown one. */
-	readonly earlier: ReadonlyArray<string>;
+	/** Its exported lines made from its prompt as it is now, in any style, without parameters. */
+	readonly lines: ReadonlyArray<string>;
+	/** Prompts it had before, to tell a stale download from an unknown one. */
+	readonly earlier: ReadonlyArray<EarlierPrompt>;
 }
 
 /** What a download offers to match on. */
@@ -199,24 +257,64 @@ export type Match =
 const startsAtBoundary = (text: string, start: string): boolean =>
 	text.startsWith(start) && /^(?:$|[.!?]+(?:\s|$))/u.test(text.slice(start.length));
 
-/** The beats `prompt` matches, by the best rank that finds any: the whole line, then the prompt. */
-const byWrittenPrompt = (
-	prompt: string,
+/** The match for the beats `found`, one or more: a beat, or several that can't be told apart. */
+const matchOf = (
+	found: ReadonlyArray<BeatToMatch>,
+	by: "line" | "prompt" | "name",
+): Extract<Match, { readonly kind: "beat" | "ambiguous" }> => {
+	const [first, ...others] = found.map((b) => b.beat);
+	return first !== undefined && others.length === 0
+		? { kind: "beat", beat: first, by }
+		: { kind: "ambiguous", beats: found.map((b) => b.beat) };
+};
+
+/**
+ * Which beat a written prompt belongs to: the one with that exact line, else the one whose prompt,
+ * current or earlier, is the longest the written one starts with. Prompts are measured, not lines:
+ * a line also holds its style, so a prompt moved to another beat would lose to its own old line.
+ */
+const byWrittenPrompt = (written: string, beats: ReadonlyArray<BeatToMatch>): Match => {
+	const text = promptKey(written);
+	const byLine = beats.filter((b) => b.lines.some((line) => promptKey(line) === text));
+	if (byLine.length > 0) return matchOf(byLine, "line");
+
+	const startsWritten = (key: string) =>
+		key.length >= MIDJOURNEY.minPromptToMatch && startsAtBoundary(text, key);
+	const current = beats
+		.map((beat) => ({ beat, key: promptKey(beat.prompt) }))
+		.filter(({ key }) => startsWritten(key));
+	// An earlier prompt too short to match by itself is still known by its whole line.
+	const earlier = beats
+		.flatMap((beat) =>
+			beat.earlier.map(({ prompt, line }) => ({ beat, key: promptKey(prompt), line })),
+		)
+		.filter(
+			({ key, line }) =>
+				key === text ||
+				startsWritten(key) ||
+				(line !== undefined && (promptKey(line) === text || startsWritten(promptKey(line)))),
+		);
+	const candidates = [...current, ...earlier];
+	const longest = Math.max(0, ...candidates.map(({ key }) => key.length));
+	const best = candidates.filter(({ key }) => key.length === longest);
+	return matchOrStale(best, beats, "prompt");
+};
+
+/**
+ * The match for the prompts that fit a download best: the beats that have one of them now, else
+ * the beat that had it is stale. So a prompt moved to another beat takes its downloads along, even
+ * one too short to match by itself.
+ */
+const matchOrStale = (
+	best: ReadonlyArray<{ readonly beat: BeatToMatch; readonly key: string }>,
 	beats: ReadonlyArray<BeatToMatch>,
-): { readonly beats: ReadonlyArray<number>; readonly by: "line" | "prompt" } | undefined => {
-	const text = promptKey(prompt);
-	const byLine = beats.filter((b) => b.line !== undefined && promptKey(b.line) === text);
-	if (byLine.length > 0) return { beats: byLine.map((b) => b.beat), by: "line" };
-	const byPrompt = beats
-		.map((b) => ({ beat: b.beat, key: promptKey(b.prompt) }))
-		.filter(({ key }) => key.length >= MIDJOURNEY.minPromptToMatch && startsAtBoundary(text, key));
-	if (byPrompt.length === 0) return undefined;
-	// A beat whose prompt starts another's mustn't take its downloads: the longest wins.
-	const longest = Math.max(...byPrompt.map(({ key }) => key.length));
-	return {
-		beats: byPrompt.filter(({ key }) => key.length === longest).map(({ beat }) => beat),
-		by: "prompt",
-	};
+	by: "prompt" | "name",
+): Match => {
+	const [first] = best;
+	if (first === undefined) return { kind: "none" };
+	const keys = new Set(best.map(({ key }) => key));
+	const owners = beats.filter((beat) => keys.has(promptKey(beat.prompt)));
+	return owners.length > 0 ? matchOf(owners, by) : { kind: "stale", beat: first.beat.beat };
 };
 
 /** The stem, and what follows each of its `_`: one of them starts where the prompt does. */
@@ -226,26 +324,55 @@ const tailsOf = (stem: string): ReadonlyArray<string> => [
 ];
 
 /**
- * The beats a name's stem fits. The display name before the prompt may hold `_` too, so every tail
- * that starts after a `_` is tried; Midjourney cuts long names, so a tail may stop short of the
- * text, or run on into the parameters.
+ * Which beat a name's stem belongs to. The display name before the prompt may hold `_` too, so
+ * every tail that starts after a `_` is tried; Midjourney cuts long names, so a tail may stop
+ * short of the text, or run on into the parameters. A name that agrees for longer with a prompt a
+ * beat had before goes to the beat that has that prompt now, or is stale when none does; one cut
+ * before the two differ can't tell, and goes to the beat whose prompt it fits now.
  */
-const byName = (stem: string, beats: ReadonlyArray<BeatToMatch>): ReadonlyArray<number> => {
+const byName = (stem: string, beats: ReadonlyArray<BeatToMatch>): Match => {
 	const tails = tailsOf(stem)
 		.map(nameKey)
 		.filter((tail) => tail.length >= MIDJOURNEY.minNameToMatch);
-	// A name may run past the whole exported line, into its parameters, but past the beat's own
-	// prompt only if that is how the line goes on: another post's longer prompt mustn't match.
-	const fits = (text: string, whole: boolean) => {
+	// How many letters agree, 0 when it doesn't fit. A name may run past a whole exported line, into
+	// its parameters, but past a beat's own prompt only if that is how the line goes on: another
+	// post's longer prompt mustn't match.
+	const lettersAgreed = (text: string, isWholeLine: boolean): number => {
 		const key = nameKey(text);
-		return (
-			key.length >= MIDJOURNEY.minNameToMatch &&
-			tails.some((tail) => key.startsWith(tail) || (whole && tail.startsWith(key)))
+		if (key.length < MIDJOURNEY.minNameToMatch) return 0;
+		return Math.max(
+			0,
+			...tails.map((tail) =>
+				key.startsWith(tail) ? tail.length : isWholeLine && tail.startsWith(key) ? key.length : 0,
+			),
 		);
 	};
-	return beats
-		.filter((b) => fits(b.prompt, false) || (b.line !== undefined && fits(b.line, true)))
-		.map((b) => b.beat);
+	const mostAgreed = (prompt: string, lines: ReadonlyArray<string>) =>
+		Math.max(lettersAgreed(prompt, false), ...lines.map((line) => lettersAgreed(line, true)));
+
+	const current = beats
+		.map((beat) => ({ beat, letters: mostAgreed(beat.prompt, beat.lines) }))
+		.filter(({ letters }) => letters > 0);
+
+	const longestNow = Math.max(0, ...current.map(({ letters }) => letters));
+	const earlier = beats.flatMap((beat) =>
+		beat.earlier.map(({ prompt, line }) => ({
+			beat,
+			key: promptKey(prompt),
+			letters: mostAgreed(prompt, line === undefined ? [] : [line]),
+		})),
+	);
+	const longestEarlier = Math.max(0, ...earlier.map(({ letters }) => letters));
+	if (longestEarlier > longestNow) {
+		const best = earlier.filter(({ letters }) => letters === longestEarlier);
+		return matchOrStale(best, beats, "name");
+	}
+	return current.length === 0
+		? { kind: "none" }
+		: matchOf(
+				current.map(({ beat }) => beat),
+				"name",
+			);
 };
 
 /**
@@ -257,30 +384,12 @@ export const madeFromBeatPrompt = (written: string, prompt: string): boolean =>
 	startsAtBoundary(promptKey(written), promptKey(prompt));
 
 /** Which beat a download goes to: by the prompt written into it, else by its name. */
-export const matchDownload = (download: Download, beats: ReadonlyArray<BeatToMatch>): Match => {
-	const decide = (found: ReadonlyArray<number>, by: "line" | "prompt" | "name"): Match =>
-		found.length === 1
-			? { kind: "beat", beat: found[0] as number, by }
-			: { kind: "ambiguous", beats: found };
-	if (download.written !== undefined && download.written.prompt !== "") {
-		const found = byWrittenPrompt(download.written.prompt, beats);
-		if (found !== undefined) return decide(found.beats, found.by);
-		const text = promptKey(download.written.prompt);
-		const stale = beats.find((b) =>
-			b.earlier.some((old) => {
-				const key = promptKey(old);
-				return (
-					key === text || (key.length >= MIDJOURNEY.minPromptToMatch && startsAtBoundary(text, key))
-				);
-			}),
-		);
-		return stale === undefined ? { kind: "none" } : { kind: "stale", beat: stale.beat };
-	}
-	if (download.name !== undefined) {
-		const found = byName(download.name.stem, beats);
-		if (found.length > 0) return decide(found, "name");
-	}
-	return { kind: "none" };
+export const matchDownload = (
+	{ written, name }: Download,
+	beats: ReadonlyArray<BeatToMatch>,
+): Match => {
+	if (written !== undefined && written.prompt !== "") return byWrittenPrompt(written.prompt, beats);
+	return name === undefined ? { kind: "none" } : byName(name.stem, beats);
 };
 
 /**
@@ -308,7 +417,7 @@ export const closestBeat = (
 	};
 	let best: { beat: number; length: number } | undefined;
 	for (const beat of beats) {
-		const length = Math.max(shared(beat.prompt), beat.line === undefined ? 0 : shared(beat.line));
+		const length = Math.max(...[beat.prompt, ...beat.lines].map(shared));
 		if (length >= 8 && (best === undefined || length > best.length))
 			best = { beat: beat.beat, length };
 	}
