@@ -25,10 +25,10 @@ import { worldFile } from "./world-files.ts";
 const SLUG = "2026-11-04-fresh";
 const RENDERER = fakeRenderer().videoVersion;
 
-/** The look the fake renderer draws with under `ctx`'s settings. */
-const lookOf = (ctx: Context) =>
+/** The look the fake renderer draws `p` with under `ctx`'s settings. */
+const lookOf = (ctx: Context, p: Post) =>
 	Effect.runSync(
-		draftLook(ctx).pipe(
+		draftLook(ctx, p).pipe(
 			Effect.provideService(Renderer, fakeRenderer()),
 			Effect.provideService(ShippedFonts, sharedShippedFonts),
 		),
@@ -412,7 +412,7 @@ describe("freshnessOf", () => {
 					inputHash: fields.inputHash ?? draftInputHash(p, RENDERER, NO_HINTS),
 					rendererVersion: RENDERER,
 					durationSec: 4,
-					look: lookOf(ctx),
+					look: lookOf(ctx, p),
 				},
 			};
 		};
@@ -582,7 +582,7 @@ describe("freshnessOf", () => {
 					inputHash: draftInputHash(p, RENDERER, hints),
 					rendererVersion: RENDERER,
 					durationSec: 4,
-					look: lookOf(ctx),
+					look: lookOf(ctx, p),
 					...(hasHints(hints) ? { hinted: true as const } : {}),
 				},
 			};

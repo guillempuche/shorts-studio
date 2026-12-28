@@ -1,6 +1,7 @@
-// Captions in five languages, drawn by libass and by Takumi from the same font file in the brand's
-// fonts/: what each renderer gets wrong is recorded in docs/research/text-rendering.md. Uses a
-// font that covers every sample (macOS's Arial Unicode); skipped where there's none.
+// Captions in five languages, and Arabic with an English name, drawn by libass and by Takumi from
+// the same font file in the brand's fonts/: what each renderer gets wrong is recorded in
+// docs/research/text-rendering.md. Uses a font that covers every sample (macOS's Arial Unicode);
+// skipped where there's none.
 // pnpm test:integration. LANGUAGE_FRAMES_DIR=<folder> keeps one frame of each, to look at.
 
 import { execFileSync } from "node:child_process";
@@ -24,12 +25,13 @@ const SAMPLES: Readonly<Record<string, ReadonlyArray<string>>> = {
 	catalan: ["L·lums", "del", "col·legi,", "perquè", "així"],
 	spanish: ["¿Qué", "tal?", "¡Olé,", "niño!"],
 	arabic: ["مرحبا", "بالعالم", "الجميل"],
+	arabicWithEnglish: ["أحب", "New", "York", "كثيرا"],
 	hindi: ["नमस्ते", "दुनिया", "क्षत्रिय"],
 	japanese: ["こんにちは", "世界、", "日本語"],
 };
 
 /** Languages read right to left, whose first words belong on the right. */
-const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["arabic"]);
+const RIGHT_TO_LEFT: ReadonlySet<string> = new Set(["arabic", "arabicWithEnglish"]);
 
 /** The mean x of the spoken (yellow) and unspoken (white) letters in a PNG of the caption. */
 const wordsX = (png: Buffer): { readonly spoken: number; readonly unspoken: number } => {
@@ -130,7 +132,7 @@ const drawCaption = async (
 	);
 };
 
-describe.skipIf(!existsSync(FONT_FILE))("captions in five languages", () => {
+describe.skipIf(!existsSync(FONT_FILE))("captions in each language", () => {
 	for (const [language, words] of Object.entries(SAMPLES)) {
 		it(`should draw ${language} with every character, in both renderers`, async () => {
 			// GIVEN a fonts folder with a font that covers the language, and a plain background

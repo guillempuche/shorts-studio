@@ -23,6 +23,7 @@ import type {
 import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import type { Problem } from "@shorts-studio/kernel";
 import { fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
@@ -52,13 +53,21 @@ export const carouselInputHash = (
 	// Only the size: a render record passed as `size` mustn't bring its other fields in.
 	hashOf({ slides: slides.map(ownInputsOf), size: { width: size.width, height: size.height } });
 
-/** How the text is drawn: the drawer, the look, the layouts the slides use and the font files. */
+/** How the slides' text is drawn: the drawer, the look, the layouts they use and the font files. */
 const lookHashOf = (
+	slides: ReadonlyArray<Slide>,
 	drawer: string,
 	look: ResolvedLook,
 	layouts: ReadonlyArray<Layout>,
 	fonts: string,
-): string => hashOf({ drawer, look, layouts, fonts });
+): string =>
+	hashOf({
+		drawer,
+		look,
+		layouts,
+		fonts,
+		...textOrderOf(slides.flatMap((slide) => [slide.title, slide.body ?? ""])),
+	});
 
 /** The slide layouts the carousel uses, by name, from the shipped ones and the fork's. */
 const usedLayouts = (ctx: Context, carousel: Carousel) =>
@@ -81,7 +90,7 @@ export const carouselLook = (ctx: Context, carousel: Carousel) =>
 		const look = resolveLook(ctx.brand.look);
 		const layouts = yield* usedLayouts(ctx, carousel);
 		const fonts = yield* lookFontsHash(ctx, look);
-		return lookHashOf(drawer.version, look, [...layouts.values()], fonts);
+		return lookHashOf(carousel.slides, drawer.version, look, [...layouts.values()], fonts);
 	}).pipe(Effect.orElseSucceed(() => "unavailable"));
 
 /** Each rendered platform's freshness. A look that can't be worked out never counts as changed. */
@@ -287,6 +296,7 @@ export const planCarousel = Effect.fn("carousel.plan")(function* (
 		inputHash: carouselInputHash(slides, size),
 		// Must equal what `carouselLook` gives, or every render would look out of date.
 		lookHash: lookHashOf(
+			slides,
 			drawer.version,
 			look,
 			[...layouts.values()],

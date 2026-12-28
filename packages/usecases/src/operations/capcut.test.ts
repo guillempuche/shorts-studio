@@ -399,6 +399,9 @@ describe("capcut export", () => {
 			expect(renderer.overlays).toHaveLength(0);
 			expect(existsSync(join(dir, "capcut", "text-overlay.mov"))).toBe(false);
 			expect(result.textOverlayLeftOut).toContain("look");
+			// AND the reason covers what may have changed, and how to get an overlay again
+			expect(result.textOverlayLeftOut).toContain("orders right-to-left text");
+			expect(result.textOverlayLeftOut).toContain(`draft render --post ${SLUG} --force`);
 		});
 
 		it("should leave the overlay out, naming the fix, on a machine without Takumi", async () => {

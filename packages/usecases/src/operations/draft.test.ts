@@ -13,6 +13,7 @@ import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont } from "../test/fonts.ts";
 import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
+import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { draftRender } from "./draft.ts";
 import { postReview } from "./post-review.ts";
@@ -295,6 +296,60 @@ describe("draft render", () => {
 		const post = JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8"));
 		expect(post.draft.look).toMatchObject({ text: "takumi", textVersion: "fake-takumi-1" });
 	});
+
+	it("should count a draft with an Arabic hook as up to date right after Takumi drew it", async () => {
+		// GIVEN a post whose hook is in Arabic, drawn by Takumi
+		const ctx = testContext({ config: { render: { text: "takumi" } } });
+		await ready(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					script: { file: "script.md", hash: "s", ...post.script, hook: "أحب New York كثيرا" },
+				}),
+			),
+		);
+		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true });
+		const ports = fakePorts({ renderer });
+		await run(render(ctx), ports);
+
+		// WHEN the draft is rendered again with nothing changed
+		const again = await run(render(ctx), ports);
+
+		// THEN the look recorded is the look worked out now, so nothing is rendered
+		expect(again.skipped).toBe(true);
+		expect(renderer.renders).toHaveLength(1);
+	});
+
+	for (const { name, breakIt } of [
+		{ name: "is gone", breakIt: (file: string) => rmSync(file) },
+		{ name: "can't be read", breakIt: (file: string) => writeFileSync(file, "{") },
+	]) {
+		it(`should keep a draft with Arabic captions when its transcript ${name}`, async () => {
+			// GIVEN a draft Takumi drew with Arabic captions that name a city, then the transcript broken
+			const ctx = testContext({ config: { render: { text: "takumi" } } });
+			const { draft: _, ...noDraft } = withDraft();
+			const words = ["أحب", "New", "York", "كثيرا"];
+			await seedWithTranscript(
+				ctx,
+				SLUG,
+				noDraft,
+				steadyWords(words.length, (i) => words[i] ?? ""),
+			);
+			const renderer = fakeRenderer({ text: "takumi", takumiLoads: true });
+			const ports = fakePorts({ renderer });
+			await run(render(ctx), ports);
+			breakIt(join(postDir(ctx, SLUG), "transcript.json"));
+
+			// WHEN the draft is rendered again
+			const again = await run(render(ctx), ports);
+
+			// THEN nothing says its look changed, so it isn't drawn again without its captions
+			expect(again.skipped).toBe(true);
+			expect(again.lookChanged).toBeUndefined();
+			expect(renderer.renders).toHaveLength(1);
+		});
+	}
 
 	it("should render a draft awaiting review again when a Takumi font file changed", async () => {
 		// GIVEN a draft Takumi drew, not reviewed yet

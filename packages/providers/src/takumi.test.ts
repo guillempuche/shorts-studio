@@ -116,29 +116,85 @@ describe("LayoutDrawer", () => {
 		};
 	};
 
-	it("should measure a box's overflow from where its text runs end, not the box's own height", async () => {
-		// GIVEN a title box of one line, and text Takumi lays out over three (80 px apart, 72 tall)
-		const runs = [0, 80, 160].map((y) => ({ y, height: 72 }));
-		const drawer = layersWith(fakeTakumi({ runs }).load).drawer;
+	/** One line of photo-bottom's title: the line height, times the title box's size, times the look's. */
+	const TITLE_LINE = 1.2 * 0.9 * 80;
+
+	it("should count a line per row of words, however many words are on it", async () => {
+		// GIVEN a title box of one line, and words Takumi lays out over three rows
+		const words = [0, 0, 1, 2, 2].map((row) => ({ top: row * TITLE_LINE, height: TITLE_LINE }));
+		const drawer = layersWith(fakeTakumi({ words }).load).drawer;
 
 		// WHEN the slide is measured
 		const fits = await Effect.runPromise(drawer.measure(job("photo-bottom", 1)));
 
-		// THEN the title takes 3 lines and overflows by the text's height past one line
+		// THEN the title takes 3 lines, two more than it holds
 		const title = fits.find((fit) => fit.role === "title");
-		const fontSize = 0.9 * 80;
-		expect(title).toEqual({ role: "title", lines: 3, overflow: Math.ceil(232 - 1.2 * fontSize) });
+		expect(title).toEqual({ role: "title", lines: 3, overflow: Math.ceil(2 * TITLE_LINE) });
+	});
+
+	it("should count the lines a text without spaces wraps to", async () => {
+		// GIVEN one word three lines tall, as Takumi lays out Japanese
+		const words = [{ top: 0, height: 3 * TITLE_LINE }];
+		const drawer = layersWith(fakeTakumi({ words }).load).drawer;
+
+		// WHEN the slide is measured
+		const fits = await Effect.runPromise(drawer.measure(job("photo-bottom", 1)));
+
+		// THEN the title takes 3 lines
+		expect(fits.find((fit) => fit.role === "title")?.lines).toBe(3);
+	});
+
+	it("should fail rather than draw right-to-left text with words missing", async () => {
+		// GIVEN an Arabic title of two words, and a Takumi that measures only one
+		const words = [{ top: 0, height: 80 }];
+		const drawer = layersWith(fakeTakumi({ words }).load).drawer;
+
+		// WHEN the slide is drawn
+		const arabic = { ...job("photo-bottom"), text: { title: "مرحبا بالعالم" } };
+		const error = await failureOf(drawer.draw(arabic));
+
+		// THEN it fails, saying how many words it found
+		expect(error.code).toBe("failed");
+		expect(error.message).toContain("1 of 2 words");
+	});
+
+	it("should draw right-to-left text whose words include a lone no-break space", async () => {
+		// GIVEN an Arabic caption with an empty word, which Takumi lays out no box for, and a lone
+		// no-break space, which it does
+		const words = ["مرحبا", "", "\u00A0"];
+		const fake = fakeTakumi({ words: [0, 0].map((top) => ({ top, height: 80 })) });
+		const text = draftTextWith({
+			groups: [
+				{
+					start: 0,
+					end: 2,
+					text: words.join(" "),
+					words: words.map((word) => ({ text: word, start: 0, end: 2 })),
+				},
+			],
+			hook: undefined,
+		});
+
+		// WHEN a frame is drawn
+		await Effect.runPromise(layersWith(fake.load).at(text, 20));
+
+		// THEN the caption is drawn, no word counted as lost
+		expect(fake.drawn.count).toBe(1);
 	});
 
 	it("should report nothing over for text within its lines", async () => {
 		// GIVEN text on one line, in boxes of several
-		const drawer = layersWith(fakeTakumi({ runs: [{ y: 0, height: 60 }] }).load).drawer;
+		const drawer = layersWith(fakeTakumi({ words: [{ top: 0, height: TITLE_LINE }] }).load).drawer;
 
 		// WHEN the slide is measured
 		const fits = await Effect.runPromise(drawer.measure(job("photo-bottom")));
 
-		// THEN every box fits
-		expect(fits.every((fit) => fit.overflow === 0 && fit.lines === 1)).toBe(true);
+		// THEN the title takes its one line, with nothing over
+		expect(fits.find((fit) => fit.role === "title")).toEqual({
+			role: "title",
+			lines: 1,
+			overflow: 0,
+		});
 	});
 
 	it("should name each letter no font has, once", async () => {

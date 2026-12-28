@@ -22,8 +22,8 @@ export const fakeTakumi = (
 		readonly failAt?: number;
 		readonly wrongSize?: boolean;
 		readonly missing?: ReadonlyArray<string>;
-		/** The text runs `measure` finds, as Takumi gives them for a box's lines. */
-		readonly runs?: ReadonlyArray<{ readonly y: number; readonly height: number }>;
+		/** Where `measure` puts each word of a block: its top edge and its height. */
+		readonly words?: ReadonlyArray<{ readonly top: number; readonly height: number }>;
 	} = {},
 ): FakeTakumi => {
 	const drawn = { count: 0 };
@@ -40,8 +40,16 @@ export const fakeTakumi = (
 		}
 		async measure(_node: unknown, opts: { loadFallbackFonts?: (chars: Array<string>) => unknown }) {
 			if (options.missing !== undefined) opts.loadFallbackFonts?.([...options.missing]);
-			const runs = (options.runs ?? []).map((run) => ({ ...run, text: "", x: 0, width: 0 }));
-			return { width: 0, height: 0, transform: [], children: [], runs };
+			const node = (children: ReadonlyArray<unknown>, top = 0, height = 0) => ({
+				width: 0,
+				height,
+				transform: [1, 0, 0, 1, 0, top],
+				children,
+				runs: [],
+			});
+			const words = (options.words ?? []).map(({ top, height }) => node([], top, height));
+			// As Takumi measures a layout: the root, its block, the block's word row, then the words.
+			return node([node([node(words)])]);
 		}
 	}
 	return {

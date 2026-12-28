@@ -12,6 +12,7 @@ import { toSrt } from "@shorts-studio/domain/captions";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
+import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import {
 	beatsNamed,
 	fail,
@@ -42,6 +43,7 @@ import {
 	keepsReviewedDraft,
 	lookOf,
 	ownInputsMatch,
+	shownTexts,
 } from "../render/freshness.ts";
 import { type DraftText, LayoutDrawer, Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
@@ -150,13 +152,14 @@ export const draftTextAndCaptions = Effect.fnUntraced(function* (ctx: Context, p
 /** The look of a draft drawn from `text`: the fonts' bytes as read for this render. */
 export const lookOfText = Effect.fnUntraced(function* (text: DraftText) {
 	const renderer = yield* Renderer;
-	return lookOf({
+	const inputs = {
 		text: renderer.text,
 		textVersion: yield* renderer.textVersion,
 		style: text.style,
 		layout: text.layout,
 		fonts: text.fonts.hash,
-	});
+	};
+	return lookOf(inputs, textOrderOf(shownTexts(text.groups, text.hook)));
 });
 
 /**
@@ -213,7 +216,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 	// Read once, so the hash recorded and the frames rendered come from the same hints.
 	const hints = yield* beatHintsOf(ctx, post);
 	const inputHash = draftInputHash(post, renderer.videoVersion, hints);
-	const look = yield* draftLook(ctx);
+	const look = yield* draftLook(ctx, post);
 	const existing = post.draft;
 	if (
 		!input.force &&

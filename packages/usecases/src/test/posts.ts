@@ -178,7 +178,7 @@ export const seedUpToDate = async (
 			return Effect.gen(function* () {
 				const hints = Result.getOrElse(yield* knownHintsOf(ctx, planned), () => NO_HINTS);
 				const inputHash = draftInputHash(planned, renderer.videoVersion, hints);
-				const look = yield* draftLook(ctx).pipe(
+				const look = yield* draftLook(ctx, planned).pipe(
 					Effect.provideService(Renderer, renderer),
 					Effect.provideService(ShippedFonts, sharedShippedFonts),
 				);
