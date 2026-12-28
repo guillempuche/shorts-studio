@@ -18,7 +18,7 @@ import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { agentStep, fail, type ShortsError, userStep } from "@shorts-studio/kernel";
+import { agentStep, fail, type ShortsError, typed, userStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
@@ -84,7 +84,7 @@ const checkPickable = (
 			fail(
 				"conflict",
 				`Attempt ${attempt.id} is a look offered for ${slug}'s opening, so attempt pick doesn't take it.`,
-				`Ask the user to pick the look on the review page or in their own terminal: world pick --post ${slug} --name ${attempt.world ?? "<world>"}`,
+				`Ask the user to pick the look on the review page or in their own terminal: ${typed(`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`)}`,
 				[
 					userStep(
 						`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`,

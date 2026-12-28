@@ -20,6 +20,7 @@ import {
 	fileStep,
 	hashBytes,
 	type ShortsError,
+	typed,
 	userStep,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
@@ -263,7 +264,7 @@ const pictureChanged = (
 	return fail(
 		"needs-approval",
 		`${sentenceOwner}'s picture ${file}, which the user approved for ${slug}, ${gone ? "is gone" : "was changed since"}, so nothing was spent.`,
-		`Ask the user to look at ${owner}'s pictures (${listCommand}) and approve again in their own terminal: script approve --post ${slug}`,
+		`Ask the user to look at ${owner}'s pictures (${listCommand}) and approve again in their own terminal: ${typed(`script approve --post ${slug}`)}`,
 		[userStep(`script approve --post ${slug}`, "the user's decision, in their own terminal")],
 	);
 };

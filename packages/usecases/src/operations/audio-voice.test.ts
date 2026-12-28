@@ -385,7 +385,7 @@ describe("audio voice, against the platforms' limits", () => {
 		// AND the fix is the user's, since a shorter script needs approving again
 		expect(estimate.lengthWarnings?.[0]?.fix).toMatchObject({
 			by: "user",
-			cli: `script approve --post ${SLUG}`,
+			cli: `shorts-studio script approve --post ${SLUG}`,
 		});
 	});
 

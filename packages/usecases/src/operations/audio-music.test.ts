@@ -289,10 +289,12 @@ describe("audio music, against the platforms' limits", () => {
 		// WHEN 200 s of it is made
 		const made = await run(music(ctx, { seconds: 200 }), long);
 
-		// THEN it warns, and the fix is the user's: more music costs again
+		// THEN it warns, and the fix is a dry run after asking the user: more music costs again
 		expect(made.lengthWarnings?.[0]?.fix).toMatchObject({
-			by: "user",
-			cli: `audio music --post ${SLUG} --seconds 180 --dry-run`,
+			by: "agent",
+			tool: "audio_music",
+			args: { post: SLUG, seconds: 180, dryRun: true },
+			note: expect.stringContaining("ask them first"),
 		});
 	});
 

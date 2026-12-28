@@ -93,7 +93,7 @@ const liveEnrolment = (page: DecidingPage, code: string) =>
 					fail(
 						"needs-approval",
 						"No passkey was enrolled: this enrolment code isn't live.",
-						"Run review passkey add again in your own terminal.",
+						"Run shorts-studio review passkey add again in your own terminal.",
 					),
 				),
 	);

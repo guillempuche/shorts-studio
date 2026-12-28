@@ -20,6 +20,7 @@ import {
 	MediaTools,
 	RELATIVE_PATH,
 	type ShortsError,
+	typed,
 	userStep,
 } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
@@ -78,7 +79,7 @@ export const sourceImport = defineOperation({
 			return yield* fail(
 				"usage",
 				`${url} is a link, and source import takes a file.`,
-				`Ask the user to download it into the post in their terminal, or run it yourself if you have one (CLI only): ${download}`,
+				`Ask the user to download it into the post in their terminal, or run it yourself if you have one (CLI only): ${typed(download)}`,
 				[
 					userStep(
 						download,

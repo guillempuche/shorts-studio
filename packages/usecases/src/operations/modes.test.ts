@@ -181,7 +181,7 @@ describe("the next step by mode", () => {
 		// THEN it's the user's pick
 		expect([step?.by, step?.cli]).toEqual([
 			"user",
-			"world pick --post 2026-12-12-story --name <world>",
+			"shorts-studio world pick --post 2026-12-12-story --name <world>",
 		]);
 	});
 
@@ -194,7 +194,7 @@ describe("the next step by mode", () => {
 
 		// THEN it goes on to the user's approval of the script
 		expect(steps.map((step) => step.tool)).not.toContain("world_offer");
-		expect(steps[0]?.cli).toBe("script approve --post 2026-12-12-story");
+		expect(steps[0]?.cli).toBe("shorts-studio script approve --post 2026-12-12-story");
 	});
 
 	it("should finish a storyteller's approved draft as the final video", () => {

@@ -104,7 +104,7 @@ describe("carousel render", () => {
 		expect(result).toMatchObject({ size: "1080×1920", status: "rendered", skipped: false });
 		const review = result.nextSteps.find((step) => step.by === "user");
 		expect(review?.cli).toBe(
-			`carousel review --post ${SLUG} --platform tiktok --render ${result.render} --decision <decision>`,
+			`shorts-studio carousel review --post ${SLUG} --platform tiktok --render ${result.render} --decision <decision>`,
 		);
 	});
 

@@ -28,6 +28,7 @@ import {
 	MediaTools,
 	readText,
 	type ShortsError,
+	typed,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
@@ -101,7 +102,7 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 		return yield* fail(
 			"needs-approval",
 			`${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
-			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: script approve --post ${post.slug}`,
+			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: ${typed(`script approve --post ${post.slug}`)}`,
 		);
 	}
 	const read = spokenScript(text);
@@ -178,7 +179,7 @@ const voicesFor = Effect.fnUntraced(function* (
 			return yield* fail(
 				"needs-approval",
 				`The voice ${name} isn't the one the user approved with the script, so nothing was spent.`,
-				`${saveFirst} the user to listen to it and approve the script again in their own terminal: script approve --post ${post.slug}`,
+				`${saveFirst} the user to listen to it and approve the script again in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
 			);
 		}
 		found.set(name, voice);

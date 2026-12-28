@@ -53,7 +53,7 @@ describe("source import", () => {
 		expect(error.code).toBe("usage");
 		expect(error.message).toBe(`${link} is a link, and source import takes a file.`);
 		// AND the user's step downloads it, with the link quoted and what was said about the audio kept
-		const command = `source download --url '${link}' --post ${SLUG} --origin others --kind music`;
+		const command = `shorts-studio source download --url '${link}' --post ${SLUG} --origin others --kind music`;
 		expect(error.fix).toContain(command);
 		expect(error.nextSteps).toEqual([expect.objectContaining({ by: "user", cli: command })]);
 		expect(manifestOf(ctx)).toBe(before);

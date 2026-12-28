@@ -9,15 +9,17 @@
 // spend stops after its dry run, with the estimate and the step to confirm (`confirm.ts`), as on
 // the CLI. The client's approval prompt, where it has one, comes on top.
 
-import { readFile } from "node:fs/promises";
-import { ErrorReport, reportOf } from "@shorts-studio/kernel";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { ClipTools, ErrorReport, reportOf } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";
-import { type RunMode, toolInputSchema } from "@shorts-studio/usecases/operation";
+import { type Picture, type RunMode, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { fullNames, shortNameLine, shortNamesIn } from "@shorts-studio/usecases/post-names";
-import { Effect, Layer, Logger, Schema } from "effect";
+import { Array as Arr, Effect, Layer, Logger, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";
 
@@ -25,9 +27,10 @@ export const SERVER_INSTRUCTIONS = [
 	"shorts-studio turns audio into vertical short videos (Reels, TikTok, Shorts) from AI images timed to the audio.",
 	"Start with post_list or post_show: post_show always returns `next`, the exact step to take.",
 	"Approving a script or a draft is the user's decision and isn't available as a tool.",
-	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate. Only once the user has seen it, call again with yes: true; without yes, a call that would spend stops with needs-confirmation and spends nothing.",
-	"Fixes name CLI commands: `noun verb --some-flag` is the tool noun_verb with someFlag. An error's `nextSteps` give the tool and its arguments; a step by `user` is the user's to take, so ask them.",
+	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate. Only once the user has seen it, call again with yes: true; without yes, a call that would spend stops with needs-confirmation and spends nothing. Transcription is the exception: audio_transcribe and source_transcribe take no yes and spend at once unless dryRun is set, so call them with dryRun first too and tell the user the estimate, usually under a cent per recording.",
+	"Fixes name CLI commands: `noun verb --some-flag` is the tool noun_verb with someFlag. An error's `nextSteps` give the tool and its arguments; a step by `user` is the user's to take, so ask them. If it has a `cli`, only they can run it: first settle with them anything in `<…>`, then give them the command whole.",
 	"The daily loop, step by step, is the skill at skill://shorts-studio/make-shorts/SKILL.md: read it as a resource if your client doesn't list skills.",
+	"When the person has never edited a video or has no video words, or post_show says the post's mode is storyteller, read skill://shorts-studio/storyteller/SKILL.md too, before you answer them: it says how to talk with them and offer looks.",
 ].join(" ");
 
 /** Where each skill's files are served: `shorts-studio/` first, so links between skills resolve. */
@@ -66,48 +69,151 @@ const toTool = (op: AppOperation) =>
 
 const MIME_TYPES: Readonly<Record<string, string>> = { jpg: "image/jpeg", png: "image/png" };
 
-/** A picture as MCP image content, or nothing when it can't be read: the path is in the result. */
+/** A picture as MCP image content. Fails when it can't be read: each caller decides what to show. */
 const imageContent = (file: string) =>
-	Effect.tryPromise(() => readFile(file)).pipe(
-		Effect.map((bytes) => [
-			{
-				type: "image" as const,
-				data: new Uint8Array(bytes),
-				mimeType: MIME_TYPES[file.split(".").at(-1) ?? ""] ?? "application/octet-stream",
-			},
-		]),
-		Effect.orElseSucceed(() => []),
+	Effect.map(
+		Effect.tryPromise(() => readFile(file)),
+		(bytes) => ({
+			type: "image" as const,
+			data: new Uint8Array(bytes),
+			mimeType: MIME_TYPES[file.split(".").at(-1) ?? ""] ?? "application/octet-stream",
+		}),
+	);
+
+/** `pictures` as they are. One that can't be read is left out: its path is in the result. */
+const imageContents = (pictures: ReadonlyArray<Picture>) =>
+	Effect.forEach(pictures, ({ file }) => Effect.option(imageContent(file))).pipe(
+		Effect.map(Arr.getSomes),
 	);
 
 type AddTool = McpServer.McpServer["Service"]["addTool"];
 type ToolRegistration = Parameters<AddTool>[0];
 
-/** `result` with the pictures `op` names in it after its JSON; `result` as it was if any step fails. */
-const appendPictures = (op: AppOperation, result: McpSchema.CallToolResult) =>
-	Schema.decodeUnknownEffect(op.output)(result.structuredContent).pipe(
-		Effect.flatMap((output) => Effect.forEach(op.pictures?.(output) ?? [], imageContent)),
-		Effect.map(
-			(images) =>
-				new McpSchema.CallToolResult({
-					...result,
-					content: [...result.content, ...images.flat()],
-				}),
-		),
-		Effect.orElseSucceed(() => result),
+/**
+ * How many characters one result's looks may take, as the base64 a client gets. Claude's guide to
+ * connectors gives about 150,000 for a tool result (https://claude.com/docs/connectors/building).
+ * It doesn't say whether pictures count, so this assumes they do and leaves room for the JSON.
+ */
+export const LOOKS_MAX_CHARS = 120_000;
+
+/** The sizes tried until every look fits, as shares of the size asked for: 1024, 768, 512, 384. */
+const SMALLER = [0.75, 0.5, 0.375] as const;
+
+/**
+ * The sizes tried next for up to `ALWAYS_SHOWN` looks: 320, 256, 192, 128. One world has at most
+ * three scenes, and an offer three looks, so no call can ask for fewer: any left out would never
+ * be seen.
+ */
+const SMALLEST = [0.3125, 0.25, 0.1875, 0.125] as const;
+const ALWAYS_SHOWN = 3;
+
+const textContent = (line: string) => ({ type: "text" as const, text: line });
+const nameOf = ({ file, label }: Picture): string => label ?? basename(file);
+
+/** What stands in for a look that couldn't be copied: the full picture is too big to send instead. */
+const notShown = (picture: Picture) =>
+	textContent(`${nameOf(picture)}: its picture couldn't be prepared. The file is ${picture.file}`);
+
+/** `picture` with its copy, written to `file`: no `image` when it couldn't be made or read. */
+const smallCopy = (picture: Picture, file: string, size: number, clips: ClipTools["Service"]) =>
+	Effect.gen(function* () {
+		const image = yield* clips.photo(picture.file, file, size).pipe(
+			Effect.andThen(imageContent(file)),
+			Effect.orElseSucceed(() => undefined),
+		);
+		// Base64 takes 4 characters for every 3 bytes.
+		return { picture, image, chars: Math.ceil((image?.data.length ?? 0) / 3) * 4 };
+	});
+type SmallCopy = Effect.Success<ReturnType<typeof smallCopy>>;
+
+/** `copies` as a result shows them: each after its label, and those with no room left named last. */
+const lookContents = (copies: ReadonlyArray<SmallCopy>) => {
+	// One that couldn't be copied takes no room, so it's never among the ones left out.
+	const [, placed] = Arr.mapAccum(copies, LOOKS_MAX_CHARS, (room, copy) => {
+		const fits = copy.chars <= room;
+		return [fits ? room - copy.chars : room, { ...copy, fits }];
+	});
+	const contents = placed
+		.filter(({ fits }) => fits)
+		.flatMap(({ picture, image }) =>
+			image === undefined ? [notShown(picture)] : [textContent(`${nameOf(picture)}:`), image],
+		);
+	const leftOut = placed.filter(({ fits }) => !fits);
+	if (leftOut.length === 0) return contents;
+	const lines = [
+		"Not shown, since they'd make this result too big:",
+		...leftOut.map(({ picture }) => `${nameOf(picture)}: ${picture.file}`),
+	];
+	return [...contents, textContent(lines.join("\n"))];
+};
+
+/**
+ * `pictures` as image content, each after its label: copies of one size, at most `longSide` pixels
+ * on their long side and smaller until together they fit `LOOKS_MAX_CHARS`. One that couldn't be
+ * copied, or still doesn't fit, is named instead, so a look never passes for another.
+ */
+const smallImageContents = (
+	pictures: ReadonlyArray<Picture>,
+	longSide: number,
+	clips: ClipTools["Service"],
+) =>
+	Effect.gen(function* () {
+		const dir = yield* Effect.acquireRelease(
+			Effect.tryPromise(() => mkdtemp(join(tmpdir(), "shorts-mcp-"))),
+			(made) => Effect.ignore(Effect.tryPromise(() => rm(made, { recursive: true }))),
+		);
+		const copiesWithin = (size: number) =>
+			Effect.forEach(
+				pictures,
+				(picture, i) => {
+					const file = join(dir, `${size}-${i}-${basename(picture.file)}`);
+					return smallCopy(picture, file, size, clips);
+				},
+				{ concurrency: 4 },
+			);
+
+		let copies = yield* copiesWithin(longSide);
+		const shares = pictures.length > ALWAYS_SHOWN ? SMALLER : [...SMALLER, ...SMALLEST];
+		for (const share of shares) {
+			if (copies.reduce((sum, { chars }) => sum + chars, 0) <= LOOKS_MAX_CHARS) break;
+			copies = yield* copiesWithin(Math.round(longSide * share));
+		}
+		return lookContents(copies);
+	}).pipe(
+		// Removes the folder once the copies are read.
+		Effect.scoped,
+		Effect.orElseSucceed(() => pictures.map(notShown)),
 	);
+
+/** `result` with the pictures `op` names in it after its JSON; `result` as it was if any step fails. */
+const appendPictures = (
+	op: AppOperation,
+	result: McpSchema.CallToolResult,
+	clips: ClipTools["Service"],
+) =>
+	Effect.gen(function* () {
+		const output = yield* Schema.decodeUnknownEffect(op.output)(result.structuredContent);
+		const pictures = op.pictures?.(output) ?? [];
+		if (pictures.length === 0) return result;
+		const contents =
+			op.picturesLongSide === undefined
+				? yield* imageContents(pictures)
+				: yield* smallImageContents(pictures, op.picturesLongSide, clips);
+		return new McpSchema.CallToolResult({ ...result, content: [...result.content, ...contents] });
+	}).pipe(Effect.orElseSucceed(() => result));
 
 /**
  * `registration` with the pictures its operation's result names added after the result's JSON, so
  * an agent sees them without reading files. Errors and input requests are left as they are.
  */
 const withPictures =
-	(op: AppOperation) =>
+	(op: AppOperation, clips: ClipTools["Service"]) =>
 	(registration: ToolRegistration): ToolRegistration => ({
 		...registration,
 		handle: (payload: unknown) =>
 			Effect.flatMap(registration.handle(payload), (result) =>
 				result instanceof McpSchema.CallToolResult && result.isError !== true
-					? appendPictures(op, result)
+					? appendPictures(op, result, clips)
 					: Effect.succeed(result),
 			),
 	});
@@ -147,12 +253,13 @@ const registerWithExtras = <Tools extends Record<string, Tool.Any>>(
 	Layer.effectDiscard(
 		Effect.gen(function* () {
 			const server = yield* McpServer.McpServer;
+			const clips = yield* ClipTools;
 			const byName = new Map(ops.map((op) => [op.name, op]));
 			const addTool: AddTool = (registration) => {
 				const op = byName.get(registration.tool.name);
 				if (op === undefined) return server.addTool(registration);
 				const named = withShortNames(op, ctx)(registration);
-				return server.addTool(op.pictures === undefined ? named : withPictures(op)(named));
+				return server.addTool(op.pictures === undefined ? named : withPictures(op, clips)(named));
 			};
 			yield* McpServer.registerToolkit(toolkit).pipe(
 				Effect.provideService(McpServer.McpServer, McpServer.McpServer.of({ ...server, addTool })),

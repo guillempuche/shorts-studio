@@ -116,7 +116,7 @@ describe("post create", () => {
 		expect(created.nextSteps[0]).toMatchObject({
 			tool: "source_import",
 			note: expect.stringContaining(
-				"source download --url <url> --post 2026-11-04-morning-routine",
+				"shorts-studio source download --url <url> --post 2026-11-04-morning-routine",
 			),
 		});
 	});
@@ -498,7 +498,7 @@ describe("next steps", () => {
 
 		// THEN the step is the user's, a command for their terminal and no MCP tool
 		const [step] = shown.nextSteps;
-		expect(step).toMatchObject({ by: "user", cli: `script approve --post ${SLUG}` });
+		expect(step).toMatchObject({ by: "user", cli: `shorts-studio script approve --post ${SLUG}` });
 		expect(step?.tool).toBeUndefined();
 	});
 });
@@ -867,7 +867,10 @@ describe("nextStepsOf, following what's out of date", () => {
 
 		// THEN the draft is rendered first, and the user's review comes after
 		expect(steps[0]?.tool).toBe("draft_render");
-		expect(steps.at(-1)).toMatchObject({ by: "user", cli: expect.stringContaining("post review") });
+		expect(steps.at(-1)).toMatchObject({
+			by: "user",
+			cli: expect.stringContaining("shorts-studio post review"),
+		});
 	});
 
 	it("should render an approved draft whose beats changed, not export it", () => {
@@ -972,11 +975,52 @@ describe("nextStepsOf, following what's out of date", () => {
 		// WHEN its steps are worked out
 		const steps = stepsOf(post, UP_TO_DATE);
 
-		// THEN the step is the user's, asking whether to rework or archive, with no tool
-		expect(steps).toHaveLength(1);
-		expect(steps[0]).toMatchObject({ by: "user" });
-		expect(steps[0]?.note).toContain("rework");
-		expect(steps[0]?.tool).toBeUndefined();
+		// THEN the user is asked first whether to rework or archive, with nothing to type
+		expect(steps).toHaveLength(2);
+		expect(steps[0]).toEqual({ by: "user", note: expect.stringContaining("rework") });
+		// AND archiving is the agent's to run, only if they chose it
+		expect(steps[1]).toMatchObject({
+			by: "agent",
+			tool: "post_archive",
+			args: { post: SLUG },
+			note: expect.stringContaining("only if the user chose"),
+		});
+	});
+
+	it("should still offer to archive a rejected draft while a carousel is in progress, saying what stops", () => {
+		// GIVEN a draft the user rejected, in a post whose carousel is still being made
+		const carousel = { platforms: ["tiktok"], slides: [] } as const;
+		const post = postOf({ ...withDraft(), ...review("reject"), carousel });
+
+		// WHEN its steps are worked out
+		const steps = stepsOf(post);
+
+		// THEN the question names the carousel, and archiving is there to run if they choose it
+		expect(steps[0]?.note).toContain("carousel");
+		expect(steps.slice(0, 2).map((step) => [step.by, step.tool])).toEqual([
+			["user", undefined],
+			["agent", "post_archive"],
+		]);
+	});
+
+	it("should not offer to archive a finished post while a carousel is in progress", () => {
+		// GIVEN a published post whose carousel is still being made
+		const post = postOf({
+			...withDraft(),
+			...review("approve"),
+			final: { file: "final.mp4", hash: "f", at: "2026-11-05T09:00:00.000Z" },
+			published: [{ platform: "instagram", url: "https://x", at: "2026-11-05T10:00:00.000Z" }],
+			carousel: { platforms: ["tiktok"], slides: [] },
+		});
+
+		// WHEN its steps are worked out
+		const tools = stepsOf(post).map((step) => step.tool);
+
+		// THEN the video's and the carousel's steps are there, and archiving isn't
+		expect(tools).toEqual(
+			expect.arrayContaining(["post_publish", "post_stats", "carousel_render"]),
+		);
+		expect(tools).not.toContain("post_archive");
 	});
 
 	it("should offer publishing elsewhere, recording its numbers or archiving a published post, whatever is out of date before", () => {
@@ -1161,7 +1205,7 @@ describe("post show, against the platforms' limits", () => {
 		expect((await show(ctx)).lengthWarnings).toBeUndefined();
 	});
 
-	it("should leave shorter AI music to the user, since it costs again", async () => {
+	it("should make shorter AI music only once the user wants it, since it costs again", async () => {
 		// GIVEN a post whose whole audio is 200 s of AI music
 		const ctx = testContext();
 		await seedPost(ctx, SLUG, {
@@ -1171,10 +1215,12 @@ describe("post show, against the platforms' limits", () => {
 		// WHEN it is shown
 		const [warning] = (await show(ctx)).lengthWarnings ?? [];
 
-		// THEN the fix is the user's: a dry run of shorter music
+		// THEN the fix is a dry run of shorter music, after asking the user
 		expect(warning?.fix).toMatchObject({
-			by: "user",
-			cli: `audio music --post ${SLUG} --seconds 180 --dry-run`,
+			by: "agent",
+			tool: "audio_music",
+			args: { post: SLUG, seconds: 180, dryRun: true },
+			note: expect.stringContaining("ask them first"),
 		});
 	});
 
@@ -1193,7 +1239,7 @@ describe("post show, against the platforms' limits", () => {
 		expect(shown.lengthWarnings).toBeUndefined();
 	});
 
-	it("should name a too-long final video's fix as the user's, in CapCut", async () => {
+	it("should record a too-long final video again once the user trimmed it in CapCut", async () => {
 		// GIVEN a 190 s final video
 		const ctx = testContext();
 		await seedPost(ctx, SLUG, {
@@ -1204,10 +1250,14 @@ describe("post show, against the platforms' limits", () => {
 		// WHEN it is shown
 		const [warning] = (await show(ctx)).lengthWarnings ?? [];
 
-		// THEN its fix is to trim it in CapCut and finalize again
-		expect(warning?.fix.by).toBe("user");
-		expect(warning?.fix.note).toContain("CapCut");
-		expect(warning?.fix.cli).toBe(`post finalize --post ${SLUG} --file <final.mp4>`);
+		// THEN the agent records the trimmed file, which the user makes first
+		expect(warning?.fix).toMatchObject({
+			by: "agent",
+			tool: "post_finalize",
+			args: { post: SLUG, file: "<final.mp4>" },
+			fill: ["file"],
+			note: expect.stringMatching(/once the user has trimmed .* CapCut/iu),
+		});
 	});
 
 	it("should give no length warning to a post with no audio", async () => {

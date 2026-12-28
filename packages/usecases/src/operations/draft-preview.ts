@@ -342,5 +342,5 @@ export const draftPreview = defineOperation({
 			...o.files,
 		].join("\n"),
 	// A full-size picture goes by its path only: too big to send with every call.
-	pictures: (o) => o.files.filter((file) => file.endsWith(".jpg")),
+	pictures: (o) => o.files.filter((file) => file.endsWith(".jpg")).map((file) => ({ file })),
 });

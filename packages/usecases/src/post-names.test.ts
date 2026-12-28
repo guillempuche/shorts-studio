@@ -3,7 +3,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cliOf, commandPath } from "@shorts-studio/kernel";
+import { cliOf, commandPath, typed } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "./context.ts";
@@ -281,7 +281,7 @@ describe("commands that need the full slug", () => {
 		// THEN it waits on the user, with the command in full
 		expect(error.code).toBe("needs-approval");
 		expect(error.nextSteps).toEqual([
-			expect.objectContaining({ by: "user", cli: `script approve --post ${DEMO}` }),
+			expect.objectContaining({ by: "user", cli: `shorts-studio script approve --post ${DEMO}` }),
 		]);
 	});
 
@@ -368,9 +368,10 @@ describe("commands that would replace what a post holds", () => {
 			expect(refused?.code).toBe("usage");
 			expect(refused?.message).toContain(`demo is ${DEMO}, and `);
 			expect(refused?.message).toContain(says);
-			expect(refused?.nextSteps?.[0]?.cli).toBe(
-				cliOf(name, stepArgs(named(name), { post: DEMO, ...input })),
-			);
+			const command = cliOf(name, stepArgs(named(name), { post: DEMO, ...input }));
+			// A CLI-only command goes to the user, whole.
+			const whole = named(name).surface === "cli-only" ? typed(command) : command;
+			expect(refused?.nextSteps?.[0]?.cli).toBe(whole);
 			// AND the second runs
 			expect(taken).toBeUndefined();
 		},

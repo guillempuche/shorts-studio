@@ -6,8 +6,8 @@ import { Schema } from "effect";
 
 /**
  * One step. An agent's step names its MCP tool and arguments; `cli` is the same command for the
- * terminal, without the program's name, like every `fix`. A user's step (an approval, setting a
- * key) has no tool. `or` marks a step that replaces the one before.
+ * terminal, without the program's name. A user's step (an approval, setting a key) has no tool, and
+ * its `cli` is the whole command, to paste once anything in `<…>` is filled in. `or` marks a step that replaces the one before.
  */
 export const NextStep = Schema.Struct({
 	by: Schema.Literals(["agent", "user"]),

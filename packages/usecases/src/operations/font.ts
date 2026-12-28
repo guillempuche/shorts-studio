@@ -16,7 +16,15 @@ import {
 import { dirname, join } from "node:path";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import { fail, fileStep, lockBusy, type ShortsError, withLock } from "@shorts-studio/kernel";
+import {
+	fail,
+	fileStep,
+	fullPath,
+	lockBusy,
+	type ShortsError,
+	typed,
+	withLock,
+} from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { faceKey, familiesOf, fontLibrary, fontsFolder, missingFamilies } from "../fonts.ts";
@@ -42,7 +50,7 @@ const candidateOf = (from: string, bytes: Uint8Array): Effect.Effect<Candidate, 
 				fail(
 					"usage",
 					`${from} can't be added: ${why}.`,
-					"Pass a static .ttf or .otf file, or font add --google <family> for a Google Fonts family.",
+					`Pass a static .ttf or .otf file, or ${typed("font add --google <family>")} for a Google Fonts family.`,
 				),
 			),
 	});
@@ -165,12 +173,13 @@ export const fontAdd = defineOperation({
 			return yield* fail(
 				"usage",
 				"font add needs one of --file or --google.",
-				"font add --file <font.ttf>, or font add --google <family>.",
+				`${typed("font add --file <font.ttf>")}, or ${typed("font add --google <family>")}.`,
 			);
 		}
+		const file = input.file === undefined ? undefined : fullPath(input.file);
 		const candidates =
-			input.file !== undefined
-				? [yield* candidateOf(input.file, yield* readFontBytes(input.file))]
+			file !== undefined
+				? [yield* candidateOf(file, yield* readFontBytes(file))]
 				: yield* downloaded(input.google as string, yield* weightsOf(input.weights));
 		const dir = fontsFolder(ctx);
 		yield* fileStep(
@@ -283,7 +292,7 @@ export const fontList = defineOperation({
 			),
 			`Look: captions ${o.look.captions}, titles ${o.look.titles}, body ${o.look.body}`,
 			...o.missing.map(
-				(family) => `Missing: ${family} has no file (font add --google "${family}")`,
+				(family) => `Missing: ${family} has no file (${typed(`font add --google "${family}"`)})`,
 			),
 			...o.skipped.map((s) => `Not used: ${s.file}: ${s.why}`),
 		].join("\n"),

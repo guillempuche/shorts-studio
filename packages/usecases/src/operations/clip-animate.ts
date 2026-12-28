@@ -37,6 +37,7 @@ import {
 	RequestGone,
 	requireKey,
 	type ShortsError,
+	typed,
 	userStep,
 } from "@shorts-studio/kernel";
 import { Effect, Schema, Struct } from "effect";
@@ -108,7 +109,7 @@ const checkMarked = (post: Post, beat: Beat): Effect.Effect<void, ShortsError> =
 				fail(
 					"needs-approval",
 					`The user hasn't marked beat ${beat.index} for animation in review (or it was cut differently since), so nothing was spent.`,
-					`Ask the user to mark it when they review the draft: post review --post ${post.slug} --decision <decision> --animate ${beat.index}`,
+					`Ask the user to mark it when they review the draft: ${typed(`post review --post ${post.slug} --decision <decision> --animate ${beat.index}`)}`,
 					[
 						userStep(
 							`post review --post ${post.slug} --decision <decision> --animate ${beat.index}`,

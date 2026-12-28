@@ -3,7 +3,6 @@
 // It changes nothing.
 
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { Metric } from "@shorts-studio/domain/manifest/stats";
 import { Platform, type Post, Stage, stageOf, worldsInUse } from "@shorts-studio/domain/post";
@@ -20,6 +19,7 @@ import {
 	dayFlag,
 	daysBetween,
 	fail,
+	fullPath,
 	localDayOf,
 	RELATIVE_PATH,
 	writeFileAtomic,
@@ -176,7 +176,7 @@ export const postReport = defineOperation({
 		}
 		const sorted = input.sort === undefined ? rows : sortRows(rows, input.sort, input.platform);
 		const text = textOf(format, sorted, input.platform);
-		const file = input.out === undefined ? undefined : resolve(input.out);
+		const file = input.out === undefined ? undefined : fullPath(input.out);
 		if (file !== undefined) yield* writeReport(file, text, input.force);
 		return {
 			format,

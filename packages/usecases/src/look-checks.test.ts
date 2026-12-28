@@ -28,8 +28,8 @@ describe("lookChecks", () => {
 		const failing = rows.find((row) => row.status === "fail");
 		expect(failing?.code).toBe("missing-tool");
 		expect(failing?.detail).toContain('"Lora"');
-		expect(failing?.fix).toContain('font add --google "Lora"');
-		expect(failing?.fix).toContain("font add --file");
+		expect(failing?.fix).toContain('shorts-studio font add --google "Lora"');
+		expect(failing?.fix).toContain("shorts-studio font add --file");
 	});
 
 	it("should warn when the caption family has no bold face", async () => {

@@ -186,7 +186,7 @@ const startedLines = (o: {
 		`Review page: ${o.address}`,
 		`Showing ${o.showing}: ${o.waiting} ${o.waiting === 1 ? "decision waits" : "decisions wait"} for you.`,
 		"Open it in a browser on this machine, at localhost, where your passkey works. Ctrl-C stops it.",
-		"Deciding there needs your passkey (review passkey add, once); without one, the page shows the terminal commands.",
+		"Deciding there needs your passkey (shorts-studio review passkey add, once); without one, the page shows the terminal commands.",
 	].join("\n");
 
 /** `review serve`, for both the CLI and MCP: the page's address and how many decisions wait. */

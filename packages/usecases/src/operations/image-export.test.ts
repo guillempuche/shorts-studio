@@ -243,6 +243,7 @@ describe("image export", () => {
 
 		// THEN it fails before copying maria's, which no record would name
 		expect(error.code).toBe("not-found");
+		expect(error.fix).toContain(`shorts-studio script approve --post ${SLUG}`);
 		expect(existsSync(folderOf(ctx))).toBe(false);
 	});
 

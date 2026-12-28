@@ -272,7 +272,7 @@ describe("source transcribe, saying what's next", () => {
 		expect(error.fix).toMatch(/^Ask the user to /);
 		expect(error.nextSteps[0]).toMatchObject({
 			by: "user",
-			cli: "source download --collection sm-awareness",
+			cli: "shorts-studio source download --collection sm-awareness",
 		});
 	});
 });

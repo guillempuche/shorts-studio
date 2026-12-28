@@ -53,6 +53,13 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Fixed
 
+- An agent no longer sends you to a terminal for what it can run itself: archiving a rejected post, dropping a rejected carousel, making shorter music, or recording a video you trimmed. It asks, then runs it.
+- `world sample` returns the pictures it drew before along with the new ones, at no cost. When everything is drawn, its dry run offers to show them before drawing them again, as `world offer`'s does. Each scene gets its newest picture in the world's current style, and one whose file is gone is priced to draw again. When a run fails halfway, the error says what's kept.
+- A command for you to run is now whole: `shorts-studio script approve --post <slug>`, in next steps, errors, the review page and the skills agents read. Without the name, macOS ran its own `script` program instead.
+- Over MCP, `world_sample` and `world_offer` show the looks they drew, each after its name, so an agent sees them without reading files and can't mix them up. They're small copies, smaller still when there are many, and one the provider's safety checker flagged says so. `world offer` names each look's picture.
+- A path that starts with `~/`, such as `~/Downloads/talk.m4a`, works over MCP, where no shell expands it.
+- `voice search` lists each ElevenLabs voice's gender.
+- The MCP server's instructions point agents to the storyteller skill for people who have never edited a video, and say that transcription spends without `yes`.
 - On Windows, installing or upgrading while another program, such as an antivirus, had `shorts-studio.exe` open could fail and leave no `shorts-studio.exe` at all. The installer now swaps the two versions in one step, waits up to ten seconds for the file, and otherwise names the program to close and leaves the installed version working. It also puts back a binary an interrupted upgrade moved aside, and a second upgrade works while older copies still run. The uninstaller waits the same way.
 - A paid command run without `--yes` ends with the whole command to confirm, every post's slug included, instead of "run the same command with --yes". A run on several posts gave no command at all.
 - `review wait --post <slug>` fails at once when there's no such post, instead of waiting out its timeout as if the review were pending.

@@ -130,7 +130,10 @@ describe("the daily loop", () => {
 		expect(await w.stage()).toBe("script-ready");
 
 		// AND the user approves it, and the images' dry run, the images and the render run
-		expect(w.nextTool()).toMatchObject({ by: "user", cli: `script approve --post ${SLUG}` });
+		expect(w.nextTool()).toMatchObject({
+			by: "user",
+			cli: `shorts-studio script approve --post ${SLUG}`,
+		});
 		await approveAsIs(ctx, SLUG);
 		await w.show();
 		expect(w.nextTool()).toMatchObject({ tool: "image_generate", args: { dryRun: true } });
@@ -153,7 +156,10 @@ describe("the daily loop", () => {
 			},
 			{ beat: 1 },
 		);
-		expect(w.nextTool()).toMatchObject({ by: "user", cli: `script approve --post ${SLUG}` });
+		expect(w.nextTool()).toMatchObject({
+			by: "user",
+			cli: `shorts-studio script approve --post ${SLUG}`,
+		});
 		await approveAsIs(ctx, SLUG);
 		await w.show();
 		expect(w.nextTool()).toMatchObject({

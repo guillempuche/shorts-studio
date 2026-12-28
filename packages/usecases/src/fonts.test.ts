@@ -50,7 +50,7 @@ describe("loadTextFonts", () => {
 		// THEN nothing is drawn in another font: it fails with how to add Lora
 		expect(error.code).toBe("missing-tool");
 		expect(error.message).toContain('"Lora"');
-		expect(error.fix).toContain('font add --google "Lora"');
+		expect(error.fix).toContain('shorts-studio font add --google "Lora"');
 	});
 
 	it("should chain each role's family first, then the look's others, then the shipped ones", async () => {

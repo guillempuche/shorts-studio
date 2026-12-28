@@ -106,6 +106,7 @@ const SharedVoices = Schema.Struct({
 			verified_languages: Schema.optionalKey(
 				Schema.NullOr(Schema.Array(Schema.Struct({ language: Schema.String }))),
 			),
+			gender: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			accent: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			age: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			descriptive: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -132,7 +133,7 @@ const foundVoiceOf = (voice: SharedVoice): FoundVoice => ({
 	voiceId: voice.voice_id,
 	name: voice.name,
 	languages: present(voice.language, ...(voice.verified_languages ?? []).map((v) => v.language)),
-	tags: present(voice.accent, voice.age, voice.descriptive, voice.use_case),
+	tags: present(voice.gender, voice.accent, voice.age, voice.descriptive, voice.use_case),
 	previewUrl: voice.preview_url ?? undefined,
 	// A voice already in the account needs no adding.
 	ownerId: voice.is_added_by_user === true ? undefined : voice.public_owner_id,

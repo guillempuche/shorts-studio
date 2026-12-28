@@ -55,6 +55,25 @@ const review = (
 	);
 
 describe("carousel review", () => {
+	it("should ask the user about a rejected carousel, and drop it only if they chose that", async () => {
+		// GIVEN TikTok's slides rendered
+		const ctx = testContext();
+		const render = await renderedTiktok(ctx);
+
+		// WHEN the user rejects them
+		const result = await run(review(ctx, render, "reject"));
+
+		// THEN the user is asked first, with nothing to type, and dropping it is the agent's to run
+		const asked = result.nextSteps.findIndex((step) => step.note?.includes("rework it"));
+		expect(result.nextSteps[asked]).toEqual({ by: "user", note: expect.any(String) });
+		expect(result.nextSteps[asked + 1]).toMatchObject({
+			by: "agent",
+			tool: "carousel_remove",
+			args: { post: SLUG, platform: "tiktok" },
+			note: expect.stringContaining("only if the user chose"),
+		});
+	});
+
 	it("should refuse an agent's shell and a missing terminal, recording nothing", async () => {
 		// GIVEN TikTok's slides rendered
 		const ctx = testContext();
@@ -341,10 +360,10 @@ describe("a post with a video and a carousel", () => {
 		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
 
 		// THEN publishing elsewhere, its numbers and the carousel review are offered, archiving isn't
-		expect(shown.nextSteps.map((s) => s.tool ?? s.cli?.split(" ").slice(0, 2).join(" "))).toEqual([
+		expect(shown.nextSteps.map((s) => s.tool ?? s.cli?.split(" --")[0])).toEqual([
 			"post_publish",
 			"post_stats",
-			"carousel review",
+			"shorts-studio carousel review",
 		]);
 	});
 });

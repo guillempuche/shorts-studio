@@ -265,6 +265,7 @@ describe("ElevenLabs' failures", () => {
 					name: "Plain",
 					language: "ca",
 					verified_languages: null,
+					gender: null,
 					accent: null,
 					age: null,
 					descriptive: null,
@@ -281,6 +282,28 @@ describe("ElevenLabs' failures", () => {
 		);
 
 		// THEN it's listed with the language it has, and its owner to add it from
-		expect(found).toMatchObject({ voiceId: "v-null", languages: ["ca"], ownerId: "owner-2" });
+		expect(found).toMatchObject({
+			voiceId: "v-null",
+			languages: ["ca"],
+			tags: [],
+			ownerId: "owner-2",
+		});
+	});
+
+	it("should say a shared voice's gender first among its tags", async () => {
+		// GIVEN the library answering a woman's voice
+		const { voices } = await elevenLabsWith({
+			voices: [
+				{ voice_id: "v-warm", name: "Warm", gender: "female", accent: "valencian", age: "old" },
+			],
+		});
+
+		// WHEN voices are searched for
+		const [found] = await Effect.runPromise(
+			voices.search({ text: "warm", language: undefined, limit: 5 }),
+		);
+
+		// THEN an agent can tell it's a woman's
+		expect(found?.tags).toEqual(["female", "valencian", "old"]);
 	});
 });

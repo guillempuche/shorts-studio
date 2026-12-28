@@ -69,7 +69,10 @@ describe("script approve", () => {
 		expect(error.fix).toContain("terminal");
 		expect((await postOf(ctx)).script?.approvedHash).toBeUndefined();
 		// AND the step is the user's, with the command and no tool
-		expect(error.nextSteps[0]).toMatchObject({ by: "user", cli: `script approve --post ${SLUG}` });
+		expect(error.nextSteps[0]).toMatchObject({
+			by: "user",
+			cli: `shorts-studio script approve --post ${SLUG}`,
+		});
 		expect(error.nextSteps[0]?.tool).toBeUndefined();
 	});
 
@@ -290,7 +293,7 @@ describe("script set, against the platforms' limits", () => {
 		expect(result.approved).toBe(true);
 		expect(result.lengthWarnings?.[0]?.fix).toMatchObject({
 			by: "user",
-			cli: `script approve --post ${SLUG}`,
+			cli: `shorts-studio script approve --post ${SLUG}`,
 		});
 	});
 

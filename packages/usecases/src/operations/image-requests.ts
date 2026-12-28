@@ -24,6 +24,7 @@ import {
 } from "@shorts-studio/domain/post";
 import {
 	agentStep,
+	alsoSaying,
 	beatsNamed,
 	ensureDir,
 	fail,
@@ -35,6 +36,7 @@ import {
 	requireKey,
 	type Said,
 	type ShortsError,
+	typed,
 	userStep,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
@@ -701,7 +703,7 @@ export const checkReady = (ctx: Context, post: Post, slug: string) => {
 				changed.length === 0
 					? `${slug}'s script isn't approved, so nothing will be spent on images yet.`
 					: `${slug} changed since the user approved it (${changed.join(", ")}), so nothing will be spent on images yet.`,
-				`Ask the user to read it and approve it in their own terminal: script approve --post ${slug}`,
+				`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${slug}`)}`,
 				[userStep(`script approve --post ${slug}`, "the user's decision, in their own terminal")],
 			),
 		);
@@ -1095,16 +1097,12 @@ export const chainsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<ReadonlyArra
 
 /**
  * A failure of a chain's step, naming the beats after it that were skipped, with nothing reserved.
- * The same kind of reason, so whatever handles that reason still does.
  */
 const withSkipped = (error: ShortsError, skipped: ReadonlyArray<number>): ShortsError => {
 	if (skipped.length === 0) return error;
 	const one = skipped.length === 1;
 	const skippedWords = `${beatsNamed(skipped).replace(/^b/u, "B")} continue${one ? "s" : ""} from it, so ${one ? "it was" : "they were"} skipped and nothing was reserved for ${one ? "it" : "them"}.`;
-	const Reason = error.reason.constructor as new (
-		fields: typeof error.reason,
-	) => typeof error.reason;
-	return failBecause(new Reason({ ...error.reason, message: `${error.message} ${skippedWords}` }));
+	return alsoSaying(error, skippedWords);
 };
 
 /**

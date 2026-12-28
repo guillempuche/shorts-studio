@@ -11,12 +11,14 @@
 // It sets the post's world and makes the offer the opening's image, which the next run keeps
 // while its prompt and pictures still fit the approved beat.
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
+import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
 import type { WorldReference } from "@shorts-studio/domain/manifest/characters";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { agentStep, fail, userStep } from "@shorts-studio/kernel";
+import { agentStep, fail, typed, userStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
@@ -43,7 +45,7 @@ import {
 	runPlan,
 	type Step,
 } from "./image-requests.ts";
-import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
+import { NextFields, nextAfterDryRun, nextFields, nextOf } from "./post.ts";
 
 /** How many looks an offer draws: enough to choose from, few enough to stay cheap. */
 const OFFER_SIZE = { min: 2, max: 3 } as const;
@@ -121,7 +123,8 @@ const refuseOwnRequest = (ctx: Context, post: Post, opening: Beat) =>
 
 /**
  * One step per world: the opening's prompt and seed in that world, with its model unless `model`
- * is given. A look already drawn the same way, as an attempt or the opening's image, is skipped.
+ * is given. A look already drawn the same way, as an attempt or the opening's image, is skipped
+ * while its file is still there.
  */
 const planOffers = Effect.fnUntraced(function* (
 	ctx: Context,
@@ -131,8 +134,9 @@ const planOffers = Effect.fnUntraced(function* (
 	worlds: ReadonlyArray<UsableWorld>,
 	model: string | undefined,
 ) {
+	const isThere = (file: string) => existsSync(join(postDir(ctx, post.slug), file));
 	const made = attemptsOf(yield* readHistory(ctx, post.slug)).filter(
-		(attempt) => attempt.beat === opening.index && attempt.job === "image",
+		(attempt) => attempt.beat === opening.index && attempt.job === "image" && isThere(attempt.file),
 	);
 	const seed = seedOf(post.slug, opening);
 	const steps = yield* Effect.forEach(worlds, (world) =>
@@ -143,7 +147,7 @@ const planOffers = Effect.fnUntraced(function* (
 			const inputHash = imageInputHash(ctx, chosen, opening, seed, references, sent);
 			const resumes = opening.pending?.offered === true && opening.pending.inputHash === inputHash;
 			const drawn =
-				opening.image?.inputHash === inputHash ||
+				(opening.image?.inputHash === inputHash && isThere(opening.image.file)) ||
 				made.some((attempt) => attempt.inputHash === inputHash);
 			return {
 				beat: opening,
@@ -173,6 +177,35 @@ const Offered = Schema.Struct({
 	estimateUsd: Schema.Finite,
 	/** How many of the world's pictures go with it. */
 	pictures: Schema.optionalKey(Schema.Int),
+	/** The look's picture, once drawn; a dry run names none. */
+	file: Schema.optionalKey(Schema.String),
+	/** The provider's safety checker flagged it, so world pick doesn't take it. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
+});
+
+/** A look's name, as its picture's label. */
+const nameOf = ({ world, flagged }: typeof Offered.Type): string =>
+	flagged ? `${world} (flagged by the provider's safety checker, so it can't be picked)` : world;
+
+/**
+ * The picture each step drew, or found drawn, and whether it was flagged, keyed by its input's
+ * hash. Read after the run.
+ */
+const drawnLooks = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const dir = postDir(ctx, post.slug);
+	const { image } = yield* openingOf(post);
+	const looks = new Map<string, Pick<typeof Offered.Type, "file" | "flagged">>();
+	// An image made before posts kept a history has no attempt there.
+	if (image !== undefined) looks.set(image.inputHash, { file: join(dir, image.file) });
+	for (const attempt of attemptsOf(yield* readHistory(ctx, post.slug))) {
+		if (attempt.beat === 0 && attempt.job === "image") {
+			looks.set(attempt.inputHash, {
+				file: join(dir, attempt.file),
+				...(attempt.flagged === true ? { flagged: true } : {}),
+			});
+		}
+	}
+	return looks;
 });
 
 export const worldOffer = defineOperation({
@@ -237,16 +270,21 @@ export const worldOffer = defineOperation({
 						return steps;
 					}),
 				);
-		const offered = plan.map((step) => ({
-			world: step.world?.name ?? "",
-			model: step.model.name,
-			action: step.action,
-			estimateUsd:
-				step.action === "generate"
-					? roundUsd(requestCost(step.model, step.references.length).usd)
-					: 0,
-			...(step.references.length === 0 ? {} : { pictures: step.references.length }),
-		}));
+		const after = yield* readPost(ctx, input.post);
+		const looks = mode.dryRun ? undefined : yield* drawnLooks(ctx, after);
+		const offered = plan.map((step) => {
+			return {
+				world: step.world?.name ?? "",
+				model: step.model.name,
+				action: step.action,
+				estimateUsd:
+					step.action === "generate"
+						? roundUsd(requestCost(step.model, step.references.length).usd)
+						: 0,
+				...(step.references.length === 0 ? {} : { pictures: step.references.length }),
+				...looks?.get(step.inputHash),
+			};
+		});
 		const total = roundUsd(offered.reduce((sum, item) => sum + item.estimateUsd, 0));
 		const cast = (yield* openingOf(post)).characters ?? [];
 		const charactersNote =
@@ -260,29 +298,38 @@ export const worldOffer = defineOperation({
 					{ plannedUsd: mode.plannedUsd, keys: maker.keys },
 				)
 			: undefined;
-		const after = yield* readPost(ctx, input.post);
+		const next = yield* nextOf(ctx, after);
+		const realRun = (options: Parameters<typeof agentStep>[2]) =>
+			agentStep(
+				"world_offer",
+				{
+					post: post.slug,
+					name: input.name,
+					...(input.model === undefined ? {} : { model: input.model }),
+				},
+				options,
+			);
 		return {
 			offered,
 			estimateUsd: total,
 			dryRun: mode.dryRun,
 			...(budget === undefined ? {} : { budget }),
 			...(charactersNote === undefined ? {} : { charactersNote }),
-			...(budget !== undefined && plan.some(callsProvider)
-				? nextAfterDryRun(
-						budget,
-						agentStep(
-							"world_offer",
-							{
-								post: post.slug,
-								name: input.name,
-								...(input.model === undefined ? {} : { model: input.model }),
-							},
-							total > 0
-								? { yes: true, note: "once the user has seen the estimate" }
-								: { note: "it spends nothing" },
-						),
-					)
-				: yield* nextOf(ctx, after)),
+			...(budget === undefined
+				? next
+				: plan.some(callsProvider)
+					? nextAfterDryRun(
+							budget,
+							realRun(
+								total > 0
+									? { yes: true, note: "once the user has seen the estimate" }
+									: { note: "it spends nothing" },
+							),
+						)
+					: nextFields([
+							realRun({ note: "every look is drawn already: this shows them, and costs nothing" }),
+							...next.nextSteps,
+						])),
 		};
 	}),
 	render: (o) =>
@@ -290,9 +337,17 @@ export const worldOffer = defineOperation({
 			o.dryRun
 				? `Would draw the opening in ${o.offered.filter((item) => item.action === "generate").length} world${o.offered.length === 1 ? "" : "s"} (~${usd(o.estimateUsd)}): ${o.offered.map((item) => `${item.world} with ${item.model}${item.action === "skip" ? " (drawn already)" : ""}`).join(", ")}.`
 				: `Offered the opening in ${o.offered.map((item) => item.world).join(", ")} (~${usd(o.estimateUsd)}).`,
+			...o.offered.flatMap((item) =>
+				item.file === undefined ? [] : [`  ${nameOf(item)}: ${item.file}`],
+			),
 			...(o.charactersNote === undefined ? [] : [o.charactersNote]),
 			`Next: ${o.next}`,
 		].join("\n"),
+	pictures: (o) =>
+		o.offered.flatMap((look) =>
+			look.file === undefined ? [] : [{ file: look.file, label: nameOf(look) }],
+		),
+	picturesLongSide: LOOK_COPY_MAX,
 });
 
 export const worldPick = defineOperation({
@@ -428,7 +483,7 @@ const offerIn = (
 				: `${world} wasn't offered for ${slug}'s opening; ${worlds.join(", ")} ${worlds.length === 1 ? "was" : "were"}.`,
 			worlds.length === 0
 				? `Offer some first: world offer --post ${slug} --name <worlds> --dry-run`
-				: `Pick one of them: world pick --post ${slug} --name ${worlds[0]}`,
+				: `Pick one of them: ${typed(`world pick --post ${slug} --name ${worlds[0]}`)}`,
 			worlds.length === 0
 				? [agentStep("world_offer", { post: slug, name: "<worlds>", dryRun: true })]
 				: [userStep(`world pick --post ${slug} --name ${worlds[0]}`, "the user's decision")],
