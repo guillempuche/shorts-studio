@@ -708,7 +708,10 @@ describe("image generate", () => {
 		expect(maker.submits).toHaveLength(0);
 		// AND the fix says to ask the user, whose step it is, with no tool
 		expect(error.fix).toMatch(/^Ask the user to /);
-		expect(error.nextSteps[0]).toMatchObject({ by: "user", cli: `script approve --post ${SLUG}` });
+		expect(error.nextSteps[0]).toMatchObject({
+			by: "user",
+			cli: `shorts-studio script approve --post ${SLUG}`,
+		});
 		expect(error.nextSteps[0]?.tool).toBeUndefined();
 	});
 
@@ -737,7 +740,7 @@ describe("image generate", () => {
 		// THEN nothing reaches the provider, and the user is asked to approve the new prompt
 		expect(error.code).toBe("needs-approval");
 		expect(error.message).toContain("prompt of beat 1");
-		expect(error.fix).toContain("script approve");
+		expect(error.fix).toContain("shorts-studio script approve");
 		expect(maker.submits).toHaveLength(0);
 	});
 

@@ -1,6 +1,6 @@
 // A post's length against the platforms it's for, as warnings in a result: each with the step that
-// fixes it. The agent takes a step that's free and its own (a script before approval, music's
-// length); anything else is the user's call. Never a failure, so no exit code changes.
+// fixes it. A step the agent runs only once the user chose or did their part says so in its note;
+// one with nothing to run, or an approval, is the user's. Never a failure, so no exit code changes.
 
 import {
 	LengthWarning,
@@ -85,13 +85,14 @@ export const trimAudio: Fix = ({ limitSec }) =>
 		`Make the audio ${limitSec} s or shorter (trim the recording, or shorten the script), or keep copy only for the platforms it fits.`,
 	);
 
-/** The finished video is too long: the user trims it where it was edited. */
+/** The finished video is too long: the user trims it where it was edited, then it's recorded again. */
 export const trimFinal =
 	(slug: string): Fix =>
 	({ limitSec }) =>
-		userStep(
-			`post finalize --post ${slug} --file <final.mp4>`,
-			`Trim the video to ${limitSec} s or shorter in CapCut, then record it again.`,
+		agentStep(
+			"post_finalize",
+			{ post: slug, file: "<final.mp4>" },
+			{ note: `Once the user has trimmed the video to ${limitSec} s or shorter in CapCut.` },
 		);
 
 /** A script not yet approved: the agent shortens it, free, before anything is spoken. */
@@ -113,13 +114,14 @@ export const shortenApprovedScript =
 			`Shorten the script by about ${wordsIn(overSec)} words to read in ${limitSec} s or less (script set), then approve it again.`,
 		);
 
-/** Music already paid for: more music costs again, so it's the user's call. */
+/** Music already paid for: more music costs again, so the user chooses before the dry run. */
 export const remakeMusic =
 	(slug: string): Fix =>
 	({ limitSec }) =>
-		userStep(
-			`audio music --post ${slug} --seconds ${limitSec} --dry-run`,
-			"Shorter music costs again: ask the user before making it.",
+		agentStep(
+			"audio_music",
+			{ post: slug, seconds: limitSec, dryRun: true },
+			{ note: "Only if the user wants shorter music: it costs again, so ask them first." },
 		);
 
 /** Music asked for too long, before it's paid for: the agent asks for less, with a dry run. */

@@ -94,7 +94,7 @@ describe("draft preview --at", () => {
 		expect(still?.text?.groups.length).toBeGreaterThan(0);
 		// AND it's written as previews/frame.jpg, which MCP sends with the result
 		expect(result.files).toEqual([join(postDir(ctx, SLUG), "previews", "frame.jpg")]);
-		expect(draftPreview.pictures?.(result)).toEqual(result.files);
+		expect(draftPreview.pictures?.(result)).toEqual(result.files.map((file) => ({ file })));
 		// AND no draft was rendered
 		expect(renderer.renders).toEqual([]);
 	});

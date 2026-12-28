@@ -3,7 +3,14 @@
 
 import type { Post } from "@shorts-studio/domain/post";
 import type { KeySpec } from "@shorts-studio/kernel";
-import { fail, MediaTools, requireKey, type ShortsError, userStep } from "@shorts-studio/kernel";
+import {
+	fail,
+	MediaTools,
+	requireKey,
+	type ShortsError,
+	typed,
+	userStep,
+} from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { settingsRefusal } from "../ledger.ts";
@@ -27,7 +34,7 @@ export const checkScriptApproved = (
 			script?.approvedHash === undefined
 				? `${post.slug}'s script isn't approved, so ${command} spent nothing.`
 				: `${post.slug}'s script changed since the user approved it, so ${command} spent nothing.`,
-			`Ask the user to read it and approve it in their own terminal: script approve --post ${post.slug}`,
+			`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
 			[
 				userStep(
 					`script approve --post ${post.slug}`,

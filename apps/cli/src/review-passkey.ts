@@ -109,7 +109,7 @@ const list = (ctx: Context) =>
 		const passkeys = yield* readPasskeys(ctx);
 		yield* Console.log(
 			passkeys.length === 0
-				? "No passkey is enrolled: run review passkey add in your own terminal."
+				? "No passkey is enrolled: run shorts-studio review passkey add in your own terminal."
 				: passkeys
 						.map(
 							(key) =>

@@ -9,7 +9,7 @@
 // not fetched is refused, and the import waits while `image generate` runs on the post.
 
 import { readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { EXTENSION, stripMetadata } from "@shorts-studio/domain/images/image-bytes";
 import {
@@ -27,11 +27,13 @@ import {
 	ensureDir,
 	fail,
 	fileStep,
+	fullPath,
 	hashBytes,
 	hashOf,
 	inputFile,
 	RELATIVE_PATH,
 	type ShortsError,
+	typed,
 	userStep,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
@@ -172,7 +174,7 @@ export const imageImport = defineOperation({
 				undefined,
 			);
 		}
-		const folder = input.from === undefined ? ctx.paths.downloads : resolve(input.from);
+		const folder = input.from === undefined ? ctx.paths.downloads : fullPath(input.from);
 		return yield* importMatched(
 			ctx,
 			input.post,
@@ -184,7 +186,7 @@ export const imageImport = defineOperation({
 		[
 			...o.imported.map(
 				(i) =>
-					`Imported ${basename(i.from)} onto beat ${i.beat}${i.current ? "" : `, beside its image (attempt pick --post ${o.post} --attempt ${i.attempt})`}`,
+					`Imported ${basename(i.from)} onto beat ${i.beat}${i.current ? "" : `, beside its image (${typed(`attempt pick --post ${o.post} --attempt ${i.attempt}`)})`}`,
 			),
 			...(o.imported.length === 0 && o.skipped.length === 0 ? ["Nothing imported."] : []),
 			...o.skipped.map(

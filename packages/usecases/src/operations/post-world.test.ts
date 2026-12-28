@@ -235,7 +235,12 @@ describe("next steps when a world can't be read", () => {
 		const [restore, again, another] = stepsOf(post, fresh);
 
 		// THEN the user restores the file, has it made again or picks another, before the approval
-		expect(names(post, fresh)).toEqual(["user", "or world_add", "or beat_set", "script approve"]);
+		expect(names(post, fresh)).toEqual([
+			"user",
+			"or world_add",
+			"or beat_set",
+			"shorts-studio script approve",
+		]);
 		expect(restore?.note).toBe(
 			`the user restores ${FILE}: the world dream, used by beats 0, 1, is gone`,
 		);
@@ -338,7 +343,7 @@ describe("next steps when a world can't be read", () => {
 
 			// WHEN its next steps are worked out
 			// THEN they ask the user whether to rework or archive
-			expect(names(post, fresh)).toEqual(["post archive"]);
+			expect(names(post, fresh)).toEqual(["user", "post_archive"]);
 		},
 	);
 
@@ -362,7 +367,12 @@ describe("next steps when a world can't be read", () => {
 
 		// WHEN its next steps are worked out
 		// THEN the world is fixed before the render and the review
-		expect(names(post, fresh)).toEqual(["world_add", "draft_render", "user", "post review"]);
+		expect(names(post, fresh)).toEqual([
+			"world_add",
+			"draft_render",
+			"user",
+			"shorts-studio post review",
+		]);
 	});
 
 	it("should make another beat's image without waiting for the world", () => {

@@ -13,6 +13,7 @@ import {
 	MediaTools,
 	readJsonFile,
 	type ShortsError,
+	typed,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
@@ -90,7 +91,7 @@ export const voiceSearch = defineOperation({
 				...(voice.previewUrl === undefined ? [] : [`    sample: ${voice.previewUrl}`]),
 			]),
 			"",
-			"Listen with voice preview --url <sample>, then save one with voice add.",
+			`Listen with ${typed("voice preview --url <sample>")}, then save one with voice add.`,
 		].join("\n"),
 });
 
@@ -104,7 +105,7 @@ const sampleOf = (
 			fail(
 				"usage",
 				"Give a voice with --name, or a sample with --url, not both.",
-				"voice preview --url <sample from voice search>",
+				typed("voice preview --url <sample from voice search>"),
 			),
 		);
 	}
@@ -114,7 +115,7 @@ const sampleOf = (
 			fail(
 				"not-found",
 				`The library has no sample for ${input.name}.`,
-				"Find the voice with voice search, then play its sample with voice preview --url <sample>.",
+				`Find the voice with voice search, then play its sample with ${typed("voice preview --url <sample>")}.`,
 			),
 		);
 	}

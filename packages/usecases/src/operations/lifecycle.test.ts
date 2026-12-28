@@ -11,7 +11,7 @@ import { postDir, readPost, updatePost } from "../post-store.ts";
 import { addDraftNote } from "../review-page/notes.ts";
 import { NOW, testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
-import { seedPost, withDraft } from "../test/posts.ts";
+import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { postArchive } from "./lifecycle.ts";
 import { postFinalize, postPublish } from "./post-publish.ts";
 import { postReview } from "./post-review.ts";
@@ -315,7 +315,7 @@ describe("post finalize", () => {
 
 		// THEN it waits for the user's review, naming it
 		expect(error.code).toBe("needs-approval");
-		expect(error.fix).toContain(`post review --post ${SLUG} --decision <decision>`);
+		expect(error.fix).toContain(`shorts-studio post review --post ${SLUG} --decision <decision>`);
 		expect((await postOf(ctx)).final).toBeUndefined();
 	});
 
@@ -388,8 +388,9 @@ describe("post finalize", () => {
 		]);
 		// AND the fix is to trim it and record it again
 		expect(result.lengthWarnings?.[0]?.fix).toMatchObject({
-			by: "user",
-			cli: `post finalize --post ${SLUG} --file <final.mp4>`,
+			by: "agent",
+			tool: "post_finalize",
+			args: { post: SLUG, file: "<final.mp4>" },
 		});
 		expect(postFinalize.render?.(result)).toContain("Warning: Instagram");
 	});
@@ -577,7 +578,35 @@ describe("post publish", () => {
 		expect(error.code).toBe("needs-approval");
 		expect(error.fix).toContain("rework");
 		expect(error.fix).toContain("archive");
+		expect(error.nextSteps?.map((step) => [step.by, step.tool])).toEqual([
+			["user", undefined],
+			["agent", "post_archive"],
+		]);
 		expect((await postOf(ctx)).published).toBeUndefined();
+	});
+
+	it("should say that archiving a rejected draft stops its carousel in progress too", async () => {
+		// GIVEN a draft the user rejected, in a post whose carousel is still being made
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, {
+			...withDraft(),
+			carousel: { platforms: ["tiktok"], slides: [] },
+		});
+		await run(review(ctx, "reject"));
+
+		// WHEN it is published
+		const error = await runFailure(
+			postPublish.run(
+				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				ctx,
+				MODE,
+			),
+		);
+
+		// THEN it gives the same two steps as post show, naming the carousel
+		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE));
+		expect(error.nextSteps).toEqual(shown.nextSteps.slice(0, 2));
+		expect(error.nextSteps?.[0]?.note).toContain("carousel");
 	});
 
 	it("should publish an approved draft that has no final video", async () => {

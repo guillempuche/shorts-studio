@@ -1,7 +1,7 @@
 // Checking the user is there before a command records their decision. Every context with a
 // decision asks this; review says whether a passkey is enrolled, through PasskeyStatus.
 
-import { fail, type NextStep, userStep } from "@shorts-studio/kernel";
+import { fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
 import { Effect, Context as Services } from "effect";
 import type { Context } from "../context.ts";
 import { pageDeciderFor } from "../review-page/decider.ts";
@@ -28,7 +28,7 @@ export const scriptApprovalStep = (slug: string, note: string): NextStep =>
 
 /** Whether `step` asks the user to approve the script of the post `slug`. */
 export const isScriptApproval = (step: NextStep, slug: string): boolean =>
-	step.cli === scriptApprovalCommand(slug);
+	step.cli === typed(scriptApprovalCommand(slug));
 
 /** The user's decisions, all of which the review page can record, by their command's first two words. */
 const PAGE_DECISIONS = new Set([
@@ -78,7 +78,7 @@ export const requireUser = Effect.fnUntraced(function* (
 		return yield* fail(
 			"needs-approval",
 			`${command} ${what}, and the review page's signature wasn't for it.`,
-			`Confirm it on the review page again, or ask the user to run it in their own terminal: ${command}`,
+			`Confirm it on the review page again, or ask the user to run it in their own terminal: ${typed(command)}`,
 			theirs,
 		);
 	}
@@ -93,14 +93,14 @@ export const requireUser = Effect.fnUntraced(function* (
 		return yield* fail(
 			"needs-approval",
 			`${command} ${what}, and this runs in an agent's shell (${ctx.agentShell} is set).`,
-			`Ask the user to run it in their own terminal, outside the agent: ${command}${orPage}`,
+			`Ask the user to run it in their own terminal, outside the agent: ${typed(command)}${orPage}`,
 			theirs,
 		);
 	}
 	return yield* fail(
 		"needs-approval",
 		`${command} ${what}, and no one is at a terminal.`,
-		`Ask the user to run it in their own terminal: ${command}${orPage}`,
+		`Ask the user to run it in their own terminal: ${typed(command)}${orPage}`,
 		theirs,
 	);
 });
@@ -129,7 +129,7 @@ export const confirmByUser = Effect.fnUntraced(function* (
 	return yield* fail(
 		"needs-approval",
 		`${command} wasn't confirmed, so nothing was recorded.`,
-		`Run it again in your own terminal and confirm it: ${command}`,
+		`Run it again in your own terminal and confirm it: ${typed(command)}`,
 		[userStep(command, "the user's decision, in their own terminal")],
 	);
 });

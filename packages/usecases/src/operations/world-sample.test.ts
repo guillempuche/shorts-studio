@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import type { Context } from "../context.ts";
@@ -31,6 +31,10 @@ const sample = (
 ) => worldSample.run({ name, model, reroll }, ctx, { dryRun, confirmed: true });
 
 const ledgerOf = (ctx: Context) => Effect.runPromise(readLedger(ctx));
+
+/** Every sample kept for a world, whatever style it was drawn in. */
+const keptLines = (ctx: Context, name: string) =>
+	readFileSync(`${ctx.paths.data}/worlds/${name}/samples/samples.jsonl`, "utf8").trim().split("\n");
 
 describe("world sample", () => {
 	it("should estimate one image per scene and world on a dry run, spending nothing", async () => {
@@ -82,6 +86,76 @@ describe("world sample", () => {
 		]);
 	});
 
+	it("should return the pictures kept from an earlier run with the new ones, in scene order", async () => {
+		// GIVEN daylight sampled before dream was thought of
+		const { ctx, maker, ports } = ready();
+		const before = await run(sample(ctx, "daylight"), ports);
+
+		// WHEN both are sampled
+		const both = await run(sample(ctx, "daylight,dream"), ports);
+
+		// THEN daylight's kept pictures come back beside dream's new ones
+		expect(both.samples.map((s) => [s.world, s.scene])).toEqual([
+			["daylight", 0],
+			["daylight", 1],
+			["dream", 0],
+			["dream", 1],
+		]);
+		expect(both.samples.slice(0, 2)).toEqual(before.samples);
+		// AND only dream's were drawn and paid for, as the text says
+		expect(maker.submits).toHaveLength(4);
+		expect(both.estimateUsd).toBeCloseTo(0.02);
+		expect(worldSample.render?.(both)).toContain("Drew 2, fetched 0, skipped 2");
+	});
+
+	it("should show what's drawn already before offering to pay again", async () => {
+		// GIVEN daylight sampled with a model of the user's choice
+		const { ctx, maker, ports } = ready();
+		const first = await run(sample(ctx, "daylight", { model: "fake-fast" }), ports);
+
+		// WHEN it's sampled again, dry run first
+		const dry = await run(sample(ctx, "daylight", { model: "fake-fast", dryRun: true }), ports);
+
+		// THEN the first step is the run that shows them, and drawing again is the other choice
+		expect(dry.nextSteps).toMatchObject([
+			{ tool: "world_sample", args: { name: "daylight", model: "fake-fast" } },
+			{ or: true, args: { name: "daylight", model: "fake-fast", reroll: true, dryRun: true } },
+		]);
+		expect(dry.nextSteps[0]?.args).not.toHaveProperty("yes");
+		// AND that run returns the same pictures, unconfirmed and unpaid
+		const again = await run(
+			worldSample.run({ name: "daylight", model: "fake-fast", reroll: false }, ctx, {
+				dryRun: false,
+				confirmed: false,
+			}),
+			ports,
+		);
+		expect(again.samples).toEqual(first.samples);
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should return what an interrupted comparison paid for when it's run again", async () => {
+		// GIVEN a run that drew daylight, then failed on dream's first scene
+		const { ctx, maker, ports } = ready();
+		maker.refuse.add(3);
+		await runFailure(sample(ctx, "daylight,dream"), ports);
+		const paid = maker.submits.length;
+
+		// WHEN it's run again
+		const again = await run(sample(ctx, "daylight,dream"), ports);
+
+		// THEN daylight's pictures come back without a new request, and dream's are drawn
+		expect(again.planned.map((row) => row.action)).toEqual([
+			"skip",
+			"skip",
+			"generate",
+			"generate",
+		]);
+		expect(maker.submits).toHaveLength(paid + 2);
+		expect(again.samples.map((s) => s.world)).toEqual(["daylight", "daylight", "dream", "dream"]);
+		expect(again.samples.every((s) => existsSync(s.file))).toBe(true);
+	});
+
 	it("should draw them again with the next seed on reroll", async () => {
 		// GIVEN daylight sampled once
 		const { ctx, maker, ports } = ready();
@@ -95,6 +169,124 @@ describe("world sample", () => {
 		expect(maker.submits).toHaveLength(4);
 		expect(c?.seed).not.toBe(a?.seed);
 		expect(d?.seed).not.toBe(b?.seed);
+	});
+
+	it("should show a scene's newest picture after a reroll, and none of an earlier style", async () => {
+		// GIVEN daylight sampled, then rerolled
+		const { ctx, maker, ports } = ready();
+		await run(sample(ctx, "daylight"), ports);
+		const rerolled = await run(sample(ctx, "daylight", { reroll: true }), ports);
+
+		// WHEN it's sampled again
+		const again = await run(sample(ctx, "daylight"), ports);
+
+		// THEN the reroll's pictures come back, with nothing new sent
+		expect(again.samples).toEqual(rerolled.samples);
+		expect(maker.submits).toHaveLength(4);
+		// AND once its style changes, its scenes are drawn anew
+		seedWorld(ctx, "daylight", { style: "hard noon light", scenes: ["a kitchen", "a street"] });
+		const restyled = await run(sample(ctx, "daylight", { dryRun: true }), ports);
+		expect(restyled.planned.map((row) => row.action)).toEqual(["generate", "generate"]);
+	});
+
+	it("should keep, but not show as the world's look, a picture paid for in its earlier style", async () => {
+		// GIVEN a sample paid for whose download dropped, and then a new style for its world
+		const { ctx, maker, ports } = ready();
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a kitchen"] });
+		maker.downloadFails = 1;
+		await runFailure(sample(ctx, "daylight"), ports);
+		seedWorld(ctx, "daylight", { style: "hard noon light", scenes: ["a kitchen"] });
+
+		// WHEN it's sampled again
+		const restyled = await run(sample(ctx, "daylight"), ports);
+
+		// THEN one picture comes back for its scene, the one in the new style
+		expect(maker.submits.at(-1)?.prompt).toContain("hard noon light");
+		expect(restyled.samples).toHaveLength(1);
+		const again = await run(sample(ctx, "daylight"), ports);
+		expect(again.samples).toEqual(restyled.samples);
+		expect(maker.submits).toHaveLength(2);
+		// AND the earlier one is fetched, kept and settled, since it's paid for
+		expect(keptLines(ctx, "daylight")).toHaveLength(2);
+		const entries = await ledgerOf(ctx);
+		expect(entries.filter((e) => e.type === "settle")).toHaveLength(2);
+	});
+
+	it("should show one picture per scene, the newest, after a reroll whose download dropped", async () => {
+		// GIVEN daylight sampled, then a reroll paid for but not fetched
+		const { ctx, maker, ports } = ready();
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a kitchen"] });
+		const first = await run(sample(ctx, "daylight"), ports);
+		maker.downloadFails = 1;
+		await runFailure(sample(ctx, "daylight", { reroll: true }), ports);
+
+		// WHEN it's sampled plainly
+		const again = await run(sample(ctx, "daylight"), ports);
+
+		// THEN the reroll is fetched, and it's the one picture shown
+		expect(again.planned.map((row) => row.action)).toEqual(["resume"]);
+		expect(again.samples).toHaveLength(1);
+		expect(again.samples).not.toEqual(first.samples);
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should offer to draw a scene again when its kept picture is gone", async () => {
+		// GIVEN daylight sampled, and one of its two pictures deleted
+		const { ctx, maker, ports } = ready();
+		const first = await run(sample(ctx, "daylight"), ports);
+		rmSync(first.samples[0]?.file ?? "");
+
+		// WHEN it's sampled again with a dry run
+		const dry = await run(sample(ctx, "daylight", { dryRun: true }), ports);
+
+		// THEN the missing one is planned and priced, and the run to make it needs a yes
+		expect(dry.planned.map((row) => row.action)).toEqual(["generate", "skip"]);
+		expect(dry.estimateUsd).toBeCloseTo(0.01);
+		expect(dry.nextSteps[0]).toMatchObject({ tool: "world_sample", args: { yes: true } });
+		// AND that run brings back both pictures
+		const again = await run(sample(ctx, "daylight"), ports);
+		expect(maker.submits).toHaveLength(3);
+		expect(again.samples.map((s) => [s.scene, existsSync(s.file)])).toEqual([
+			[0, true],
+			[1, true],
+		]);
+	});
+
+	it("should say a picture was flagged by the safety checker, now and when it's shown again", async () => {
+		// GIVEN a provider whose checker flags daylight's first scene
+		const { ctx, maker, ports } = ready();
+		maker.flag.add(1);
+
+		// WHEN it's sampled, then asked for again
+		const first = await run(sample(ctx, "daylight"), ports);
+		const again = await run(sample(ctx, "daylight"), ports);
+
+		// THEN that picture says so both times, in the data, its label and the text
+		for (const result of [first, again]) {
+			expect(result.samples.map((s) => s.flagged)).toEqual([true, undefined]);
+			expect(worldSample.pictures?.(result).map((picture) => picture.label)).toEqual([
+				"daylight, scene 0 (flagged by the provider's safety checker)",
+				"daylight, scene 1",
+			]);
+			expect(worldSample.render?.(result)).toContain("flagged");
+		}
+	});
+
+	it("should say what a failed run paid for is kept, and comes back free", async () => {
+		// GIVEN a provider that refuses dream's first scene, after daylight's two were drawn
+		const { ctx, maker, ports } = ready();
+		maker.refuse.add(3);
+
+		// WHEN both are sampled
+		const error = await runFailure(sample(ctx, "daylight,dream"), ports);
+
+		// THEN the failure says what's kept, beside its own fix
+		expect(error.message).toContain("2 pictures drawn before that are kept");
+		expect(error.message).toContain("no cost");
+		// AND a run that fails before drawing anything says nothing of the kind
+		maker.refuse.add(4);
+		const nothing = await runFailure(sample(ctx, "dream"), ports);
+		expect(nothing.message).not.toContain("kept");
 	});
 
 	it("should fetch a request already sent when a run is cut short, reserving nothing new", async () => {

@@ -12,6 +12,7 @@ import {
 	commandPath,
 	fail,
 	type ShortsError,
+	typed,
 	userStep,
 } from "@shorts-studio/kernel";
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
@@ -129,7 +130,7 @@ export const refuseShortNames = Effect.fn("refuseShortNames")(function* (
 		return yield* fail(
 			"needs-approval",
 			message,
-			`Ask the user to run it in their own terminal: ${command}`,
+			`Ask the user to run it in their own terminal: ${typed(command)}`,
 			[userStep(command, "the user's decision, in their own terminal")],
 		);
 	}

@@ -104,6 +104,14 @@ export interface RunMode {
 	readonly via?: "cli" | "mcp";
 }
 
+/** A picture a result names. */
+export interface Picture {
+	/** Its absolute path. */
+	readonly file: string;
+	/** What it shows, such as the world it's drawn in, so pictures side by side can't be mixed up. */
+	readonly label?: string;
+}
+
 /**
  * One command, the same on the CLI and MCP. `R` is the services its run needs: each context's
  * operations need only their own ports and those below, and `app` checks every one is provided.
@@ -159,10 +167,16 @@ export interface Operation<P extends Params = Params, O = unknown, R = never> {
 	/** Human-readable output; JSON is printed when absent or with `--json`. */
 	render?(output: O): string;
 	/**
-	 * The pictures a result names, as absolute paths: an MCP client gets each picture itself next
-	 * to the result, since it may not read files. Full-size pictures are better left out.
+	 * The pictures a result names: an MCP client gets each picture itself next to the result, since
+	 * it may not read files.
 	 */
-	pictures?(output: O): ReadonlyArray<string>;
+	pictures?(output: O): ReadonlyArray<Picture>;
+	/**
+	 * For full-size `pictures`: the client gets copies at most this many pixels on their long side,
+	 * each after its label. Without it they go as they are, so an operation that draws them small
+	 * leaves it out.
+	 */
+	readonly picturesLongSide?: number;
 }
 
 /** Any operation, whatever it needs: for code that reads its name, params and output only. */

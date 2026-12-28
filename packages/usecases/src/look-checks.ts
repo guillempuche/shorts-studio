@@ -3,7 +3,7 @@
 // `layouts/` is silently left out.
 
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import type { Check } from "@shorts-studio/kernel";
+import { type Check, typed } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { brandFileOf, type Context } from "./context.ts";
 import { addFontFix, type FontLibrary, familiesOf, fontLibrary, missingFamilies } from "./fonts.ts";
@@ -46,7 +46,7 @@ const fontRows = (library: FontLibrary, ctx: Context): ReadonlyArray<Check> => {
 						name: "fonts",
 						status: "warn" as const,
 						detail: `Captions are drawn bold, and ${look.fonts.captions} has no bold face: each renderer fakes one its own way.`,
-						fix: `Add its bold weight: font add --google "${look.fonts.captions}" --weights 700, or font add --file <its bold .ttf>.`,
+						fix: `Add its bold weight: ${typed(`font add --google "${look.fonts.captions}" --weights 700`)}, or ${typed("font add --file <its bold .ttf>")}.`,
 					},
 				]
 			: []),

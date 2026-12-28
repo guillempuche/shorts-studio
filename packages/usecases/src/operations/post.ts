@@ -25,6 +25,7 @@ import {
 	isDay,
 	NextStep,
 	type ShortsError,
+	typed,
 	userStep,
 } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
@@ -172,14 +173,23 @@ const publishStep = (post: Post, platform: string, note: string): NextStep => {
 		: agentStep("post_publish", publishArgs, { note });
 };
 
-/** What a finished video leads to: publishing it, then archiving it. */
-const finishedSteps = (post: Post, stage: Stage): ReadonlyArray<NextStep> =>
+/**
+ * What a finished video leads to: publishing it, then archiving it, unless a carousel is still in
+ * progress: archiving would stop it.
+ */
+const finishedSteps = (
+	post: Post,
+	stage: Stage,
+	carouselInProgress: boolean,
+): ReadonlyArray<NextStep> =>
 	stage === "final"
 		? [publishStep(post, "<platform>", "instagram, tiktok or youtube")]
 		: [
 				publishStep(post, "<another platform>", "for another platform"),
 				statsStep(post),
-				agentStep("post_archive", { post: post.slug }, { or: true }),
+				...(carouselInProgress
+					? []
+					: [agentStep("post_archive", { post: post.slug }, { or: true })]),
 			];
 
 /** Once the platform shows numbers, a day or more after posting; archiving doesn't stop it. */
@@ -213,7 +223,7 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 				{ ...thisPost, file: "<audio-or-video>", origin: "mine", kind: "speech" },
 				{
 					// A note, not a step: an agent's step must be callable over MCP, and downloads aren't.
-					note: `for a reel or TikTok link, in a terminal (CLI only): source download --url <url> --post ${post.slug}`,
+					note: `for a reel or TikTok link, in a terminal (CLI only): ${typed(`source download --url <url> --post ${post.slug}`)}`,
 				},
 			),
 			agentStep("script_set", { ...thisPost, text: "<script>" }, { or: true }),
@@ -424,6 +434,18 @@ const lookSteps = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> | und
 	];
 };
 
+/**
+ * After a rejection the user chooses, and the agent archives the post only if that's their choice.
+ * A carousel in progress doesn't take the choice away, but archiving stops it, so they're told.
+ */
+const rejectedSteps = (slug: string, carouselInProgress: boolean): ReadonlyArray<NextStep> => [
+	userStep(
+		undefined,
+		`the user rejected the draft: ask them whether to rework the post or archive it${carouselInProgress ? ", which stops work on its carousel too" : ""}`,
+	),
+	agentStep("post_archive", { post: slug }, { note: "only if the user chose to archive it" }),
+];
+
 /** The user's evening check of the draft. */
 const reviewSteps = (post: Post): ReadonlyArray<NextStep> => [
 	userStep(
@@ -439,17 +461,14 @@ const reviewSteps = (post: Post): ReadonlyArray<NextStep> => [
 /**
  * What to do next, given what's recorded and `fresh`, whether each output still matches the
  * post's own inputs: the video's steps, then each platform's carousel steps. A post that's only a
- * carousel gets only those, and isn't offered for archiving while a carousel is still in progress.
+ * carousel gets only those. A finished video isn't offered for archiving while a carousel is still
+ * in progress.
  */
 export const nextStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> => {
 	if (stageOf(post) === "archived") return [];
 	const carousel = fresh.carouselSteps;
 	if (fresh.carouselOnly) return carousel;
-	const video = withWorldSteps(post, fresh, videoStepsOf(post, fresh));
-	return [
-		...(fresh.carouselInProgress ? video.filter((step) => step.tool !== "post_archive") : video),
-		...carousel,
-	];
+	return [...withWorldSteps(post, fresh, videoStepsOf(post, fresh)), ...carousel];
 };
 
 /**
@@ -458,7 +477,9 @@ export const nextStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextSt
 const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> => {
 	const stage = stageOf(post);
 	// The video is finished, so nothing upstream matters any more.
-	if (stage === "final" || stage === "posted") return finishedSteps(post, stage);
+	if (stage === "final" || stage === "posted") {
+		return finishedSteps(post, stage, fresh.carouselInProgress);
+	}
 	const thisPost = { post: post.slug };
 	const notes = stage === "needs-fix" ? reviewNotes(post) : [];
 	const before = stepsBeforeDraft(post, fresh);
@@ -483,12 +504,7 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 		case "rejected":
 			return fresh.draft === "stale" && fresh.canJudgeDraft
 				? [agentStep("draft_render", thisPost), ...reviewSteps(post)]
-				: [
-						userStep(
-							`post archive --post ${post.slug}`,
-							"the user rejected the draft: ask them whether to rework the post or archive it",
-						),
-					];
+				: rejectedSteps(post.slug, fresh.carouselInProgress);
 		case "approved": {
 			// The user approved it, so it isn't rendered and reviewed again while a world can't be read.
 			const draftStands = fresh.exportMatches || !fresh.canJudgeDraft;
@@ -669,21 +685,17 @@ export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
 		return yield* fail(
 			"needs-approval",
 			`${slug}'s draft waits for the user's review, so ${command} can't run yet.`,
-			`Ask the user to watch the draft, then decide in their terminal: post review --post ${slug} --decision <decision>`,
+			`Ask the user to watch the draft, then decide in their terminal: ${typed(`post review --post ${slug} --decision <decision>`)}`,
 			reviewSteps(post),
 		);
 	}
 	if (review.decision === "reject") {
+		const { carouselInProgress } = yield* postStatusOf(ctx, post);
 		return yield* fail(
 			"needs-approval",
 			`The user rejected ${slug}'s draft, so ${command} can't run.`,
-			`Ask the user whether to rework the post or archive it: post archive --post ${slug}`,
-			[
-				userStep(
-					`post archive --post ${slug}`,
-					"the user rejected the draft: ask them whether to rework the post or archive it",
-				),
-			],
+			`Ask the user whether to rework the post or archive it. Only if they choose to archive it, run: post archive --post ${slug}`,
+			rejectedSteps(slug, carouselInProgress),
 		);
 	}
 	const notes = reviewNotes(post).map((step) => step.note ?? "");

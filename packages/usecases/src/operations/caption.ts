@@ -21,7 +21,14 @@ import {
 import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
 import { currentReview, type Post, type Word } from "@shorts-studio/domain/post";
 import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/story/caption-checks";
-import { fail, Problem, problemLines, type ShortsError, schemaIssues } from "@shorts-studio/kernel";
+import {
+	fail,
+	Problem,
+	problemLines,
+	type ShortsError,
+	schemaIssues,
+	typed,
+} from "@shorts-studio/kernel";
 import { Effect, Schema, Struct } from "effect";
 import type { Context } from "../context.ts";
 import { defineOperation, p } from "../operation.ts";
@@ -51,7 +58,7 @@ const refuseDecided = (ctx: Context, post: Post, command: string) =>
 		return yield* fail(
 			"conflict",
 			`${post.slug} ${decided}, and that decision covers its captions, so ${command} didn't run.`,
-			`Ask the user. If they want the captions changed, they reopen the draft: post review --post ${post.slug} --decision fix --note "<what to change>"`,
+			`Ask the user. If they want the captions changed, they reopen the draft: ${typed(`post review --post ${post.slug} --decision fix --note "<what to change>"`)}`,
 		);
 	});
 

@@ -50,7 +50,7 @@ export const reviewFolder = (ctx: Context): string => join(ctx.paths.data, "revi
 const passkeysFile = (ctx: Context): string => join(reviewFolder(ctx), "passkeys.json");
 
 const FIX =
-	"Remove the passkeys file's broken entry, or the file, then enrol again: review passkey add";
+	"Remove the passkeys file's broken entry, or the file, then enrol again: shorts-studio review passkey add";
 
 /** The enrolled passkeys, confirmed or not; none when the file isn't there yet. */
 export const readPasskeys = (ctx: Context): Effect.Effect<ReadonlyArray<Passkey>, ShortsError> =>
@@ -103,7 +103,7 @@ export const findPasskey = (
 				fail(
 					"not-found",
 					"No passkey with that id is enrolled here.",
-					"See them with review passkey list.",
+					"See them with shorts-studio review passkey list.",
 				),
 			)
 		: Effect.succeed(found);

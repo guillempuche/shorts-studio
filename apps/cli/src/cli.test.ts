@@ -166,7 +166,7 @@ describe("CLI output", () => {
 		// THEN the step has the link, the post and what was said about the audio, and nothing else
 		expect(run.exitCode).toBe(2);
 		expect(JSON.parse(run.out).error.nextSteps[0].cli).toBe(
-			`source download --url ${link} --post 2026-11-04-reel --origin others --kind speech`,
+			`shorts-studio source download --url ${link} --post 2026-11-04-reel --origin others --kind speech`,
 		);
 	});
 

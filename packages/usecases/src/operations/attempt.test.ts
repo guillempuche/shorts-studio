@@ -77,7 +77,7 @@ describe("attempt pick", () => {
 
 		// THEN it's the user's to run
 		expect(error.code).toBe("needs-approval");
-		expect(error.fix).toContain(`attempt pick --post ${SLUG} --attempt ${tried.id}`);
+		expect(error.fix).toContain(`shorts-studio attempt pick --post ${SLUG} --attempt ${tried.id}`);
 		expect(historyOf(postDir(ctx, SLUG))).toHaveLength(lines);
 	});
 
@@ -297,7 +297,7 @@ describe("post history", () => {
 		]);
 		expect(result.beats[0]?.attempts.every((a) => a.fileThere)).toBe(true);
 		// AND it says how the user picks one
-		expect(result.pick).toBe(`attempt pick --post ${SLUG} --attempt <id>`);
+		expect(result.pick).toBe(`shorts-studio attempt pick --post ${SLUG} --attempt <id>`);
 	});
 
 	it("should be counted by post show", async () => {

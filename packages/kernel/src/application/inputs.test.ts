@@ -1,9 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { tempDir, testRunContext } from "../test/context.ts";
-import { beatsOfPost, inputFile, keyFix, parseBeatList, requireKey } from "./inputs.ts";
+import { beatsOfPost, fullPath, inputFile, keyFix, parseBeatList, requireKey } from "./inputs.ts";
 
 const failureOf = <A>(effect: Effect.Effect<A, { code: string; message: string }>) =>
 	Effect.runPromise(Effect.flip(effect));
@@ -96,6 +97,31 @@ describe("inputFile", () => {
 		// THEN it is a usage error naming the folder
 		expect(error.code).toBe("usage");
 		expect(error.message).toBe(`${dir} is a folder.`);
+	});
+});
+
+describe("fullPath", () => {
+	it.each([
+		["~/Downloads/talk.m4a", join(homedir(), "Downloads", "talk.m4a")],
+		["~", homedir()],
+		["audio/~/talk.m4a", resolve("audio/~/talk.m4a")],
+		["~other/talk.m4a", resolve("~other/talk.m4a")],
+	])("should read %s from where it says", (path, full) => {
+		// GIVEN a path, as an agent passes it over MCP
+		// WHEN it is read in full
+		// THEN only a leading ~ on its own is the home folder
+		expect(fullPath(path)).toBe(full);
+	});
+
+	it("should name the home folder's path when nothing is there", async () => {
+		// GIVEN a path in the home folder with no file
+		const path = "~/shorts-studio-test-nothing-here/talk.m4a";
+
+		// WHEN it is checked as a file
+		const error = await failureOf(inputFile(path, "Check the path."));
+
+		// THEN the failure names where it looked
+		expect(error.message).toBe(`No file at ${join(homedir(), path.slice(2))}.`);
 	});
 });
 

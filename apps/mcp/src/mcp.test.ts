@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fail } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
+import { fakeClipTools } from "@shorts-studio/usecases/test/clip-tools";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
@@ -14,16 +16,19 @@ import {
 	seedUpToDate,
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
+import { seedWorld } from "@shorts-studio/usecases/test/worlds";
 import { Deferred, Effect, Fiber, Layer } from "effect";
-import { McpTest } from "effect/ai";
+import { type McpSchema, McpTest } from "effect/ai";
 import { describe, expect, it } from "vitest";
 import {
+	LOOKS_MAX_CHARS,
 	MCP_PROTOCOLS,
 	mcpOperations,
 	mcpRegistrations,
 	SERVER_INSTRUCTIONS,
 	skillUri,
 } from "./mcp.ts";
+import { SERVED_SKILLS } from "./skills.generated.ts";
 
 type Version = (typeof MCP_PROTOCOLS)[number]["protocolVersion"];
 
@@ -36,6 +41,33 @@ describe("the server's instructions", () => {
 		expect(SERVER_INSTRUCTIONS).toContain("noun_verb");
 		expect(SERVER_INSTRUCTIONS).toContain("nextSteps");
 		expect(SERVER_INSTRUCTIONS).toContain("`user`");
+		// AND that a placeholder is settled before the user gets a command to paste
+		expect(SERVER_INSTRUCTIONS).toContain("`<…>`");
+	});
+
+	it("should name every tool that spends without yes", () => {
+		// GIVEN the tools that spend, and those of them that run without yes
+		const spending = mcpOperations(operations).filter((op) => op.spends);
+		const runsWithoutYes = spending.filter((op) => op.needsYes === false).map((op) => op.name);
+		const needsYes = spending.filter((op) => op.needsYes !== false).map((op) => op.name);
+
+		// WHEN the instructions' tools that spend are listed
+		const named = spending
+			.map((op) => op.name)
+			.filter((name) => SERVER_INSTRUCTIONS.includes(name));
+
+		// THEN they are exactly the ones that run without yes
+		expect(runsWithoutYes.length).toBeGreaterThan(0);
+		expect(needsYes.length).toBeGreaterThan(0);
+		expect(named).toEqual(runsWithoutYes);
+	});
+
+	it("should say when to read the storyteller skill, and where it is", () => {
+		// GIVEN the instructions a client reads when it connects
+		// THEN they give its address, and both ways to know it's needed
+		expect(SERVER_INSTRUCTIONS).toContain(skillUri("storyteller"));
+		expect(SERVER_INSTRUCTIONS).toMatch(/never edited a video/);
+		expect(SERVER_INSTRUCTIONS).toMatch(/mode is storyteller/);
 	});
 });
 
@@ -501,7 +533,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 				nextSteps: [
 					{
 						by: "user",
-						cli: `source download --url https://example.com/reel/1/ --post ${DEMO} --origin others --kind speech`,
+						cli: `shorts-studio source download --url https://example.com/reel/1/ --post ${DEMO} --origin others --kind speech`,
 					},
 				],
 			});
@@ -713,29 +745,222 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		expect(refused.isError).toBe(true);
 		expect(refused.content.map((content) => content.type)).toEqual(["text"]);
 	});
-});
 
-describe("beat_set over MCP, with the beats as text", () => {
-	it("should take the beats as JSON text as well as a list", async () => {
-		// GIVEN a post with beats
+	/** Two looks with a test scene each, and what the fake draws them as. */
+	const twoWorlds = () => {
 		const ctx = testContext();
-		await seedPost(ctx, "2026-11-04-text", readyForImages());
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a kitchen"] });
+		seedWorld(ctx, "dream", { style: "pastel haze", scenes: ["a kitchen"] });
+		return ctx;
+	};
 
-		// WHEN a client passes the beats as the JSON text the step's note shows
-		const result = await connect(MCP_PROTOCOLS[0].protocolVersion, ctx, fakePorts(), (client) =>
+	/** What a result shows after its JSON: each text as it is, and each picture's bytes as text. */
+	const shownIn = (result: McpSchema.CallToolResult) =>
+		result.content
+			.slice(1)
+			.map((content) =>
+				content.type === "image"
+					? Buffer.from(content.data).toString("utf8")
+					: content.type === "text"
+						? content.text
+						: content.type,
+			);
+
+	/** Clip tools that write in each copy the size asked for and what it's a copy of. */
+	const sizeMarking = () => ({
+		...fakeClipTools(),
+		photo: (input: string, output: string, longSide?: number) =>
+			Effect.sync(() => {
+				writeFileSync(output, `${longSide}px of ${readFileSync(input, "utf8")}`);
+				return { width: 576, height: 1024 };
+			}),
+	});
+
+	/** Clip tools whose copies take `charsAt1024` as base64 at 1024 px, and less when smaller. */
+	const copiesOf = (charsAt1024: number) => ({
+		...fakeClipTools(),
+		photo: (_input: string, output: string, longSide = 1024) =>
+			Effect.sync(() => {
+				const bytes = Math.floor(charsAt1024 * 0.75 * (longSide / 1024) ** 2);
+				writeFileSync(output, `${longSide}`.padEnd(bytes, " "));
+				return { width: 576, height: 1024 };
+			}),
+	});
+
+	const sampleBoth = (ctx: Context, clipTools: ReturnType<typeof fakeClipTools>) =>
+		withClient(ctx, fakePorts({ clipTools }), (client) =>
+			client.callTool({ name: "world_sample", arguments: { name: "daylight,dream", yes: true } }),
+		);
+
+	const samplesOf = (result: McpSchema.CallToolResult) =>
+		(result.structuredContent as { samples: Array<{ file: string }> }).samples.map(
+			({ file }) => file,
+		);
+
+	it("should return world_sample's pictures as small copies, each after its world and scene", async () => {
+		// GIVEN two worlds, and clip tools that mark each copy with the size asked for
+		// WHEN a client samples both
+		const result = await sampleBoth(twoWorlds(), sizeMarking());
+
+		// THEN each picture is a small copy of the file the result names, which is as it was drawn
+		const [daylight = "", dream = ""] = samplesOf(result);
+		expect(shownIn(result)).toEqual([
+			"daylight, scene 0:",
+			`1024px of ${readFileSync(daylight, "utf8")}`,
+			"dream, scene 0:",
+			`1024px of ${readFileSync(dream, "utf8")}`,
+		]);
+	});
+
+	it("should put the same scene's worlds side by side", async () => {
+		// GIVEN two worlds with two scenes each
+		const ctx = testContext();
+		for (const name of ["daylight", "dream"]) {
+			seedWorld(ctx, name, { style: name, scenes: ["a kitchen", "a street"] });
+		}
+
+		// WHEN a client samples both
+		const result = await sampleBoth(ctx, sizeMarking());
+
+		// THEN each scene's pictures follow each other
+		expect(shownIn(result).filter((line) => line.endsWith(":"))).toEqual([
+			"daylight, scene 0:",
+			"dream, scene 0:",
+			"daylight, scene 1:",
+			"dream, scene 1:",
+		]);
+	});
+
+	it("should name a look that can't be copied, so the next isn't taken for it", async () => {
+		// GIVEN clip tools that can't read the first picture
+		const marking = sizeMarking();
+		const clipTools = {
+			...marking,
+			photo: (input: string, output: string, longSide?: number) =>
+				input.includes("daylight")
+					? Effect.fail(fail("usage", `${input} isn't a whole picture.`, "Export it again."))
+					: marking.photo(input, output, longSide),
+		};
+
+		// WHEN a client samples both
+		const result = await sampleBoth(twoWorlds(), clipTools);
+
+		// THEN the call succeeds, saying which has no picture and where it is, then shows the other
+		expect(result.isError).not.toBe(true);
+		const [daylight = "", dream = ""] = samplesOf(result);
+		expect(shownIn(result)).toEqual([
+			`daylight, scene 0: its picture couldn't be prepared. The file is ${daylight}`,
+			"dream, scene 0:",
+			`1024px of ${readFileSync(dream, "utf8")}`,
+		]);
+	});
+
+	it("should make every look smaller when together they'd be too big", async () => {
+		// GIVEN two looks that fit one at a time at 1024 px, but not together
+		// WHEN a client samples both
+		const result = await sampleBoth(twoWorlds(), copiesOf(LOOKS_MAX_CHARS * 0.8));
+
+		// THEN both come back, at the same smaller size
+		expect(shownIn(result).map((line) => line.trim())).toEqual([
+			"daylight, scene 0:",
+			"768",
+			"dream, scene 0:",
+			"768",
+		]);
+	});
+
+	it("should name the looks that don't fit even at the smallest size", async () => {
+		// GIVEN two worlds of two scenes, whose looks fit one at a time at 384 px
+		const ctx = testContext();
+		for (const name of ["daylight", "dream"]) {
+			seedWorld(ctx, name, { style: name, scenes: ["a kitchen", "a street"] });
+		}
+
+		// WHEN a client samples both
+		const result = await sampleBoth(ctx, copiesOf(LOOKS_MAX_CHARS * 5));
+
+		// THEN the first is shown, and the others named with their files
+		const [label, picture, leftOut] = shownIn(result);
+		expect(label).toBe("daylight, scene 0:");
+		expect(picture?.trim()).toBe("384");
+		const [, daylightStreet = "", dream = ""] = samplesOf(result);
+		expect(leftOut).toContain(`dream, scene 0: ${dream}`);
+		expect(leftOut).toContain(`daylight, scene 1: ${daylightStreet}`);
+		// AND the pictures stay within the limit
+		const chars = result.content.flatMap((content) =>
+			content.type === "image" ? [Buffer.from(content.data).toString("base64").length] : [],
+		);
+		expect(chars.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(LOOKS_MAX_CHARS);
+	});
+
+	it("should show every scene of one world, however detailed its looks are", async () => {
+		// GIVEN a world with as many scenes as one can have, and looks so detailed that even one
+		// is over the limit at 384 px
+		const ctx = testContext();
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a", "b", "c"] });
+
+		// WHEN a client samples it alone
+		const result = await withClient(
+			ctx,
+			fakePorts({ clipTools: copiesOf(LOOKS_MAX_CHARS * 10) }),
+			(client) =>
+				client.callTool({ name: "world_sample", arguments: { name: "daylight", yes: true } }),
+		);
+
+		// THEN each scene has its picture, and none is left out
+		expect(shownIn(result).filter((line) => line.endsWith(":"))).toEqual([
+			"daylight, scene 0:",
+			"daylight, scene 1:",
+			"daylight, scene 2:",
+		]);
+		expect(result.content.filter((content) => content.type === "image")).toHaveLength(3);
+	});
+
+	it("should show looks drawn before when asked again without yes, at no cost", async () => {
+		// GIVEN two worlds a client sampled
+		const ctx = twoWorlds();
+		const imageMaker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker, clipTools: sizeMarking() });
+		const ask = (args: Record<string, unknown>) =>
+			withClient(ctx, ports, (client) =>
+				client.callTool({
+					name: "world_sample",
+					arguments: { name: "daylight,dream", ...args },
+				}),
+			);
+		const first = await ask({ yes: true });
+
+		// WHEN it asks again without yes
+		const again = await ask({});
+
+		// THEN the same pictures come back, and nothing more was sent
+		expect(shownIn(again)).toHaveLength(4);
+		expect(shownIn(again)).toEqual(shownIn(first));
+		expect(imageMaker.submits).toHaveLength(2);
+	});
+
+	it("should return world_offer's looks as small copies, each after its world", async () => {
+		// GIVEN a post with prompts, two worlds, and clip tools that mark each copy's size
+		const ctx = twoWorlds();
+		await seedPost(ctx, "2026-11-04-look", readyForImages());
+
+		// WHEN a client offers both looks
+		const result = await withClient(ctx, fakePorts({ clipTools: sizeMarking() }), (client) =>
 			client.callTool({
-				name: "beat_set",
-				arguments: {
-					post: "2026-11-04-text",
-					beats: '[{"beat": 0, "prompt": "a green door"}]',
-				},
+				name: "world_offer",
+				arguments: { post: "2026-11-04-look", name: "daylight,dream", yes: true },
 			}),
 		);
 
-		// THEN beat 0 has that prompt
-		expect(result.isError).not.toBe(true);
-		const post = await Effect.runPromise(readPost(ctx, "2026-11-04-text"));
-		expect(post.beats?.items[0]?.prompt).toBe("a green door");
+		// THEN both come back small, in the order asked for
+		const { offered } = result.structuredContent as { offered: Array<{ file: string }> };
+		const [daylight = "", dream = ""] = offered.map(({ file }) => readFileSync(file, "utf8"));
+		expect(shownIn(result)).toEqual([
+			"daylight:",
+			`1024px of ${daylight}`,
+			"dream:",
+			`1024px of ${dream}`,
+		]);
 	});
 });
 
@@ -777,6 +1002,20 @@ describe.each(VERSIONS)("the skills on %s", (version) => {
 });
 
 describe("the served skills", () => {
+	it("should give each command only the user runs with the program's name", () => {
+		// GIVEN the user's decisions, and what else only they run in a terminal
+		const usersOwn =
+			/`(?:(?:script approve|(?:post|carousel) review|attempt (?:pick|reject)|world pick)\b|review passkey|source download|voice preview)/gu;
+
+		// WHEN the served skills are searched for one without the name
+		const bare = SERVED_SKILLS.flatMap(({ files }) =>
+			Object.values(files).flatMap((file) => String(file).match(usersOwn) ?? []),
+		);
+
+		// THEN there's none
+		expect(bare).toEqual([]);
+	});
+
 	it("should resolve make-shorts' link to story-direction to the served story-direction", () => {
 		// GIVEN make-shorts' relative link to story-direction
 		// WHEN it's resolved against make-shorts' address

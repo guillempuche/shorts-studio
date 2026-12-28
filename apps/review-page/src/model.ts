@@ -291,7 +291,7 @@ export const fallbackReason = (
 	if (!signing.pageDecisions)
 		return "Decisions on this page are switched off (review.pageDecisions).";
 	if (signing.passkeys.length === 0)
-		return "No passkey is enrolled yet: run review passkey add in your own terminal, once.";
+		return "No passkey is enrolled yet: run shorts-studio review passkey add in your own terminal, once.";
 	if (!signing.browserHasPasskeys) return "This browser can't use passkeys.";
 	return signing.canDecide ? undefined : "This page can't record decisions here.";
 };

@@ -1,7 +1,7 @@
 // `world offer` and `world pick`: looks offered for a story's opening before its script is
 // approved, spending as the post's own, and the user's pick of one, reused once approved.
 
-import { writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { mapBeats } from "@shorts-studio/domain/post";
@@ -132,6 +132,80 @@ describe("world offer", () => {
 		// THEN nothing more is sent, and it costs nothing
 		expect(maker.submits).toHaveLength(2);
 		expect(again.estimateUsd).toBe(0);
+	});
+
+	it("should name each look's picture, drawn now or before, and none on a dry run", async () => {
+		// GIVEN daylight's look drawn already
+		const { ctx, ports } = await ready();
+		await offer(ctx, ports, "daylight,ink");
+
+		// WHEN it's offered again beside a new one, first as a dry run
+		const planned = await offer(ctx, ports, "daylight,dream", true);
+		const { offered } = await offer(ctx, ports, "daylight,dream");
+
+		// THEN the dry run names no picture
+		expect(planned.offered.map((look) => look.file)).toEqual([undefined, undefined]);
+		// AND the real run names each world's own, in the order asked for
+		const files = (await offers(ctx)).map(
+			(attempt) => [attempt.world, join(postDir(ctx, SLUG), attempt.file)] as const,
+		);
+		const fileOf = new Map(files);
+		expect(offered.map((look) => look.file)).toEqual([fileOf.get("daylight"), fileOf.get("dream")]);
+		expect(offered.every((look) => existsSync(look.file ?? ""))).toBe(true);
+	});
+
+	it("should lead to the free run that shows the looks when all are drawn already", async () => {
+		// GIVEN two looks drawn already
+		const { ctx, maker, ports } = await ready();
+		await offer(ctx, ports, "daylight,dream");
+
+		// WHEN they're offered again with a dry run
+		const dry = await offer(ctx, ports, "daylight,dream", true);
+
+		// THEN the first step shows them, without a yes, and the user's pick follows
+		expect(dry.nextSteps[0]).toMatchObject({
+			by: "agent",
+			tool: "world_offer",
+			args: { post: SLUG, name: "daylight,dream" },
+			note: expect.stringContaining("costs nothing"),
+		});
+		expect(dry.nextSteps[0]?.args).not.toHaveProperty("yes");
+		expect(dry.nextSteps[1]).toMatchObject({ by: "user" });
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should offer to draw a look again when its picture is gone", async () => {
+		// GIVEN two looks drawn already, and daylight's picture deleted
+		const { ctx, ports } = await ready();
+		const { offered } = await offer(ctx, ports, "daylight,dream");
+		rmSync(offered[0]?.file ?? "");
+
+		// WHEN they're offered again with a dry run
+		const dry = await offer(ctx, ports, "daylight,dream", true);
+
+		// THEN daylight's is planned and priced again
+		expect(dry.offered.map((look) => look.action)).toEqual(["generate", "skip"]);
+		expect(dry.nextSteps[0]?.args).toHaveProperty("yes", true);
+	});
+
+	it("should say a look was flagged, so nobody chooses one that can't be picked", async () => {
+		// GIVEN a provider whose checker flags the first look
+		const { ctx, maker, ports } = await ready();
+		maker.flag.add(1);
+
+		// WHEN two are offered, then offered again
+		const first = await offer(ctx, ports, "daylight,dream");
+		const again = await offer(ctx, ports, "daylight,dream");
+
+		// THEN daylight's says so both times, in the data, its label and the text
+		for (const result of [first, again]) {
+			expect(result.offered.map((look) => look.flagged)).toEqual([true, undefined]);
+			expect(worldOffer.pictures?.(result).map((picture) => picture.label)).toEqual([
+				"daylight (flagged by the provider's safety checker, so it can't be picked)",
+				"dream",
+			]);
+			expect(worldOffer.render?.(result)).toContain("can't be picked");
+		}
 	});
 
 	it("should send only the worlds' pictures when the opening names a person", async () => {

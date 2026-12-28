@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
 import type { FontRole, ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
-import { fail, hashBytes, hashOf, type ShortsError } from "@shorts-studio/kernel";
+import { fail, hashBytes, hashOf, type ShortsError, typed } from "@shorts-studio/kernel";
 import { Effect, Result } from "effect";
 import { brandFileOf, type Context } from "./context.ts";
 import { type FontFile, ShippedFonts, type TextFonts } from "./render/ports.ts";
@@ -122,7 +122,7 @@ export const missingFamilies = (
 
 /** The fix for a family with no file. */
 export const addFontFix = (family: string): string =>
-	`Add it: font add --google "${family}", or font add --file <its .ttf or .otf file>. font list shows the families there are.`;
+	`Add it: ${typed(`font add --google "${family}"`)}, or ${typed("font add --file <its .ttf or .otf file>")}. font list shows the families there are.`;
 
 export const missingFont = (ctx: Context, family: string): ShortsError =>
 	fail(

@@ -18,6 +18,9 @@ const tools = new Map(
 export const expectValidStep = (step: NextStep, where: string): void => {
 	if (step.tool === undefined) {
 		expect(step.args, where).toBeUndefined();
+		// What the agent can run over MCP is never sent to the user's terminal.
+		const [, noun, verb] = step.by === "user" ? (step.cli ?? "").split(" ") : [];
+		expect(tools.has(`${noun}_${verb}`), `${where}: ${step.cli}`).toBe(false);
 		return;
 	}
 	const op = tools.get(step.tool);

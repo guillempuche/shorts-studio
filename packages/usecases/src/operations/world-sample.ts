@@ -6,11 +6,13 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
+import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { NextStep } from "@shorts-studio/kernel";
 import {
 	agentStep,
+	alsoSaying,
 	appendText,
 	ensureDir,
 	fail,
@@ -25,7 +27,7 @@ import {
 } from "@shorts-studio/kernel";
 import { Effect, Option, Schema } from "effect";
 import type { Context } from "../context.ts";
-import { imageTextOf, legacyImageText, type SentWorld, sentWorldOf } from "../image-look.ts";
+import { imageTextOf, legacyImageText, sentWorldOf } from "../image-look.ts";
 import { ImageMaker } from "../images/ports.ts";
 import {
 	Budget,
@@ -137,20 +139,40 @@ const seedOf = (name: string, scene: number, rerolls: number): number =>
 /** Everything a sample is made from: a sample with the same is the same image. */
 const inputHashOf = (
 	ctx: Context,
-	sent: SentWorld,
-	prompt: string,
+	world: UsableWorld,
+	scene: number,
 	model: NamedModel,
 	seed: number,
-	pictures: ReadonlyArray<string>,
 ) => {
+	const prompt = world.world.scenes?.[scene] ?? "";
 	// The wording before prompts became sentences: a new wording must not draw a sample again.
-	const text = legacyImageText(ctx, prompt, sent, model);
+	const text = legacyImageText(ctx, prompt, sentWorldOf(world), model);
+	const pictures = world.pictures.map((picture) => picture.hash);
 	return hashOf(text.prompt, text.negativePrompt ?? "", model.name, seed, IMAGE_SIZE, pictures);
 };
 
 /**
- * One world's plan: fetch what's pending, skip a scene already drawn with the same inputs, else
- * draw it. With `reroll`, each scene gets a seed none of its samples used.
+ * Whether `made`, a sample or a request for one, shows `scene` as `world` and `model` are now. Any
+ * seed does, so a reroll's does too; one from before the world's style changed doesn't.
+ */
+const shows = (
+	ctx: Context,
+	{ world, scene, model }: Pick<Planned, "world" | "scene" | "model">,
+	made: Pick<SampleLine, "scene" | "seed" | "inputHash">,
+): boolean =>
+	made.scene === scene && made.inputHash === inputHashOf(ctx, world, scene, model, made.seed);
+
+/** A scene's picture: the newest that shows it as its world is now, if its file is still there. */
+const pictureOf = (
+	ctx: Context,
+	step: Pick<Planned, "world" | "scene" | "model">,
+	samples: ReadonlyArray<SampleLine>,
+): SampleLine | undefined =>
+	samples.findLast((sample) => shows(ctx, step, sample) && existsSync(sample.file));
+
+/**
+ * One world's plan: fetch a scene's picture that's pending, skip a scene that has one, else draw
+ * it. With `reroll`, each scene gets a seed none of its samples used.
  */
 const planWorld = (
 	ctx: Context,
@@ -159,21 +181,24 @@ const planWorld = (
 	pending: ReadonlyArray<PendingSample>,
 	samples: ReadonlyArray<SampleLine>,
 	reroll: boolean,
-): ReadonlyArray<Planned> => {
-	const sent = sentWorldOf(world);
-	const pictures = world.pictures.map((picture) => picture.hash);
-	return (world.world.scenes ?? []).map((prompt, scene) => {
+): ReadonlyArray<Planned> =>
+	(world.world.scenes ?? []).map((_, scene) => {
 		const timesDrawn = samples.filter((sample) => sample.scene === scene).length;
 		const seed = seedOf(world.name, scene, reroll ? timesDrawn : 0);
-		const inputHash = inputHashOf(ctx, sent, prompt, model, seed, pictures);
-		const action = pending.some((request) => request.inputHash === inputHash)
-			? "resume"
-			: samples.some((sample) => sample.inputHash === inputHash)
-				? "skip"
-				: "generate";
-		return { world, scene, model, seed, inputHash, action };
+		const inputHash = inputHashOf(ctx, world, scene, model, seed);
+		const wanted = { world, scene, model };
+		// A reroll wants a new picture, so only a request with its own seed will do.
+		const isPending = pending.some((request) =>
+			reroll ? request.inputHash === inputHash : shows(ctx, wanted, request),
+		);
+		const isDrawn = !reroll && pictureOf(ctx, wanted, samples) !== undefined;
+		return {
+			...wanted,
+			seed,
+			inputHash,
+			action: isPending ? "resume" : isDrawn ? "skip" : "generate",
+		};
 	});
-};
 
 /** What a step costs: only a scene drawn now is paid for; fetching a sent request is free. */
 const stepUsd = (step: Planned): number =>
@@ -326,6 +351,16 @@ const drawSample = (ctx: Context, maker: Maker, step: Planned) =>
 		return yield* fetchSample(ctx, maker, world, request);
 	});
 
+/**
+ * `error` saying what the run had fetched before it failed, since that's paid for and kept: its
+ * reader might think the money lost.
+ */
+const withKept = (error: ShortsError, fetched: number): ShortsError => {
+	if (fetched === 0) return error;
+	const kept = `The ${fetched === 1 ? "picture drawn before that is kept and comes" : `${fetched} pictures drawn before that are kept and come`} back at no cost when you sample again.`;
+	return alsoSaying(error, kept);
+};
+
 /** The real run's checks: settings and keys before anything is sent, and the confirmation. */
 const checkCanSpend = Effect.fnUntraced(function* (
 	ctx: Context,
@@ -387,10 +422,22 @@ const PlannedRow = Schema.Struct({
 	estimateUsd: Schema.Finite,
 });
 
+const Sample = Schema.Struct({
+	world: Schema.String,
+	scene: Schema.Int,
+	file: Schema.String,
+	/** The provider's safety checker flagged it. */
+	flagged: Schema.optionalKey(Schema.Literal(true)),
+});
+
+/** A sample's name, as its picture's label. */
+const nameOf = ({ world, scene, flagged }: typeof Sample.Type): string =>
+	`${world}, scene ${scene}${flagged ? " (flagged by the provider's safety checker)" : ""}`;
+
 export const worldSample = defineOperation({
 	name: "world_sample",
 	description:
-		"Draw each world's test scenes in it, to compare worlds before a post uses one. A scene already drawn with the same style, avoid list, pictures, model and seed is skipped (reroll draws it again with the next seed); a request sent and not fetched is fetched first, at no cost. Images go to the data folder's worlds/<name>/samples/. Spends money under the ledger's caps, counted as worlds/<name>: try dryRun first.",
+		"Draw each world's test scenes in it, to compare worlds before a post uses one. A scene already drawn with the same style, avoid list, pictures and model isn't paid for again: its newest picture comes back (reroll draws it again with the next seed), unless its file is gone. A request sent and not fetched is fetched first, at no cost. An MCP result shows as many pictures as fit and names the rest: to see those, call it again for one world at a time, with the same model, at no cost. Images go to the data folder's worlds/<name>/samples/. Spends money under the ledger's caps, counted as worlds/<name>: try dryRun first.",
 	params: {
 		name: p.string("The worlds to sample, comma-separated (world list)"),
 		model: p.optional(
@@ -405,9 +452,8 @@ export const worldSample = defineOperation({
 		estimateUsd: Schema.Finite,
 		dryRun: Schema.Boolean,
 		budget: Schema.optionalKey(Budget),
-		samples: Schema.Array(
-			Schema.Struct({ world: Schema.String, scene: Schema.Int, file: Schema.String }),
-		),
+		/** Each planned scene's newest picture, drawn now or before; none on a dry run. */
+		samples: Schema.Array(Sample),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -456,6 +502,10 @@ export const worldSample = defineOperation({
 			const budget = yield* dryRunBudget(ctx, maker, known, plans, mode.plannedUsd ?? 0);
 			const plan = plans.flat();
 			const total = roundUsd(estimateOf(plan));
+			const asGiven = {
+				name: known.join(","),
+				...(input.model === undefined ? {} : { model: input.model }),
+			};
 			return {
 				planned: plan.map(rowOf),
 				estimateUsd: total,
@@ -464,10 +514,13 @@ export const worldSample = defineOperation({
 				samples: [],
 				...(plan.every((step) => step.action === "skip")
 					? nextFields([
+							agentStep("world_sample", asGiven, {
+								note: "every scene is drawn already: this shows them, and costs nothing",
+							}),
 							agentStep(
 								"world_sample",
-								{ name: known.join(","), reroll: true, dryRun: true },
-								{ note: "every scene is drawn already; this draws them again" },
+								{ ...asGiven, reroll: true, dryRun: true },
+								{ or: true, note: "draws them again" },
 							),
 						])
 					: dryRunNext(
@@ -475,8 +528,7 @@ export const worldSample = defineOperation({
 							agentStep(
 								"world_sample",
 								{
-									name: known.join(","),
-									...(input.model === undefined ? {} : { model: input.model }),
+									...asGiven,
 									...(input.reroll ? { reroll: true } : {}),
 								},
 								total > 0
@@ -491,11 +543,12 @@ export const worldSample = defineOperation({
 		// run before the first world spends.
 		yield* Effect.forEach(known, planOf, { discard: true });
 		const planned: Array<Planned> = [];
-		const samples: Array<{ world: string; scene: number; file: string }> = [];
+		const samples: Array<typeof Sample.Type> = [];
+		let fetchedSoFar = 0;
 		for (const name of known) {
 			yield* ensureDir(samplesFolder(ctx, name));
 			// Planning to fetching under the world's lock: two runs at once never send one scene twice.
-			const made = yield* withLock(
+			const shown = yield* withLock(
 				join(worldsFolder(ctx), `${name}.lock`),
 				"world sample",
 				lockBusy(`The world ${name}`),
@@ -504,24 +557,37 @@ export const worldSample = defineOperation({
 					yield* checkCanSpend(ctx, maker, plan, mode);
 					planned.push(...plan);
 					const inSlot = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-						withRequestSlot(ctx, maker.provider, "world sample", sampleLabel(name), effect);
+						withRequestSlot(ctx, maker.provider, "world sample", sampleLabel(name), effect).pipe(
+							Effect.tap(() => Effect.sync(() => fetchedSoFar++)),
+						);
 					// Each step carries the world planOf read, and checkScenes leaves at least one step.
 					const world = plan[0]?.world;
-					const fetched =
-						world === undefined
-							? []
-							: yield* Effect.forEach(yield* readPending(ctx, name), (request) =>
-									inSlot(fetchSample(ctx, maker, world, request)),
-								);
-					const drawn = yield* Effect.forEach(
+					if (world !== undefined) {
+						yield* Effect.forEach(
+							yield* readPending(ctx, name),
+							(request) => inSlot(fetchSample(ctx, maker, world, request)),
+							{ discard: true },
+						);
+					}
+					yield* Effect.forEach(
 						plan.filter((step) => step.action === "generate"),
 						(step) => inSlot(drawSample(ctx, maker, step)),
+						{ discard: true },
 					);
-					return [...fetched, ...drawn];
+					// Read again, not taken from what was just fetched: that may be from an earlier style.
+					const allSamples = yield* readSamples(ctx, name);
+					return plan.flatMap((step) => pictureOf(ctx, step, allSamples) ?? []);
 				}),
 				{ processStartedAt: ctx.processStartedAt, machine: ctx.machineId() },
+			).pipe(Effect.mapError((error) => withKept(error, fetchedSoFar)));
+			samples.push(
+				...shown.map(({ scene, file, flagged }) => ({
+					world: name,
+					scene,
+					file,
+					...(flagged ? { flagged } : {}),
+				})),
 			);
-			samples.push(...made.map(({ scene, file }) => ({ world: name, scene, file })));
 		}
 		return {
 			planned: planned.map(rowOf),
@@ -545,11 +611,17 @@ export const worldSample = defineOperation({
 			: `Drew ${counts.generate}, fetched ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)}).`;
 		return [
 			head,
-			...o.samples.map((sample) => `  ${sample.world} scene ${sample.scene}: ${sample.file}`),
+			...o.samples.map((sample) => `  ${nameOf(sample)}: ${sample.file}`),
 			...(o.budget === undefined ? [] : [budgetLine(o.budget)]),
 			`Next: ${o.next}`,
 		].join("\n");
 	},
+	// By scene, so the same scene's worlds are side by side.
+	pictures: (o) =>
+		o.samples
+			.toSorted((a, b) => a.scene - b.scene)
+			.map((sample) => ({ file: sample.file, label: nameOf(sample) })),
+	picturesLongSide: LOOK_COPY_MAX,
 });
 
 /** After a dry run: the real run when it fits the caps, else what clears the way. */

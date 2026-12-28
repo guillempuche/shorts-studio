@@ -20,6 +20,7 @@ import {
 	fileStep,
 	issueLine,
 	type ShortsError,
+	typed,
 	unknownKeyLine,
 	unknownKeysIn,
 	userStep,
@@ -329,7 +330,7 @@ export const checkWorldPictures = (
 			fail(
 				"needs-approval",
 				`The world ${name}'s pictures changed since the user approved ${post.slug} (${changes}), so nothing was spent.`,
-				`Ask the user to look at them (world show --name ${name}) and approve again in their own terminal: script approve --post ${post.slug}`,
+				`Ask the user to look at them (world show --name ${name}) and approve again in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
 				[
 					userStep(
 						`script approve --post ${post.slug}`,

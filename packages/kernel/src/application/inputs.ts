@@ -2,7 +2,8 @@
 // reads the same in every command.
 
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { Effect, Predicate, type Redacted } from "effect";
 import { fail, type ShortsError } from "../domain/errors.ts";
 import { type KeySpec, MCP_RESTART, type RunContext } from "./run-context.ts";
@@ -53,6 +54,13 @@ export const requireKey = (
 export const isLink = (path: string): boolean => /^https?:\/\//i.test(path);
 
 /**
+ * `path` in full, with `~` as the home folder: a shell expands that before the CLI runs, and over
+ * MCP nothing does.
+ */
+export const fullPath = (path: string): string =>
+	path === "~" || /^~[/\\]/.test(path) ? join(homedir(), path.slice(1)) : resolve(path);
+
+/**
  * The full path of a file to read, or a failure that names that full path: `not-found` when
  * nothing is there, `usage` when it's a folder, a link or something else. A relative path is read
  * from the folder shorts-studio runs in, which for MCP is where the server started.
@@ -68,7 +76,7 @@ export const inputFile = (path: string, fix: string): Effect.Effect<string, Shor
 				),
 			);
 		}
-		const full = resolve(path);
+		const full = fullPath(path);
 		const stat = statSync(full, { throwIfNoEntry: false });
 		if (stat === undefined) return Effect.fail(fail("not-found", `No file at ${full}.`, fix));
 		if (!stat.isFile()) {

@@ -71,10 +71,16 @@ export const agentStep = (
 	};
 };
 
+/**
+ * `command` as the user types it, with the program's name. Without it, macOS runs its own `script`
+ * for `script approve`.
+ */
+export const typed = (command: string): string => `shorts-studio ${command}`;
+
 /** A step for the user to take, such as an approval, which no agent can run. */
-export const userStep = (cli: string | undefined, note?: string): NextStep => ({
+export const userStep = (command: string | undefined, note?: string): NextStep => ({
 	by: "user",
-	...(cli === undefined ? {} : { cli }),
+	...(command === undefined ? {} : { cli: typed(command) }),
 	...(note === undefined ? {} : { note }),
 });
 

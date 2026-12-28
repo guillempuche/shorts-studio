@@ -26,6 +26,7 @@ import {
 	reportOf,
 	requireKey,
 	type ShortsError,
+	typed,
 	userStep,
 	writeFileAtomic,
 	writeJsonFile,
@@ -241,7 +242,7 @@ export const sourceTranscribe = defineOperation({
 			return yield* fail(
 				"not-found",
 				`No audio in ${dir}.`,
-				`Ask the user to put the post URLs in ${join(dir, "urls.txt")}, one per line, then download them in their own terminal (CLI only): source download --collection ${name}`,
+				`Ask the user to put the post URLs in ${join(dir, "urls.txt")}, one per line, then download them in their own terminal (CLI only): ${typed(`source download --collection ${name}`)}`,
 				[
 					userStep(
 						`source download --collection ${name}`,

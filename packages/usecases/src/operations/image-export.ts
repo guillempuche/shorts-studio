@@ -33,6 +33,7 @@ import {
 	fail,
 	fileStep,
 	hashBytes,
+	typed,
 	userStep,
 	writeFileAtomic,
 	writeJsonFile,
@@ -374,7 +375,7 @@ const refuseUnapproved = (post: Post) => {
 			changed.length === 0
 				? `${post.slug}'s script isn't approved, so there are no lines to make images from yet.`
 				: `${post.slug} changed since the user approved it (${changed.join(", ")}), so there are no lines to make images from yet.`,
-			`Ask the user to read it and approve it in their own terminal: script approve --post ${post.slug}`,
+			`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
 			[
 				userStep(
 					`script approve --post ${post.slug}`,
@@ -419,7 +420,7 @@ const picturesOf = Effect.fnUntraced(function* (
 			return yield* fail(
 				"not-found",
 				`Beat ${beat.index}'s approved picture of ${who} is missing: ${from ?? "it has no file"}.`,
-				`Restore it, or ask the user to approve the script again with the pictures there are: script approve --post ${post.slug}`,
+				`Restore it, or ask the user to approve the script again with the pictures there are: ${typed(`script approve --post ${post.slug}`)}`,
 			);
 		}
 		return { from, who };

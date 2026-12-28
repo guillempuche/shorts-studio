@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type AttemptLine, attemptsOf, Job, verdictsOf } from "@shorts-studio/domain/attempts";
 import type { Beat } from "@shorts-studio/domain/post";
-import { parseBeatList } from "@shorts-studio/kernel";
+import { parseBeatList, typed } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { readHistory } from "../history.ts";
 import { usd } from "../money.ts";
@@ -162,7 +162,7 @@ export const postHistory = defineOperation({
 				only.length > 0
 					? []
 					: made.filter((a) => a.beat === undefined).map((a) => viewOf(a, undefined)),
-			pick: `attempt pick --post ${post.slug} --attempt <id>`,
+			pick: typed(`attempt pick --post ${post.slug} --attempt <id>`),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),

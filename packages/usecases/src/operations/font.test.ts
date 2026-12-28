@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -46,6 +47,16 @@ describe("font add --file", () => {
 			weights: [700],
 			source: "brand",
 		});
+	});
+
+	it("should read a path from the home folder, naming it in full when there's nothing", async () => {
+		// GIVEN no such file in the home folder
+		// WHEN it's added with ~/, which no shell expanded
+		const error = await runFailure(add(testContext(), { file: "~/no-such-folder/Lorem.ttf" }));
+
+		// THEN the error names where it looked
+		expect(error.code).toBe("not-found");
+		expect(error.message).toContain(join(homedir(), "no-such-folder", "Lorem.ttf"));
 	});
 
 	it("should refuse the same family and weight twice, naming the file there, unless --replace", async () => {

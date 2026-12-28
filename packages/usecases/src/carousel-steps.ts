@@ -95,8 +95,13 @@ const platformSteps = (
 		case "rejected":
 			return [
 				userStep(
-					`carousel remove --post ${post.slug} --platform ${platform}`,
+					undefined,
 					`the user rejected the ${platform} carousel: ask them whether to rework it (carousel set) or drop it`,
+				),
+				agentStep(
+					"carousel_remove",
+					{ post: post.slug, platform },
+					{ note: "only if the user chose to drop it" },
 				),
 			];
 		case "approved":

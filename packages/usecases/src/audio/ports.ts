@@ -25,7 +25,7 @@ export interface FoundVoice {
 	readonly voiceId: string;
 	readonly name: string;
 	readonly languages: ReadonlyArray<string>;
-	/** How it sounds, in the provider's words: accent, age, use, mood. */
+	/** How it sounds, in the provider's words: gender, accent, age, use, mood. */
 	readonly tags: ReadonlyArray<string>;
 	/** A short sample to listen to. */
 	readonly previewUrl: string | undefined;

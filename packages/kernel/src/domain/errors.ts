@@ -203,6 +203,14 @@ export const fail = (
 		}),
 	);
 
+/** `error` with `words` after its message: the same kind of reason, so what handles it still does. */
+export const alsoSaying = (error: ShortsError, words: string): ShortsError => {
+	const SameReason = error.reason.constructor as new (
+		fields: typeof error.reason,
+	) => typeof error.reason;
+	return failBecause(new SameReason({ ...error.reason, message: `${error.message} ${words}` }));
+};
+
 /** A check's problems, as the error a script sees (exit 1) and an agent reads as data. */
 export const failWithProblems = (
 	message: string,

@@ -232,7 +232,7 @@ export const verifyRegistration = Effect.fn("review.verifyRegistration")(functio
 			fail(
 				"needs-approval",
 				`The passkey wasn't enrolled: ${String(error)}`,
-				"Run review passkey add again in your own terminal.",
+				"Run shorts-studio review passkey add again in your own terminal.",
 			),
 	});
 	const flags = parsers.parseAuthenticator(registration.response.authenticatorData).flags;
