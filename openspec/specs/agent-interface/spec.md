@@ -1741,19 +1741,20 @@ A missing key's fix SHALL give the commands for the user's shell: `export` for P
 
 ### Requirement: A world that can't be read SHALL be fixed before the step that needs it
 
-When a next step needs a world whose file is gone or can't be read, `nextSteps` SHALL give the world's fix directly before it: a step by `user` naming the world, its beats, what's wrong and its file. After a broken world's SHALL come `world_check`; after a missing one's, marked `or`, `beat_set` for another world, naming what it costs. Steps that don't need the world SHALL NOT change.
+When a next step needs a world whose file is gone or can't be read, `nextSteps` SHALL give its fix directly before it, naming the world, its beats, what's wrong and its file. A broken one's SHALL be `world_add` with `repair: "show"`, its note asking for the user's yes before saving. A missing one's SHALL be the user's, then, each marked `or`, `world_add` to make it again and `beat_set` for another, with its cost. Other steps SHALL NOT change.
 
 #### Scenario: A broken world before the draft
 
 - **WHEN** `post show` runs on a post ready for its draft, and the world of beat 1 has a misspelt key
-- **THEN** its first step is by `user`, naming the world, beat 1, the key and the file
-- **AND** the steps after it are the tools `world_check` and `draft_render`
+- **THEN** its first step is the tool `world_add` with `repair: "show"`, its note naming the world, beat 1, the key and the file, and saying to save only after the user's yes
+- **AND** the step after it is the tool `draft_render`
 
 #### Scenario: A deleted world
 
 - **WHEN** `post show` runs on a post whose script waits for approval, and the file of the world its beats use is gone
 - **THEN** its first step is by `user`: restoring that file
-- **AND** the step after it, marked `or`, is the tool `beat_set`, with a note that names those beats, the shape of each item, the new approval, that images made in the old world are made and paid for again, and when one the user picked stays
+- **AND** the step after it, marked `or`, is the tool `world_add` with a style to fill in: its note says to take it from the user or from `post history`, for the user to confirm, with the avoid list and the model, that draft hints and test scenes aren't recorded, and that images already made stay
+- **AND** the step after that, marked `or`, is the tool `beat_set`, with a note that names those beats, the shape of each item, the new approval, that images made in the old world are made and paid for again, and when one the user picked stays
 - **AND** with a draft, the note says that a changed image or draft hint needs a new render and review
 - **AND** `script approve` comes after them
 
@@ -1821,22 +1822,21 @@ When a next step needs a world whose file is gone or can't be read, `nextSteps` 
 #### Scenario: Two worlds
 
 - **WHEN** one world the post uses is gone and another is broken
-- **THEN** each has its own step by `user`, with `beat_set` after the missing one's and `world_check` after the broken one's
+- **THEN** each has its own steps: the user's, `world_add` and `beat_set` for the missing one, and `world_add` with `repair: "show"` for the broken one
 
 #### Scenario: A file that can't be opened
 
 - **WHEN** the world's file is there and can't be opened
 - **THEN** the step by `user` says to make that file readable, and `post show` still works
 
-### Requirement: A broken world's error SHALL start with the user's fix
+### Requirement: A world's error SHALL start with its fix
 
-A command that stops because a world's file is broken SHALL give, as its first step, one by `user` naming the file and what's wrong, then `world_check`. One that stops because the file is gone or can't be opened SHALL also start with the user's step, naming the file.
+A command that stops because a world's file is broken SHALL give, as its first step, `world_add` with `repair: "show"`, its note naming the file, what's wrong and that the user's yes comes before saving. One that stops because the file is gone or can't be opened SHALL start with the user's step, naming the file; for a missing one, `world_add` to make it again SHALL follow, marked `or`.
 
 #### Scenario: Rendering over MCP
 
 - **WHEN** `draft_render` runs on a post whose world has a misspelt key
-- **THEN** its first step is by `user`, naming the file and the key
-- **AND** the step after it is the tool `world_check`
+- **THEN** its first step is the tool `world_add` with `repair: "show"`, naming the file and the key
 
 ### Requirement: A slug without its date SHALL name the one post that has it
 
@@ -2056,3 +2056,13 @@ The first step of a post with neither audio nor script SHALL be `source import`,
 
 - **WHEN** `clip import --file https://example.com/reel/1/` runs
 - **THEN** it exits 2, saying it's a link and to save it as a file first
+
+### Requirement: Post history SHALL show the look each image was made in
+
+`post history` SHALL give, for each attempt that recorded them, its world, the styles added to its prompt (its world's, then the brand's) and the avoid list its model was sent.
+
+#### Scenario: Making a deleted world again
+
+- **WHEN** a beat's image was made in the world `dream`, the brand has a style of its own, and `post history` runs after the world is deleted
+- **THEN** the attempt has `world: "dream"` and a `style` that starts with dream's and ends with the brand's
+- **AND** it has dream's avoid list when its model was sent it
