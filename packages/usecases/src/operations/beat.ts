@@ -45,7 +45,7 @@ import {
 import { planInputHash, recutInputHash } from "../story/freshness.ts";
 import { PromptChecks } from "../story/ports.ts";
 import { knownWorld } from "../worlds.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 /** The words to cut beats from: none for music, or before there's a transcript. */
 const readWords = (ctx: Context, post: Post): Effect.Effect<ReadonlyArray<Word>, ShortsError> =>
@@ -616,7 +616,7 @@ export const beatSet = defineOperation({
 		missing: Schema.Array(Schema.Int),
 		/** What to change in the prompts given, though they're saved: "Beat 3: …". */
 		warnings: Schema.Array(Schema.String),
-		...NextFields,
+		...PricedNextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -698,7 +698,8 @@ export const beatSet = defineOperation({
 			.filter((b) => b.prompt === undefined)
 			.map((b) => b.index);
 		const warnings = yield* PromptChecks.use((checks) => checks.warningsOf(ctx, patches));
-		return { updated: patches.length, missing, warnings, ...(yield* nextOf(ctx, post)) };
+		const next = yield* withPrice(ctx, post, yield* nextOf(ctx, post));
+		return { updated: patches.length, missing, warnings, ...next };
 	}),
 	render: (o) =>
 		`Updated ${o.updated} beat${o.updated === 1 ? "" : "s"}.${o.missing.length > 0 ? ` Still without a prompt: ${o.missing.join(", ")}.` : ""}${o.warnings.map((warning) => `\nWarning: ${warning}`).join("")}\nNext: ${o.next}`,

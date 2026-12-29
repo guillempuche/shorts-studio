@@ -8,6 +8,7 @@ import type { ImageMaker } from "./images/ports.ts";
 import type { FreshnessChecks } from "./manifest/freshness.ts";
 import type { OutboxSync } from "./manifest/outbox-sync.ts";
 import type { AttemptHistory } from "./manifest/ports.ts";
+import type { PostPrices } from "./manifest/post-price.ts";
 import type { PostStatusChecks } from "./manifest/post-status.ts";
 import type { SavedRequests } from "./manifest/saved-requests.ts";
 import type { PasskeyStatus } from "./manifest/user-decisions.ts";
@@ -47,6 +48,7 @@ export type Ports =
 	| FreshnessChecks
 	| OutboxSync
 	| PostStatusChecks
+	| PostPrices
 	| SavedRequests
 	| PromptChecks
 	| PasskeyStatus;

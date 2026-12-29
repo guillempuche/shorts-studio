@@ -39,7 +39,7 @@ import { freshnessOf } from "../manifest/freshness.ts";
 import { defineOperation, p } from "../operation.ts";
 import { statusOf } from "../post-status.ts";
 import { postDir, readPost, readPosts, unknownKeysOf } from "../post-store.ts";
-import { NextFields, nextOfFresh } from "./post.ts";
+import { nextOfFresh, PricedNextFields, withPrice } from "./post.ts";
 
 /** One line per platform with copy: its cover hook and how long its caption is. */
 export const copyLines = (post: Post): ReadonlyArray<string> =>
@@ -339,7 +339,7 @@ export const postShow = defineOperation({
 		characters: Schema.optionalKey(Schema.Array(CharacterStateRow)),
 		/** Each world the beats use: its pictures, and the beats made with its older style. */
 		worlds: Schema.optionalKey(Schema.Array(WorldStateRow)),
-		...NextFields,
+		...PricedNextFields,
 		manifest: Schema.Unknown,
 	}),
 	surface: "cli-and-mcp",
@@ -384,7 +384,7 @@ export const postShow = defineOperation({
 			...(post.covers === undefined ? {} : { covers: yield* coverStates(ctx, post) }),
 			...(characters.length === 0 ? {} : { characters }),
 			...(worlds.length === 0 ? {} : { worlds }),
-			...nextOfFresh(ctx, post, statusOf(post, fresh)),
+			...(yield* withPrice(ctx, post, nextOfFresh(ctx, post, statusOf(post, fresh)))),
 			manifest: post,
 		};
 	}),

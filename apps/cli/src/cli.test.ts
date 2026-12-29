@@ -447,6 +447,9 @@ describe("the top-level help", () => {
 	});
 });
 
+/** `readyForImages` as the user finds it before approving its script. */
+const notApproved = () => ({ ...readyForImages(), script: { file: "script.md", hash: "s" } });
+
 describe("spending on the CLI", () => {
 	it("should spend nothing and ask for --yes when a spending command runs without it", async () => {
 		// GIVEN a post ready for images
@@ -468,6 +471,58 @@ describe("spending on the CLI", () => {
 		expect(run.err).toMatch(/image generate would spend about \$[\d.]+; nothing was spent\./);
 		// AND nothing reached the provider
 		expect(maker.submits).toHaveLength(0);
+	});
+
+	it.each([[[]], [["--yes"]]])(
+		"should ask for the user's approval, not for --yes, on an unapproved post run with %j",
+		async (flags) => {
+			// GIVEN a post with its prompts, whose script the user hasn't approved
+			const ctx = testContext();
+			await seedPost(ctx, "2026-11-04-spend", notApproved());
+			const maker = fakeImageMaker();
+
+			// WHEN its images are generated
+			const run = await runCli(
+				ctx,
+				["image", "generate", "--post", "2026-11-04-spend", "--json", ...flags],
+				fakePorts({ imageMaker: maker }),
+			);
+
+			// THEN it's refused with the approval, exit 3, and nothing was sent or reserved
+			expect(run.exitCode).toBe(3);
+			expect(JSON.parse(run.out).error.code).toBe("needs-approval");
+			expect(maker.submits).toHaveLength(0);
+			expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
+		},
+	);
+
+	it("should add up what unapproved posts would cost on one dry run, against the caps", async () => {
+		// GIVEN two unapproved posts ($0.02 each) and a $0.03 daily cap, which fits one
+		const ctx = testContext({ config: { caps: { dailyUsd: 0.03, postUsd: 1 } } });
+		await seedPost(ctx, "2026-11-04-one", notApproved());
+		await seedPost(ctx, "2026-11-04-two", notApproved());
+
+		// WHEN both are dry-run together, with --yes given too
+		const posts = "2026-11-04-one,2026-11-04-two";
+		const run = await runCli(ctx, [
+			"image",
+			"generate",
+			"--post",
+			posts,
+			"--dry-run",
+			"--yes",
+			"--json",
+		]);
+
+		// THEN each has its price, and the second doesn't fit after the first
+		const results = JSON.parse(run.out).results.map(
+			(each: { result: { estimateUsd: number; budget: { fits: boolean } } }) => each.result,
+		);
+		expect(results).toMatchObject([
+			{ estimateUsd: 0.02, budget: { fits: true } },
+			{ estimateUsd: 0.02, budget: { fits: false } },
+		]);
+		expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
 	});
 
 	it("should fail over the cap without --yes, as the real run would, with exit 4", async () => {

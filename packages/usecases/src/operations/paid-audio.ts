@@ -3,19 +3,14 @@
 
 import type { Post } from "@shorts-studio/domain/post";
 import type { KeySpec } from "@shorts-studio/kernel";
-import {
-	fail,
-	MediaTools,
-	requireKey,
-	type ShortsError,
-	typed,
-	userStep,
-} from "@shorts-studio/kernel";
+import { fail, MediaTools, requireKey, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { settingsRefusal } from "../ledger.ts";
+import { approvalBeforePaying } from "../manifest/user-decisions.ts";
 import type { RunMode } from "../operation.ts";
 import { updatePost } from "../post-store.ts";
+import { isScriptTextApproved } from "./post.ts";
 import { SILENT_DB } from "./source.ts";
 
 /**
@@ -26,21 +21,16 @@ export const checkScriptApproved = (
 	post: Post,
 	command: string,
 ): Effect.Effect<void, ShortsError> => {
-	const script = post.script;
-	if (script?.approvedHash !== undefined && script.approvedHash === script.hash) return Effect.void;
+	if (isScriptTextApproved(post)) return Effect.void;
+	const { fix, nextSteps } = approvalBeforePaying(post.slug);
 	return Effect.fail(
 		fail(
 			"needs-approval",
-			script?.approvedHash === undefined
+			post.script?.approvedHash === undefined
 				? `${post.slug}'s script isn't approved, so ${command} spent nothing.`
 				: `${post.slug}'s script changed since the user approved it, so ${command} spent nothing.`,
-			`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
-			[
-				userStep(
-					`script approve --post ${post.slug}`,
-					"the user's decision, in their own terminal",
-				),
-			],
+			fix,
+			nextSteps,
 		),
 	);
 };

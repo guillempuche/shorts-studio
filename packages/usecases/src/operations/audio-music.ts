@@ -38,6 +38,13 @@ import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
+import {
+	PRICE_ONLY,
+	planBeforeApproval,
+	WaitsForField,
+	waitForApproval,
+	waitsForLine,
+} from "./before-approval.ts";
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
@@ -96,7 +103,11 @@ const secondsFor = Effect.fnUntraced(function* (
 	return asked;
 });
 
-const planFor = Effect.fnUntraced(function* (
+/**
+ * What music a run makes, priced. It checks the approval first and is the only planner here, so
+ * nothing unapproved can be paid for.
+ */
+const planApproved = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	maker: Maker,
@@ -207,10 +218,36 @@ const keepTrack = Effect.fnUntraced(function* (ctx: Context, maker: Maker, post:
 	});
 });
 
+/**
+ * What the post's music, or its bed, costs, whether or not the user approved its script, the keys
+ * it needs, and whether it's the music the post has already.
+ */
+export const musicPrice = Effect.fn("musicPrice")(function* (
+	ctx: Context,
+	post: Post,
+	asked: { readonly under: boolean; readonly seconds?: number },
+) {
+	const maker = yield* MusicMaker;
+	const { plan } = yield* planBeforeApproval(ctx, post, PRICE_ONLY, (post) =>
+		planApproved(ctx, post, maker, asked),
+	);
+	return {
+		usd: estimateOf(plan),
+		keys: plan.cached ? [] : maker.keys,
+		isCurrentAudio: plan.cached && plan.id === post.audio?.attempt,
+	};
+});
+
+/** A minute of music, for a bed as long as a voice-over that isn't made yet. */
+export const musicMinutePrice = Effect.fn("musicMinutePrice")(function* (ctx: Context) {
+	const model = yield* chooseModel(ctx, yield* MusicMaker, "music", undefined);
+	return roundUsd(costOf(model, musicAmount(model, 60)).usd);
+});
+
 export const audioMusic = defineOperation({
 	name: "audio_music",
 	description:
-		"Make music from the approved script's music: line: the post's whole audio (with seconds; beats are then cut on its rhythm), or with under, a bed under its voice-over, mixed beneath the voice in the draft and its own track in the CapCut export. Asking again for the same music costs nothing. Warns (lengthWarnings) when the post's music, even on a dry run, runs past a platform's limit. Spends money: try dryRun first.",
+		"Make music from the script's music: line: the post's whole audio (with seconds; beats are then cut on its rhythm), or with under, a bed under its voice-over, mixed beneath the voice in the draft and its own track in the CapCut export. Asking again for the same music costs nothing. Warns (lengthWarnings) when the post's music, even on a dry run, runs past a platform's limit. Spends money, once the user approved the script: try dryRun first, which gives the price before that too.",
 	params: {
 		post: p.string("Post slug"),
 		under: p.boolean("Make it a bed under the voice-over, as long as the voice-over"),
@@ -230,10 +267,12 @@ export const audioMusic = defineOperation({
 		budget: Schema.optionalKey(Budget),
 		file: Schema.optionalKey(Schema.String),
 		...LengthWarningsField,
+		...WaitsForField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: true,
+	pricesBeforeApproval: true,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: true },
 	run: Effect.fn("audio_music")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* MusicMaker;
@@ -248,7 +287,9 @@ export const audioMusic = defineOperation({
 		});
 
 		if (mode.dryRun) {
-			const plan = yield* planFor(ctx, first, maker, input);
+			const { plan, refused } = yield* planBeforeApproval(ctx, first, mode, (post) =>
+				planApproved(ctx, post, maker, input),
+			);
 			const budget = yield* budgetFor(
 				ctx,
 				{ post: first.slug, usd: estimateOf(plan) },
@@ -270,7 +311,9 @@ export const audioMusic = defineOperation({
 				dryRun: true,
 				budget,
 				...musicLengthWarnings(first, plan, plan.seconds, mode),
-				...nextAfterDryRun(budget, realRun),
+				...(refused === undefined
+					? nextAfterDryRun(budget, realRun)
+					: yield* waitForApproval(ctx, first, budget, refused)),
 			};
 		}
 
@@ -280,7 +323,7 @@ export const audioMusic = defineOperation({
 			"audio music",
 			Effect.gen(function* () {
 				const current = yield* readPost(ctx, input.post);
-				const plan = yield* planFor(ctx, current, maker, input);
+				const plan = yield* planApproved(ctx, current, maker, input);
 				yield* checkCanPay(ctx, maker.keys, !plan.cached, mode);
 				if (!plan.cached) {
 					const bytes = yield* withRequestSlot(
@@ -321,6 +364,6 @@ export const audioMusic = defineOperation({
 			: `Made ${what}: ${o.file} (${o.seconds} s with ${o.model}, ${cost}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
 		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
-		return `${head}${budget}${warnings.join("")}\nNext: ${o.next}`;
+		return `${head}${budget}${warnings.join("")}${waitsForLine(o.waitsFor)}\nNext: ${o.next}`;
 	},
 });

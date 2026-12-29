@@ -24,7 +24,7 @@ import { dateNote } from "../post-names.ts";
 import { createPost, postDir, readPost, withImagesLock } from "../post-store.ts";
 import { knownWorld } from "../worlds.ts";
 
-import { NextFields, newSlug, nextOf } from "./post.ts";
+import { newSlug, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 /** A copied file: where it is in the source's folder, and where it goes in the fork's. */
 interface Copy {
@@ -223,7 +223,7 @@ export const postFork = defineOperation({
 		/** How many images and clips were copied, each at no cost. */
 		copied: Schema.Int,
 		world: Schema.optionalKey(Schema.String),
-		...NextFields,
+		...PricedNextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -271,7 +271,7 @@ export const postFork = defineOperation({
 			forkedFrom: input.from,
 			copied: fork.copied,
 			...(post.world === undefined ? {} : { world: post.world }),
-			...(yield* nextOf(ctx, post)),
+			...(yield* withPrice(ctx, post, yield* nextOf(ctx, post))),
 		};
 	}),
 	render: (o) =>

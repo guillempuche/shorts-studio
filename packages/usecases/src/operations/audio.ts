@@ -17,6 +17,7 @@ import {
 } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import { Transcriber } from "../audio/ports.ts";
+import type { Context } from "../context.ts";
 import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../ledger.ts";
 import { readTranscript } from "../manifest/transcript.ts";
 import { chooseModel, costOf } from "../models.ts";
@@ -25,6 +26,12 @@ import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, TRANSCRIPT_FILE, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
+
+/** A minute of transcription, for speech that isn't there yet. */
+export const transcribeMinutePrice = Effect.fn("transcribeMinutePrice")(function* (ctx: Context) {
+	const model = yield* chooseModel(ctx, yield* Transcriber, "transcribe");
+	return roundUsd(costOf(model, audioAmount(model, 60)).usd);
+});
 
 export const audioTranscribe = defineOperation({
 	name: "audio_transcribe",
