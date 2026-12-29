@@ -31,11 +31,17 @@ shorts_sandbox_in_worktree() {
 # Prints each match of a grep pattern in the providers' source files, tests left out. A service
 # declares itself on one line (`const FAL: PaidService = { id: "fal", …`, or `NetworkService` for a
 # free one), as Biome formats it; scripts/dev-sandbox.test.ts fails if one ever stops matching.
+# One grep reads them all, since every command in a worktree waits for this. A file it can't read
+# is an error on standard error, and it still reads the others.
 shorts_sandbox_declared() {
+	# The function's own positional parameters hold grep's arguments, so paths keep their spaces.
+	set -- -e "$1" --
 	for shorts_sandbox_file in "$checkout"/packages/providers/src/*.ts; do
 		case "$shorts_sandbox_file" in *.test.ts) continue ;; esac
-		[ -f "$shorts_sandbox_file" ] && grep -ho "$1" "$shorts_sandbox_file"
+		[ -f "$shorts_sandbox_file" ] && set -- "$@" "$shorts_sandbox_file"
 	done
+	# With no file to read, grep would wait for standard input.
+	[ $# -gt 3 ] && grep -ho "$@"
 	return 0
 }
 
