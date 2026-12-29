@@ -88,8 +88,10 @@ const downloader = (ctx: ProviderContext): Downloader["Service"] => {
 				"--batch-file",
 				job.urlsFile,
 			]),
-		// `--` ends the options, so a URL that starts with "-" can't be read as one.
-		downloadOne: (job) => run(job.cwd, ["--output", job.output, "--", job.url]),
+		// One item, since a link can name a list or a post of several videos, and only one becomes the
+		// audio. `--` ends the options, so a URL that starts with "-" can't be read as one.
+		downloadOne: (job) =>
+			run(job.cwd, ["--playlist-items", "1", "--output", job.output, "--", job.url]),
 	};
 };
 

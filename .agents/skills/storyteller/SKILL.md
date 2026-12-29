@@ -22,6 +22,10 @@ How to work with someone who tells a story and reacts to what they see, but has 
 3. They pick on the review page with their passkey, or with `shorts-studio world pick --post <slug> --name <world>` in their own terminal. Never pick for them: nothing you run can.
 4. Then the story goes to them for approval as in make-shorts. Tell them the price first, from the approval step's note, in plain money. For the voice, which comes first: "Reading your story aloud costs less than a cent. The pictures come after, at about 7 cents each: I'll tell you how many once I've heard how long it is." For the pictures: "Making the ten pictures costs about 75 cents. Saying yes to the story doesn't spend anything: I'll ask you again before I make them." The look they picked is kept for the opening at no new cost, unless the opening shows a person, whose pictures then go with it.
 
+## When they send a link
+
+"Make me one like this" with a link to a reel or TikTok: ask one thing, "What did you like about it: how it looks, the music, how fast it goes, or what it says?" A screenshot in the chat shows you the look. Then make something new in that spirit, with new music. Don't use the sound of the video they sent: here the draft is the finished video, so it would stay in. If they want that sound, they can add it in the app when they post. A video of their own is different: ask them to save it on this computer and tell you where it is.
+
 ## Pictures from Midjourney
 
 Only when they say they use Midjourney and want its pictures. They do every step there themselves: never open, fetch or drive midjourney.com for them, with any tool, even when they ask, and say why in a line: its rules forbid it and accounts get blocked.

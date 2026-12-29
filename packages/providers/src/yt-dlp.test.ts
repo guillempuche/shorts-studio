@@ -31,6 +31,23 @@ describe("yt-dlp downloadOne", () => {
 		// THEN yt-dlp gets it after `--`, the end of its options (the call is what reaches yt-dlp)
 		expect(calls[0]?.slice(-2)).toEqual(["--", "--exec=touch x"]);
 	});
+
+	it("should ask for one item, while a collection asks for all of them", async () => {
+		// GIVEN yt-dlp, recorded instead of run
+		const { calls, downloader } = await recordingDownloader();
+		const output = "%(id)s.%(ext)s";
+
+		// WHEN one link is downloaded, then a collection
+		const cwd = tempDir();
+		await Effect.runPromise(downloader.downloadOne({ cwd, url: "https://a.example/list", output }));
+		await Effect.runPromise(
+			downloader.downloadList({ cwd, urlsFile: "urls.txt", archiveFile: "done.txt", output }),
+		);
+
+		// THEN only the first is limited to the link's first item
+		expect(calls[0]?.join(" ")).toContain("--playlist-items 1 ");
+		expect(calls[1]).not.toContain("--playlist-items");
+	});
 });
 
 describe("yt-dlp errors", () => {

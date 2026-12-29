@@ -8,8 +8,10 @@
 
 import { renameSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
+import { modeOf } from "@shorts-studio/domain/mode";
 import { Kind, Origin, type Post } from "@shorts-studio/domain/post";
 import {
+	agentStep,
 	cliOf,
 	ensureDir,
 	fail,
@@ -18,6 +20,7 @@ import {
 	inputFile,
 	isLink,
 	MediaTools,
+	type NextStep,
 	RELATIVE_PATH,
 	type ShortsError,
 	typed,
@@ -29,7 +32,7 @@ import {
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
-import { defineOperation, p } from "../operation.ts";
+import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
@@ -46,10 +49,78 @@ export const SILENT_DB = -60;
 export const replacesAudio = (post: Post): string | undefined =>
 	post.audio === undefined ? undefined : "it already has audio";
 
+const SAVE_THE_VIDEO = "save the video in its app, if the app lets them, get it onto this computer";
+const ADD_WHEN_POSTING = "they can add it in the app when posting, with no file";
+
+/** When the file step fits, and what happens to the sound of someone else's video. */
+const savedFileNote = (post: Post, origin: Origin): string => {
+	// A storyteller's approved draft is the finished video, and a draft plays the post's audio.
+	if (modeOf(post) === "storyteller")
+		return `only for a video of their own: they ${SAVE_THE_VIDEO} and tell you where it is. Someone else's sound would stay in the finished video: ${ADD_WHEN_POSTING}`;
+
+	const note = `only if it's theirs, or the pictures must follow that very sound: they ${SAVE_THE_VIDEO} and tell you where it is. If they only want the sound on the finished post, ${ADD_WHEN_POSTING}`;
+	switch (origin) {
+		case "mine":
+			return `${note}; use origin others if it isn't theirs`;
+		case "others":
+			return `${note}; the CapCut export leaves it out`;
+		case "ai":
+			return note;
+	}
+};
+
+/**
+ * What to do with a link to a reel, in place of downloading it: ask what they liked, then make
+ * something new. The very sound comes from a file they saved. Over MCP the download is left out: an
+ * agent that sees a command passes it on, and most people have no terminal.
+ */
+const linkSteps = (
+	post: Post,
+	{ origin, kind }: { readonly origin: Origin; readonly kind: typeof Kind.Type },
+	download: string,
+	via: RunMode["via"],
+): ReadonlyArray<NextStep> => [
+	userStep(
+		undefined,
+		"ask only what they haven't said yet: is it their own video, or one they like? What do they like: the look, the music, the pace or the words? A screenshot in the chat helps you see the look",
+	),
+	post.script === undefined && post.audio === undefined
+		? agentStep(
+				"script_set",
+				{ post: post.slug, text: "<script>" },
+				{
+					note: "once they've answered: a new script, then new music and pictures in that spirit",
+				},
+			)
+		: agentStep(
+				"post_create",
+				{ post: "<new-name>" },
+				{
+					note: "once they've answered: this post already has its story, so something new goes in a post of its own",
+				},
+			),
+	agentStep(
+		"source_import",
+		{ post: post.slug, file: "<saved-file>", origin, kind },
+		{ or: true, note: savedFileNote(post, origin) },
+	),
+	...(via === "mcp"
+		? []
+		: [
+				{
+					...userStep(
+						download,
+						"downloads the link and imports its audio: only if they say they use a terminal. An agent that has one may run it for them",
+					),
+					or: true,
+				},
+			]),
+];
+
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit. Takes a file, not a link: for a reel or TikTok link, source download --url <url> --post <slug> in a terminal (CLI only; without one, ask the user to run it).",
+		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -70,22 +141,26 @@ export const sourceImport = defineOperation({
 	perPost: ["file"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	needsFullSlug: (_, post) => replacesAudio(post),
-	run: Effect.fn("source_import")(function* (input, ctx) {
+	run: Effect.fn("source_import")(function* (input, ctx, mode) {
 		if (isLink(input.file)) {
-			// The post first, so the command it gives is one that can run.
-			yield* refuseArchived(yield* readPost(ctx, input.post), "source import");
-			const { post, file: url, origin, kind } = input;
-			const download = cliOf("source_download", { url, post, origin, kind });
+			// The post first, so the steps it gives are ones that can run.
+			const post = yield* readPost(ctx, input.post);
+			yield* refuseArchived(post, "source import");
+			const { file: url, origin, kind } = input;
+			const download = cliOf("source_download", { url, post: post.slug, origin, kind });
+
+			const fixWithoutDownload = `Ask what they liked about it and make something new. For its very sound, ${
+				modeOf(post) === "storyteller"
+					? "add it in the app when posting"
+					: "save the video in its app and import the file"
+			}`;
 			return yield* fail(
 				"usage",
 				`${url} is a link, and source import takes a file.`,
-				`Ask the user to download it into the post in their terminal, or run it yourself if you have one (CLI only): ${typed(download)}`,
-				[
-					userStep(
-						download,
-						"downloads the link and imports its audio, in a terminal; an agent that has one may run it",
-					),
-				],
+				mode.via === "mcp"
+					? `${fixWithoutDownload}.`
+					: `${fixWithoutDownload}, or in a terminal: ${typed(download)}`,
+				linkSteps(post, input, download, mode.via),
 			);
 		}
 		const source = yield* inputFile(input.file, "Check the path and try again.");

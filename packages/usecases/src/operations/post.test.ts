@@ -112,12 +112,10 @@ describe("post create", () => {
 		// THEN its slug starts with today's date, and the result says so
 		expect(created.slug).toBe("2026-11-04-morning-routine");
 		expect(created.dateNote).toContain("Today's date went in front");
-		// AND its first step imports a file, and names the way in for a link
+		// AND its first step imports a file, and has the agent ask about a link, with no command for it
 		expect(created.nextSteps[0]).toMatchObject({
 			tool: "source_import",
-			note: expect.stringContaining(
-				"shorts-studio source download --url <url> --post 2026-11-04-morning-routine",
-			),
+			note: expect.stringMatching(/^(?!.*source download).*first ask what they liked/),
 		});
 	});
 
