@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { fail } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
+import { readLedger } from "@shorts-studio/usecases/ledger";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
@@ -411,6 +412,97 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		// AND the confirmed call paid for both images
 		expect(real.isError).not.toBe(true);
 		expect(maker.submits).toHaveLength(2);
+	});
+
+	it.each([
+		{ asked: "without yes", fields: {} },
+		{ asked: "with yes", fields: { yes: true } },
+	])(
+		"should ask for the user's approval, not for yes, $asked on an unapproved post",
+		async ({ fields }) => {
+			// GIVEN a post with its prompts, whose script the user hasn't approved
+			const ctx = testContext();
+			await seedPost(ctx, "2026-11-04-mcp", {
+				...readyForImages(),
+				script: { file: "script.md", hash: "s" },
+			});
+			const file = join(postDir(ctx, "2026-11-04-mcp"), "post.json");
+			const before = readFileSync(file, "utf8");
+			const maker = fakeImageMaker();
+
+			// WHEN a client asks for its images
+			const result = await withClient(ctx, fakePorts({ imageMaker: maker }), (client) =>
+				client.callTool({
+					name: "image_generate",
+					arguments: { post: "2026-11-04-mcp", ...fields },
+				}),
+			);
+
+			// THEN it's refused with the user's step, which no tool can take
+			const report = reportIn(result);
+			expect(report.code).toBe("needs-approval");
+			expect(report.nextSteps).toEqual([
+				expect.objectContaining({
+					by: "user",
+					cli: "shorts-studio script approve --post 2026-11-04-mcp",
+				}),
+			]);
+			// AND nothing was sent, reserved or written
+			expect(maker.submits).toHaveLength(0);
+			expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
+			expect(readFileSync(file, "utf8")).toBe(before);
+		},
+	);
+
+	it("should price an unapproved post on a dry run, and say in yes that it isn't one", async () => {
+		// GIVEN the same post
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-mcp", {
+			...readyForImages(),
+			script: { file: "script.md", hash: "s" },
+		});
+
+		// WHEN a client asks for a dry run, and reads the tool
+		const [result, { tools }] = await withClient(ctx, fakePorts(), (client) =>
+			Effect.all([
+				client.callTool({
+					name: "image_generate",
+					arguments: { post: "2026-11-04-mcp", dryRun: true },
+				}),
+				client.listTools(),
+			]),
+		);
+
+		// THEN it answers with the price, and that the real run waits for the approval
+		expect(result.isError).not.toBe(true);
+		expect(result.structuredContent).toMatchObject({
+			estimateUsd: 0.02,
+			waitsFor: { what: "approval" },
+		});
+		// AND only the tools that wait for the approval say its estimate from before doesn't count
+		const sayingSo = tools
+			.filter(({ inputSchema }) =>
+				JSON.stringify(inputSchema).includes(
+					"one from before they approved the script doesn't count",
+				),
+			)
+			.map(({ name }) => name);
+		expect(sayingSo.sort()).toEqual(["audio_music", "audio_voice", "image_generate"]);
+	});
+
+	it("should take a yes for looks offered before the approval", async () => {
+		// GIVEN the tools that draw looks, which need no approved script
+		const ctx = testContext();
+
+		// WHEN a client lists the tools
+		const { tools } = await withClient(ctx, fakePorts(), (client) => client.listTools());
+
+		// THEN their yes asks for the estimate and says nothing of the approval
+		for (const name of ["world_offer", "world_sample"]) {
+			const input = JSON.stringify(tools.find((tool) => tool.name === name)?.inputSchema);
+			expect(input).toContain("Only once the user has seen this run's dry-run estimate");
+			expect(input).not.toContain("approved the script");
+		}
 	});
 
 	it("should fail as the real run would when a call without yes passes a cap", async () => {

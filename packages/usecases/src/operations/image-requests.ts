@@ -36,8 +36,6 @@ import {
 	requireKey,
 	type Said,
 	type ShortsError,
-	typed,
-	userStep,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
 import { Effect, Layer } from "effect";
@@ -56,12 +54,13 @@ import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { SavedRequests } from "../manifest/saved-requests.ts";
+import { approvalBeforePaying } from "../manifest/user-decisions.ts";
 import { costOf, type NamedModel } from "../models.ts";
 import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
-import { nextOf } from "./post.ts";
+import { beatsWithoutPrompt, nextOf } from "./post.ts";
 
 export type Maker = ImageMaker["Service"];
 
@@ -693,25 +692,27 @@ export interface Step {
 /** Whether a step calls the provider: to send a new request, or to fetch a saved one. */
 export const callsProvider = (step: Step): boolean => step.action !== "skip" || step.fetchesSaved;
 
-/** Fails unless the user approved the post as it stands and every beat can be made. */
-export const checkReady = (ctx: Context, post: Post, slug: string) => {
+/**
+ * Fails unless the user approved the post as it stands and every beat can be made. The refusal
+ * says that nothing will be spent on `notSpentOn`.
+ */
+export const checkReady = (ctx: Context, post: Post, slug: string, notSpentOn = "images yet") => {
 	if (!isScriptApproved(post)) {
 		const changed = changesSinceApproval(post);
+		const { fix, nextSteps } = approvalBeforePaying(slug);
 		return Effect.fail(
 			fail(
 				"needs-approval",
 				changed.length === 0
-					? `${slug}'s script isn't approved, so nothing will be spent on images yet.`
-					: `${slug} changed since the user approved it (${changed.join(", ")}), so nothing will be spent on images yet.`,
-				`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${slug}`)}`,
-				[userStep(`script approve --post ${slug}`, "the user's decision, in their own terminal")],
+					? `${slug}'s script isn't approved, so nothing will be spent on ${notSpentOn}.`
+					: `${slug} changed since the user approved it (${changed.join(", ")}), so nothing will be spent on ${notSpentOn}.`,
+				fix,
+				nextSteps,
 			),
 		);
 	}
 	const beats = post.beats?.items ?? [];
-	const withoutPrompt = beats
-		.filter((b) => b.prompt === undefined && b.image?.source !== "imported" && b.clip === undefined)
-		.map((b) => b.index);
+	const withoutPrompt = beatsWithoutPrompt(post);
 	if (beats.length === 0 || withoutPrompt.length > 0) {
 		return Effect.flatMap(nextOf(ctx, post), ({ next, nextSteps }) =>
 			Effect.fail(
@@ -1001,6 +1002,11 @@ const generateOne = Effect.fn("generateOne")(function* (
 	experiment: string | undefined,
 ) {
 	const post = yield* readPost(ctx, slug);
+	// Planning again reads the beat as it is now, and `beat set` can change it while the beat before
+	// is made: without this check, a prompt the user never approved would be sent and paid for.
+	if (planned.follows !== undefined) {
+		yield* checkReady(ctx, post, slug, `beat ${planned.beat.index}`);
+	}
 	const step = planned.follows === undefined ? planned : yield* planAgain(ctx, post, planned);
 	if (step === undefined) return false;
 	const request = yield* sendRequest(ctx, maker, step.model, post, { ...step, experiment });

@@ -7,7 +7,7 @@ import { applyBatch } from "../review-page/apply.ts";
 import { scriptVersionOf } from "../review-page/inbox.ts";
 import { testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
-import { seedPost, withDraft } from "../test/posts.ts";
+import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { signedBy } from "../test/signed.ts";
 import { reviewWait } from "./review.ts";
 
@@ -53,6 +53,18 @@ const approveOtherOnPage = async (ctx: Context) => {
 const seed = async (ctx: Context) => {
 	await seedPost(ctx, SLUG, withDraft("d1"));
 	await seedPost(ctx, OTHER, { script: { file: "script.md", hash: "s" } });
+};
+
+/** What makes `withDraft` wait for the approval: another script, and beat 1 without its picture. */
+const changedWithPictureToMake = () => {
+	const { beats } = withDraft();
+	const items = (beats?.items ?? []).map(({ image, ...beat }) =>
+		beat.index === 1 || image === undefined ? beat : { ...beat, image },
+	);
+	return {
+		script: { ...withDraft().script, file: "script.md", hash: "changed" },
+		beats: { inputHash: "b", items },
+	};
 };
 
 describe("review wait", () => {
@@ -114,6 +126,23 @@ describe("review wait", () => {
 		expect(next.status).toBe("submitted");
 		expect(next.since).toBe(1);
 		expect(next.posts).toMatchObject([{ post: OTHER, script: "approved" }]);
+	});
+
+	it("should say the price when the script waits for the approval again", async () => {
+		// GIVEN a post whose script changed since the user approved it, with a picture to make
+		const ctx = testContext();
+		await seedPost(ctx, OTHER, {});
+		await seedUpToDate(ctx, SLUG, { ...withDraft("d1"), ...changedWithPictureToMake() });
+
+		// WHEN the user asks for fixes on the page
+		await fixOnPage(ctx);
+		const result = await run(
+			reviewWait.run({ ...WAIT, post: SLUG, since: 0 }, ctx, { dryRun: false, confirmed: true }),
+		);
+
+		// THEN the post's approval step says what's left to pay for
+		expect(result.posts[0]?.price).toMatchObject({ usd: 0.01, fits: true });
+		expect(result.posts[0]?.next).toContain("First tell them the price: about $0.01");
 	});
 
 	it("should leave out submissions on other posts", async () => {

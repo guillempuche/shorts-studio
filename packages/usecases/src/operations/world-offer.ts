@@ -37,7 +37,7 @@ import { Budget, budgetFor } from "../ledger.ts";
 import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
-import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
+import { confirmByUser, isScriptApproval, requireUser } from "../manifest/user-decisions.ts";
 import { chooseModel, modelsFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
@@ -199,10 +199,26 @@ const offerOthersStep = (slug: string): NextStep =>
 		{ note: "other worlds, or the same ones with another model" },
 	);
 
+const asksToApprove = (post: Post, next: ReadonlyArray<NextStep>): boolean =>
+	next.some((step) => isScriptApproval(step, post.slug));
+
+/** `next`, or `post show` when it asks for the script's approval, which goes with its price there. */
+const nextWithPrice = (post: Post, next: ReadonlyArray<NextStep>): ReadonlyArray<NextStep> =>
+	asksToApprove(post, next)
+		? [
+				agentStep(
+					"post_show",
+					{ post: post.slug },
+					{ note: "the price to tell the user before they approve the script" },
+				),
+			]
+		: next;
+
 /**
  * The steps after the looks of `shown` were shown: the user's pick comes before `next`, the post's
- * own steps, which name it only for a storyteller whose opening has no image yet. When the pick may
- * undo the script's approval, `next` would no longer hold, so the post is read again instead.
+ * own steps, which name it only for a storyteller whose opening has no image yet. The post is read
+ * again instead when `next` may no longer hold: the pick may undo the script's approval, or change
+ * the price that goes with asking for it.
  */
 const stepsAfterOffer = (
 	ctx: Context,
@@ -213,7 +229,7 @@ const stepsAfterOffer = (
 ): ReadonlyArray<NextStep> => {
 	const looks = offersOf(lines, openingPrompt(post));
 	const pickable = looks.flatMap((look) => look.world ?? []);
-	if (pickable.length === 0) return [offerOthersStep(post.slug), ...next];
+	if (pickable.length === 0) return [offerOthersStep(post.slug), ...nextWithPrice(post, next)];
 	const effects = pickEffects(ctx, post, looks);
 	const first = pickLookStep(
 		post,
@@ -221,7 +237,7 @@ const stepsAfterOffer = (
 		shown.filter((world) => pickable.includes(world)),
 		pickable.filter((world) => !shown.includes(world)),
 	);
-	return effects.unapproves.length > 0
+	return effects.unapproves.length > 0 || asksToApprove(post, next)
 		? [first, agentStep("post_show", { post: post.slug }, { note: "once they've picked" })]
 		: [first, ...next.filter((step) => step.cli !== first.cli)];
 };
@@ -419,7 +435,7 @@ export const worldOffer = defineOperation({
 						)
 					: nextFields([
 							realRun({ note: "every look is drawn already: this shows them, and costs nothing" }),
-							...next.nextSteps,
+							...nextWithPrice(after, next.nextSteps),
 						])),
 		};
 	}),

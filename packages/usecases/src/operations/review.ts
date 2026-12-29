@@ -11,7 +11,7 @@ import { readHistory } from "../history.ts";
 import { defineOperation, p } from "../operation.ts";
 import { readPost } from "../post-store.ts";
 import { lastSeq, type ReviewEvent, readEvents } from "../review-page/events.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 /** How long `review wait` waits by default: a CLI run in the background, an MCP call within its client's limit. */
 const DEFAULT_WAIT_SECONDS = { cli: 30 * 60, mcp: 50 } as const;
@@ -55,7 +55,7 @@ const PostDecided = Schema.Struct({
 	carousels: Schema.Array(Schema.Struct({ platform: Schema.String, decision: Schema.String })),
 	verdicts: Schema.Array(Schema.Struct({ attempt: Schema.String, verdict: Schema.String })),
 	edits: Schema.Array(Schema.String),
-	...NextFields,
+	...PricedNextFields,
 });
 
 /** What `slug` holds from `batches`: each record counts only when one of them made it. */
@@ -104,7 +104,7 @@ const decidedOn = Effect.fn("review.decidedOn")(function* (
 		carousels,
 		verdicts,
 		edits,
-		...(yield* nextOf(ctx, post)),
+		...(yield* withPrice(ctx, post, yield* nextOf(ctx, post))),
 	};
 });
 

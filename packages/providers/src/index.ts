@@ -10,6 +10,7 @@ import { ImageMaker } from "@shorts-studio/usecases/images/ports";
 import { promptChecksLayer } from "@shorts-studio/usecases/images/prompt-checks";
 import { savedRequestsLayer } from "@shorts-studio/usecases/operations/image-requests";
 import { outboxSyncLayer } from "@shorts-studio/usecases/outbox";
+import { postPricesLayer } from "@shorts-studio/usecases/post-price";
 import { postStatusLayer } from "@shorts-studio/usecases/post-status";
 import { ClipMaker } from "@shorts-studio/usecases/render/ports";
 import { passkeyStatusLayer } from "@shorts-studio/usecases/review-page/passkeys";
@@ -140,8 +141,9 @@ const musicMakerLayer = (name: string): ProviderLayer<MusicMaker> => {
 /** Every port, each from the provider the settings choose. */
 export const providersLayer = (ctx: ProviderContext): Layer.Layer<Ports> =>
 	// The services other contexts contribute (freshness, the outbox, prompt checks) read the ports,
-	// so they're built on top of them, and a post's status on top of its freshness.
-	postStatusLayer.pipe(
+	// so they're built on top of them, a post's status on top of its freshness, and its price on top.
+	postPricesLayer.pipe(
+		Layer.provideMerge(postStatusLayer),
 		Layer.provideMerge(
 			Layer.mergeAll(
 				freshnessChecksLayer,

@@ -42,12 +42,21 @@ import {
 	lengthWarningLines,
 	lengthWarningsOf,
 	shortenApprovedScript,
+	shortenScript,
 } from "../length-warnings.ts";
+import { ONCE_PRICED, scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { withRequestSlot } from "../slots.ts";
+import {
+	PRICE_ONLY,
+	planBeforeApproval,
+	WaitsForField,
+	waitForApproval,
+	waitsForLine,
+} from "./before-approval.ts";
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 import { voiceKeyOf } from "./script.ts";
@@ -103,6 +112,14 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 			"needs-approval",
 			`${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
 			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: ${typed(`script approve --post ${post.slug}`)}`,
+			[
+				agentStep(
+					"script_set",
+					{ post: post.slug, file: join(postDir(ctx, post.slug), script.file) },
+					{ note: "script.md was edited by hand: save it as it is now" },
+				),
+				scriptApprovalStep(post.slug, "the user's decision, once it's saved"),
+			],
 		);
 	}
 	const read = spokenScript(text);
@@ -145,6 +162,27 @@ const voicesFor = Effect.fnUntraced(function* (
 				"usage",
 				`The script names the voice ${name}, which brand.json's voices don't have.`,
 				`Find one with voice search, then save it as ${name} with voice add.`,
+				[
+					agentStep("voice_search", language === undefined ? {} : { language }, {
+						note: `voices the user can listen to and choose ${name} from`,
+					}),
+					agentStep(
+						"voice_add",
+						{
+							name,
+							voiceId: "<voiceId>",
+							languages: language ?? "<languages>",
+							...(ctx.brandProfile === undefined ? {} : { brand: ctx.brandProfile.name }),
+						},
+						{
+							note: `the voice the user chose, with its owner when voice search lists one${
+								ctx.brandProfile === undefined
+									? "; then, over MCP, the user restarts the MCP server or the app that runs it, since it reads brand.json only when it starts"
+									: ""
+							}`,
+						},
+					),
+				],
 			);
 		}
 		if (voice.provider !== maker.provider) {
@@ -179,7 +217,7 @@ const voicesFor = Effect.fnUntraced(function* (
 			return yield* fail(
 				"needs-approval",
 				`The voice ${name} isn't the one the user approved with the script, so nothing was spent.`,
-				`${saveFirst} the user to listen to it and approve the script again in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
+				`${saveFirst} the user to listen to it and approve the script again in their own terminal, ${ONCE_PRICED}: ${typed(`script approve --post ${post.slug}`)}`,
 			);
 		}
 		found.set(name, voice);
@@ -187,8 +225,11 @@ const voicesFor = Effect.fnUntraced(function* (
 	return found;
 });
 
-/** Every request and pause the voice-over takes, priced, and whether each piece is here already. */
-const planFor = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Maker) {
+/**
+ * Every request and pause the voice-over takes, priced, and whether each piece is here already. It
+ * checks the approval first and is the only planner here, so nothing unapproved can be paid for.
+ */
+const planApproved = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Maker) {
 	yield* checkScriptApproved(post, "audio voice");
 	const spoken = yield* spokenOf(ctx, post);
 	const voices = yield* voicesFor(ctx, post, maker, voicesOf(spoken), spoken.language);
@@ -347,10 +388,32 @@ const rowsOf = (steps: ReadonlyArray<Step>) =>
 		cached: piece.cached,
 	}));
 
+const estimateOf = (steps: ReadonlyArray<Step>): number =>
+	roundUsd(rowsOf(steps).reduce((sum, row) => sum + row.estimateUsd, 0));
+
+/**
+ * What reading the post's script aloud costs, whether or not the user approved it, the keys it
+ * needs, and whether it gives the voice-over the post has already, as when only its music: line
+ * changed.
+ */
+export const voicePrice = Effect.fn("voicePrice")(function* (ctx: Context, post: Post) {
+	yield* checkReplaceable(post);
+	const maker = yield* VoiceMaker;
+	const { plan } = yield* planBeforeApproval(ctx, post, PRICE_ONLY, (post) =>
+		planApproved(ctx, post, maker),
+	);
+	const usd = estimateOf(plan.steps);
+	return {
+		usd,
+		keys: usd > 0 ? maker.keys : [],
+		isCurrentAudio: usd === 0 && voiceIdOf(plan.steps) === post.audio?.attempt,
+	};
+});
+
 export const audioVoice = defineOperation({
 	name: "audio_voice",
 	description:
-		"Read the approved script aloud as the post's audio: each line in its voice from brand.json (voice: at the top, [voice: name] on a line), faster on hooks and slower on vulnerable lines ([moment: …]), with its pauses ([pause 0.6]) and emotion tags. Pieces already made are reused at no cost. Warns (lengthWarnings) when the voice-over, or on a dry run the script's estimated length, runs past a platform's limit. Then transcribe it with audio transcribe. Spends money: try dryRun first.",
+		"Read the script aloud as the post's audio: each line in its voice from brand.json (voice: at the top, [voice: name] on a line), faster on hooks and slower on vulnerable lines ([moment: …]), with its pauses ([pause 0.6]) and emotion tags. Pieces already made are reused at no cost. Warns (lengthWarnings) when the voice-over, or on a dry run the script's estimated length, runs past a platform's limit. Then transcribe it with audio transcribe. Spends money, once the user approved the script: try dryRun first, which gives the price before that too.",
 	params: { post: p.string("Post slug") },
 	output: Schema.Struct({
 		pieces: Schema.Array(PieceRow),
@@ -361,10 +424,12 @@ export const audioVoice = defineOperation({
 		file: Schema.optionalKey(Schema.String),
 		durationSec: Schema.optionalKey(Schema.Finite),
 		...LengthWarningsField,
+		...WaitsForField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: true,
+	pricesBeforeApproval: true,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: true },
 	run: Effect.fn("audio_voice")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* VoiceMaker;
@@ -375,11 +440,14 @@ export const audioVoice = defineOperation({
 		const summary = (steps: ReadonlyArray<Step>) => ({
 			pieces: rowsOf(steps),
 			pauses: steps.filter((step) => step.kind === "pause").length,
-			estimateUsd: roundUsd(rowsOf(steps).reduce((sum, row) => sum + row.estimateUsd, 0)),
+			estimateUsd: estimateOf(steps),
 		});
 
 		if (mode.dryRun) {
-			const { spoken, steps } = yield* planFor(ctx, first, maker);
+			const { plan, refused } = yield* planBeforeApproval(ctx, first, mode, (post) =>
+				planApproved(ctx, post, maker),
+			);
+			const { spoken, steps } = plan;
 			const planned = summary(steps);
 			const budget = yield* budgetFor(
 				ctx,
@@ -398,10 +466,15 @@ export const audioVoice = defineOperation({
 				dryRun: true,
 				budget,
 				// Before anything is spoken, the script's words are the only measure of its length.
-				...lengthWarningsOf(first, spokenSeconds(spoken), shortenApprovedScript(first.slug), {
-					estimated: true,
-				}),
-				...nextAfterDryRun(budget, realRun),
+				...lengthWarningsOf(
+					first,
+					spokenSeconds(spoken),
+					refused === undefined ? shortenApprovedScript(first.slug) : shortenScript(first.slug),
+					{ estimated: true },
+				),
+				...(refused === undefined
+					? nextAfterDryRun(budget, realRun)
+					: yield* waitForApproval(ctx, first, budget, refused)),
 			};
 		}
 
@@ -413,7 +486,7 @@ export const audioVoice = defineOperation({
 			Effect.gen(function* () {
 				const current = yield* readPost(ctx, input.post);
 				yield* checkReplaceable(current);
-				const { steps } = yield* planFor(ctx, current, maker);
+				const { steps } = yield* planApproved(ctx, current, maker);
 				yield* checkCanPay(ctx, maker.keys, summary(steps).estimateUsd > 0, mode);
 				yield* speakMissing(ctx, maker, input.post, steps);
 				return { post: yield* joinAndKeep(ctx, maker, current, steps), steps };
@@ -442,6 +515,6 @@ export const audioVoice = defineOperation({
 		);
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
 		const warnings = lengthWarningLines(o.lengthWarnings).map((line) => `\n${line}`);
-		return `${head}\n  Voices: ${voices}${budget}${warnings.join("")}\nNext: ${o.next}`;
+		return `${head}\n  Voices: ${voices}${budget}${warnings.join("")}${waitsForLine(o.waitsFor)}\nNext: ${o.next}`;
 	},
 });

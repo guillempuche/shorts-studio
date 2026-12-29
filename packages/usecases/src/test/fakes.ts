@@ -36,6 +36,7 @@ import { promptChecksLayer } from "../images/prompt-checks.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
 import { savedRequestsLayer } from "../operations/image-requests.ts";
 import { outboxSyncLayer } from "../outbox.ts";
+import { postPricesLayer } from "../post-price.ts";
 import { postStatusLayer } from "../post-status.ts";
 import { NotesFolder } from "../posts/ports.ts";
 import { Outbox } from "../publishing/ports.ts";
@@ -481,7 +482,8 @@ export const fakePorts = (
 		readonly notifier?: Notifier["Service"];
 	} = {},
 ): Layer.Layer<Ports> =>
-	postStatusLayer.pipe(
+	postPricesLayer.pipe(
+		Layer.provideMerge(postStatusLayer),
 		Layer.provideMerge(
 			Layer.mergeAll(
 				freshnessChecksLayer,

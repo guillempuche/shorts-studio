@@ -39,7 +39,7 @@ import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { viaOf } from "../review-page/decider.ts";
 import { worldsOfPost } from "../worlds.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 const SCRIPT_FILE = "script.md";
 
@@ -179,6 +179,38 @@ const worldPicturesToApprove = Effect.fn("worldPicturesToApprove")(function* (
 	return approved;
 });
 
+/**
+ * `script` as approving the post now would record it: what the user reads, and the voices and
+ * pictures it lets go out. `script approve` records it; a dry run before the approval plans with it
+ * in memory, so its price can't differ from the one after.
+ */
+export const scriptApprovedNow = Effect.fn("scriptApprovedNow")(function* (
+	ctx: Context,
+	post: Post,
+	script: NonNullable<Post["script"]>,
+) {
+	const voices = approvedVoicesOf(ctx, script.spoken?.voices ?? []);
+	const pictures = yield* picturesToApprove(ctx, post);
+	const worldPictures = yield* worldPicturesToApprove(ctx, post);
+	return {
+		// An earlier approval's characters and worlds go: this one records the beats as they are.
+		...Struct.omit(script, [
+			"approvedCharacters",
+			"approvedPictures",
+			"approvedWorlds",
+			"approvedWorldPictures",
+			"approvedContinues",
+			"approvedVia",
+			"approvedPasskey",
+			"approvedBatch",
+		]),
+		...approvalOf(post),
+		...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
+		...(Object.keys(pictures).length === 0 ? {} : { approvedPictures: pictures }),
+		...(Object.keys(worldPictures).length === 0 ? {} : { approvedWorldPictures: worldPictures }),
+	};
+});
+
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -197,7 +229,7 @@ export const scriptSet = defineOperation({
 		file: Schema.String,
 		approved: Schema.Boolean,
 		...LengthWarningsField,
-		...NextFields,
+		...PricedNextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -230,7 +262,7 @@ export const scriptSet = defineOperation({
 			file: join(postDir(ctx, input.post), SCRIPT_FILE),
 			approved: isScriptApproved(post),
 			...scriptLengthWarnings(post, spoken),
-			...(yield* nextOf(ctx, post)),
+			...(yield* withPrice(ctx, post, yield* nextOf(ctx, post))),
 		};
 	}),
 	render: (o) =>
@@ -277,31 +309,12 @@ export const scriptApprove = defineOperation({
 						[agentStep("script_set", { post: input.post, text: "<script>" })],
 					);
 				}
-				const voices = approvedVoicesOf(ctx, post.script.spoken?.voices ?? []);
-				const pictures = yield* picturesToApprove(ctx, post);
-				const worldPictures = yield* worldPicturesToApprove(ctx, post);
 				return {
 					...post,
 					script: {
-						// An earlier approval's characters and worlds go: this one records the beats as they are.
-						...Struct.omit(post.script, [
-							"approvedCharacters",
-							"approvedPictures",
-							"approvedWorlds",
-							"approvedWorldPictures",
-							"approvedContinues",
-							"approvedVia",
-							"approvedPasskey",
-							"approvedBatch",
-						]),
-						...approvalOf(post),
+						...(yield* scriptApprovedNow(ctx, post, post.script)),
 						approvedAt,
 						...approvedVia(viaOf(ctx)),
-						...(Object.keys(voices).length === 0 ? {} : { approvedVoices: voices }),
-						...(Object.keys(pictures).length === 0 ? {} : { approvedPictures: pictures }),
-						...(Object.keys(worldPictures).length === 0
-							? {}
-							: { approvedWorldPictures: worldPictures }),
 					},
 				};
 			}),

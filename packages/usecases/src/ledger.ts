@@ -286,8 +286,10 @@ const checkCaps = (
 	{
 		plannedUsd = 0,
 		missingKey,
+		what = "This call",
 	}: {
 		readonly plannedUsd?: number | undefined;
+		readonly what?: string | undefined;
 		readonly missingKey?: ShortsError | undefined;
 	} = {},
 ): { readonly budget: Budget; readonly failure?: ShortsError } => {
@@ -308,7 +310,7 @@ const checkCaps = (
 	});
 	const configFile = join(ctx.paths.data, "config.json");
 	const source = (cap: keyof typeof DEFAULT_CAPS) => capSource(ctx.capsFrom[cap], configFile);
-	const cost = `This call (~${usd(call.usd)})`;
+	const cost = `${what} (~${usd(call.usd)})`;
 	/** What's spent against a cap, in words that tell the two apart. */
 	const ofCap = (spentUsd: number, capUsd: number) => usdOf(spentUsd, capUsd).join(" of ");
 
@@ -360,8 +362,8 @@ const missingKeyOf = (ctx: Context, keys: ReadonlyArray<KeySpec>) =>
  * Whether the real run of a call of `usd` for `post` could go ahead now, for a dry run: the
  * settings, then `keys`, the ones the real run would call the provider with (none when it would
  * send or fetch nothing), then the caps, after `plannedUsd` that a batch dry run planned for
- * earlier posts. Read without the lock, so another command may spend before the real run, which
- * checks again under it.
+ * earlier posts. `what` names what `usd` pays for when it's more than one call. Read without the
+ * lock, so another command may spend before the real run, which checks again under it.
  */
 export const budgetFor = (
 	ctx: Context,
@@ -369,12 +371,17 @@ export const budgetFor = (
 	{
 		plannedUsd,
 		keys = [],
-	}: { readonly plannedUsd?: number | undefined; readonly keys?: ReadonlyArray<KeySpec> } = {},
+		what,
+	}: {
+		readonly plannedUsd?: number | undefined;
+		readonly keys?: ReadonlyArray<KeySpec>;
+		readonly what?: string;
+	} = {},
 ): Effect.Effect<Budget, ShortsError> =>
 	Effect.map(
 		Effect.all([readLedgerFile(ctx), missingKeyOf(ctx, keys)]),
 		([{ entries }, missingKey]) =>
-			checkCaps(ctx, entries, call, daysNow(ctx), { plannedUsd, missingKey }).budget,
+			checkCaps(ctx, entries, call, daysNow(ctx), { plannedUsd, missingKey, what }).budget,
 	);
 
 /**

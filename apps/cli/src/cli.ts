@@ -26,13 +26,14 @@ import {
 	estimateOf,
 	fitsOf,
 	needsConfirmation,
+	runModeOf,
 } from "@shorts-studio/usecases/confirm";
 import {
 	type Context,
 	type SettingsIssue,
 	settingsIssueLine,
 } from "@shorts-studio/usecases/context";
-import { p, type RunMode, stepArgs } from "@shorts-studio/usecases/operation";
+import { p, stepArgs } from "@shorts-studio/usecases/operation";
 import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
@@ -571,7 +572,7 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 		// With --json, it goes in the one object stdout holds, with the error that follows. A
 		// command with `needsYes: false` runs for real without --yes.
 		const unconfirmedRun = needsConfirmation(op, shared);
-		const mode: RunMode = { dryRun: shared.dryRun || unconfirmedRun, confirmed: shared.yes };
+		const mode = runModeOf(op, shared, "cli");
 		// Before the posts are counted and picked, so one named both ways runs once, and a command
 		// that needs full slugs refuses the whole batch before any post runs.
 		const named = yield* resolveNames(op, typed, ctx);
@@ -641,7 +642,8 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 				return op.run({ ...input, post }, postCtx, { ...mode, plannedUsd }).pipe(
 					Effect.tap((planned) =>
 						Effect.sync(() => {
-							// A post that can't go ahead won't spend, so it doesn't count.
+							// A post past a cap won't spend, so it doesn't count. One that waits only for the
+							// user's approval does: the total is what all of them would cost.
 							if (mode.dryRun && fitsOf(planned)) plannedUsd += estimateOf(planned);
 						}),
 					),

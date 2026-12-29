@@ -9,7 +9,7 @@ import type { Beat } from "@shorts-studio/domain/post";
 import { mapBeats } from "@shorts-studio/domain/post";
 import { hashBytes } from "@shorts-studio/kernel";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
@@ -79,7 +79,7 @@ const editBeats = (ctx: Context, change: (beat: Beat) => Beat) =>
 const setBeat = (
 	ctx: Context,
 	beat: number,
-	settings: { readonly continues?: boolean; readonly world?: string },
+	settings: { readonly continues?: boolean; readonly prompt?: string; readonly world?: string },
 ) =>
 	beatSet.run(
 		{
@@ -87,7 +87,7 @@ const setBeat = (
 			beats: undefined,
 			from: undefined,
 			beat,
-			prompt: undefined,
+			prompt: settings.prompt,
 			moment: undefined,
 			motion: undefined,
 			characters: undefined,
@@ -208,6 +208,31 @@ describe("continuity between beats", () => {
 		);
 		expect(reserved.map((entry) => ("note" in entry ? entry.note : ""))).toEqual(["beat 0"]);
 		expect(maker.submits).toHaveLength(1);
+	});
+
+	it("should not send a prompt changed while the beat before it is made", async () => {
+		// GIVEN a run that waits for beat 0's request to be taken
+		const { ctx, maker, ports } = await ready();
+		maker.answer = "held";
+		const running = runFailure(generateImages(ctx, SLUG), ports);
+		await vi.waitUntil(() => maker.held === 1);
+
+		// WHEN beat 1 gets a prompt the user hasn't approved, and beat 0 is then made
+		await run(setBeat(ctx, 1, { prompt: "a prompt nobody approved" }));
+		maker.answer = "image";
+		maker.letGo();
+		const error = await running;
+
+		// THEN the run stops for the approval, with nothing sent or reserved after beat 0
+		expect(error.code).toBe("needs-approval");
+		expect(error.message).toContain("nothing will be spent on beat 1");
+		expect(maker.submits.map((sent) => sent.prompt.split(".")[0])).toEqual(["a red door"]);
+		const reserved = (await Effect.runPromise(readLedger(ctx))).filter(
+			(entry) => entry.type === "reserve",
+		);
+		expect(reserved).toHaveLength(1);
+		// AND beat 0's image, paid for, is kept
+		expect((await imageOf(ctx, 0)).source).toBe("generated");
 	});
 
 	it("should make an out-of-date earlier beat first when a later one needs it", async () => {

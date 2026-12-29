@@ -23,7 +23,13 @@ import {
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
 import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Beat, type Post, referencesIn, worldsInUse } from "@shorts-studio/domain/post";
+import {
+	type Beat,
+	isScriptApproved,
+	type Post,
+	referencesIn,
+	worldsInUse,
+} from "@shorts-studio/domain/post";
 import { agentStep, beatsNamed, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "../context.ts";
@@ -34,11 +40,19 @@ import { ImageMaker } from "../images/ports.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
 import { seedOf } from "../manifest/beat-seed.ts";
 import { clipRequestHeld } from "../manifest/clip-requests.ts";
+import { approvalBeforeFetching } from "../manifest/user-decisions.ts";
 import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
 import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
+import {
+	PRICE_ONLY,
+	planBeforeApproval,
+	type WaitsFor,
+	WaitsForField,
+	waitsForLine,
+} from "./before-approval.ts";
 import {
 	callsProvider,
 	checkCanRun,
@@ -54,7 +68,15 @@ import {
 	sendableBy,
 } from "./image-requests.ts";
 import { checkTryable, planTries, type TryOf } from "./image-try.ts";
-import { keptOff, NextFields, nextAfterDryRun, nextOf } from "./post.ts";
+import {
+	beatsWithoutPrompt,
+	keptOff,
+	lookNotPicked,
+	NextFields,
+	nextAfterDryRun,
+	nextBeforeApproval,
+	nextOf,
+} from "./post.ts";
 
 const Planned = Schema.Struct({
 	beat: Schema.Int,
@@ -604,10 +626,190 @@ const referenceModelsOf = (ctx: Context, maker: ImageMaker["Service"]) =>
 		),
 	);
 
+/**
+ * The models a run makes images with, and its planner. `planApproved` checks that the user approved
+ * the post as it stands before it plans each chosen beat (and model). A beat that continues from
+ * one made in the same run is planned once more, after that check again (`generateOne`).
+ */
+const plannerOf = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: ImageMaker["Service"],
+	input: Asked,
+) {
+	const asked = yield* modelsAsked(input.model, input.try);
+	const tryWorlds = yield* worldsAsked(ctx, input);
+	const models = yield* Effect.forEach(asked, (name) => chooseModel(ctx, maker, "image", name));
+
+	const planApproved = Effect.fnUntraced(function* (current: Post) {
+		yield* checkReady(ctx, current, input.post);
+		const setup = yield* setupOf(ctx, maker, current, models, input.model !== undefined, tryWorlds);
+		const items = current.beats?.items ?? [];
+		// Again on this read: under the lock the plan may have changed since the first check.
+		const only =
+			input.beat === undefined
+				? undefined
+				: yield* beatsOfPost(
+						input.beat,
+						input.post,
+						items.map((b) => b.index),
+					);
+		// A beat with a clip shows the clip, so its image is made, or a saved request for it
+		// fetched, only when it's named: anything else could pay for a picture nobody sees.
+		const chosen = items.filter((b) =>
+			only === undefined ? b.clip === undefined : only.includes(b.index),
+		);
+		if (input.try) {
+			yield* checkTryable(ctx, chosen, current);
+		} else if (input.reroll) {
+			yield* checkRerollable(ctx, chosen, current);
+		}
+		yield* checkFetchable(ctx, chosen, maker, current);
+		// Without --try, `modelsAsked` gave exactly one model.
+		const steps = input.try
+			? planTries(ctx, setup.triesOf, current, chosen, {
+					reroll: input.reroll,
+					history: yield* readHistory(ctx, input.post),
+				})
+			: planOf(ctx, setup, current, chosen, {
+					reroll: input.reroll,
+					named: only === undefined ? undefined : new Set(only),
+				});
+		yield* setup.refuse(steps);
+		// A clip paid for is made from the image the beat shows now: replacing it would waste it.
+		const animating = steps.find(
+			(step) => step.action === "generate" && !step.tried && step.beat.clipRequest !== undefined,
+		);
+		if (animating !== undefined) {
+			return yield* clipRequestHeld(input.post, animating.beat, "image generate");
+		}
+		const referenceModels = yield* referenceModelsOf(ctx, maker);
+		const fitted = yield* fitPictures(ctx, current, steps, referenceModels);
+		const settled = input.try
+			? fitted
+			: settleFollowers(fitted, new Set(chosen.map((beat) => beat.index)), (beat) =>
+					planBeat(ctx, setup, current, beat, input.reroll),
+				);
+		// A follower planned on its own again is fitted like any other step.
+		return settled === fitted ? fitted : yield* fitPictures(ctx, current, settled, referenceModels);
+	});
+	return { models, planApproved };
+});
+
+/** What the step's new request costs, its reference pictures included. */
+const priceOf = (step: Step): number =>
+	roundUsd(requestCost(step.model, step.references.length).usd);
+
+/** Stands in for a prompt not written yet: an image costs the same whatever its prompt says. */
+const STAND_IN_PROMPT = "a prompt not written yet";
+
+/**
+ * `post` with stand-ins for what isn't written yet: its script, its beats (one, for the price of an
+ * image) and their prompts. The same post when nothing is missing.
+ */
+const withStandIns = (post: Post): Post => {
+	const unwritten = new Set(beatsWithoutPrompt(post));
+	const beats = post.beats;
+	const hasBeats = beats !== undefined && beats.items.length > 0;
+	if (post.script !== undefined && hasBeats && unwritten.size === 0) return post;
+	return {
+		...post,
+		script: post.script ?? { file: "script.md", hash: "" },
+		beats: hasBeats
+			? {
+					...beats,
+					items: beats.items.map((beat) =>
+						unwritten.has(beat.index) ? { ...beat, prompt: STAND_IN_PROMPT } : beat,
+					),
+				}
+			: {
+					inputHash: "",
+					items: [{ index: 0, start: 0, end: 1, text: "", prompt: STAND_IN_PROMPT }],
+				},
+	};
+};
+
+/** Whether an image or clip is paid for and not fetched yet. */
+const waitsToFetch = (post: Post): boolean =>
+	(post.beats?.items ?? []).some(
+		(beat) => beat.pending !== undefined || beat.clipRequest !== undefined,
+	);
+
+/**
+ * `planBeforeApproval` for images. What's paid for and in the way is a conflict whose own fix is to
+ * fetch it, and before the approval a fetch waits for that too: so the approval is the next step.
+ */
+const planImages = <A, R>(
+	ctx: Context,
+	post: Post,
+	mode: RunMode,
+	plan: (post: Post) => Effect.Effect<A, ShortsError, R>,
+) =>
+	planBeforeApproval(ctx, post, mode, plan, {
+		withStandIns: withStandIns(post),
+		onApprovedCopy: (error) => {
+			if (error.code !== "conflict" || !waitsToFetch(post)) return error;
+			const { fix, nextSteps } = approvalBeforeFetching(post.slug);
+			return fail("needs-approval", error.message, fix, nextSteps);
+		},
+	});
+
+/** What a dry run's real run waits for, from the refusal it would get now. */
+const waitsForOf = (post: Post, refused: ShortsError): typeof WaitsFor.Type => {
+	const unwritten = beatsWithoutPrompt(post);
+	// With stand-ins, since a look only counts as not picked once the opening has a prompt.
+	const lookCaveat = lookNotPicked(withStandIns(post))
+		? " The look isn't picked yet, and it may change this price."
+		: "";
+	return unwritten.length === 0
+		? { what: "approval", why: `${refused.message}${lookCaveat}` }
+		: {
+				what: "prompts",
+				why: `no prompt for ${beatsNamed(unwritten)} yet. An image costs the same whatever its prompt says.${lookCaveat}`,
+			};
+};
+
+/** A dry run on a post with no beats: how many images it needs isn't known, but one's price is. */
+const noBeatsYet = Effect.fnUntraced(function* (ctx: Context, post: Post, one: Step | undefined) {
+	const { next, nextSteps } = yield* nextBeforeApproval(ctx, post, undefined, false);
+	const each =
+		one === undefined ? "" : ` One image costs about ${usd(priceOf(one))} with ${one.model.name}.`;
+	return yield* fail(
+		"not-found",
+		`${post.slug} has no beats yet, so how many images it needs isn't known.${each}`,
+		next,
+		nextSteps,
+	);
+});
+
+/**
+ * What `image generate` would make for the post and cost, whether or not the user approved it. A
+ * post without beats gets one image's price.
+ */
+export const imagesPrice = Effect.fn("imagesPrice")(function* (ctx: Context, post: Post) {
+	const maker = yield* ImageMaker;
+	const { planApproved } = yield* plannerOf(ctx, maker, {
+		post: post.slug,
+		reroll: false,
+		try: false,
+	});
+	const { plan } = yield* planImages(ctx, post, PRICE_ONLY, planApproved);
+	const newImages = plan.filter((step) => step.action === "generate");
+	return {
+		count: newImages.length,
+		models: [...new Set(newImages.map((step) => step.model.name))],
+		usd: roundUsd(newImages.reduce((sum, step) => sum + priceOf(step), 0)),
+		keys: plan.some(callsProvider) ? maker.keys : [],
+		// Skipped as they are, but each needs a new prompt or seed, and so a new paid image.
+		flagged: plan
+			.filter((step) => step.action === "skip" && flaggedBefore(step.beat, step.inputHash))
+			.map((step) => ({ beat: step.beat.index, usd: priceOf(step) })),
+	};
+});
+
 export const imageGenerate = defineOperation({
 	name: "image_generate",
 	description:
-		"Generate one image per beat from each beat's prompt, with the image provider in config.json (needs the approved script). Skips beats whose image is up to date, and beats with a clip unless named in beat; resumes interrupted requests. With try, makes one image per model beside each beat's current one, for the user to compare and pick. Every image is kept in the post's history. Spends money: try dryRun first.",
+		"Generate one image per beat from each beat's prompt, with the image provider in config.json. Skips beats whose image is up to date, and beats with a clip unless named in beat; resumes interrupted requests. With try, makes one image per model beside each beat's current one, for the user to compare and pick. Every image is kept in the post's history. Spends money, once the user approved the script: try dryRun first, which gives the price before that too.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -642,82 +844,17 @@ export const imageGenerate = defineOperation({
 		budget: Schema.optionalKey(Budget),
 		/** Beats whose image this run fetched and the provider's safety checker flagged. */
 		flagged: Schema.Array(Schema.Int),
+		...WaitsForField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: true,
+	pricesBeforeApproval: true,
 	// With reroll, calling it twice pays twice, and an MCP client may retry an idempotent tool.
 	hints: { readonly: false, destructive: false, idempotent: false, openWorld: true },
 	run: Effect.fn("image_generate")(function* (input, ctx, mode: RunMode) {
 		const maker = yield* ImageMaker;
-		const asked = yield* modelsAsked(input.model, input.try);
-		const tryWorlds = yield* worldsAsked(ctx, input);
-		const models = yield* Effect.forEach(asked, (name) => chooseModel(ctx, maker, "image", name));
-
-		/** Checks the post can have images made now, then plans each chosen beat (and model). */
-		const planFor = Effect.fnUntraced(function* (current: Post) {
-			yield* checkReady(ctx, current, input.post);
-			const setup = yield* setupOf(
-				ctx,
-				maker,
-				current,
-				models,
-				input.model !== undefined,
-				tryWorlds,
-			);
-			const items = current.beats?.items ?? [];
-			// Again on this read: under the lock the plan may have changed since the first check.
-			const only =
-				input.beat === undefined
-					? undefined
-					: yield* beatsOfPost(
-							input.beat,
-							input.post,
-							items.map((b) => b.index),
-						);
-			// A beat with a clip shows the clip, so its image is made, or a saved request for it
-			// fetched, only when it's named: anything else could pay for a picture nobody sees.
-			const chosen = items.filter((b) =>
-				only === undefined ? b.clip === undefined : only.includes(b.index),
-			);
-			if (input.try) {
-				yield* checkTryable(ctx, chosen, current);
-			} else if (input.reroll) {
-				yield* checkRerollable(ctx, chosen, current);
-			}
-			yield* checkFetchable(ctx, chosen, maker, current);
-			// Without --try, `modelsAsked` gave exactly one model.
-			const steps = input.try
-				? planTries(ctx, setup.triesOf, current, chosen, {
-						reroll: input.reroll,
-						history: yield* readHistory(ctx, input.post),
-					})
-				: planOf(ctx, setup, current, chosen, {
-						reroll: input.reroll,
-						named: only === undefined ? undefined : new Set(only),
-					});
-			yield* setup.refuse(steps);
-			// A clip paid for is made from the image the beat shows now: replacing it would waste it.
-			const animating = steps.find(
-				(step) => step.action === "generate" && !step.tried && step.beat.clipRequest !== undefined,
-			);
-			if (animating !== undefined) {
-				return yield* clipRequestHeld(input.post, animating.beat, "image generate");
-			}
-			const referenceModels = yield* referenceModelsOf(ctx, maker);
-			const fitted = yield* fitPictures(ctx, current, steps, referenceModels);
-			const settled = input.try
-				? fitted
-				: settleFollowers(fitted, new Set(chosen.map((beat) => beat.index)), (beat) =>
-						planBeat(ctx, setup, current, beat, input.reroll),
-					);
-			// A follower planned on its own again is fitted like any other step.
-			const final =
-				settled === fitted ? fitted : yield* fitPictures(ctx, current, settled, referenceModels);
-			// A dry run reports these in its budget instead.
-			if (!mode.dryRun) yield* checkCanRun(ctx, maker, input.post, final, mode);
-			return final;
-		});
+		const { models, planApproved } = yield* plannerOf(ctx, maker, input);
 
 		// Read first outside the lock: a post that isn't there has no folder to lock.
 		let post = yield* readPost(ctx, input.post);
@@ -730,22 +867,32 @@ export const imageGenerate = defineOperation({
 				(post.beats?.items ?? []).map((b) => b.index),
 			);
 		}
-		const { plan, flagged } = mode.dryRun
-			? { plan: yield* planFor(post), flagged: [] }
+		const { plan, flagged, refused } = mode.dryRun
+			? {
+					...(yield* planImages(ctx, post, mode, planApproved)),
+					flagged: [],
+				}
 			: yield* withImagesLock(
 					ctx,
 					input.post,
 					"image generate",
 					Effect.gen(function* () {
 						// Read again under the lock: a run that held it may have saved images or requests.
-						const steps = yield* planFor(yield* readPost(ctx, input.post));
+						const steps = yield* planApproved(yield* readPost(ctx, input.post));
+						yield* checkCanRun(ctx, maker, input.post, steps, mode);
 						const flaggedBeats = yield* runPlan(ctx, maker, input.post, steps, {
 							fetchedIsCurrent: input.try ? () => false : fetchedIsCurrent,
 							experiment: input.experiment,
 						});
-						return { plan: steps, flagged: flaggedBeats };
+						return { plan: steps, flagged: flaggedBeats, refused: undefined };
 					}),
 				);
+		if (refused !== undefined && (post.beats?.items ?? []).length === 0) {
+			return yield* noBeatsYet(ctx, post, plan[0]);
+		}
+		const waitsFor = refused === undefined ? undefined : waitsForOf(post, refused);
+		// Refused though the post still reads as approved: only a reference picture changed since.
+		const onlyPicturesChanged = waitsFor?.what === "approval" && isScriptApproved(post);
 		const planned = plan.map((step) => {
 			const { beat, model, action, fetchesSaved, tried, inputHash, references, world } = step;
 			const continuity = continuityNote(post, step);
@@ -756,8 +903,7 @@ export const imageGenerate = defineOperation({
 				model: action === "resume" && beat.pending !== undefined ? beat.pending.model : model.name,
 				action,
 				// Only a new request costs: a saved one is paid for.
-				estimateUsd:
-					action === "generate" ? roundUsd(requestCost(model, references.length).usd) : 0,
+				estimateUsd: action === "generate" ? priceOf(step) : 0,
 				...(references.length === 0 ? {} : { pictures: references.length }),
 				...(fetchesSaved ? { fetchesSaved: true as const } : {}),
 				...(tried ? { tried: true as const } : {}),
@@ -796,13 +942,18 @@ export const imageGenerate = defineOperation({
 			flagged,
 			// After a dry run that would make or fetch images, the next step is the real run, or the
 			// user's when it can't go ahead, not another dry run.
-			...(budget !== undefined && callsMaker
-				? nextAfterDryRun(
-						budget,
-						realRunOf(post.slug, input, total > 0),
-						freeFetchSteps(post.slug, fetchOnlyBeats(plan), input.try ? undefined : input.model),
-					)
-				: yield* nextOf(ctx, post)),
+			...(budget !== undefined && waitsFor !== undefined
+				? {
+						waitsFor,
+						...(yield* nextBeforeApproval(ctx, post, budget, onlyPicturesChanged)),
+					}
+				: budget !== undefined && callsMaker
+					? nextAfterDryRun(
+							budget,
+							realRunOf(post.slug, input, total > 0),
+							freeFetchSteps(post.slug, fetchOnlyBeats(plan), input.try ? undefined : input.model),
+						)
+					: yield* nextOf(ctx, post)),
 		};
 	}),
 	render: (o) => {
@@ -820,6 +971,6 @@ export const imageGenerate = defineOperation({
 			? `Would ${made} ${counts.generate} image${counts.generate === 1 ? "" : "s"} with ${models} (~${usd(o.estimateUsd)}), resume ${counts.resume}, skip ${counts.skip} ${tries ? "tried already" : "up to date"}.`
 			: `${tries ? "Tried" : "Generated"} ${counts.generate}, resumed ${counts.resume}, skipped ${counts.skip} (~${usd(o.estimateUsd)} with ${models}).`;
 		const budget = o.budget === undefined ? "" : `\n${budgetLine(o.budget)}`;
-		return `${head}${chainLines(o)}${flaggedLine(o)}${avoidLine(o)}${budget}\nNext: ${o.next}`;
+		return `${head}${chainLines(o)}${flaggedLine(o)}${avoidLine(o)}${budget}${waitsForLine(o.waitsFor)}\nNext: ${o.next}`;
 	},
 });

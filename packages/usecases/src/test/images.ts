@@ -16,7 +16,10 @@ export interface ImageFlags {
 	readonly world?: string;
 }
 
-/** `image generate` on `post` with `flags`, confirmed as the CLI's `--yes` confirms it. */
+/**
+ * `image generate` on `post` with `flags`, confirmed as the CLI's `--yes` confirms it; with
+ * `dryRun`, the dry run its `--dry-run` asks for.
+ */
 export const generateImages = (
 	ctx: Context,
 	post: string,
@@ -34,7 +37,7 @@ export const generateImages = (
 			experiment: flags.experiment,
 		},
 		ctx,
-		{ dryRun, confirmed: true },
+		{ dryRun, confirmed: true, ...(dryRun ? { beforeApproval: true as const } : {}) },
 	);
 
 /**

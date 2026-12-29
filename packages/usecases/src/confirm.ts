@@ -21,6 +21,23 @@ export const needsConfirmation = (
 	asked: { readonly dryRun: boolean; readonly yes: boolean },
 ): boolean => op.spends && op.needsYes !== false && !asked.yes && !asked.dryRun;
 
+/**
+ * How a run of `op` goes, from what the caller asked: the one place the CLI's flags and MCP's fields
+ * become a `RunMode`, so an unapproved post is refused, or priced, the same way on both.
+ */
+export const runModeOf = (
+	op: AnyOperation,
+	asked: { readonly dryRun: boolean; readonly yes: boolean },
+	via: NonNullable<RunMode["via"]>,
+): RunMode => ({
+	dryRun: asked.dryRun || needsConfirmation(op, asked),
+	// Over MCP, a tool with needsYes false, such as transcription, needs no yes to be confirmed.
+	confirmed: asked.yes || (via === "mcp" && op.needsYes === false),
+	via,
+	// Not `needsConfirmation`'s dry run: standing in for a missing yes, it refuses as the real run does.
+	...(asked.dryRun ? { beforeApproval: true as const } : {}),
+});
+
 const isBudget = Schema.is(Budget);
 const isNextSteps = Schema.is(Schema.Array(NextStep));
 

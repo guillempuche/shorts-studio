@@ -381,6 +381,33 @@ describe("world offer", () => {
 		expect(nextSteps.slice(1)).toEqual([expect.objectContaining({ tool: "post_show" })]);
 	});
 
+	it("should lead to the price, not straight to the approval, when the script waits for it", async () => {
+		// GIVEN a post whose opening has a picture and a prompt the user hasn't approved
+		const { ctx, maker, ports } = await approvedWithPicture();
+		await promptOpening(ctx, "grandma in the kitchen");
+
+		// WHEN looks are offered, then offered again with a dry run
+		const offered = await offer(ctx, ports, "daylight,dream");
+		const drawnAlready = await offer(ctx, ports, "daylight,dream", true);
+
+		// THEN post show, which says the price with the approval, follows the pick and the free run
+		const POST_SHOW = { by: "agent", tool: "post_show", args: { post: SLUG } };
+		expect(offered.nextSteps).toMatchObject([
+			{ by: "user", cli: expect.stringContaining("world pick") },
+			POST_SHOW,
+		]);
+		expect(drawnAlready.nextSteps).toMatchObject([{ tool: "world_offer" }, POST_SHOW]);
+
+		// AND it follows other looks when the checker flagged every one
+		await promptOpening(ctx, "grandma on the stairs");
+		maker.flag.add(maker.submits.length + 1).add(maker.submits.length + 2);
+		const flagged = await offer(ctx, ports, "daylight,dream");
+		expect(flagged.nextSteps).toMatchObject([
+			{ tool: "world_offer", args: { dryRun: true } },
+			POST_SHOW,
+		]);
+	});
+
 	it("should say what a pick undoes before the looks are paid for, and again after", async () => {
 		// GIVEN an approved post in daylight, with beat 1's picture made
 		const { ctx, ports } = await approvedWithPicture();

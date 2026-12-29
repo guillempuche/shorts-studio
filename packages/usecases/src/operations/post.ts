@@ -33,8 +33,10 @@ import { Brands } from "../brand/ports.ts";
 import type { Context } from "../context.ts";
 import type { Budget } from "../ledger.ts";
 import type { PickEffects } from "../manifest/freshness.ts";
+import { PostPrice, PostPrices, type Priced } from "../manifest/post-price.ts";
 import { type PostStatus, postStatusOf } from "../manifest/post-status.ts";
-import { scriptApprovalStep } from "../manifest/user-decisions.ts";
+import { isScriptApproval, scriptApprovalStep } from "../manifest/user-decisions.ts";
+import { usd } from "../money.ts";
 import { notesDirOf } from "../notes-dir.ts";
 import { defineOperation, p } from "../operation.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
@@ -47,8 +49,17 @@ import { knownWorld, worldNames } from "../worlds.ts";
 /** `next` and `nextSteps`, for every output that moves a post on. */
 export const NextFields = { next: Schema.String, nextSteps: Schema.Array(NextStep) };
 
+/** `NextFields` for the commands that say the price with the approval step (`withPrice`). */
+export const PricedNextFields = { price: Schema.optionalKey(PostPrice), ...NextFields };
+
 /** `n prompt(s)`. */
 const prompts = (n: number): string => `${n} prompt${n === 1 ? "" : "s"}`;
+
+/** The beats still waiting for a prompt. An imported image or a clip needs none. */
+export const beatsWithoutPrompt = (post: Post): ReadonlyArray<number> =>
+	(post.beats?.items ?? [])
+		.filter((b) => b.prompt === undefined && b.image?.source !== "imported" && b.clip === undefined)
+		.map((b) => b.index);
 
 /**
  * How a post with no audio gets some: read aloud when its script names a voice, made as music when
@@ -56,37 +67,66 @@ const prompts = (n: number): string => `${n} prompt${n === 1 ? "" : "s"}`;
  */
 const audioSteps = (post: Post): ReadonlyArray<NextStep> => {
 	const thisPost = { post: post.slug };
-	const spoken = post.script?.spoken;
-	if (spoken?.voice !== undefined) {
-		return [
-			agentStep(
-				"audio_voice",
-				{ ...thisPost, dryRun: true },
-				{ note: "reads the approved script aloud" },
-			),
-		];
+	const fromScript = audioFromScript(post);
+	switch (fromScript?.kind) {
+		case "voice":
+			return [
+				agentStep(
+					"audio_voice",
+					{ ...thisPost, dryRun: true },
+					{ note: "reads the approved script aloud" },
+				),
+			];
+		case "music":
+			return [
+				agentStep(
+					"audio_music",
+					{ ...thisPost, seconds: fromScript.seconds, dryRun: true },
+					{
+						note: fromScript.replacesTrack
+							? "music for the script as it is now, as long as the track it replaces"
+							: `music for the whole post: choose its length, ${fromScript.seconds} s is a start`,
+					},
+				),
+			];
+		case undefined:
+			return [
+				agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
+			];
 	}
-	if (spoken?.music !== undefined) {
-		return [
-			agentStep(
-				"audio_music",
-				{ ...thisPost, seconds: Math.round(post.audio?.durationSec ?? 30), dryRun: true },
-				{
-					note:
-						post.audio === undefined
-							? "music for the whole post: choose its length, 30 s is a start"
-							: "music for the script as it is now, as long as the track it replaces",
-				},
-			),
-		];
-	}
-	return [
-		agentStep("source_import", { ...thisPost, file: "<audio>", origin: "ai", kind: "speech" }),
-	];
 };
 
+/** Audio made from the script. Music is as long as the track it replaces, or else a length to start from. */
+type AudioFromScript =
+	| { readonly kind: "voice" }
+	| { readonly kind: "music"; readonly seconds: number; readonly replacesTrack: boolean };
+
+/** What the script asks its audio to be made of; undefined when it's the user's to record. */
+const audioFromScript = (post: Post): AudioFromScript | undefined => {
+	const spoken = post.script?.spoken;
+	if (spoken?.voice !== undefined) return { kind: "voice" };
+	if (spoken?.music === undefined) return undefined;
+	return {
+		kind: "music",
+		seconds: Math.round(post.audio?.durationSec ?? 30),
+		replacesTrack: post.audio !== undefined,
+	};
+};
+
+/** Whether the user approved the script's text as it is, all that making its audio needs. */
+export const isScriptTextApproved = (post: Post): boolean =>
+	post.script?.approvedHash !== undefined && post.script.approvedHash === post.script.hash;
+
+/** Whether the post's audio is still to come, or to come again since its script changed. */
+export const awaitsAudio = (post: Post): boolean =>
+	post.audio === undefined || madeFromAnotherScript(post, post.audio);
+
+/** The audio still to be made from the script; undefined when it stays, or the user records it. */
+export const audioToMake = (post: Post): AudioFromScript | undefined =>
+	awaitsAudio(post) ? audioFromScript(post) : undefined;
+
 /** The script asks for music under its voice-over, and the post has none for this voice-over. */
-const wantsBed = (post: Post): boolean =>
+export const wantsBed = (post: Post): boolean =>
 	post.script?.spoken?.voice !== undefined &&
 	post.script.spoken.music !== undefined &&
 	post.audio?.kind === "speech" &&
@@ -269,12 +309,7 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 				}),
 			];
 		}
-		// An imported image or a clip needs no prompt: image generate leaves the beat alone.
-		const withoutPrompt = beats.items
-			.filter(
-				(b) => b.prompt === undefined && b.image?.source !== "imported" && b.clip === undefined,
-			)
-			.map((b) => b.index);
+		const withoutPrompt = beatsWithoutPrompt(post);
 		if (withoutPrompt.length > 0) {
 			const setPrompts = (or: boolean) =>
 				agentStep(
@@ -400,22 +435,25 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 	return undefined;
 };
 
+const openingOf = (post: Post) => post.beats?.items.find((beat) => beat.index === 0);
+
 /**
- * A storyteller picks a look before anything else is drawn: offered first, as a dry run, then
- * picked by the user. Not for a fork, which carries its source's look, nor for a post whose
- * opening already has an image.
+ * Whether a storyteller's look is still open. Not for a fork, which carries its source's look, nor
+ * for a post whose opening already has an image.
  */
+export const lookIsOpen = (post: Post): boolean =>
+	modeOf(post) === "storyteller" &&
+	post.lookPicked === undefined &&
+	post.forkedFrom === undefined &&
+	openingOf(post)?.image === undefined;
+
+/** Whether a storyteller picks a look next, before anything else is drawn: the opening has its prompt. */
+export const lookNotPicked = (post: Post): boolean =>
+	lookIsOpen(post) && openingOf(post)?.prompt !== undefined;
+
+/** A storyteller's look: offered first, as a dry run, then picked by the user. */
 const lookSteps = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> | undefined => {
-	const opening = post.beats?.items.find((beat) => beat.index === 0);
-	if (
-		modeOf(post) !== "storyteller" ||
-		post.lookPicked !== undefined ||
-		post.forkedFrom !== undefined ||
-		opening?.prompt === undefined ||
-		opening.image !== undefined
-	) {
-		return undefined;
-	}
+	if (!lookNotPicked(post)) return undefined;
 	if (fresh.offeredWorlds.length === 0) {
 		return [
 			agentStep(
@@ -666,12 +704,93 @@ const withNoteStep = (
 		: [...steps.slice(0, archiveAt), note, ...steps.slice(archiveAt)];
 };
 
+/** `; `-separated, so a part's own commas stay inside it. */
+const listed = (parts: ReadonlyArray<string>): string => parts.join("; ");
+
+const inBrackets = (note: string | undefined): string => (note === undefined ? "" : ` (${note})`);
+
+const withoutFullStop = (sentence: string): string => sentence.replace(/\.$/u, "");
+
+/** `about $0.75 for 10 pictures with nano-banana-3`. */
+const pricedNow = ({ what, usd: cost, note }: Priced): string =>
+	`about ${usd(cost)} for ${what}${inBrackets(note)}`;
+
+/** `music under the voice-over, about $0.15 a minute`. */
+const pricedLater = ({ what, usd: cost, per, note }: Priced): string =>
+	`${what}, about ${usd(cost)}${per === undefined ? "" : ` ${per}`}${inBrackets(note)}`;
+
+/** What the approval step says of the price, in sentences the agent can say to the user. */
+const priceWords = (price: PostPrice, hasStepsBefore: boolean): string => {
+	if ("problem" in price) {
+		return hasStepsBefore
+			? "Ask for it once the price is known: the steps before this one fix what keeps it unknown."
+			: `Its price can't be worked out yet: ${withoutFullStop(price.problem)}.`;
+	}
+	const { now, later, fits } = price;
+	const cannotPay = `can't go ahead now: ${withoutFullStop(price.why ?? "it doesn't fit their spending limits")}`;
+	const nowWords = (): string => {
+		if (now.length === 0) {
+			const nothing = `Nothing is left to pay for${later.length === 0 ? "" : " yet"}`;
+			return fits ? `${nothing}.` : `${nothing}, but it ${cannotPay}.`;
+		}
+
+		const total = now.length === 1 ? "" : `; ${usd(price.usd)} in all`;
+		return `First tell them the price: ${listed(now.map(pricedNow))}${total}, ${fits ? "within their spending limits" : `which ${cannotPay}`}.`;
+	};
+
+	return later.length === 0
+		? nowWords()
+		: `${nowWords()} Not in that yet: ${listed(later.map(pricedLater))}.`;
+};
+
+const APPROVING_IS_FREE =
+	"Approving spends nothing: before each payment, show its price again and ask, since the story may have changed.";
+
+/**
+ * `steps` with `said`, if anything, in the one that asks the user to approve the script. Approving
+ * isn't a yes to paying, so it says that too.
+ */
+const sayWithApproval = (
+	steps: ReadonlyArray<NextStep>,
+	slug: string,
+	said?: string,
+): ReadonlyArray<NextStep> =>
+	steps.map((step) =>
+		isScriptApproval(step, slug)
+			? {
+					...step,
+					note: [`${step.note ?? "the user's decision"}.`, said, APPROVING_IS_FREE]
+						.filter((part) => part !== undefined)
+						.join(" "),
+				}
+			: step,
+	);
+
+/**
+ * `next` with the price in the step that asks the user to approve the script, and as data. In front
+ * go the steps that let it be worked out or paid. Only that step gets a price, so a post past it, or
+ * one that waits for something else first, has none.
+ */
+export const withPrice = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	next: { readonly next: string; readonly nextSteps: ReadonlyArray<NextStep> },
+) {
+	if (!next.nextSteps.some((step) => isScriptApproval(step, post.slug))) return next;
+	const { price, stepsBefore } = yield* PostPrices.use((prices) => prices.of(ctx, post));
+	const said = priceWords(price, stepsBefore.length > 0);
+	return {
+		price,
+		...nextFields([...stepsBefore, ...sayWithApproval(next.nextSteps, post.slug, said)]),
+	};
+});
+
 /**
  * Who clears what stops a dry run: the user first, whatever it is, since an agent may neither
  * fix the user's settings, set a key, nor decide about a cap. After a settings fix, the agent's
  * `config_check` lists any setting still in the way.
  */
-const clearTheWay = (budget: Budget): ReadonlyArray<NextStep> => {
+export const clearTheWay = (budget: Budget): ReadonlyArray<NextStep> => {
 	const why = budget.why ?? budget.stoppedBy;
 	// The fix names the key and where to set it, or the cap and where it was set.
 	const whyAndFix = budget.fix === undefined ? why : `${why} ${budget.fix}`;
@@ -708,6 +827,32 @@ export const nextAfterDryRun = (
 			: [...clearTheWay(budget), ...(budget.stoppedBy === "missing-key" ? [] : fetchFree)],
 	);
 };
+
+/**
+ * What follows a dry run that priced a post its real run would refuse: the user's step for what
+ * else stops it, so they know before they approve, then the post's own steps, which lead to the
+ * approval. Never the paid run, nor the free fetch of images paid for: both need the approval.
+ */
+export const nextBeforeApproval = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	budget: Budget | undefined,
+	/** Only a voice or a reference picture changed since the approval, which the post's own steps don't see. */
+	onlyMediaChanged: boolean,
+) {
+	const ownSteps = onlyMediaChanged
+		? [
+				scriptApprovalStep(
+					post.slug,
+					"the user's check of the voices and pictures changed since they approved it, in their terminal",
+				),
+			]
+		: (yield* nextOf(ctx, post)).nextSteps;
+	return nextFields([
+		...(budget === undefined || budget.fits ? [] : clearTheWay(budget)),
+		...sayWithApproval(ownSteps, post.slug),
+	]);
+});
 
 /** The next command as text, for a `fix`. */
 export const nextStep = (ctx: Context, post: Post) => Effect.map(nextOf(ctx, post), (n) => n.next);

@@ -14,9 +14,9 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ClipTools, ErrorReport, reportOf } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import { afterDryRun, needsConfirmation } from "@shorts-studio/usecases/confirm";
+import { afterDryRun, needsConfirmation, runModeOf } from "@shorts-studio/usecases/confirm";
 import type { Context } from "@shorts-studio/usecases/context";
-import { type Picture, type RunMode, toolInputSchema } from "@shorts-studio/usecases/operation";
+import { type Picture, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { fullNames, shortNameLine, shortNamesIn } from "@shorts-studio/usecases/post-names";
 import { Array as Arr, Effect, Layer, Schema } from "effect";
@@ -285,12 +285,7 @@ export const mcpRegistrations = (operations: ReadonlyArray<AppOperation>, ctx: C
 					({ dryRun, yes, ...args }: Record<string, unknown>) => {
 						const asked = { dryRun: dryRun === true, yes: yes === true };
 						const unconfirmed = needsConfirmation(op, asked);
-						const mode: RunMode = {
-							dryRun: asked.dryRun || unconfirmed,
-							// A tool with needsYes false, such as transcription, runs without yes, as on the CLI.
-							confirmed: asked.yes || op.needsYes === false,
-							via: "mcp",
-						};
+						const mode = runModeOf(op, asked, "mcp");
 						return Effect.gen(function* () {
 							// Here too, so what an unconfirmed run leads to names its post in full.
 							const { input } = yield* fullNames(op, args, ctx, mode);

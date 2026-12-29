@@ -26,6 +26,33 @@ const scriptApprovalCommand = (slug: string): string => `script approve --post $
 export const scriptApprovalStep = (slug: string, note: string): NextStep =>
 	userStep(scriptApprovalCommand(slug), note);
 
+/** Goes with asking for an approval that leads to a paid run: the user hears the price first. */
+export const ONCE_PRICED =
+	"once you've told them the price (the same command with --dry-run gives it, and spends nothing)";
+
+/** The fix and the step of a paid run refused until the user approves the script. */
+export const approvalBeforePaying = (
+	slug: string,
+): { readonly fix: string; readonly nextSteps: ReadonlyArray<NextStep> } => ({
+	fix: `Ask the user to read it and approve it in their own terminal, ${ONCE_PRICED}: ${typed(scriptApprovalCommand(slug))}`,
+	nextSteps: [
+		scriptApprovalStep(slug, `the user's decision, in their own terminal, ${ONCE_PRICED}`),
+	],
+});
+
+/** The fix and the step when what's in the way is paid for: its free fetch needs the approval too. */
+export const approvalBeforeFetching = (
+	slug: string,
+): { readonly fix: string; readonly nextSteps: ReadonlyArray<NextStep> } => ({
+	fix: `Ask the user to read the script and approve it in their own terminal: ${typed(scriptApprovalCommand(slug))}. Then what's paid for is fetched at no cost.`,
+	nextSteps: [
+		scriptApprovalStep(
+			slug,
+			"the user's decision, in their own terminal; then what's paid for is fetched at no cost",
+		),
+	],
+});
+
 /** Whether `step` asks the user to approve the script of the post `slug`. */
 export const isScriptApproval = (step: NextStep, slug: string): boolean =>
 	step.cli === typed(scriptApprovalCommand(slug));
