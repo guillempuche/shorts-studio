@@ -6,7 +6,15 @@
 import { Accordion } from "@base-ui/react/accordion";
 import { Toast } from "@base-ui/react/toast";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { getJson, getPost, isUnread, listen, type PostsAnswer, type UnreadPost } from "./api.ts";
+import {
+	getJson,
+	getPost,
+	isUnread,
+	listen,
+	NoAnswer,
+	type PostsAnswer,
+	type UnreadPost,
+} from "./api.ts";
 import { noteBoxId } from "./Board.tsx";
 import { Card, stageWords, titleOf } from "./Card.tsx";
 import { ConfirmBar } from "./ConfirmBar.tsx";
@@ -238,11 +246,17 @@ export function App() {
 		void load();
 	};
 
-	const refused = (reason: string) => {
-		// Nothing was recorded; the choices stay, on the new versions, for the user to look again.
+	const refused = (error: unknown) => {
+		// The choices stay, on the new versions, for the user to look again. A server that stops
+		// finishes the batch it is recording, though its answer may not get here.
+		const unsure = error instanceof NoAnswer;
 		toasts.add({
-			title: "Nothing was recorded",
-			description: reason,
+			title: unsure ? "Your choices may be recorded or not" : "Nothing was recorded",
+			description: unsure
+				? `${error.message} Ask for it again in your chat: it shows what's still to decide.`
+				: error instanceof Error
+					? error.message
+					: String(error),
 			timeout: 0,
 			priority: "high",
 		});

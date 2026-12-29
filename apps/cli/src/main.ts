@@ -19,7 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 import { aliasCommand, cliOutput, jsonRequested, nounCommands, root } from "./cli.ts";
 import { platform } from "./platform.ts";
 import { passkeyCommand } from "./review-passkey.ts";
-import { postWatchCommand, reviewServe } from "./review-serve.ts";
+import { closePage, postWatchCommand, reviewServe } from "./review-serve.ts";
 import {
 	installDirOf,
 	noticeAtExit,
@@ -110,6 +110,7 @@ root.pipe(
 		mcp,
 	]),
 	Command.run({ version: VERSION }),
+	Effect.ensuring(closePage),
 	Effect.provide(Layer.mergeAll(platform, ports, cliOutput(process.argv))),
 	// What runMain would report, reported here instead so it goes to stderr: stdout holds only
 	// results and MCP messages.

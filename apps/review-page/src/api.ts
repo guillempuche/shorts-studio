@@ -50,15 +50,30 @@ export const getJson = async <A>(path: string): Promise<A> => {
 	return json as A;
 };
 
-/** Posts `body` as JSON; the error carries the server's reason, which the page shows as it is. */
+/** The server closed before it answered: what was sent may have been recorded, or not. */
+export class NoAnswer extends Error {
+	constructor() {
+		super("The page closed before it answered.");
+	}
+}
+
+/**
+ * Posts `body` as JSON; the error carries the server's reason, which the page shows as it is, or is
+ * `NoAnswer` when the server gave none.
+ */
 export const send = async <A>(path: string, body: unknown): Promise<A> => {
 	const response = await fetch(path, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
+	}).catch(() => {
+		throw new NoAnswer();
 	});
 	const json = await jsonOf(response);
-	if (!response.ok) throw new Error(messageOf(json) ?? `Not saved (${response.status}).`);
+	if (!response.ok) {
+		const reason = messageOf(json);
+		throw reason === undefined ? new NoAnswer() : new Error(reason);
+	}
 	return json as A;
 };
 

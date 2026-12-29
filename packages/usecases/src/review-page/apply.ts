@@ -142,7 +142,9 @@ const changedSince = (
 					: "the looks offered for its opening changed";
 		case "judge-attempt": {
 			const attempt = history.find((a) => a.id === item.attempt);
-			if (attempt === undefined) return `it has no attempt ${item.attempt}`;
+			// The page offers images only. Picking a clip could wait long for a render, inside the part
+			// of a batch that a stop can't interrupt.
+			if (attempt?.job !== "image") return `it has no image attempt ${item.attempt}`;
 			const beat = post.beats?.items.find((b) => b.index === attempt.beat);
 			return item.version === beatImageVersionOf(beat)
 				? undefined
@@ -415,9 +417,9 @@ const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 	});
 
 /**
- * Records `signed`, a batch whose signature was verified: whole, or nothing when any item changed
- * since the page showed it or fails its own checks. Outboxes are brought in step once the posts
- * are let go, and the submission is added to `review/events.jsonl` for `review wait`.
+ * Records `signed`, a batch whose signature was verified, with its line in `review/events.jsonl`
+ * for `review wait`: whole, or nothing when any item changed since the page showed it or fails its
+ * own checks. Outboxes are brought in step once the posts are let go.
  */
 export const applyBatch = Effect.fn("review.applyBatch")(function* (
 	ctx: Context,
@@ -440,26 +442,32 @@ export const applyBatch = Effect.fn("review.applyBatch")(function* (
 		return yield* usage(`${notServed.join(", ")} isn't on this review page.`);
 	yield* refuseContradictions(items);
 
-	const recorded = yield* holdingPosts(ctx, slugs, (held) =>
+	const { recorded, event } = yield* holdingPosts(ctx, slugs, (held) =>
 		Effect.gen(function* () {
 			yield* checkAll(held, items, slugs);
-			// An item can still fail its own command's checks once others ran: put everything back.
-			const before = yield* snapshotOf(held, slugs);
-			return yield* Effect.gen(function* () {
-				const done: Array<Recorded> = [];
-				for (const item of inApplyOrder(items)) {
-					done.push({ post: item.post, what: yield* applyItem(held, signed, item) });
-				}
-				return done;
-			}).pipe(Effect.onError(() => restore(before)));
+			// From the first write to the event, a stopping program or a closed tab waits: the batch is
+			// recorded whole. An item can still fail its own command's checks once others ran, and so can
+			// the event: then everything is put back.
+			return yield* Effect.uninterruptible(
+				Effect.gen(function* () {
+					const before = yield* snapshotOf(held, slugs);
+					return yield* Effect.gen(function* () {
+						const done: Array<Recorded> = [];
+						for (const item of inApplyOrder(items)) {
+							done.push({ post: item.post, what: yield* applyItem(held, signed, item) });
+						}
+						const written = yield* appendEvent(ctx, {
+							batch: signed.id,
+							passkey: signed.passkey,
+							posts: slugs,
+						});
+						return { recorded: done, event: written };
+					}).pipe(Effect.onError(() => restore(before)));
+				}),
+			);
 		}),
 	);
 
 	for (const slug of slugs) yield* syncOutbox(ctx, slug, "review page");
-	const event = yield* appendEvent(ctx, {
-		batch: signed.id,
-		passkey: signed.passkey,
-		posts: slugs,
-	});
 	return { batch: signed.id, recorded, seq: event.seq } satisfies Applied;
 });
