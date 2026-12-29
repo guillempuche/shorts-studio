@@ -26,8 +26,9 @@ import type { ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look"
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
 import type { TextFrame } from "@shorts-studio/domain/text-timeline";
-import type { PicturePhoto } from "@shorts-studio/usecases/render/ports";
+import type { BoxTexts, PicturePhoto } from "@shorts-studio/usecases/render/ports";
 import type { ContainerNode, Node, NodeMetadata } from "@takumi-rs/core";
+import { AS_SET, brokenWord, type LongWords, type WordBreak } from "./long-words.ts";
 import type { Piece } from "./text-order.ts";
 
 /**
@@ -117,10 +118,22 @@ type Style = NonNullable<NodeMetadata["style"]>;
 interface Word {
 	readonly text: string;
 	readonly colour: string;
+	/** Set for a word wider than its box. */
+	readonly wordBreak: WordBreak | undefined;
 }
 
 /** A text's lines in the order they're drawn, each from left to right (`orderedLines`). */
 export type Lines = ReadonlyArray<ReadonlyArray<Piece>>;
+
+/** What a block's words need to fit it, and to read in order. */
+export interface TextFit {
+	readonly longWords: LongWords;
+	/** Set for text with right-to-left letters; without them Takumi wraps the words itself. */
+	readonly lines: Lines | undefined;
+}
+
+/** Text drawn as the look sets it, wrapped by Takumi: how it's measured first. */
+const UNFITTED: TextFit = { longWords: AS_SET, lines: undefined };
 
 /** The words of one block of text. */
 interface BlockText {
@@ -135,6 +148,20 @@ interface BlockText {
 const WORD_GAP = "0.25em";
 
 const wrapsInside = (piece: Piece): boolean => piece !== "gap" && piece.wraps === true;
+
+/**
+ * Text that may take several lines: a word wider than its box breaks where `wordBreak` says. Any
+ * other word gets no extra style: its picture would change, and the look its render records wouldn't.
+ */
+const wrappingText = (text: string, colour: string, wordBreak: WordBreak | undefined): Node => ({
+	type: "text",
+	text: wordBreak === undefined ? text : brokenWord(text),
+	style: {
+		color: colour,
+		...(wordBreak === undefined ? {} : { textAlign: "center" }),
+		...(wordBreak === "anywhere" ? { overflowWrap: "anywhere" } : {}),
+	},
+});
 
 /**
  * Lines whose breaks and order are already known: one row each, which never wraps unless its word
@@ -159,19 +186,14 @@ const orderedRows = (
 	children: lines.map((line) => ({
 		type: "container",
 		style: { display: "flex", flexDirection: "row" },
-		children: line.map(
-			(piece): Node =>
-				piece === "gap"
-					? { type: "container", style: { width: WORD_GAP }, children: [] }
-					: {
-							type: "text",
-							text: piece.text,
-							style: {
-								color: fill ?? words[piece.word]?.colour,
-								...(wrapsInside(piece) ? {} : { whiteSpace: "nowrap" }),
-							},
-						},
-		),
+		children: line.map((piece): Node => {
+			if (piece === "gap") return { type: "container", style: { width: WORD_GAP }, children: [] };
+			const word = words[piece.word];
+			const colour = fill ?? word?.colour ?? BLACK;
+			return wrapsInside(piece)
+				? wrappingText(piece.text, colour, word?.wordBreak)
+				: { type: "text", text: piece.text, style: { color: colour, whiteSpace: "nowrap" } };
+		}),
 	})),
 });
 
@@ -194,16 +216,19 @@ const wordRow = (text: BlockText, extra: Style, fill?: string): ContainerNode =>
 					columnGap: WORD_GAP,
 					...extra,
 				},
-				children: text.words.map((word) => ({
-					type: "text",
-					text: word.text,
-					style: { color: fill ?? word.colour },
-				})),
+				children: text.words.map((word) =>
+					wrappingText(word.text, fill ?? word.colour, word.wordBreak),
+				),
 			};
 
-/** A text's words. Without spaces (Japanese) it's one, which Takumi wraps between letters. */
-export const wordsIn = (text: string): ReadonlyArray<string> =>
-	/\s/.test(text.trim()) ? text.trim().split(/\s+/) : [text];
+/**
+ * A text's words. Without spaces (Japanese) it's one, which Takumi wraps between letters.
+ * Words already apart stay as they are, since one from a transcript can hold a space.
+ */
+export const wordsIn = (text: string | ReadonlyArray<string>): ReadonlyArray<string> => {
+	if (typeof text !== "string") return text;
+	return /\s/.test(text.trim()) ? text.trim().split(/\s+/) : [text];
+};
 
 /**
  * The outline style: one block drawn twice in the same place, first as its outline and shadow,
@@ -319,7 +344,7 @@ const captionBlock = (
 	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
-	lines: Lines | undefined,
+	{ longWords, lines }: TextFit,
 ): Node | undefined => {
 	const entry = stackOf(design.layout, "caption");
 	if (entry === undefined) return undefined;
@@ -338,13 +363,14 @@ const captionBlock = (
 			top: 0,
 			bottom: band.top + band.height - edgeRow,
 			alignContent: "flex-end",
-			fontSize: bandFontSize("caption", design, emPerAssSize),
+			fontSize: bandFontSize("caption", design, emPerAssSize) * longWords.scale,
 			transform: `scale(${scale.toFixed(4)})`,
 			transformOrigin: "50% 100%",
 		},
 		caption.words.map((text, i) => ({
 			text,
 			colour: cssColour(i < caption.spoken ? colours.accent : colours.text),
+			wordBreak: longWords.breaks.get(i),
 		})),
 		lines,
 		design.look,
@@ -357,7 +383,7 @@ const hookBlock = (
 	design: CaptionDesign,
 	band: TextBand,
 	emPerAssSize: number,
-	lines: Lines | undefined,
+	{ longWords, lines }: TextFit,
 ): Node | undefined => {
 	const entry = stackOf(design.layout, "hook");
 	if (entry === undefined) return undefined;
@@ -374,11 +400,15 @@ const hookBlock = (
 			top: stack.edge - band.top - distance * (1 - progress),
 			bottom: 0,
 			alignContent: "flex-start",
-			fontSize: bandFontSize("hook", design, emPerAssSize),
+			fontSize: bandFontSize("hook", design, emPerAssSize) * longWords.scale,
 			opacity: progress.toFixed(4),
 		},
 		// Word by word, so every wrapped line is centred, as with captions.
-		wordsIn(hook.text).map((text) => ({ text, colour: cssColour(design.style.colours.text) })),
+		wordsIn(hook.text).map((text, i) => ({
+			text,
+			colour: cssColour(design.style.colours.text),
+			wordBreak: longWords.breaks.get(i),
+		})),
 		lines,
 		design.look,
 		OUTLINE.hook,
@@ -388,10 +418,10 @@ const hookBlock = (
 const fontFamilyOf = (families: ReadonlyArray<string>): Style =>
 	families.length === 0 ? {} : { fontFamily: families.map((f) => JSON.stringify(f)).join(", ") };
 
-/** The lines of a band's texts, for those with right-to-left letters. */
-export interface BandLines {
-	readonly caption?: Lines | undefined;
-	readonly hook?: Lines | undefined;
+/** How each of a band's texts fits; left out while it's measured. */
+export interface BandFit {
+	readonly caption?: TextFit | undefined;
+	readonly hook?: TextFit | undefined;
 }
 
 /**
@@ -403,7 +433,7 @@ export const captionLayer = (
 	design: CaptionDesign,
 	band: TextBand,
 	fonts: LayoutFonts,
-	lines: BandLines = {},
+	fit: BandFit = {},
 ): ContainerNode => ({
 	type: "container",
 	style: {
@@ -418,10 +448,10 @@ export const captionLayer = (
 	children: [
 		...(state.hook === undefined
 			? []
-			: [hookBlock(state.hook, design, band, fonts.emPerAssSize, lines.hook)]),
+			: [hookBlock(state.hook, design, band, fonts.emPerAssSize, fit.hook ?? UNFITTED)]),
 		...(state.caption === undefined
 			? []
-			: [captionBlock(state.caption, design, band, fonts.emPerAssSize, lines.caption)]),
+			: [captionBlock(state.caption, design, band, fonts.emPerAssSize, fit.caption ?? UNFITTED)]),
 	].filter((node): node is Node => node !== undefined),
 });
 
@@ -431,17 +461,25 @@ export const captionLayer = (
 export interface PictureDesign {
 	readonly layout: Layout;
 	readonly look: ResolvedLook;
-	readonly text: { readonly [Role in BoxRole]?: string };
+	readonly text: BoxTexts;
 	readonly size: { readonly width: number; readonly height: number };
 	readonly photo: PicturePhoto | undefined;
 	/** Each box's font families, in fallback order, by the font role it's drawn in. */
 	readonly families: (box: Box) => ReadonlyArray<string>;
-	/** Each box's lines, for text with right-to-left letters; left out while they're measured. */
-	readonly lines?: (box: Box) => Lines | undefined;
+	/** The caption font's em, as a share of the size the look gives captions and hooks. */
+	readonly emPerAssSize: number;
+	/** How each box's text fits; left out while it's measured. */
+	readonly fit?: (box: Box) => TextFit | undefined;
 }
 
-/** A box's font size in pixels: the look's text size times the box's own. */
-export const boxFontSize = (box: Box, look: ResolvedLook): number => box.size * look.textSize;
+/**
+ * A box's font size in pixels, before a long word shrinks it. Captions and hooks get the size a
+ * draft draws them at, or words that fit there would measure as too wide.
+ */
+export const boxFontSize = (box: Box, design: PictureDesign): number =>
+	box.size *
+	design.look.textSize *
+	(box.role === "caption" || box.role === "hook" ? design.emPerAssSize : 1);
 
 /** Titles are bold; body text reads better at its regular weight. */
 const weightOf = (box: Box): number => (box.role === "body" ? 400 : 700);
@@ -449,7 +487,8 @@ const weightOf = (box: Box): number => (box.role === "body" ? 400 : 700);
 /** One box of a slide: its text, wrapped within the stack's width, in its style. */
 export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
 	const text = design.text[box.role] ?? "";
-	const fontSize = boxFontSize(box, design.look);
+	const { longWords, lines } = design.fit?.(box) ?? UNFITTED;
+	const fontSize = boxFontSize(box, design) * longWords.scale;
 	return styled(
 		box.style,
 		{
@@ -461,8 +500,12 @@ export const pictureBox = (box: Box, design: PictureDesign): ContainerNode => {
 			lineHeight: LINE_HEIGHT,
 			...fontFamilyOf(design.families(box)),
 		},
-		wordsIn(text).map((word) => ({ text: word, colour: cssColour(design.look.colours.text) })),
-		design.lines?.(box),
+		wordsIn(text).map((word, i) => ({
+			text: word,
+			colour: cssColour(design.look.colours.text),
+			wordBreak: longWords.breaks.get(i),
+		})),
+		lines,
 		design.look,
 		outlineWidth(fontSize),
 		"by-text",
@@ -545,9 +588,6 @@ export const pictureLayout = (design: PictureDesign): ContainerNode => ({
 		),
 	],
 });
-
-/** The width a stack's text has on a picture of `width`. */
-export const stackWidth = (stack: Stack, width: number): number => width - stack.left - stack.right;
 
 /** The layouts' own box styles, for a test that every one is drawn. */
 export const BOX_STYLES: ReadonlyArray<BoxStyle> = ["outline", "boxed", "plain"];

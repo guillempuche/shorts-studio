@@ -11,12 +11,12 @@ import { seedOf } from "./manifest/beat-seed.ts";
 import { freshnessOf, UP_TO_DATE } from "./manifest/freshness.ts";
 import { postDir } from "./post-store.ts";
 import { draftInputHash, draftLook, legacyDraftInputHash } from "./render/freshness.ts";
-import { Renderer, ShippedFonts } from "./render/ports.ts";
+import { LayoutDrawer, Renderer, ShippedFonts } from "./render/ports.ts";
 import { planInputHash, recutInputHash } from "./story/freshness.ts";
 import { beatClip } from "./test/clip-tools.ts";
 import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
-import { sharedShippedFonts } from "./test/fonts.ts";
+import { fakeLayoutDrawer, sharedShippedFonts } from "./test/fonts.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
 import { fakeRenderer } from "./test/renderer.ts";
 import { seedWorld } from "./test/worlds.ts";
@@ -30,6 +30,7 @@ const lookOf = (ctx: Context, p: Post) =>
 	Effect.runSync(
 		draftLook(ctx, p).pipe(
 			Effect.provideService(Renderer, fakeRenderer()),
+			Effect.provideService(LayoutDrawer, fakeLayoutDrawer()),
 			Effect.provideService(ShippedFonts, sharedShippedFonts),
 		),
 	);

@@ -5,7 +5,7 @@
 
 import type { Problem } from "@shorts-studio/kernel";
 import { Result, Schema } from "effect";
-import { type ClearEdges, drawnRows, type Layout, reachInto } from "./layouts.ts";
+import { type ClearEdges, type DrawnBox, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import type { Finish } from "./manifest/beat-media.ts";
 import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
 import { CopyPlatform, PLATFORM_NAMES } from "./manifest/platforms.ts";
@@ -61,20 +61,20 @@ export const GRID_AREA = {
 } as const;
 
 /**
- * How far the hook, drawn with `lines` lines per box (stack by stack, as `LayoutDrawer.measure`
+ * How far the hook, its boxes drawn as `drawn` says (stack by stack, as `LayoutDrawer.measure`
  * lists them), reaches outside the part of the cover `platform`'s profile grid shows.
  */
 export const gridProblems = (
 	layout: Layout,
-	lines: ReadonlyArray<number>,
+	drawn: ReadonlyArray<DrawnBox>,
 	textSize: number,
 	platform: CoverPlatform,
 ): ReadonlyArray<Problem> => {
 	let firstBox = 0;
 	return layout.stacks.flatMap((stack) => {
-		const stackLines = lines.slice(firstBox, firstBox + stack.boxes.length);
+		const stackBoxes = drawn.slice(firstBox, firstBox + stack.boxes.length);
 		firstBox += stack.boxes.length;
-		const rows = drawnRows(stack, stackLines, textSize, COVER.size.height);
+		const rows = drawnRows(stack, stackBoxes, textSize, COVER.size.height);
 		const reach = reachInto(stack, rows, GRID_CUT, COVER.size.height);
 		return (Object.keys(reach) as ReadonlyArray<keyof ClearEdges>)
 			.filter((edge) => reach[edge] > 0)

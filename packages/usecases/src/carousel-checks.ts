@@ -1,8 +1,8 @@
 // What a carousel's slides come to at one platform's size, before anything is written: the
 // problems that stop a render (text over its limits or its box, a photo gone or changed), the
-// warnings that don't (text under the app's own buttons, an enlarged photo, a beat that shows
-// another picture since), and the hashes a render records. `carousel check` reports this, and
-// `carousel render` refuses on the same problems.
+// warnings that don't (a cut word, text under the app's own buttons, an enlarged photo, a beat
+// that shows another picture since), and the hashes a render records. `carousel check` reports
+// this, and `carousel render` refuses on the same problems.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -29,11 +29,12 @@ import { fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel"
 import { Effect } from "effect";
 import { draftsOfSlides } from "./carousel-slides.ts";
 import type { Context } from "./context.ts";
-import { loadTextFonts, lookFontsHash } from "./fonts.ts";
+import { loadTextFonts } from "./fonts.ts";
 import { loadLayouts } from "./layouts.ts";
 import type { CarouselFreshness } from "./manifest/freshness.ts";
 import { postDir } from "./post-store.ts";
-import { LayoutDrawer, type TextFonts } from "./render/ports.ts";
+import { LayoutDrawer, type PictureJob, type TextFonts } from "./render/ports.ts";
+import { adviseOnce, boxFitProblems, type FitProblem, wideWordsLook } from "./render/wide-words.ts";
 
 /** A slide's own inputs: what it says, how it's laid out, which picture and where it's cropped. */
 const ownInputsOf = (slide: Slide) => ({
@@ -53,20 +54,46 @@ export const carouselInputHash = (
 	// Only the size: a render record passed as `size` mustn't bring its other fields in.
 	hashOf({ slides: slides.map(ownInputsOf), size: { width: size.width, height: size.height } });
 
-/** How the slides' text is drawn: the drawer, the look, the layouts they use and the font files. */
+/** A slide's text, as the drawer takes it. */
+export const textOf = (slide: Slide): PictureJob["text"] => ({
+	title: slide.title,
+	...(slide.body === undefined ? {} : { body: slide.body }),
+});
+
+/**
+ * How the slides' text is drawn: the drawer, the look, the layouts they use, the font files, and
+ * whether a word had to be made to fit. Fails when that can't be measured.
+ */
 const lookHashOf = (
 	slides: ReadonlyArray<Slide>,
-	drawer: string,
 	look: ResolvedLook,
-	layouts: ReadonlyArray<Layout>,
-	fonts: string,
-): string =>
-	hashOf({
-		drawer,
-		look,
-		layouts,
-		fonts,
-		...textOrderOf(slides.flatMap((slide) => [slide.title, slide.body ?? ""])),
+	layouts: ReadonlyMap<string, Layout>,
+	fonts: TextFonts,
+) =>
+	Effect.gen(function* () {
+		const drawer = yield* LayoutDrawer;
+		const jobs = [...layouts.values()].map((layout): PictureJob => {
+			const using = slides.filter((slide) => slide.layout === layout.name);
+			return {
+				layout,
+				look,
+				fonts,
+				// Any platform's size does: all are equally wide, and a word's fit depends only on width.
+				size: slideSize("tiktok", undefined),
+				text: {
+					title: using.map((slide) => slide.title).join(" "),
+					body: using.map((slide) => slide.body ?? "").join(" "),
+				},
+			};
+		});
+		return hashOf({
+			drawer: drawer.version,
+			look,
+			layouts: [...layouts.values()],
+			fonts: fonts.hash,
+			...textOrderOf(slides.flatMap((slide) => [slide.title, slide.body ?? ""])),
+			...(yield* wideWordsLook(jobs)),
+		});
 	});
 
 /** The slide layouts the carousel uses, by name, from the shipped ones and the fork's. */
@@ -86,11 +113,9 @@ const usedLayouts = (ctx: Context, carousel: Carousel) =>
  */
 export const carouselLook = (ctx: Context, carousel: Carousel) =>
 	Effect.gen(function* () {
-		const drawer = yield* LayoutDrawer;
 		const look = resolveLook(ctx.brand.look);
 		const layouts = yield* usedLayouts(ctx, carousel);
-		const fonts = yield* lookFontsHash(ctx, look);
-		return lookHashOf(carousel.slides, drawer.version, look, [...layouts.values()], fonts);
+		return yield* lookHashOf(carousel.slides, look, layouts, yield* loadTextFonts(ctx, look));
 	}).pipe(Effect.orElseSucceed(() => "unavailable"));
 
 /** Each rendered platform's freshness. A look that can't be worked out never counts as changed. */
@@ -127,6 +152,10 @@ export interface CarouselPlan {
 	readonly problems: ReadonlyArray<Problem>;
 	/** What a render goes ahead with, and the agent may want to know. */
 	readonly warnings: ReadonlyArray<Problem>;
+	/** The warnings about a word that had to be cut, which a shorter title or body fixes. */
+	readonly cutWords: ReadonlyArray<Problem>;
+	/** A wide word is among the problems, on a slide earlier versions drew. */
+	readonly outgrown: boolean;
 	readonly inputHash: string;
 	readonly lookHash: string;
 }
@@ -178,8 +207,11 @@ const photoProblems = (ctx: Context, post: Post, slides: ReadonlyArray<Slide>) =
 		return problems;
 	});
 
-/** Each slide's text that overflows its layout's boxes at `size`, or a layout that can't be drawn. */
-const fitProblems = (
+/**
+ * How each slide's text fits its layout's boxes at `size`: what stops a render (too many lines, or
+ * a layout that can't be drawn), and what doesn't (a word that had to be cut).
+ */
+const checkFit = (
 	slides: ReadonlyArray<Slide>,
 	layouts: ReadonlyMap<string, Layout>,
 	look: ResolvedLook,
@@ -188,7 +220,9 @@ const fitProblems = (
 ) =>
 	Effect.gen(function* () {
 		const drawer = yield* LayoutDrawer;
-		const problems: Array<Problem> = [];
+		const problems: Array<FitProblem> = [];
+		const cutWords: Array<FitProblem> = [];
+		let outgrown = false;
 		for (const [i, slide] of slides.entries()) {
 			const layout = layouts.get(slide.layout);
 			// An unknown layout is already a problem of the slide's own.
@@ -202,19 +236,18 @@ const fitProblems = (
 				layout,
 				look,
 				fonts,
-				text: { title: slide.title, ...(slide.body === undefined ? {} : { body: slide.body }) },
+				text: textOf(slide),
 				size,
 			});
-			for (const fit of fits.filter((f) => f.overflow > 0)) {
-				problems.push({
-					where: `${slideName(i)}, ${fit.role}`,
-					what: `takes ${fit.lines} lines, more than its box in ${layout.name} holds`,
-					amount: fit.overflow,
-					unit: "px",
-				});
+			for (const fit of fits) {
+				const where = `${slideName(i)}, ${fit.role}`;
+				const found = boxFitProblems(fit, where, `its box in ${layout.name}`);
+				problems.push(...found.problems);
+				cutWords.push(...found.cutWords);
+				outgrown ||= found.outgrown;
 			}
 		}
-		return problems;
+		return { problems: adviseOnce(problems), cutWords: adviseOnce(cutWords), outgrown };
 	});
 
 /** Text that can reach under the app's own buttons, once per layout, naming the slides using it. */
@@ -281,27 +314,23 @@ export const planCarousel = Effect.fn("carousel.plan")(function* (
 	const look = resolveLook(ctx.brand.look);
 	const fonts = yield* loadTextFonts(ctx, look);
 	const layouts = yield* usedLayouts(ctx, carousel);
-	const drawer = yield* LayoutDrawer;
 	const { slides } = carousel;
 	const photoOf = (name: string) => layouts.get(name)?.photo;
 	const base = { platform, aspect, size, slides, look, fonts, layouts };
+	const fit = yield* checkFit(slides, layouts, look, fonts, size);
 	const plan: CarouselPlan = {
 		...base,
 		problems: [
 			...carouselProblems(draftsOfSlides(slides), photoOf),
 			...(yield* photoProblems(ctx, post, slides)),
-			...(yield* fitProblems(slides, layouts, look, fonts, size)),
+			...fit.problems,
 		],
-		warnings: [...safeAreaWarnings(base), ...photoWarnings(post, slides, size)],
+		warnings: [...fit.cutWords, ...safeAreaWarnings(base), ...photoWarnings(post, slides, size)],
+		cutWords: fit.cutWords,
+		outgrown: fit.outgrown,
 		inputHash: carouselInputHash(slides, size),
 		// Must equal what `carouselLook` gives, or every render would look out of date.
-		lookHash: lookHashOf(
-			slides,
-			drawer.version,
-			look,
-			[...layouts.values()],
-			hashOf(fonts.files.map((font) => font.hash)),
-		),
+		lookHash: yield* lookHashOf(slides, look, layouts, fonts),
 	};
 	return plan;
 });

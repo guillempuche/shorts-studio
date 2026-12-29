@@ -8,15 +8,17 @@ import type { Layout } from "@shorts-studio/domain/layouts";
 import type { Covers } from "@shorts-studio/domain/manifest/cover";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Post } from "@shorts-studio/domain/post";
+import { COVER } from "@shorts-studio/domain/render/numbers";
 import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import { fileHash, hashOf } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
 import type { Context } from "./context.ts";
 import { beatHintOf } from "./draft-hints.ts";
-import { lookFontsHash } from "./fonts.ts";
+import { loadTextFonts } from "./fonts.ts";
 import { layoutNamed } from "./layouts.ts";
 import { postDir } from "./post-store.ts";
 import { LayoutDrawer } from "./render/ports.ts";
+import { wideWordsLook } from "./render/wide-words.ts";
 import { finishOf } from "./render-beats.ts";
 
 /** How a cover of `hook` in `layout` is drawn now: the drawer, the look and its font files. */
@@ -24,12 +26,14 @@ export const coverLookOf = (ctx: Context, layout: Layout, hook: string) =>
 	Effect.gen(function* () {
 		const drawer = yield* LayoutDrawer;
 		const look = resolveLook(ctx.brand.look);
+		const fonts = yield* loadTextFonts(ctx, look);
 		return hashOf({
 			drawer: drawer.version,
 			look,
 			layout,
-			fonts: yield* lookFontsHash(ctx, look),
+			fonts: fonts.hash,
 			...textOrderOf([hook]),
+			...(yield* wideWordsLook([{ layout, look, fonts, size: COVER.size, text: { title: hook } }])),
 		});
 	});
 

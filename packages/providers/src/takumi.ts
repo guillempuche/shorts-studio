@@ -2,16 +2,17 @@
 // raw RGBA frames of the text band, for ffmpeg to blend over the beats; and slides, covers and
 // layout checks as whole pictures (the `LayoutDrawer` port).
 //
-// The native module loads only when text is drawn or `doctor` checks it, so a machine without a
-// Takumi build still renders with ASS, and reading a draft's look never starts it. Fonts come
-// from the job, already read by the use case: Takumi never looks a font up by name.
+// The native module loads only when text is drawn or measured, or `doctor` checks it, so a machine
+// without a Takumi build still renders with ASS. Working out the look of a draft Takumi draws, a
+// cover or a carousel measures its text. Fonts come from the job, already read by the use case:
+// Takumi never looks a font up by name.
 
 import { emPerAssSize } from "@shorts-studio/domain/font-file";
-import { type Box, LINE_HEIGHT } from "@shorts-studio/domain/layouts";
+import { type Box, LINE_HEIGHT, stackWidth, textRoom } from "@shorts-studio/domain/layouts";
 import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import type { FontRole } from "@shorts-studio/domain/manifest/resolved-look";
 import { cellRect } from "@shorts-studio/domain/preview";
-import { PREVIEW } from "@shorts-studio/domain/render/numbers";
+import { LONG_WORD_SCALES, PREVIEW } from "@shorts-studio/domain/render/numbers";
 import { hasRightToLeft } from "@shorts-studio/domain/text-direction";
 import {
 	type TextFrame,
@@ -27,12 +28,14 @@ import {
 	type PictureJob,
 	type SheetJob,
 	type TextFonts,
+	type WideWord,
 } from "@shorts-studio/usecases/render/ports";
 import type { MeasuredNode } from "@takumi-rs/core";
 import { Array as Arr, Context, Effect, Layer, Schedule, Stream } from "effect";
+import { AS_SET, type LongWords } from "./long-words.ts";
 import {
 	ARIAL_EM_PER_ASS_SIZE,
-	type BandLines,
+	type BandFit,
 	bandFontSize,
 	boxFontSize,
 	captionBand,
@@ -43,8 +46,8 @@ import {
 	photoNode,
 	pictureBox,
 	pictureLayout,
-	stackWidth,
 	type TextBand,
+	type TextFit,
 	wordsIn,
 } from "./takumi-layout.ts";
 import { orderedLines, type Piece } from "./text-order.ts";
@@ -136,19 +139,39 @@ const withoutOuterSpaces = (word: string): string =>
 const linesTall = (height: number, fontSize: number): number =>
 	Math.round(height / (LINE_HEIGHT * fontSize));
 
+/** A block's words, row by row. */
+type Rows = ReturnType<typeof rowsOf>;
+
 /**
- * How a box's measured text fits its most lines. Lines are counted from the words' boxes, whose
- * height is the line height in any font: letters from two fonts on one line start at different
- * heights. A word without spaces to break at (Japanese) can take several lines by itself.
+ * How many lines a block's words take. Counted from the words' boxes, whose height is the line
+ * height in any font: letters from two fonts on one line start at different heights. A word that
+ * breaks (Japanese, a long link) can take several lines by itself.
  */
-const fitOf = (box: Box, design: PictureDesign, block: MeasuredNode | undefined): BoxFit => {
-	const fontSize = boxFontSize(box, design.look);
-	const lines = rowsOf(block)
+const countLines = (rows: Rows, fontSize: number): number =>
+	rows
 		.map((words) => linesTall(Math.max(...words.map((word) => word.height)), fontSize))
 		.reduce((sum, rowLines) => sum + rowLines, 0);
-	const overflow = Math.max(0, Math.ceil((lines - box.maxLines) * LINE_HEIGHT * fontSize));
-	return { role: box.role, lines, overflow };
-};
+
+/** Takumi's widths are floats: a word this few pixels wider than its box still fits it. */
+const WIDTH_TOLERANCE = 1;
+
+/** A box's text, and how to measure it with its long words fitted some way. */
+interface TextToFit {
+	readonly words: ReadonlyArray<string>;
+	readonly box: Box;
+	/** The width of the box's stack. */
+	readonly width: number;
+	/** Before a long word shrinks it. */
+	readonly fontSize: number;
+	readonly measure: (longWords: LongWords) => Effect.Effect<MeasuredNode | undefined, ShortsError>;
+}
+
+/** A box's text made to fit, and what came of it. */
+interface FittedText extends TextFit {
+	readonly lineCount: number;
+	readonly wideWords: ReadonlyArray<WideWord>;
+	readonly wrappedWords: ReadonlyArray<string>;
+}
 
 /** How a sheet's cell picture is named among the render's images. */
 const cellSource = (i: number): string => `cell-${i}.jpg`;
@@ -239,29 +262,24 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 
 	/**
 	 * The lines `words` are drawn in, or undefined when Takumi wraps them itself: without
-	 * right-to-left letters, reading order is the order drawn. `measured` is the same block laid out
-	 * in reading order at `fontSize`, which shows where its lines break.
+	 * right-to-left letters, reading order is the order drawn. `rows` is the same text laid out in
+	 * reading order at `fontSize`, which shows where its lines break.
 	 */
 	const linesOf = Effect.fnUntraced(function* (
-		words: ReadonlyArray<string>,
+		words: ReadonlyArray<{ readonly text: string; readonly word: number }>,
 		fontSize: number,
-		measured: Effect.Effect<MeasuredNode | undefined, ShortsError>,
+		rows: Rows,
 	) {
-		if (!words.some(hasRightToLeft)) return undefined;
+		if (!words.some(({ text }) => hasRightToLeft(text))) return undefined;
 
-		// Takumi measures no box for a word that's empty or only spaces, which a transcript can hold.
-		const visible = words
-			.map((text, word) => ({ text: withoutOuterSpaces(text), word }))
-			.filter(({ text }) => text !== "");
-		const rows = rowsOf(yield* measured);
 		const found = rows.flat().length;
 		// Words left out of the lines would vanish from the picture.
-		if (found !== visible.length) {
-			return yield* drawFailed(new Error(`it measured ${found} of ${visible.length} words`));
+		if (found !== words.length) {
+			return yield* drawFailed(new Error(`it measured ${found} of ${words.length} words`));
 		}
 
 		const lines = orderedLines(
-			visible.map(({ text }) => text),
+			words.map(({ text }) => text),
 			rows.map((row) => row.length),
 		);
 		return Arr.zipWith(lines, rows, (line, row) => {
@@ -271,10 +289,85 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 			return (tooLong ? line.slice(0, 1) : line).map((piece): Piece => {
 				if (piece === "gap") return piece;
 				// Back to the word's number in the whole text, which its colour goes by.
-				const { text, word } = visible[piece.word] ?? piece;
+				const { text, word } = words[piece.word] ?? piece;
 				return tooLong ? { word, text, wraps: true } : { ...piece, word };
 			});
 		});
+	});
+
+	/**
+	 * Makes a box's text fit. Text whose words all fit the box's width stays as its look sets it.
+	 * Otherwise the first of these that holds the words and all the lines is used: slightly smaller
+	 * text, then the wide words broken between their parts, at each size down to the smallest. If the
+	 * lines never fit, it's the smallest size, which overflows least. A part too wide even there is
+	 * cut.
+	 */
+	const fitText = Effect.fnUntraced(function* ({
+		words,
+		box,
+		width,
+		fontSize,
+		measure,
+	}: TextToFit) {
+		// Takumi measures no box for a word that's empty or only spaces, which a transcript can hold.
+		const visible = words
+			.map((text, word) => ({ text: withoutOuterSpaces(text), word }))
+			.filter(({ text }) => text !== "");
+
+		/** The text laid out one way, and its words still wider than the box. */
+		const layOut = (longWords: LongWords) =>
+			Effect.map(measure(longWords), (block) => {
+				const rows = rowsOf(block);
+				const drawnFontSize = fontSize * longWords.scale;
+				const room = textRoom(box, width, drawnFontSize);
+				const wide = Arr.zipWith(visible, rows.flat(), (word, drawn) => ({
+					...word,
+					over: drawn.width - room,
+					// Takumi starts new lines at a hyphen unasked, and then gives only the widest line.
+					onOneLine: linesTall(drawn.height, drawnFontSize) === 1,
+				})).filter(({ over }) => over > WIDTH_TOLERANCE);
+				const lineCount = countLines(rows, drawnFontSize);
+				return { longWords, rows, drawnFontSize, wide, lineCount };
+			});
+
+		const asSet = yield* layOut(AS_SET);
+		const fitWide = Effect.gen(function* () {
+			const brokenBetweenParts = asSet.wide.map(({ word }) => [word, "parts"] as const);
+			const attempts: ReadonlyArray<LongWords> = [
+				...LONG_WORD_SCALES.whole.map((scale) => ({ scale, breaks: new Map() })),
+				...LONG_WORD_SCALES.broken.map((scale) => ({ scale, breaks: new Map(brokenBetweenParts) })),
+			];
+			const laidOut = yield* Effect.forEach(attempts, layOut);
+			const fitting = laidOut.filter(({ wide }) => wide.length === 0);
+			// Attempts go from the largest text to the smallest, so the last one overflows least.
+			const best = fitting.find((laid) => laid.lineCount <= box.maxLines) ?? fitting.at(-1);
+			if (best !== undefined) return best;
+
+			const smallest = laidOut.at(-1) ?? asSet;
+			const cutAnywhere = smallest.wide.map(({ word }) => [word, "anywhere"] as const);
+			return yield* layOut({
+				...smallest.longWords,
+				breaks: new Map([...brokenBetweenParts, ...cutAnywhere]),
+			});
+		});
+		const { longWords, rows, drawnFontSize, lineCount } =
+			asSet.wide.length === 0 ? asSet : yield* fitWide;
+
+		const tooWide = new Set(asSet.wide.map(({ word }) => word));
+		const fitted: FittedText = {
+			longWords,
+			lines: yield* linesOf(visible, drawnFontSize, rows),
+			lineCount,
+			wideWords: asSet.wide.map(({ text, word, over, onOneLine }) => ({
+				text,
+				...(onOneLine ? { over: Math.ceil(over) } : {}),
+				cut: longWords.breaks.get(word) === "anywhere",
+			})),
+			wrappedWords: Arr.zip(visible, asSet.rows.flat())
+				.filter(([{ word }, drawn]) => !tooWide.has(word) && linesTall(drawn.height, fontSize) > 1)
+				.map(([{ text }]) => text),
+		};
+		return fitted;
 	});
 
 	const drawBand = (
@@ -283,11 +376,11 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 		state: TextFrame,
 		text: DraftText,
 		band: TextBand,
-		lines: BandLines,
+		fit: BandFit,
 	) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				engine.render(captionLayer(state, text, band, layout, lines), {
+				engine.render(captionLayer(state, text, band, layout, fit), {
 					width: FRAME.width,
 					height: band.height,
 					format: "raw",
@@ -318,43 +411,56 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 			emPerAssSize: captionEmPerAssSize(text.fonts),
 		};
 		const band = captionBand(text.layout, text.style);
-		const fontSizeOf = (role: "caption" | "hook") => bandFontSize(role, text, layout.emPerAssSize);
 		const transparent = new Uint8Array(pictureBytes(band));
-		/** The block of the one text in `state`, in reading order. */
-		const measureBlock = (state: TextFrame) =>
-			Effect.tryPromise({
-				try: () =>
-					engine.measure(captionLayer(state, text, band, layout), {
-						width: FRAME.width,
-						height: band.height,
-						...familiesOption(layout.families),
-					}),
-				catch: drawFailed,
-			}).pipe(Effect.map((root) => root.children[0]));
+		/** Fits the one text in `state`, laid out in reading order. */
+		const fitBlock = (
+			role: "caption" | "hook",
+			words: ReadonlyArray<string>,
+			state: TextFrame,
+		): Effect.Effect<TextFit | undefined, ShortsError> => {
+			const stack = text.layout.stacks.find((each) => each.boxes.some((box) => box.role === role));
+			const box = stack?.boxes.find((each) => each.role === role);
+			if (stack === undefined || box === undefined) return Effect.succeed(undefined);
+			return fitText({
+				words,
+				box,
+				width: stackWidth(stack, FRAME.width),
+				fontSize: bandFontSize(role, text, layout.emPerAssSize),
+				measure: (longWords) =>
+					Effect.tryPromise({
+						try: () =>
+							engine.measure(
+								captionLayer(state, text, band, layout, {
+									[role]: { longWords, lines: undefined },
+								}),
+								{ width: FRAME.width, height: band.height, ...familiesOption(layout.families) },
+							),
+						catch: drawFailed,
+					}).pipe(Effect.map((root) => root.children[0])),
+			});
+		};
 
 		const timeline = textTimeline(text.groups, text.style, text.hook);
-		// A caption breaks the same way on each of its frames, so it's measured once, when first drawn.
-		const captionLines = yield* Effect.forEach(timeline.captions, (caption, index) => {
+		// A caption fits the same way on each of its frames, so it's measured once, when first drawn.
+		const captionFits = yield* Effect.forEach(timeline.captions, (caption, index) => {
 			const words = caption.words.map((word) => word.text);
 			const shown = { index, text: caption.text, words, spoken: 0, age: 0 };
-			const measured = measureBlock({ caption: shown, hook: undefined });
-			return Effect.cached(linesOf(words, fontSizeOf("caption"), measured));
+			return Effect.cached(fitBlock("caption", words, { caption: shown, hook: undefined }));
 		});
 		const hook = timeline.hook?.text;
-		const hookLines =
+		const hookFit =
 			hook === undefined
 				? undefined
-				: yield* linesOf(
-						wordsIn(hook),
-						fontSizeOf("hook"),
-						measureBlock({ caption: undefined, hook: { text: hook, age: 0 } }),
-					);
+				: yield* fitBlock("hook", wordsIn(hook), {
+						caption: undefined,
+						hook: { text: hook, age: 0 },
+					});
 
 		const picture = Effect.fnUntraced(function* (state: TextFrame) {
 			if (isEmpty(state)) return transparent;
-			const caption = state.caption && captionLines[state.caption.index];
-			const lines = { caption: caption && (yield* caption), hook: hookLines };
-			return yield* drawBand(engine, layout, state, text, band, lines);
+			const caption = state.caption && captionFits[state.caption.index];
+			const fit = { caption: caption && (yield* caption), hook: hookFit };
+			return yield* drawBand(engine, layout, state, text, band, fit);
 		});
 		return { picture, timeline };
 	});
@@ -389,7 +495,12 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 		text: job.text,
 		size: job.size,
 		photo: job.photo,
-		families: (box) => job.fonts.chains[box.font as FontRole],
+		emPerAssSize: captionEmPerAssSize(job.fonts),
+		// A draft draws its captions and hook in the captions' font, whatever font their box names.
+		families: (box) =>
+			job.fonts.chains[
+				box.role === "caption" || box.role === "hook" ? "captions" : (box.font as FontRole)
+			],
 	});
 
 	const measureBox = (engine: Engine, box: Box, width: number, design: PictureDesign) =>
@@ -409,24 +520,25 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 			catch: drawFailed,
 		}).pipe(Effect.map((measured) => measured.children[0]));
 
-	const boxesOf = (design: PictureDesign) =>
-		design.layout.stacks.flatMap((stack) =>
-			stack.boxes.map((box) => ({ box, width: stackWidth(stack, design.size.width) })),
+	/** Each box of `design` with its text made to fit. */
+	const fitBoxes = (engine: Engine, design: PictureDesign) =>
+		Effect.forEach(
+			design.layout.stacks.flatMap((stack) =>
+				stack.boxes.map((box) => ({ box, width: stackWidth(stack, design.size.width) })),
+			),
+			({ box, width }) =>
+				fitText({
+					words: wordsIn(design.text[box.role] ?? ""),
+					box,
+					width,
+					fontSize: boxFontSize(box, design),
+					measure: (longWords) =>
+						measureBox(engine, box, width, {
+							...design,
+							fit: () => ({ longWords, lines: undefined }),
+						}),
+				}).pipe(Effect.map((fit) => ({ box, fit }))),
 		);
-
-	/** `design` with the lines of its boxes that have right-to-left letters. */
-	const withLines = Effect.fnUntraced(function* (engine: Engine, design: PictureDesign) {
-		const boxLines = yield* Effect.forEach(boxesOf(design), ({ box, width }) => {
-			const words = wordsIn(design.text[box.role] ?? "");
-			const measured = measureBox(engine, box, width, design);
-			return Effect.map(
-				linesOf(words, boxFontSize(box, design.look), measured),
-				(lines) => [box, lines] as const,
-			);
-		});
-		const linesByBox = new Map(boxLines);
-		return { ...design, lines: (box: Box) => linesByBox.get(box) };
-	});
 
 	const drawer: LayoutDrawer["Service"] = {
 		version: `takumi-${TAKUMI_VERSION}+${LAYOUT_STYLES_VERSION}`,
@@ -434,17 +546,30 @@ export const makeTextLayers = Effect.fnUntraced(function* (load: () => Promise<T
 			Effect.gen(function* () {
 				const engine = yield* engineFor(job.fonts);
 				const design = designOf(job);
-				return yield* Effect.forEach(boxesOf(design), ({ box, width }) =>
-					Effect.map(measureBox(engine, box, width, design), (block) => fitOf(box, design, block)),
-				);
+				const boxes = yield* fitBoxes(engine, design);
+				return boxes.map(({ box, fit }): BoxFit => {
+					const { scale } = fit.longWords;
+					const lineHeight = LINE_HEIGHT * boxFontSize(box, design) * scale;
+					return {
+						role: box.role,
+						lines: fit.lineCount,
+						overflow: Math.max(0, Math.ceil((fit.lineCount - box.maxLines) * lineHeight)),
+						scale,
+						wideWords: fit.wideWords,
+						wrappedWords: fit.wrappedWords,
+					};
+				});
 			}),
 		draw: (job) =>
 			Effect.gen(function* () {
 				const engine = yield* engineFor(job.fonts);
-				const design = yield* withLines(engine, designOf(job));
+				const design = designOf(job);
+				const fits = new Map(
+					(yield* fitBoxes(engine, design)).map(({ box, fit }) => [box, fit] as const),
+				);
 				const png = yield* Effect.tryPromise({
 					try: () =>
-						engine.render(pictureLayout(design), {
+						engine.render(pictureLayout({ ...design, fit: (box) => fits.get(box) }), {
 							width: job.size.width,
 							height: job.size.height,
 							format: "png",

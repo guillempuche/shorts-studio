@@ -20,6 +20,8 @@ import { beatAtFrame, middleFrame } from "@shorts-studio/domain/preview";
 import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import {
+	agentStep,
+	definedArgs,
 	ensureDir,
 	fail,
 	failWithProblems,
@@ -41,9 +43,10 @@ import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
 import { LayoutDrawer, Renderer, type StillPicture, type TextFonts } from "../render/ports.ts";
+import { adviseOnce, boxFitProblems, outgrownNote } from "../render/wide-words.ts";
 import { finishOf } from "../render-beats.ts";
 import { pictureAt, previewable, scopedTempDir } from "../still-picture.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextFields, nextOf } from "./post.ts";
 
 /** `covers/instagram.png`: one per platform, relative to the post folder. */
 const coverFile = (platform: CoverPlatform): string => posix.join("covers", `${platform}.png`);
@@ -238,32 +241,25 @@ const checkHook = (
 			text: { title: hook },
 			size: COVER.size,
 		});
-		const overflow: ReadonlyArray<Problem> = fits
-			.filter((fit) => fit.overflow > 0)
-			.map((fit) => ({
-				where: `${layout.name}, hook`,
-				what: `takes ${fit.lines} lines, more than its box holds`,
-				amount: fit.overflow,
-				unit: "px",
-			}));
-		const outsideGrid = gridProblems(
-			layout,
-			fits.map((fit) => fit.lines),
-			look.textSize,
-			platform,
-		);
+		const where = `${layout.name}, hook`;
+		const found = fits.map((fit) => boxFitProblems(fit, where, "its box"));
+		const outsideGrid = gridProblems(layout, fits, look.textSize, platform);
 		// A fork's cover layout may draw its title in another family than the titles'.
 		const role = boxOf(layout, "title")?.font ?? "titles";
 		const missing = yield* drawer.missingLetters(hook, fonts, role);
 		const words = hook.split(" ").length;
+		const cutWords = adviseOnce(found.flatMap((fit) => fit.cutWords));
 		return {
+			cutWords,
+			outgrown: found.some((fit) => fit.outgrown),
 			problems: [
 				...textProblems("hook", hook, TEXT_LIMITS.title),
-				...overflow,
+				...adviseOnce(found.flatMap(({ problems }) => problems)),
 				// Instagram's grid crop is documented by every guide; TikTok's less surely (covers.md).
 				...(platform === "instagram" ? outsideGrid : []),
 			],
 			warnings: [
+				...cutWords,
 				...(platform === "tiktok" ? outsideGrid : []),
 				...(missing.length === 0
 					? []
@@ -368,12 +364,22 @@ export const coverRender = defineOperation({
 		const look = resolveLook(ctx.brand.look);
 		const layout = yield* layoutNamed(ctx, input.layout ?? look.coverLayout, "cover", look);
 		const fonts = yield* loadTextFonts(ctx, look);
+		// The same cover, for the steps that draw it again with another hook or layout.
+		const sameCover = definedArgs({ ...input, force: input.force || undefined });
 		const checked = yield* checkHook(hook.hook, layout, look, fonts, input.platform);
 		if (checked.problems.length > 0) {
 			return yield* failWithProblems(
-				`${post.slug}'s ${PLATFORM_NAMES[input.platform]} cover can't be drawn:\n${problemLines(checked.problems)}`,
+				`${post.slug}'s ${PLATFORM_NAMES[input.platform]} cover can't be drawn:\n${problemLines(checked.problems)}${outgrownNote(checked.outgrown, "cover")}`,
 				"Shorten the hook (--text, copy set or script set --hook), or pick another layout (--layout; layout list).",
 				checked.problems,
+				[
+					agentStep("cover_render", { ...sameCover, text: "<hook>" }, { note: "a hook that fits" }),
+					agentStep(
+						"cover_render",
+						{ ...sameCover, layout: "<layout>" },
+						{ or: true, note: "a cover layout from layout list" },
+					),
+				],
 			);
 		}
 		const picturePng = yield* drawShot(ctx, post, shot);
@@ -400,6 +406,7 @@ export const coverRender = defineOperation({
 			},
 			input.force,
 		);
+		const next = yield* nextOf(ctx, saved);
 		const othersClip = shot.picture.kind === "clip" && clipsFromOthers([shot.beat]).length > 0;
 		return {
 			platform: input.platform,
@@ -421,7 +428,18 @@ export const coverRender = defineOperation({
 					: []),
 			],
 			...(yield* syncOutbox(ctx, post.slug, "cover render")),
-			...(yield* nextOf(ctx, saved)),
+			...(checked.cutWords.length === 0
+				? next
+				: nextFields([
+						agentStep(
+							"cover_render",
+							{ ...sameCover, text: "<hook>" },
+							{
+								note: "a word is cut (see warnings): a hook that fits. It can stay if the user has seen it and is happy",
+							},
+						),
+						...next.nextSteps,
+					])),
 		};
 	}),
 	render: (o) =>

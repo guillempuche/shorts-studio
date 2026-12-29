@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
-import type { ShortsError } from "@shorts-studio/kernel";
+import { reportOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -124,6 +124,20 @@ describe("carousel render", () => {
 		expect(files.filter((f) => /^slide-\d+\.png$/u.test(f))).toHaveLength(6);
 		expect(files.filter((f) => f.startsWith("clean/"))).toHaveLength(6);
 		expect(readdirSync(join(postDir(ctx, SLUG), "carousel"))).toEqual(["tiktok"]);
+	});
+
+	it("should find slides with a link up to date right after rendering them", async () => {
+		// GIVEN TikTok's slides rendered, each title a link wider than its box
+		const ctx = testContext();
+		await seedWithImages(ctx, SLUG);
+		await setSlides(ctx, SLUG, slideInputs(5, { title: "https://example.com/morning-walks" }));
+		await renderTiktok(ctx);
+
+		// WHEN they're rendered again
+		const again = await renderTiktok(ctx);
+
+		// THEN the look the render recorded is the one the slides have now
+		expect(again.skipped).toBe(true);
 	});
 
 	it("should skip slides already up to date", async () => {
@@ -266,6 +280,41 @@ describe("carousel render", () => {
 			render: first.render,
 		});
 		expect(forced).toMatchObject({ skipped: false, status: "rendered" });
+	});
+
+	it("should keep approved slides whose link would now take too many lines", async () => {
+		// GIVEN TikTok's slides approved, one title a link, drawn when nothing counted its lines
+		const ctx = testContext();
+		await seedWithImages(ctx, SLUG);
+		const given = slideInputs(5, { title: "https://example.com/morning-walks" });
+		// AND one title a word that has to be cut
+		given[1] = { ...given[1], title: "w".repeat(30) } as never;
+		await setSlides(ctx, SLUG, given);
+		const first = await renderTiktok(ctx);
+		await decide(ctx, "approve");
+
+		// WHEN they're rendered with a look in which the link no longer fits
+		const newLook = { ...ctx, brand: { look: { textSize: 160 } } };
+		const kept = await renderTiktok(newLook);
+		const forced = await renderFailure(newLook, { platform: "tiktok", force: true });
+
+		// THEN they're kept, with no advice that would undo the approval, and only a forced render refuses
+		expect(first.warnings.some(({ what }) => what.includes("cut"))).toBe(true);
+		expect(kept).toMatchObject({
+			skipped: true,
+			status: "approved",
+			render: first.render,
+			warnings: [],
+		});
+		expect(forced.code).toBe("problems");
+		// AND the first render, not reviewed yet, starts with its cut word, and the kept one doesn't
+		expect(first.nextSteps[0]).toMatchObject({ tool: "slide_set", args: { slide: 2 } });
+		expect(kept.nextSteps.some(({ tool }) => tool === "slide_set")).toBe(false);
+		// AND the refusal ends with the render it refused
+		expect(reportOf(forced).nextSteps?.at(-1)).toMatchObject({
+			tool: "carousel_render",
+			args: { platform: "tiktok", force: true },
+		});
 	});
 
 	it("should render again for a new look before the review and after a fix request", async () => {

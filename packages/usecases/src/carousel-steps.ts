@@ -3,10 +3,15 @@
 // request. Approving stays the user's: their step names the render they look at.
 
 import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/domain/ai-parts";
-import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/carousel";
+import {
+	type CarouselStatus,
+	carouselStatusOf,
+	currentCarouselReview,
+	slidePartOf,
+} from "@shorts-studio/domain/carousel";
 import type { Carousel, CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import type { Post } from "@shorts-studio/domain/post";
-import type { NextStep } from "@shorts-studio/kernel";
+import type { NextStep, Problem } from "@shorts-studio/kernel";
 import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
 import type { CarouselFreshness } from "./manifest/freshness.ts";
 
@@ -38,6 +43,69 @@ const mayShowAi = (post: Post, carousel: Carousel): boolean => {
 		carousel.slides.some((slide) => slide.photo !== undefined && slide.photo.source !== "file")
 	);
 };
+
+/** The `slide_set` argument that changes each part of a slide a problem can be in. */
+const PART_FIXES = [
+	{ part: "title", arg: { title: "<title>" }, note: "a title that fits" },
+	{ part: "body", arg: { body: "<body>" }, note: "a body that fits" },
+	{ part: "image", arg: { image: "<image>" }, note: "its image again, or another" },
+	{ part: "role", arg: { role: "<role>" }, note: "the first slide's is hook, the last one's cta" },
+	{ part: "layout", arg: { layout: "<layout>" }, note: "a slide layout from layout list" },
+] as const;
+
+/** The part in `PART_FIXES` that fixes a problem in `part`, as its `where` names it. */
+const fixedPartOf = (part: string | undefined): string => {
+	// Only a wrong role is a problem of the slide as a whole.
+	if (part === undefined) return "role";
+	// A layout's own problem goes by the layout's name.
+	return PART_FIXES.some((fix) => fix.part === part) ? part : "layout";
+};
+
+/** The calls that fix `problems`, one for each part of a slide they're in, however many there are. */
+export const slideFixSteps = (
+	slug: string,
+	problems: ReadonlyArray<Problem>,
+): ReadonlyArray<NextStep> => {
+	const places = problems.map(({ where }) => slidePartOf(where));
+	const slideSteps = PART_FIXES.flatMap(({ part, arg, note }) => {
+		const slides = places.flatMap((place) =>
+			place !== undefined && fixedPartOf(place.part) === part ? [place.slide] : [],
+		);
+		const [first, ...others] = new Set(slides);
+		if (first === undefined) return [];
+
+		return [
+			agentStep(
+				"slide_set",
+				{ post: slug, slide: others.length === 0 ? first : "<slide>", ...arg },
+				{
+					note: others.length === 0 ? note : `${note}, on slides ${[first, ...others].join(", ")}`,
+				},
+			),
+		];
+	});
+
+	// A problem of the whole carousel, such as too few slides, needs the slides set again.
+	return places.includes(undefined)
+		? [agentStep("carousel_set", { post: slug, slides: "<slides>" }), ...slideSteps]
+		: slideSteps;
+};
+
+/**
+ * What to do about slides with a cut word, before the user reviews them. Nothing once they
+ * decided: a change would undo that.
+ */
+export const cutWordSteps = (
+	slug: string,
+	cutWords: ReadonlyArray<Problem>,
+	status: CarouselStatus,
+): ReadonlyArray<NextStep> =>
+	status === "approved" || status === "rejected"
+		? []
+		: slideFixSteps(slug, cutWords).map((step) => ({
+				...step,
+				note: `a word is cut (see warnings): ${step.note}. It can stay if the user has seen it and is happy`,
+			}));
 
 /** The user's review of the render they look at, named so a newer render can't be approved unseen. */
 const reviewStep = (post: Post, carousel: Carousel, platform: CarouselPlatform): NextStep => {

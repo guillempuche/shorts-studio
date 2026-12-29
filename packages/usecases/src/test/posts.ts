@@ -8,10 +8,10 @@ import type { Context } from "../context.ts";
 import { hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { createPost, postDir, updatePost } from "../post-store.ts";
 import { draftInputHash, draftLook } from "../render/freshness.ts";
-import { Renderer, ShippedFonts } from "../render/ports.ts";
+import { LayoutDrawer, Renderer, ShippedFonts } from "../render/ports.ts";
 import { planInputHash } from "../story/freshness.ts";
 import { NOW } from "./context.ts";
-import { sharedShippedFonts } from "./fonts.ts";
+import { fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { type FakeRenderer, fakeRenderer } from "./renderer.ts";
 
 export type PostFields = Partial<Omit<Post, "slug" | "manifestVersion" | "revision">>;
@@ -180,6 +180,7 @@ export const seedUpToDate = async (
 				const inputHash = draftInputHash(planned, renderer.videoVersion, hints);
 				const look = yield* draftLook(ctx, planned).pipe(
 					Effect.provideService(Renderer, renderer),
+					Effect.provideService(LayoutDrawer, fakeLayoutDrawer()),
 					Effect.provideService(ShippedFonts, sharedShippedFonts),
 				);
 				return {

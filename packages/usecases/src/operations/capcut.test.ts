@@ -402,6 +402,17 @@ describe("capcut export", () => {
 			// AND the reason covers what may have changed, and how to get an overlay again
 			expect(result.textOverlayLeftOut).toContain("orders right-to-left text");
 			expect(result.textOverlayLeftOut).toContain(`draft render --post ${SLUG} --force`);
+			// AND the next steps ask the user first, since it means another review, then polishing
+			expect(result.nextSteps.slice(0, 3)).toEqual([
+				{ by: "user", note: expect.stringContaining("styled captions") },
+				expect.objectContaining({
+					by: "agent",
+					tool: "draft_render",
+					args: { post: SLUG, force: true },
+					note: expect.stringContaining("only if the user wants"),
+				}),
+				expect.objectContaining({ by: "user", note: expect.stringContaining("CapCut") }),
+			]);
 		});
 
 		it("should leave the overlay out, naming the fix, on a machine without Takumi", async () => {

@@ -5,7 +5,7 @@ import { fail, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
-import { postDir, updatePost } from "../post-store.ts";
+import { postDir, readPost, updatePost } from "../post-store.ts";
 import {
 	carouselNow,
 	placeInPost,
@@ -345,6 +345,107 @@ describe("carousel check", () => {
 		expect(error.message).not.toContain("slide 3");
 	});
 
+	it("should warn about a word that had to be cut, with advice that suits it", async () => {
+		// GIVEN titles with nowhere to break on slides 2 to 4, a word, a hashtag and a link, and a link
+		// that can break on slide 5
+		const ctx = testContext();
+		await seedWithImages(ctx, SLUG);
+		const given = slideInputs();
+		given[1] = { ...given[1], title: "w".repeat(40) } as never;
+		given[2] = { ...given[2], title: `#${"w".repeat(40)}` } as never;
+		given[3] = { ...given[3], title: `www.${"w".repeat(40)}` } as never;
+		given[4] = { ...given[4], title: "https://example.com/morning-walks" } as never;
+		await setSlides(ctx, SLUG, given);
+
+		// WHEN TikTok's slides are checked
+		const { warnings, nextSteps } = await run(
+			carouselCheck.run({ post: SLUG, platform: "tiktok", aspect: undefined }, ctx, MODE),
+		);
+
+		// THEN the check passes, and each cut word is a warning with what to do about it
+		const cut = warnings.filter(({ what }) => what.includes("cut"));
+		expect(cut).toEqual([
+			{
+				where: "slide 2, title",
+				what: expect.stringMatching(/^"w{29}…" is wider than its box.*hyphen/u),
+				amount: expect.any(Number),
+				unit: "px",
+			},
+			expect.objectContaining({
+				where: "slide 3, title",
+				what: expect.stringMatching(/capital/),
+			}),
+			expect.objectContaining({
+				where: "slide 4, title",
+				what: expect.stringMatching(/shorter link/),
+			}),
+		]);
+		// AND a hyphen or a space, which would ruin a link or a hashtag, is only for the word
+		expect(cut.slice(1).some(({ what }) => /hyphen|space/.test(what))).toBe(false);
+		// AND one call comes first, for all three, before the slides are rendered
+		expect(nextSteps[0]).toMatchObject({
+			tool: "slide_set",
+			fill: ["slide", "title"],
+			note: expect.stringMatching(/slides 2, 3, 4.*can stay/u),
+		});
+		expect(nextSteps.length).toBeGreaterThan(1);
+	});
+
+	it("should name the link that takes too many lines, and what to do about it", async () => {
+		// GIVEN a title whose link takes more lines than its box holds, and one with too many words
+		const ctx = { ...testContext(), brand: { look: { textSize: 160 } } };
+		await seedWithImages(ctx, SLUG);
+		const given = slideInputs(5, { title: "Walk" });
+		given[1] = { ...given[1], title: "Guide https://example.com/walks/in/the/morning" } as never;
+		given[2] = { ...given[2], title: "Walk in the morning light every single day" } as never;
+		await setSlides(ctx, SLUG, given);
+
+		// WHEN TikTok's slides are checked
+		const error = await runFailure(
+			carouselCheck.run({ post: SLUG, platform: "tiktok", aspect: undefined }, ctx, MODE),
+		);
+
+		// THEN both have too many lines, and only the first is told about its link
+		const [link, words] = reportOf(error).problems ?? [];
+		expect(link?.what).toMatch(/lines.*"https:\/\/example.com.*shorter link.*copy set/u);
+		expect(words?.what).toMatch(/lines/);
+		expect(words?.what).not.toContain("copy set");
+		// AND it says why slides that rendered before no longer do, and gives the calls that help
+		expect(error.message).toContain("Earlier versions let a word this wide run off the slide's");
+		expect(reportOf(error).nextSteps?.map(({ tool }) => tool)).toEqual([
+			"slide_set",
+			"carousel_check",
+		]);
+	});
+
+	it("should give a call for each part of a slide with a problem", async () => {
+		// GIVEN slide 2's body too long for its box, and slide 3's image gone
+		const ctx = { ...testContext(), brand: { look: { textSize: 160 } } };
+		await seedWithImages(ctx, SLUG);
+		const given = slideInputs(5, { title: "Walk" });
+		given[1] = {
+			...given[1],
+			body: "Walk in the morning light every single day ".repeat(3),
+		} as never;
+		await setSlides(ctx, SLUG, given);
+		const { carousel } = await Effect.runPromise(readPost(ctx, SLUG));
+		rmSync(join(postDir(ctx, SLUG), carousel?.slides[2]?.photo?.file ?? "no photo"));
+
+		// WHEN TikTok's slides are checked
+		const error = await runFailure(
+			carouselCheck.run({ post: SLUG, platform: "tiktok", aspect: undefined }, ctx, MODE),
+		);
+
+		// THEN each part has its call, and ordinary text that's too long isn't blamed on a version
+		const { problems, nextSteps } = reportOf(error);
+		const parts = new Set(problems?.map(({ where }) => where.split(", ")[1]));
+		expect(nextSteps).toHaveLength(parts.size + 1);
+		expect(
+			nextSteps?.filter(({ tool }) => tool === "slide_set").map(({ fill }) => fill?.at(-1)),
+		).toEqual(["title", "body", "image"].filter((part) => parts.has(part)));
+		expect(error.message).not.toContain("Earlier versions");
+	});
+
 	it("should pass with warnings: text under TikTok's buttons, and a small photo", async () => {
 		// GIVEN a sound carousel whose beat image is 720×1280
 		const ctx = testContext();
@@ -418,8 +519,8 @@ describe("carousel check", () => {
 			fakePorts({ layoutDrawer }),
 		);
 
-		// THEN every slide was measured at 1080×1440
-		expect(layoutDrawer.measured.map((job) => job.size)).toEqual(
+		// THEN every slide was measured at 1080×1440, before anything the look measures
+		expect(layoutDrawer.measured.slice(0, 5).map((job) => job.size)).toEqual(
 			Array(5).fill({ width: 1080, height: 1440 }),
 		);
 	});

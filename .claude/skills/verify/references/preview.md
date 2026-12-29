@@ -20,7 +20,7 @@ On a post of 30 beats (`beat plan` on a long `tone.wav`, or a post built in memo
 ## 4. Problems and fixes
 
 1. `draft check` on the post as it is: exit 0, or each problem with where, what and by how much.
-2. `caption fix --word <n> --text <a long word>`, then `draft check`: exit 1 with code `problems`, naming the caption by its words and start time. `--json` has the same list in `error.problems`.
+2. `caption fix --word <n> --text <a long word>`, then `draft check`: exit 1 with code `problems`, naming the caption by its words and start time. `draft render` lists the same problems and renders. `--json` has the same list in `error.problems`.
 3. `caption break --after-word <n>` splits that caption; `--join` after its last word joins it with the next and lists what it leaves over the limits; `draft check` again.
 4. `caption fix --text "🔥"` with `render.text` ass: `draft check` names the emoji. With `SHORTS_RENDER_TEXT=takumi` it doesn't.
 5. `draft render`: it renders, and its result lists what the edits left over the limits.

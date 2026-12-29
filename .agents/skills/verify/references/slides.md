@@ -17,7 +17,7 @@ Read this when `pnpm verify:flows` prints `slides`: a change to carousels (the s
 ## 3. Checking and fixing
 
 1. `carousel check --platform tiktok`: exit 0 with warnings (text that can reach under TikTok's bottom and sides, once per layout).
-2. A slide with a body near its limit in a large `look.textSize` (the sandbox's `brand.json`): `carousel check` exits 1 naming that slide and the pixels over. `slide set --slide <n> --body "<shorter>"` fixes it; check again passes.
+2. A slide with a body near its limit in a large `look.textSize` (the sandbox's `brand.json`): `carousel check` exits 1 naming that slide and the pixels over. `slide set --slide <n> --body "<shorter>"` fixes it; check again passes. A link in a title is drawn inside its box; one word of 50 letters is a warning that says it's cut.
 3. `carousel check --platform instagram` without `--aspect`: exit 2, the fix names `--aspect 4:5` and `--aspect 3:4`.
 4. On the carousel-only post, `carousel check --platform tiktok`: a warning that `small.jpg` is enlarged, by how much.
 

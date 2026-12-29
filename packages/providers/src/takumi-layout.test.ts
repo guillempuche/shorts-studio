@@ -1,6 +1,7 @@
 import { draftTextWith } from "@shorts-studio/usecases/test/fonts";
 import type { ContainerNode } from "@takumi-rs/core";
 import { describe, expect, it } from "vitest";
+import { AS_SET } from "./long-words.ts";
 import { ARIAL_EM_PER_ASS_SIZE, captionBand, captionLayer, wordsIn } from "./takumi-layout.ts";
 import { orderedLines } from "./text-order.ts";
 
@@ -16,7 +17,7 @@ describe("captionLayer", () => {
 		// WHEN it's laid out from its ordered line
 		const band = captionBand(design.layout, design.style);
 		const layer = captionLayer({ caption, hook: undefined }, design, band, fonts, {
-			caption: orderedLines(words, [3]),
+			caption: { longWords: AS_SET, lines: orderedLines(words, [3]) },
 		});
 
 		// THEN from left to right, "York" alone still waits to be spoken

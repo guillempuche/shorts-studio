@@ -2,7 +2,7 @@
 // carousel, changes one slide, checks every slide at a platform's size, or drops the carousel.
 // Rendering and the user's review are in `carousel-render.ts` and `carousel-review.ts`.
 
-import { carouselProblems } from "@shorts-studio/domain/carousel";
+import { carouselProblems, carouselStatusOf } from "@shorts-studio/domain/carousel";
 import { Focus } from "@shorts-studio/domain/manifest/beat-media";
 import {
 	Aspect,
@@ -13,6 +13,8 @@ import {
 } from "@shorts-studio/domain/manifest/carousel";
 import { CAROUSEL_LENGTH } from "@shorts-studio/domain/render/numbers";
 import {
+	agentStep,
+	definedArgs,
 	fail,
 	failWithProblems,
 	inputFile,
@@ -35,11 +37,13 @@ import {
 	slideLayouts,
 	slideOf,
 } from "../carousel-slides.ts";
+import { cutWordSteps, slideFixSteps } from "../carousel-steps.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { closedStruct, defineOperation, p } from "../operation.ts";
 import { readPost, refuseArchived, updatePost } from "../post-store.ts";
+import { outgrownNote } from "../render/wide-words.ts";
 import { type ResolvedPhoto, SlideImage } from "../slide-photos.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextFields, nextOf } from "./post.ts";
 
 const SlideInputs = Schema.Array(SlideInput);
 
@@ -316,7 +320,7 @@ export const slideSet = defineOperation({
 export const carouselCheck = defineOperation({
 	name: "carousel_check",
 	description:
-		"Check a post's carousel at one platform's size before rendering: the slide rules, every image still there, and every title and body measured in its layout's boxes. Fails, listing every problem, when anything would stop carousel render. Warnings (text that can reach under the app's own buttons, an enlarged photo, a beat that shows another picture since) don't fail: where text goes is the brand's choice. Instagram needs aspect 4:5 or 3:4.",
+		"Check a post's carousel at one platform's size before rendering: the slide rules, every image still there, and every title and body measured in its layout's boxes. Fails, listing every problem, when anything would stop carousel render. Warnings (a word too wide for its box that had to be cut, text that can reach under the app's own buttons, an enlarged photo, a beat that shows another picture since) don't fail: where text goes is the brand's choice. Instagram needs aspect 4:5 or 3:4.",
 	params: {
 		post: p.string("Post slug"),
 		platform: p.literals(CarouselPlatform.literals, "instagram or tiktok"),
@@ -339,16 +343,24 @@ export const carouselCheck = defineOperation({
 		const plan = yield* planCarousel(ctx, post, input.platform, aspect);
 		if (plan.problems.length > 0) {
 			return yield* failWithProblems(
-				`${post.slug}'s ${input.platform} slides can't be rendered yet:\n${problemLines(plan.problems)}`,
+				`${post.slug}'s ${input.platform} slides can't be rendered yet:\n${problemLines(plan.problems)}${outgrownNote(plan.outgrown, "slide")}`,
 				`Fix each one (slide set --post ${post.slug} --slide <n> …), then check again.`,
 				plan.problems,
+				[
+					...slideFixSteps(post.slug, plan.problems),
+					agentStep("carousel_check", definedArgs({ ...input, aspect })),
+				],
 			);
 		}
+		const carousel = yield* carouselOf(post);
+		const matches = carousel[input.platform]?.render?.inputHash === plan.inputHash;
+		const status = carouselStatusOf(carousel, input.platform, matches);
+		const next = yield* nextOf(ctx, post);
 		return {
 			platform: input.platform,
 			size: `${plan.size.width}×${plan.size.height}`,
 			warnings: plan.warnings,
-			...(yield* nextOf(ctx, post)),
+			...nextFields([...cutWordSteps(post.slug, plan.cutWords, status), ...next.nextSteps]),
 		};
 	}),
 	render: (o) =>

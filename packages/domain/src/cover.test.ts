@@ -77,7 +77,7 @@ describe("gridProblems", () => {
 		// GIVEN the shipped cover layout, its title taking its most lines
 		// WHEN it's checked against Instagram's grid
 		// THEN it fits
-		expect(gridProblems(coverHook, [5], 80, "instagram")).toEqual([]);
+		expect(gridProblems(coverHook, [{ lines: 5, scale: 1 }], 80, "instagram")).toEqual([]);
 	});
 
 	it("should say by how much text above the grid reaches past it, outline included", () => {
@@ -87,7 +87,7 @@ describe("gridProblems", () => {
 			stacks: [{ ...(coverHook.stacks[0] as Layout["stacks"][number]), edge: 200 }],
 		};
 		// WHEN it's checked
-		const problems = gridProblems(high, [1], 80, "instagram");
+		const problems = gridProblems(high, [{ lines: 1, scale: 1 }], 80, "instagram");
 		// THEN it's 40 px into the cut-off top, and the outline's 8 px more (6 px at 80, at 1.3 size)
 		expect(problems).toEqual([
 			{
@@ -115,8 +115,28 @@ describe("gridProblems", () => {
 		};
 		// WHEN it takes 1 line, then 5
 		// THEN one line fits; five (624 px, and 42 px of padding) end 186 px under the grid
-		expect(gridProblems(low, [1], 80, "tiktok")).toEqual([]);
-		expect(gridProblems(low, [5], 80, "tiktok")[0]?.amount).toBe(186);
+		expect(gridProblems(low, [{ lines: 1, scale: 1 }], 80, "tiktok")).toEqual([]);
+		expect(gridProblems(low, [{ lines: 5, scale: 1 }], 80, "tiktok")[0]?.amount).toBe(186);
+	});
+
+	it("should count text drawn smaller to fit a long word at its own size", () => {
+		// GIVEN five boxed lines that end 186 px under the grid at their full size
+		const low: Layout = {
+			...coverHook,
+			stacks: [
+				{
+					anchor: "top",
+					edge: 1200,
+					left: 80,
+					right: 80,
+					boxes: [{ role: "title", font: "titles", size: 1.3, style: "boxed", maxLines: 5 }],
+				},
+			],
+		};
+		// WHEN they're drawn at 75% of it
+		const problems = gridProblems(low, [{ lines: 5, scale: 0.75 }], 80, "tiktok");
+		// THEN they take 75% of the height (666 px), and end 20 px under the grid
+		expect(problems[0]?.amount).toBe(20);
 	});
 
 	it("should catch a bottom stack whose edge sits under the grid", () => {
@@ -135,7 +155,7 @@ describe("gridProblems", () => {
 		};
 		// WHEN it's checked
 		// THEN its bottom, plus the 2 px shadow, is 142 px past it
-		expect(gridProblems(under, [1], 80, "instagram")[0]?.amount).toBe(142);
+		expect(gridProblems(under, [{ lines: 1, scale: 1 }], 80, "instagram")[0]?.amount).toBe(142);
 	});
 });
 

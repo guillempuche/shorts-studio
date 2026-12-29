@@ -10,7 +10,7 @@ import { Array as Arr } from "effect";
 const bidi = bidiFactory();
 
 /** Marks its neighbours as right to left: around a piece, its punctuation and brackets follow. */
-const RIGHT_TO_LEFT_MARK = "\u200F";
+export const RIGHT_TO_LEFT_MARK = "\u200F";
 
 /**
  * Letters of one word that read one way, or the gap between two words. A word too long for a line

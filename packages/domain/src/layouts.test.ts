@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+	type Box,
+	boxOf,
 	type Layout,
 	layoutShapeProblems,
 	SHIPPED_LAYOUTS,
 	sizesOf,
 	stackRows,
+	textRoom,
 } from "./layouts.ts";
 import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
 import { FRAME } from "./manifest/numbers.ts";
@@ -100,5 +103,19 @@ describe("caption layouts' places", () => {
 		// THEN both boxes are named, with where they belong
 		expect(problems).toContain("stack 1: the hook box hangs alone from the top");
 		expect(problems).toContain("stack 2: the caption box hangs alone from the bottom");
+	});
+});
+
+describe("textRoom", () => {
+	it("should count the room boxed text loses to its padding", () => {
+		// GIVEN the hook boxes of both caption layouts, as wide as each other
+		const [outline, boxed] = [shipped("bold-outline"), shipped("boxed")];
+		const hook = boxOf(boxed, "hook") as Box;
+		const width = 1080 - (boxed.stacks[0]?.left ?? 0) - (boxed.stacks[0]?.right ?? 0);
+
+		// WHEN their room is worked out
+		// THEN boxed text has less, by its padding on both sides
+		expect(textRoom(boxOf(outline, "hook") as Box, width, 100)).toBe(width);
+		expect(textRoom(hook, width, 100)).toBe(width - 90);
 	});
 });

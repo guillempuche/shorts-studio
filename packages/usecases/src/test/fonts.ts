@@ -79,8 +79,8 @@ const fakePng = (drawn: unknown): Uint8Array =>
 
 /**
  * Measures each box as if every letter were 0.6 em wide, and draws a PNG signature followed by
- * the job's text, size and crop. With `unavailable`, every call fails as a machine without Takumi
- * does.
+ * the job's text, size and crop. A word wider than its box is cut and shrinks the box's text to
+ * 75%, unless it has a slash, or wraps: Japanese, and a word whose parts between hyphens fit. With `unavailable`, every call fails as a machine without Takumi does.
  */
 export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {}) => {
 	const missing = fail(
@@ -91,12 +91,32 @@ export const fakeLayoutDrawer = (options: { readonly unavailable?: boolean } = {
 	const measure = (job: PictureJob): ReadonlyArray<BoxFit> =>
 		job.layout.stacks.flatMap((stack) =>
 			stack.boxes.map((box) => {
-				const text = job.text[box.role] ?? "";
+				const given = job.text[box.role] ?? "";
+				const words = typeof given === "string" ? given.split(" ") : given;
+				const text = words.join(" ");
 				const fontSize = box.size * job.look.textSize;
 				const width = job.size.width - stack.left - stack.right;
-				const lines = text === "" ? 0 : Math.ceil((text.length * LETTER_EM * fontSize) / width);
-				const over = Math.max(0, lines - box.maxLines);
-				return { role: box.role, lines, overflow: Math.ceil(over * LINE_HEIGHT * fontSize) };
+				const widthOf = (letters: string) => letters.length * LETTER_EM * fontSize;
+				const pastBox = words
+					.map((word) => ({ word, over: Math.ceil(widthOf(word) - width) }))
+					.filter(({ over }) => over > 0);
+				const wraps = (word: string) =>
+					NOT_IN_ANY_FONT.test(word) ||
+					(word.includes("-") && word.split("-").every((part) => widthOf(part) <= width));
+				const isCut = (word: string) => !wraps(word) && !word.includes("/");
+				const scale = pastBox.some(({ word }) => isCut(word)) ? 0.75 : 1;
+				const lines = text === "" ? 0 : Math.ceil((widthOf(text) * scale) / width);
+				const extraLines = Math.max(0, lines - box.maxLines);
+				return {
+					role: box.role,
+					lines,
+					overflow: Math.ceil(extraLines * LINE_HEIGHT * fontSize * scale),
+					scale,
+					wideWords: pastBox
+						.filter(({ word }) => !wraps(word))
+						.map(({ word, over }) => ({ text: word, over, cut: isCut(word) })),
+					wrappedWords: pastBox.map(({ word }) => word).filter(wraps),
+				};
 			}),
 		);
 	const drawer: FakeLayoutDrawer = {
