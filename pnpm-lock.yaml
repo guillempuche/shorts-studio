@@ -248,11 +248,11 @@ importers:
   apps/cli:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.1.2
-        version: 4.1.2(effect@4.1.2)(redis@6.4.0)
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)(redis@6.4.0)
       '@effect/platform-node-shared':
-        specifier: 4.1.2
-        version: 4.1.2(effect@4.1.2)
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -269,8 +269,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/usecases
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -297,8 +297,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/usecases
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -361,8 +361,8 @@ importers:
         specifier: workspace:*
         version: link:../kernel
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -380,8 +380,8 @@ importers:
   packages/kernel:
     dependencies:
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -399,8 +399,8 @@ importers:
   packages/providers:
     dependencies:
       '@effect/platform-node-shared':
-        specifier: 4.1.2
-        version: 4.1.2(effect@4.1.2)
+        specifier: 4.2.2
+        version: 4.2.2(effect@4.2.2)
       '@shorts-studio/domain':
         specifier: workspace:*
         version: link:../domain
@@ -417,8 +417,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -447,8 +447,8 @@ importers:
         specifier: workspace:*
         version: link:../kernel
       effect:
-        specifier: 4.1.2
-        version: 4.1.2
+        specifier: 4.2.2
+        version: 4.2.2
     devDependencies:
       '@shorts-studio/tsconfig':
         specifier: workspace:*
@@ -578,17 +578,17 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@effect/platform-node-shared@4.1.2':
-    resolution: {integrity: sha512-wSwl9A/G1hcVvF8nLI+YfB3EyOIDvWS6+lsTZBkmgDnPBL7m8YWZF+1HD+mdEsb52SUGfukip46Q3gRwSdk3QA==}
+  '@effect/platform-node-shared@4.2.2':
+    resolution: {integrity: sha512-Q61yhwkWlxfDVQnkl32talb9ZXkeE+Y9TL3l/3iOrpeaSyAz+s2m3HBKlcj9dREdtcaXc4C2IXmWpWkXw3HC5A==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.2
+      effect: ^4.2.2
 
-  '@effect/platform-node@4.1.2':
-    resolution: {integrity: sha512-ye0UjxORdd5Qu3paZ1LljgGOALWHt7muP9VTpjUSCNfcesiB/Hm7wPJIvZeu4gnwpTe5BtEnO1VHngWqjJp8mA==}
+  '@effect/platform-node@4.2.2':
+    resolution: {integrity: sha512-oZq3tVjlIdZrpBq7ZJs1t/HJwCXRqEWb9p3RI1rfNMiWCmiaohq2hSmXmTo3YxmvfFPfBWteCaJccdRuFJ86mQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.2
+      effect: ^4.2.2
       redis: '>=5.1.0 <7.0.0'
 
   '@floating-ui/core@1.8.0':
@@ -1341,8 +1341,8 @@ packages:
     resolution: {integrity: sha512-UgGlf8IW75je7HZjNDpJdCv4cGJWIi6yumFdZ0R7A8/CIhQiWUjyGLCxdHpd8bmyD1gnkfUNK0oeOXqUS2cpfQ==}
     engines: {ecmascript: '>= es5', node: '>=4'}
 
-  effect@4.1.2:
-    resolution: {integrity: sha512-d3Oah1WyKxFLFh19yWheS5IXIVaITzxZ71JkE1rkUozq/6EcJSU5nPk5bF2QrSygZ3SQoiNQB8TsxFriyMeMaQ==}
+  effect@4.2.2:
+    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
 
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
@@ -2220,8 +2220,8 @@ packages:
     resolution: {integrity: sha512-0GBwC9WmR8Bm3WYiz3FC391054BsFHZ2gzBVdYj9uj5eIVYzbn/YPYCYW9SWdh9vwnLuzpn1UGwJKiMG4F236w==}
     engines: {node: '>=20'}
 
-  ws@8.22.1:
-    resolution: {integrity: sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -2324,19 +2324,19 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.3':
     optional: true
 
-  '@effect/platform-node-shared@4.1.2(effect@4.1.2)':
+  '@effect/platform-node-shared@4.2.2(effect@4.2.2)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.1.2
-      ws: 8.22.1
+      effect: 4.2.2
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.1.2(effect@4.1.2)(redis@6.4.0)':
+  '@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.4.0)':
     dependencies:
-      '@effect/platform-node-shared': 4.1.2(effect@4.1.2)
-      effect: 4.1.2
+      '@effect/platform-node-shared': 4.2.2(effect@4.2.2)
+      effect: 4.2.2
       redis: 6.4.0
       undici: 8.14.1
     transitivePeerDependencies:
@@ -2979,7 +2979,7 @@ snapshots:
     dependencies:
       version-range: 4.15.0
 
-  effect@4.1.2: {}
+  effect@4.2.2: {}
 
   emoji-regex@8.0.0: {}
 
@@ -3759,7 +3759,7 @@ snapshots:
     dependencies:
       powershell-utils: 0.2.1
 
-  ws@8.22.1: {}
+  ws@8.23.4: {}
 
   wsl-utils@1.0.1:
     dependencies:

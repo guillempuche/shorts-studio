@@ -54,7 +54,7 @@
             inherit (pnpmSettings) pnpm_config_node_version pnpm_config_runtime_on_fail;
             pnpm = pkgs.pnpm_12;
             fetcherVersion = 5;
-            hash = "sha256-zCsZsT9wWgw96ymszzxt7zIt3ftqKt8Wkn4jvVrR/PE=";
+            hash = "sha256-QFj6GicRHhpbCgPfhwC4zj3PWAbJx2rRi9L7xN9vWZM=";
           };
 
           # The build sandbox has no network, and pnpm's supply-chain check (pnpm-workspace.yaml)

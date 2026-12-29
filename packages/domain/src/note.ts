@@ -5,7 +5,7 @@
 // it is never written over: it may be the user's own note. Every value is written as JSON, which
 // is valid YAML, so a URL or hook holding a line break, `#` or quotes can't add a key.
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
 import { METRICS } from "./manifest/stats.ts";
@@ -97,11 +97,7 @@ const frontmatterOf = (text: string): string | undefined => {
 export const isGenerated = (text: string): boolean => {
 	const frontmatter = frontmatterOf(text);
 	if (frontmatter === undefined) return false;
-	try {
-		return isMarked(parseYaml(frontmatter));
-	} catch {
-		return false;
-	}
+	return isMarked(Result.getOrUndefined(parseYaml(frontmatter)));
 };
 
 /** The note without its sync time, to tell whether anything else changed. */

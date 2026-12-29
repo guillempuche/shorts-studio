@@ -1,3 +1,4 @@
+import { Result } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { describe, expect, it } from "vitest";
 import { isGenerated, noteOf, withoutSyncTime } from "./note.ts";
@@ -32,7 +33,7 @@ const row: ReportRow = {
 const SYNCED = "2026-12-05T18:02:00.000Z";
 
 /** The note's frontmatter, as a notes app reads it. */
-const propertiesOf = (text: string) => parseYaml(text.split("---\n")[1] ?? "");
+const propertiesOf = (text: string) => Result.getOrThrow(parseYaml(text.split("---\n")[1] ?? ""));
 
 describe("noteOf", () => {
 	it("should write the row as frontmatter a notes app reads, then the copy", () => {

@@ -68,6 +68,7 @@ Notable changes, newest first. The release workflow publishes each version's sec
 - On Windows, rendering over a `draft.mp4` (or writing any post file) that another program has open, such as a video player or an antivirus scan, tries again for a few seconds, then fails with a fix that says to close that program, instead of a bare permission error.
 - On Windows, `post.json` saved image, clip and audio paths with `\`, which a Mac or Linux machine sharing the posts folder couldn't read; they now use `/` everywhere. The outbox also removes stale copies there now, and `doctor`'s `ass fonts` row no longer fails on every Windows machine.
 - When a world a post uses is deleted or has a mistake, `post show` starts with the world's fix, naming the world, its beats and what's wrong, instead of with `draft render` or another command that can only fail. For a deleted world it also offers making it again, or setting another one and what that costs. An approved draft keeps its export, and `cover render` and `draft preview --at` need only the world of the beat they draw.
+- The MCP server stops cleanly, with exit code 0, when its client closes the connection, instead of with 130 as if you had interrupted it. It also answers a message that isn't valid JSON with an error, instead of not at all.
 
 ## [2026.12.11-0] - 2026-12-11
 
