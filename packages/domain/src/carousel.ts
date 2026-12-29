@@ -103,6 +103,17 @@ const BIDI_CONTROL = /[\u202a-\u202e\u2066-\u2069]/u;
 /** "slide 3", from its index. */
 export const slideName = (index: number): string => `slide ${index + 1}`;
 
+/**
+ * The slide a problem is on, numbered from 1, and the part of it, from the problem's `where`
+ * ("slide 3, title"). Undefined for a problem of the whole carousel.
+ */
+export const slidePartOf = (
+	where: string,
+): { readonly slide: number; readonly part: string | undefined } | undefined => {
+	const [, slide, part] = /^slide (\d+)(?:, (.+))?$/u.exec(where) ?? [];
+	return slide === undefined ? undefined : { slide: Number(slide), part };
+};
+
 /** What's wrong with one piece of slide or cover text against its limit. */
 export const textProblems = (
 	where: string,

@@ -19,7 +19,15 @@ import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { cutsOf, type RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
-import { fail, fileStep, MediaTools, writeFileAtomic } from "@shorts-studio/kernel";
+import {
+	agentStep,
+	fail,
+	fileStep,
+	MediaTools,
+	type NextStep,
+	userStep,
+	writeFileAtomic,
+} from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import {
 	type CapcutProject,
@@ -38,7 +46,7 @@ import { Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
 import { draftText, lookOfText } from "./draft.ts";
-import { NextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
+import { NextFields, nextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 
 const FOLDER = "capcut";
 
@@ -174,14 +182,33 @@ const overlayPlan = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 		return { draw: false } as const;
 	}
 	if (now.hash === drawn.hash) return { draw: true, text } as const;
+	const lookChanged = now.text === drawn.text;
 	return {
 		draw: false,
-		why:
-			now.text === drawn.text
-				? `the caption look (fonts, colours, layout, Takumi's version or how it orders right-to-left text) changed since the draft, so a new overlay wouldn't match it. For one that does, render the draft again (draft render --post ${post.slug} --force), then review it again`
-				: `render.text is now ${now.text}, and the draft's text was drawn by ${drawn.text}`,
+		lookChanged,
+		why: lookChanged
+			? `the caption look (fonts, colours, layout, Takumi's version, or how it orders right-to-left text or fits long words) changed since the draft, so a new overlay wouldn't match it. For one that does, render the draft again (draft render --post ${post.slug} --force), then review it again`
+			: `render.text is now ${now.text}, and the draft's text was drawn by ${drawn.text}`,
 	} as const;
 });
+
+/**
+ * How to get an overlay for a draft whose look changed. The user decides first: the draft that's
+ * drawn again needs their review again, and the captions can do without the look (captions.srt).
+ */
+const newOverlaySteps = (slug: string): ReadonlyArray<NextStep> => [
+	userStep(
+		undefined,
+		"ask the user whether they want the styled captions in CapCut: the draft has to be rendered and reviewed again for them. Without them, captions.srt has the words",
+	),
+	agentStep(
+		"draft_render",
+		{ post: slug, force: true },
+		{
+			note: "only if the user wants the styled captions; then they review the new draft, and it's exported again",
+		},
+	),
+];
 
 /**
  * The experiment, after the plain export is whole: a project it couldn't write, even by a bug, is
@@ -359,6 +386,7 @@ const runCapcutExport = Effect.fnUntraced(function* (
 			})
 		: undefined;
 	const fromOthers = clipsFromOthers(beats);
+	const next = yield* nextOf(ctx, post, { exported: true });
 	yield* writeFileAtomic(
 		join(exportDir, "README.txt"),
 		instructions(
@@ -379,14 +407,16 @@ const runCapcutExport = Effect.fnUntraced(function* (
 		...(overlayLeftOut === undefined ? {} : { textOverlayLeftOut: overlayLeftOut }),
 		...projectFields(project),
 		...(fromOthers.length > 0 ? { clipsFromOthers: fromOthers } : {}),
-		...(yield* nextOf(ctx, post, { exported: true })),
+		...(overlayChoice.lookChanged
+			? nextFields([...newOverlaySteps(input.post), ...next.nextSteps])
+			: next),
 	};
 });
 
 export const capcutExport = defineOperation({
 	name: "capcut_export",
 	description:
-		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, music.m4a when there is music under the voice, captions.srt and draft-clean.mp4. Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound. --project, an experiment, also writes a CapCut desktop project in capcut/project/ with all of it on the timeline; CapCut's format isn't published, so the plain export is always written too.",
+		"Export an approved draft for CapCut desktop: capcut/clips/ (one clip per beat with its motion, or its cropped video, in order), audio.m4a, music.m4a when there is music under the voice, captions.srt and draft-clean.mp4, and text-overlay.mov (the styled captions) when Takumi drew them and their look hasn't changed since (textOverlayLeftOut says why not). Leaves out audio from someone else's reel (origin others). --mute always leaves the audio out, and every video's own sound. --project, an experiment, also writes a CapCut desktop project in capcut/project/ with all of it on the timeline; CapCut's format isn't published, so the plain export is always written too.",
 	params: {
 		post: p.string("Post slug"),
 		mute: p.boolean("Leave the audio out even if it's yours, and every video's own sound"),

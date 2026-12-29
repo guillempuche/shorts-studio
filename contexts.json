@@ -87,6 +87,7 @@
     "packages/providers/src/google-fonts.ts": "render",
     "packages/providers/src/history.ts": "manifest",
     "packages/providers/src/index.ts": "app",
+    "packages/providers/src/long-words.ts": "render",
     "packages/providers/src/node.ts": "manifest",
     "packages/providers/src/notes-folder.ts": "posts",
     "packages/providers/src/notifier.ts": "review",

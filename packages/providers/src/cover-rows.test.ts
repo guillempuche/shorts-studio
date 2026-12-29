@@ -72,12 +72,7 @@ const drawnAndChecked = async (layout: Layout, hook: string) => {
 	return {
 		lines: fits.map((fit) => fit.lines),
 		drawn: differingRows(withHook, without),
-		checked: drawnRows(
-			stack,
-			fits.map((fit) => fit.lines),
-			LOOK.textSize,
-			COVER.size.height,
-		),
+		checked: drawnRows(stack, fits, LOOK.textSize, COVER.size.height),
 	};
 };
 
@@ -108,11 +103,17 @@ describe("a cover's hook rows", () => {
 		{ name: "boxed, from the bottom", layout: variant({ anchor: "bottom", edge: 300 }, "boxed") },
 		{ name: "plain, from the middle", layout: variant({ anchor: "middle", edge: 0 }, "plain") },
 	];
-	for (const { name, layout } of cases) {
-		it(`should never draw outside the rows the check gives: ${name}`, async () => {
-			// GIVEN a cover layout and a short hook
+	const hooks = [
+		{ hook: "Walk before nine", drawnAs: "at its own size" },
+		{ hook: "Die Geschwindigkeitsbegrenzung heute", drawnAs: "smaller for a long word" },
+	];
+	for (const { name, layout, hook, drawnAs } of cases.flatMap((each) =>
+		hooks.map((hook) => ({ ...each, ...hook })),
+	)) {
+		it(`should never draw outside the rows the check gives: ${name}, ${drawnAs}`, async () => {
+			// GIVEN a cover layout and a hook
 			// WHEN it's drawn and checked
-			const { drawn, checked } = await drawnAndChecked(layout, "Walk before nine");
+			const { drawn, checked } = await drawnAndChecked(layout, hook);
 			// THEN what it drew lies inside the checked rows, and not far inside: within 40 px
 			expect(drawn.top).toBeGreaterThanOrEqual(Math.floor(checked.top));
 			expect(drawn.bottom).toBeLessThanOrEqual(Math.ceil(checked.bottom));

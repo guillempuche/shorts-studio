@@ -129,7 +129,7 @@ describe("LayoutDrawer", () => {
 
 		// THEN the title takes 3 lines, two more than it holds
 		const title = fits.find((fit) => fit.role === "title");
-		expect(title).toEqual({ role: "title", lines: 3, overflow: Math.ceil(2 * TITLE_LINE) });
+		expect(title).toMatchObject({ lines: 3, overflow: Math.ceil(2 * TITLE_LINE) });
 	});
 
 	it("should count the lines a text without spaces wraps to", async () => {
@@ -194,6 +194,9 @@ describe("LayoutDrawer", () => {
 			role: "title",
 			lines: 1,
 			overflow: 0,
+			scale: 1,
+			wideWords: [],
+			wrappedWords: [],
 		});
 	});
 

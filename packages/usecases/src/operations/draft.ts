@@ -10,14 +10,15 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { toSrt } from "@shorts-studio/domain/captions";
 import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import type { Post } from "@shorts-studio/domain/post";
+import { currentReview, type Post } from "@shorts-studio/domain/post";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
-import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import {
+	agentStep,
 	beatsNamed,
 	fail,
 	fileHash,
 	MediaTools,
+	type NextStep,
 	Problem,
 	problemLines,
 	renameIntoPlace,
@@ -27,7 +28,7 @@ import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
 import type { Context } from "../context.ts";
 import { beatHintsOf, hasHints } from "../draft-hints.ts";
-import { cheapProblems, checkedBeats } from "../draft-problems.ts";
+import { draftProblems } from "../draft-problems.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
@@ -43,12 +44,12 @@ import {
 	keepsReviewedDraft,
 	lookOf,
 	ownInputsMatch,
-	shownTexts,
+	textDrawingOf,
 } from "../render/freshness.ts";
-import { type DraftText, LayoutDrawer, Renderer } from "../render/ports.ts";
+import { type DraftText, Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
-import { flaggedFix, NextFields, nextOf, nextStep } from "./post.ts";
+import { flaggedFix, NextFields, nextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";
 
@@ -159,36 +160,36 @@ export const lookOfText = Effect.fnUntraced(function* (text: DraftText) {
 		layout: text.layout,
 		fonts: text.fonts.hash,
 	};
-	return lookOf(inputs, textOrderOf(shownTexts(text.groups, text.hook)));
+	// Only Takumi's look depends on the texts: with libass, this doesn't measure them.
+	const drawing =
+		renderer.text === "takumi" ? yield* textDrawingOf(text, text.groups, text.hook) : {};
+	return lookOf(inputs, drawing);
 });
 
+/** What to do about a draft rendered with problems, before the user is asked to review it. */
+const checkStep = (slug: string) =>
+	agentStep(
+		"draft_check",
+		{ post: slug },
+		{
+			note: "before the user reviews: it says how to fix each problem; then render again. Skip it once the user has seen them and is happy",
+		},
+	);
+
 /**
- * The letters of the captions and hook that no font file has: Takumi draws them as boxes, libass
- * takes them from a system font. Unchecked (none) when Takumi doesn't load here.
+ * A draft's problems as `draft render` returns them, and the post's next steps after them. Once
+ * the user approves the draft its captions can't be fixed, so the agent looks first.
  */
-const missingLettersOf = (ctx: Context, text: DraftText) =>
-	Effect.gen(function* () {
-		const drawer = yield* LayoutDrawer;
-		const shownText = [text.hook ?? "", ...text.groups.map((group) => group.text)].join(" ");
-		const renderer = yield* Renderer;
-		// libass gets only the caption family's files; Takumi falls back through the whole chain.
-		const fonts =
-			renderer.text === "ass"
-				? {
-						...text.fonts,
-						chains: { ...text.fonts.chains, captions: text.fonts.chains.captions.slice(0, 1) },
-					}
-				: text.fonts;
-		const missing = yield* drawer
-			.missingLetters(shownText, fonts, "captions")
-			.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-		if (missing.length > 0) {
-			ctx.log(
-				`No font file has ${missing.join(" ")}: ${renderer.text === "takumi" ? "they show as boxes" : "libass takes them from a system font"}. Add a font that has them (font add) and name it in brand.json's look.`,
-			);
-		}
-		return missing;
-	});
+const problemFields = (
+	slug: string,
+	found: Pick<Effect.Success<ReturnType<typeof draftProblems>>, "problems" | "notChecked">,
+	next: { readonly next: string; readonly nextSteps: ReadonlyArray<NextStep> },
+) => ({
+	...(found.notChecked.length > 0 ? { notChecked: found.notChecked } : {}),
+	...(found.problems.length > 0
+		? { problems: found.problems, ...nextFields([checkStep(slug), ...next.nextSteps]) }
+		: next),
+});
 
 /**
  * The run itself, under the post's render lock: it reads the post again there, and holds a render
@@ -227,22 +228,39 @@ const runDraftRender = Effect.fnUntraced(function* (
 		// Rendering again would clear the user's review, which a new look alone shouldn't do.
 		const lookChanged = existing.look?.hash !== look.hash;
 		if (!lookChanged || keepsReviewedDraft(post)) {
+			// A draft the user already reviewed isn't questioned again. A check that can't run (its
+			// transcript is gone) doesn't stop an up-to-date draft either.
+			const found =
+				currentReview(post) !== undefined
+					? { problems: [], notChecked: [] }
+					: yield* draftTextAndCaptions(ctx, post).pipe(
+							Effect.flatMap((shown) => draftProblems(ctx, post, shown, renderer.text)),
+							Effect.catch((error) =>
+								Effect.succeed({ problems: [], notChecked: [`its text: ${error.message}`] }),
+							),
+						);
 			return {
 				file: join(dir, existing.file),
 				durationSec: existing.durationSec,
 				skipped: true,
 				...(lookChanged ? { lookChanged } : {}),
 				...postLengthWarnings(post),
-				...(yield* nextOf(ctx, post)),
+				...problemFields(post.slug, found, yield* nextOf(ctx, post)),
 			};
 		}
 	}
 
-	const { text, captions } = yield* draftTextAndCaptions(ctx, post);
-	// The same cheap checks as draft check, so every render reports what the edits broke.
-	const problems = cheapProblems(captions, text.hook, checkedBeats(ctx, post), renderer.text);
+	const shown = yield* draftTextAndCaptions(ctx, post);
+	const { text } = shown;
+	// The same checks as draft check, so every render reports what the edits broke.
+	const found = yield* draftProblems(ctx, post, shown, renderer.text);
+	const { missingLetters } = found;
+	if (missingLetters.length > 0) {
+		ctx.log(
+			`No font file has ${missingLetters.join(" ")}: ${renderer.text === "takumi" ? "they show as boxes" : "libass takes them from a system font"}. Add a font that has them (font add) and name it in brand.json's look.`,
+		);
+	}
 	const drawnLook = yield* lookOfText(text);
-	const missingLetters = yield* missingLettersOf(ctx, text);
 	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
 
 	const tmp = "draft.rendering.mp4";
@@ -289,16 +307,15 @@ const runDraftRender = Effect.fnUntraced(function* (
 		durationSec,
 		skipped: false,
 		...(missingLetters.length > 0 ? { missingLetters } : {}),
-		...(problems.length > 0 ? { problems } : {}),
 		...postLengthWarnings(updated),
-		...(yield* nextOf(ctx, updated)),
+		...problemFields(input.post, found, yield* nextOf(ctx, updated)),
 	};
 });
 
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
-		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Warns (lengthWarnings) when the post runs past a platform's limit.",
+		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Lists what draft check finds (problems), such as a link too wide for its captions, until the user reviews the draft, and renders anyway. Warns (lengthWarnings) when the post runs past a platform's limit.",
 	params: {
 		post: p.string("Post slug"),
 		force: p.boolean("Render again even if the draft is up to date"),
@@ -314,8 +331,10 @@ export const draftRender = defineOperation({
 		lookChanged: Schema.optionalKey(Schema.Boolean),
 		/** Letters of the captions and hook no font file has; see the log for how they were drawn. */
 		missingLetters: Schema.optionalKey(Schema.Array(Schema.String)),
-		/** What draft check finds without measuring: the draft rendered anyway, with these in it. */
+		/** What draft check finds in a draft the user hasn't reviewed; it rendered anyway. */
 		problems: Schema.optionalKey(Schema.Array(Problem)),
+		/** Checks that couldn't run here, and why. */
+		notChecked: Schema.optionalKey(Schema.Array(Schema.String)),
 		...LengthWarningsField,
 		...OutboxField,
 		...NextFields,
@@ -346,11 +365,12 @@ export const draftRender = defineOperation({
 		const problems =
 			o.problems === undefined
 				? ""
-				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check lists them all):\n${problemLines(o.problems)}`;
+				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check says how to fix them):\n${problemLines(o.problems)}`;
+		const notChecked = (o.notChecked ?? []).map((why) => `\nNot checked: ${why}`).join("");
 		const warnings = [
 			...lengthWarningLines(o.lengthWarnings),
 			...outboxWarningLines(o.outboxWarning),
 		].map((line) => `\n${line}`);
-		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}${warnings.join("")}\nNext: ${o.next}`;
+		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}${notChecked}${warnings.join("")}\nNext: ${o.next}`;
 	},
 });

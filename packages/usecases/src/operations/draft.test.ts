@@ -10,7 +10,7 @@ import { postDir, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
 import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { addBrandFont } from "../test/fonts.ts";
+import { addBrandFont, fakeLayoutDrawer } from "../test/fonts.ts";
 import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
@@ -321,15 +321,68 @@ describe("draft render", () => {
 		expect(renderer.renders).toHaveLength(1);
 	});
 
+	it("should render a draft with a link libass can't fit, and list it", async () => {
+		// GIVEN captions with a link wider than their box, drawn by libass
+		const ctx = testContext();
+		const { draft: _, ...noDraft } = withDraft();
+		const link = "https://www.example.com/morning-walks-guide";
+		const words = ["Read", "more", "at", link];
+		await seedWithTranscript(
+			ctx,
+			SLUG,
+			noDraft,
+			steadyWords(words.length, (i) => words[i] ?? ""),
+		);
+
+		// WHEN the draft is rendered, with Takumi there to measure and without it
+		const measured = await run(render(ctx));
+		const unmeasured = await run(
+			render(ctx, true),
+			fakePorts({ layoutDrawer: fakeLayoutDrawer({ unavailable: true }) }),
+		);
+
+		// THEN both render, and the first names the link and what to do
+		expect([measured.skipped, unmeasured.skipped]).toEqual([false, false]);
+		const aboutLink = ({ problems }: typeof measured) =>
+			(problems ?? []).filter(({ what }) => what.includes("https://www.example.com"));
+		expect(aboutLink(measured)).toEqual([
+			expect.objectContaining({ what: expect.stringContaining("shorter link") }),
+		]);
+		expect(aboutLink(unmeasured)).toEqual([]);
+	});
+
+	it("should find a draft with a link up to date right after rendering it", async () => {
+		// GIVEN a draft Takumi drew, with a link wider than its box in its captions
+		const ctx = testContext({ config: { render: { text: "takumi" } } });
+		const { draft: _, ...noDraft } = withDraft();
+		const words = ["Read", "more", "at", "https://www.example.com/morning-walks-guide"];
+		await seedWithTranscript(
+			ctx,
+			SLUG,
+			noDraft,
+			steadyWords(words.length, (i) => words[i] ?? ""),
+		);
+		const renderer = fakeRenderer({ text: "takumi", takumiLoads: true });
+		await run(render(ctx), fakePorts({ renderer }));
+
+		// WHEN it's rendered again
+		const again = await run(render(ctx), fakePorts({ renderer }));
+
+		// THEN the look the render recorded is the one the post has now
+		expect(again.skipped).toBe(true);
+		expect(renderer.renders).toHaveLength(1);
+	});
+
 	for (const { name, breakIt } of [
 		{ name: "is gone", breakIt: (file: string) => rmSync(file) },
 		{ name: "can't be read", breakIt: (file: string) => writeFileSync(file, "{") },
 	]) {
-		it(`should keep a draft with Arabic captions when its transcript ${name}`, async () => {
-			// GIVEN a draft Takumi drew with Arabic captions that name a city, then the transcript broken
+		it(`should keep a draft with Arabic captions and a link when its transcript ${name}`, async () => {
+			// GIVEN a draft Takumi drew, its captions ordered and a link in them made to fit, then the
+			// transcript broken
 			const ctx = testContext({ config: { render: { text: "takumi" } } });
 			const { draft: _, ...noDraft } = withDraft();
-			const words = ["أحب", "New", "York", "كثيرا"];
+			const words = ["أحب", "New", "https://www.example.com/morning-walks-guide", "كثيرا"];
 			await seedWithTranscript(
 				ctx,
 				SLUG,

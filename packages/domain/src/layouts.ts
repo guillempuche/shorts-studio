@@ -125,6 +125,19 @@ export const DEFAULT_GAP = 24;
 export const boxHeight = (box: Box, textSize: number): number =>
 	Math.ceil(box.maxLines * LINE_HEIGHT * box.size * textSize);
 
+/** The width a stack's text has on a picture of `width`. */
+export const stackWidth = (stack: Stack, width: number): number => width - stack.left - stack.right;
+
+/** The width a line of `box`'s text has at `fontSize`, in a stack `width` wide. */
+export const textRoom = (box: Box, width: number, fontSize: number): number =>
+	width - (box.style === "boxed" ? 2 * BOX_PADDING.inline * fontSize : 0);
+
+/** A box as it's drawn: its lines, and its text's size as a share of the box's own. */
+export interface DrawnBox {
+	readonly lines: number;
+	readonly scale: number;
+}
+
 /** The most a stack's boxes take, gaps included. */
 export const stackHeight = (stack: Stack, textSize: number): number =>
 	stack.boxes.reduce((sum, box) => sum + boxHeight(box, textSize), 0) +
@@ -151,9 +164,9 @@ export const stackRows = (
 ): { readonly top: number; readonly bottom: number } =>
 	rowsOf(stack, stackHeight(stack, textSize), frameHeight);
 
-/** A box's height once drawn with `lines` lines: boxed text adds its box's padding. */
-const drawnBoxHeight = (box: Box, lines: number, textSize: number): number => {
-	const fontSize = box.size * textSize;
+/** A box's height once drawn: boxed text adds its box's padding. */
+const drawnBoxHeight = (box: Box, { lines, scale }: DrawnBox, textSize: number): number => {
+	const fontSize = box.size * textSize * scale;
 	const padding = box.style === "boxed" ? 2 * BOX_PADDING.block * fontSize : 0;
 	return lines * LINE_HEIGHT * fontSize + padding;
 };
@@ -166,25 +179,26 @@ const inkOf = (box: Box, textSize: number): { readonly above: number; readonly b
 };
 
 /**
- * Rows a stack's drawing takes when its boxes hold `lines` lines each (in box order, as
- * `LayoutDrawer.measure` counts them), outline and shadow included: where text really lands, not
+ * Rows a stack's drawing takes when its boxes are drawn as `drawn` says (in box order, as
+ * `LayoutDrawer.measure` lists them), outline and shadow included: where text really lands, not
  * where it could.
  */
 export const drawnRows = (
 	stack: Stack,
-	lines: ReadonlyArray<number>,
+	drawn: ReadonlyArray<DrawnBox>,
 	textSize: number,
 	frameHeight: number,
 ): { readonly top: number; readonly bottom: number } => {
-	// A box `lines` doesn't count is taken as full, as `stackHeight` does.
+	// A box `drawn` doesn't list is taken as full, as `stackHeight` does.
+	const boxes = stack.boxes.map((box, i) => ({
+		box,
+		asDrawn: drawn[i] ?? { lines: box.maxLines, scale: 1 },
+	}));
 	const drawnHeight =
-		stack.boxes.reduce(
-			(sum, box, i) => sum + drawnBoxHeight(box, lines[i] ?? box.maxLines, textSize),
-			0,
-		) +
+		boxes.reduce((sum, { box, asDrawn }) => sum + drawnBoxHeight(box, asDrawn, textSize), 0) +
 		(stack.boxes.length - 1) * (stack.gap ?? DEFAULT_GAP);
 	const rows = rowsOf(stack, drawnHeight, frameHeight);
-	const ink = stack.boxes.map((box) => inkOf(box, textSize));
+	const ink = boxes.map(({ box, asDrawn }) => inkOf(box, textSize * asDrawn.scale));
 	return {
 		top: rows.top - Math.max(...ink.map((reach) => reach.above)),
 		bottom: rows.bottom + Math.max(...ink.map((reach) => reach.below)),

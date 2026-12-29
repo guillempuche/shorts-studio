@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Layout } from "@shorts-studio/domain/layouts";
 import type { Beat, Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
+import { reportOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -108,8 +109,8 @@ const cover = (
 const coverPath = (ctx: Context, platform = "instagram") =>
 	join(postDir(ctx, SLUG), "covers", `${platform}.png`);
 
-/** A fork's cover layout whose title hangs 120 px from the top: above the 3:4 grid. */
-const writeHighLayout = (ctx: Context) => {
+/** A fork's cover layout whose title hangs `edge` px from the top; 120 px is above the 3:4 grid. */
+const writeHighLayout = (ctx: Context, edge = 120) => {
 	const layout: Layout = {
 		name: "high-hook",
 		kind: "cover",
@@ -119,10 +120,10 @@ const writeHighLayout = (ctx: Context) => {
 		stacks: [
 			{
 				anchor: "top",
-				edge: 120,
+				edge,
 				left: 80,
 				right: 80,
-				boxes: [{ role: "title", font: "titles", size: 1, style: "plain", maxLines: 4 }],
+				boxes: [{ role: "title", font: "titles", size: 1, style: "plain", maxLines: 3 }],
 			},
 		],
 	};
@@ -395,6 +396,59 @@ describe("cover render", () => {
 		const warnings = japanese.warnings.map((w) => w.what);
 		expect(warnings.join()).toContain("lacks");
 		expect(warnings.join()).not.toContain("words");
+	});
+
+	it("should judge the grid by the size the hook is drawn at", async () => {
+		// GIVEN a layout whose title starts 80 px above the grid's lower end, where a line at its full
+		// size (96 px) doesn't fit, and one drawn at 75% does
+		const ctx = testContext({ brand: { look: { coverLayout: "high-hook" } } });
+		const { ports } = await seeded(ctx);
+		writeHighLayout(ctx, 1600);
+		const pastGrid = async (text: string) => {
+			const { warnings } = await run(cover(ctx, { platform: "tiktok", beat: 0, text }), ports);
+			return warnings.some(({ what }) => what.includes("profile grid"));
+		};
+
+		// WHEN covers hold an ordinary word, and one too wide for its box
+		// THEN only the ordinary one, at its full size, reaches past the grid
+		expect(await pastGrid("Morning")).toBe(true);
+		expect(await pastGrid("w".repeat(22))).toBe(false);
+	});
+
+	it("should draw a word it had to cut with a warning, and name one that takes too many lines", async () => {
+		// GIVEN a hook with a word that has nowhere to break
+		const ctx = testContext();
+		const { ports } = await seeded(ctx);
+		const text = (letters: number) => `Read ${"w".repeat(letters)} now`;
+
+		// WHEN a cover holds it on its lines, and when a larger look doesn't
+		const drawn = await run(cover(ctx, { platform: "tiktok", beat: 0, text: text(30) }), ports);
+		const refused = await runFailure(
+			cover(
+				{ ...ctx, brand: { look: { textSize: 160 } } },
+				{ platform: "tiktok", beat: 0, text: text(50) },
+			),
+			ports,
+		);
+
+		// THEN it's a warning on the first, and among the reasons for refusing the second
+		expect(drawn.warnings).toContainEqual(
+			expect.objectContaining({ what: expect.stringMatching(/"w+…?".*so it's cut/u) }),
+		);
+		const { problems, nextSteps, message } = reportOf(refused);
+		expect(problems?.map(({ what }) => what)).toContainEqual(
+			expect.stringMatching(/"w+…?" is wider than its box/u),
+		);
+		// AND the refusal, which drew nothing, doesn't say it was cut, but why it isn't drawn now
+		expect(message).not.toContain("cut");
+		expect(message).toContain("Earlier versions let a word this wide run off the cover's edges");
+		// AND both start with the same cover's hook
+		for (const steps of [drawn.nextSteps, nextSteps]) {
+			expect(steps?.[0]).toMatchObject({
+				tool: "cover_render",
+				args: { platform: "tiktok", beat: 0, text: "<hook>" },
+			});
+		}
 	});
 
 	it("should draw a cover for an archived post", async () => {

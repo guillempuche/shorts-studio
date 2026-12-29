@@ -69,6 +69,16 @@ export const ImageBeat = Schema.Struct({
 
 export type ImageBeat = typeof ImageBeat.Type;
 
+/**
+ * The sizes a box's text may take to fit a word wider than the box, as shares of its own, in the
+ * order they're tried: first with the word whole, then broken. At the smallest, a slide's title is
+ * still larger than its body.
+ */
+export const LONG_WORD_SCALES = {
+	whole: [0.95, 0.9],
+	broken: [1, 0.95, 0.9, 0.85, 0.8, 0.75],
+} as const;
+
 /** Upper bound on any zoom over one beat: more and stills look fake or soft. */
 export const MAX_ZOOM = 0.15;
 

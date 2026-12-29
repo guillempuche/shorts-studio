@@ -189,15 +189,27 @@ export interface PicturePhoto {
 	readonly position: { readonly x: number; readonly y: number };
 }
 
+/** The text for each box: as written, or already in words, as a caption's come from a transcript. */
+export type BoxTexts = { readonly [Role in BoxRole]?: string | ReadonlyArray<string> };
+
 /** A picture to draw from a layout: the look, its fonts, the text for each box and a size. */
 export interface PictureJob {
 	readonly layout: Layout;
 	readonly look: ResolvedLook;
 	readonly fonts: TextFonts;
-	readonly text: { readonly [Role in BoxRole]?: string };
+	readonly text: BoxTexts;
 	readonly size: { readonly width: number; readonly height: number };
 	/** The photo behind the text, when the layout has one; a grey placeholder without. */
 	readonly photo?: PicturePhoto;
+}
+
+/** A word wider than its box. */
+export interface WideWord {
+	readonly text: string;
+	/** Pixels wider than the box, at the size the look sets; left out when Takumi wraps part of it. */
+	readonly over?: number;
+	/** Whether it had to be cut to fit; otherwise it breaks between its parts, or is drawn smaller. */
+	readonly cut: boolean;
 }
 
 /** How one box's text fits: the lines it took, and how far past its most lines it went. */
@@ -206,6 +218,15 @@ export interface BoxFit {
 	readonly lines: number;
 	/** Pixels past the box's most lines; 0 when it fits. */
 	readonly overflow: number;
+	/** The size it's drawn at, as a share of its own: below 1 only to fit a wide word. */
+	readonly scale: number;
+	/** Its words that needed fitting; without any, the text is drawn as its look sets it. */
+	readonly wideWords: ReadonlyArray<WideWord>;
+	/**
+	 * Its other words wider than the box, which Takumi wraps without fitting (Japanese, a long word
+	 * with hyphens). libass can't wrap those either.
+	 */
+	readonly wrappedWords: ReadonlyArray<string>;
 }
 
 /** Pictures laid out in a grid, each labelled below: a preview's sheet of beats. */

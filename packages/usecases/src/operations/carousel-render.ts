@@ -30,6 +30,8 @@ import {
 import type { Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
+	agentStep,
+	definedArgs,
 	fail,
 	failWithProblems,
 	fileHash,
@@ -46,14 +48,17 @@ import {
 	carouselFor,
 	carouselOf,
 	planCarousel,
+	textOf,
 } from "../carousel-checks.ts";
+import { cutWordSteps, slideFixSteps } from "../carousel-steps.ts";
 import type { Context } from "../context.ts";
 import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
 import { defineOperation, p } from "../operation.ts";
 import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { LayoutDrawer } from "../render/ports.ts";
+import { outgrownNote } from "../render/wide-words.ts";
 import { type InRenderSlot, withRender } from "../slots.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextFields, nextOf } from "./post.ts";
 
 /** `slide-03.png`: slides numbered from 1, two digits so they sort as they're swiped. */
 const slideFile = (index: number): string => `slide-${String(index + 1).padStart(2, "0")}.png`;
@@ -155,7 +160,7 @@ const drawSlides = (ctx: Context, post: Post, plan: CarouselPlan, dir: string) =
 				layout,
 				look: plan.look,
 				fonts: plan.fonts,
-				text: { title: slide.title, ...(slide.body === undefined ? {} : { body: slide.body }) },
+				text: textOf(slide),
 				size: plan.size,
 				...(photo === undefined ? {} : { photo }),
 			});
@@ -269,15 +274,29 @@ const runCarouselRender = (
 			);
 		}
 		const plan = yield* planCarousel(ctx, before, input.platform, aspect);
-		if (plan.problems.length > 0) {
-			return yield* failWithProblems(
-				`${input.post}'s ${input.platform} slides can't be rendered:\n${problemLines(plan.problems)}`,
-				`Fix each one (slide set --post ${input.post} --slide <n> …), then render again.`,
-				plan.problems,
-			);
-		}
 		const asDrawn = yield* filesAsDrawn(ctx, before, lastRender);
 		const outcome = outcomeOf(carousel, plan, asDrawn, input.force);
+		// Slides the user decided on aren't drawn again, so a new problem doesn't stop anything.
+		if (outcome === "kept") return { post: before, plan, outcome };
+		if (plan.problems.length > 0) {
+			return yield* failWithProblems(
+				`${input.post}'s ${input.platform} slides can't be rendered:\n${problemLines(plan.problems)}${outgrownNote(plan.outgrown, "slide")}`,
+				`Fix each one (slide set --post ${input.post} --slide <n> …), then render again.`,
+				plan.problems,
+				[
+					...slideFixSteps(input.post, plan.problems),
+					agentStep(
+						"carousel_render",
+						definedArgs({
+							post: input.post,
+							platform: input.platform,
+							aspect,
+							force: input.force || undefined,
+						}),
+					),
+				],
+			);
+		}
 		if (outcome !== "rendered") return { post: before, plan, outcome };
 		yield* prepareFolder(ctx, input.post, input.platform);
 		const folders = foldersOf(ctx, input.post, input.platform);
@@ -348,18 +367,22 @@ export const carouselRender = defineOperation({
 		);
 		const carousel = yield* carouselOf(post);
 		const render = carousel[input.platform]?.render;
+		const status = carouselStatusOf(carousel, input.platform, render?.inputHash === plan.inputHash);
+		const outboxFields = yield* syncOutbox(ctx, post.slug, "carousel render");
+		const next = yield* nextOf(ctx, post);
 		return {
 			platform: input.platform,
 			size: `${plan.size.width}×${plan.size.height}`,
 			dir: join(postDir(ctx, post.slug), "carousel", input.platform),
 			slides: (render?.slides ?? []).map((slide) => join(postDir(ctx, post.slug), slide.file)),
 			render: render?.id ?? "",
-			status: carouselStatusOf(carousel, input.platform, render?.inputHash === plan.inputHash),
+			status,
 			skipped: outcome !== "rendered",
 			lookChanged: outcome === "kept",
-			warnings: plan.warnings,
-			...(yield* syncOutbox(ctx, post.slug, "carousel render")),
-			...(yield* nextOf(ctx, post)),
+			// Fixing kept slides would undo the user's decision on them, and they weren't drawn like this.
+			warnings: outcome === "kept" ? [] : plan.warnings,
+			...outboxFields,
+			...nextFields([...cutWordSteps(post.slug, plan.cutWords, status), ...next.nextSteps]),
 		};
 	}),
 	render: (o) =>

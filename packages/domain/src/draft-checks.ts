@@ -66,6 +66,9 @@ export const cutProblems = (
  */
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/gu;
 
+/** `text` as libass shows it: without its emoji. */
+export const withoutEmoji = (text: string): string => text.replace(EMOJI, "");
+
 /** Emoji in the captions and the hook, which libass draws as nothing. Only for `render.text: ass`. */
 export const assEmojiProblems = (
 	captions: ReadonlyArray<EditedCaption>,
