@@ -2,6 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
 	accessSync,
+	chmodSync,
 	constants,
 	mkdirSync,
 	readdirSync,
@@ -644,6 +645,146 @@ describe("the verify skill's sandbox.sh", () => {
 	});
 });
 
+/**
+ * Sources dev-sandbox.sh for `checkout` in a shell given the arguments `one` and `two words`, with
+ * the sandbox on, then runs `after` in that shell and returns its lines. `before` runs first.
+ */
+const sourceSandbox = (
+	checkout: string,
+	{
+		before = ":",
+		after = "env",
+		input = "",
+	}: { before?: string; after?: string; input?: string } = {},
+) => {
+	const result = spawnSync(
+		"sh",
+		[
+			"-c",
+			// A line of its own: shells ignore `set -e` for a command before `&&` or `||`.
+			`${before}; checkout=$1; shift; . "$checkout/scripts/dev-sandbox.sh"; ${after}`,
+			"sh",
+			checkout,
+			"one",
+			"two words",
+		],
+		{
+			env: userEnv({ SHORTS_SANDBOX: "1", SHORTS_SANDBOX_DIR: join(tempFolder(), "sourced") }),
+			encoding: "utf8",
+			input,
+		},
+	);
+	return { status: result.status, stderr: result.stderr, lines: result.stdout.split("\n") };
+};
+
+/** The provider addresses and fake keys in `env`'s lines, sorted. */
+const blocked = (lines: ReadonlyArray<string>) =>
+	lines.filter((line) => /^SHORTS_[A-Z0-9_]+_URL=|=fake-sandbox-key$/.test(line)).sort();
+
+/** What the sandbox blocks for the providers of `checkoutFiles`. */
+const BLOCKED = [
+	"ALPHA_KEY=fake-sandbox-key",
+	"BETA_API_KEY=fake-sandbox-key",
+	"SHORTS_ALPHA_URL=http://127.0.0.1:9",
+	"SHORTS_BETA_TWO_URL=http://127.0.0.1:9",
+];
+
+describe("how the sandbox reads the provider files", () => {
+	/** The fixture's files in a folder outside git, for a test that changes its provider files. */
+	const looseCheckout = () => {
+		const root = join(tempFolder(), "loose");
+		writeFiles(root, checkoutFiles());
+		return { root, providers: join(root, "packages/providers/src") };
+	};
+
+	it("should still block every provider when a file beside them can't be read", () => {
+		// GIVEN, listed before the providers and between them, a file without read permission, a link
+		// to nothing, a folder named like a source file and a file that isn't text
+		const { root, providers } = looseCheckout();
+		for (const place of ["aaa", "alpha-z"]) {
+			writeFileSync(join(providers, `${place}-locked.ts`), "// locked\n");
+			chmodSync(join(providers, `${place}-locked.ts`), 0o000);
+			symlinkSync(join(root, "gone.ts"), join(providers, `${place}-link.ts`));
+			mkdirSync(join(providers, `${place}-folder.ts`));
+			writeFileSync(join(providers, `${place}-bytes.ts`), Buffer.from([0, 0xff, 0xfe, 10, 0]));
+		}
+
+		// WHEN the sandbox is set up for that checkout
+		const run = sourceSandbox(root);
+
+		// THEN both providers are still blocked
+		expect(run.status).toBe(0);
+		expect(blocked(run.lines)).toEqual(BLOCKED);
+	});
+
+	it("should block every provider in a shell that stops at the first error", () => {
+		// GIVEN a provider file that declares nothing, listed before the ones that do
+		const { root } = looseCheckout();
+		writeFiles(root, { "packages/providers/src/aaa.ts": "export const NOTHING = 1;" });
+
+		// WHEN a shell with `set -e` sources the sandbox
+		const run = sourceSandbox(root, { before: "set -e" });
+
+		// THEN both providers are blocked
+		expect(run.status).toBe(0);
+		expect(blocked(run.lines)).toEqual(BLOCKED);
+	});
+
+	it("should read only the providers folder's own source files", () => {
+		// GIVEN a declaration in a folder below it, besides the one in alpha.test.ts
+		const { root } = looseCheckout();
+		writeFiles(root, {
+			"packages/providers/src/test/helper.ts":
+				'const DEEP: PaidService = { id: "deep", name: "Deep", key: DEEP_KEY };',
+		});
+
+		// WHEN the sandbox is set up for that checkout
+		const run = sourceSandbox(root);
+
+		// THEN only the two providers are blocked
+		expect(blocked(run.lines)).toEqual(BLOCKED);
+	});
+
+	it("should leave standard input to the command when there's no provider file", () => {
+		// GIVEN a checkout whose providers folder is empty, and one that has none
+		const empty = looseCheckout();
+		for (const file of readdirSync(empty.providers)) rmSync(join(empty.providers, file));
+		const missing = looseCheckout();
+		rmSync(missing.providers, { recursive: true });
+
+		for (const { root } of [empty, missing]) {
+			// WHEN the sandbox is set up there, and the command then reads its standard input
+			const run = sourceSandbox(root, { after: "env; cat", input: "for the command" });
+
+			// THEN it sets up with nothing to block
+			expect(run.status).toBe(0);
+			expect(run.stderr).toBe("");
+			expect(blocked(run.lines)).toEqual([]);
+			expect(run.lines).toContain("USER=shorts-sandbox");
+			// AND the command gets all of its input, as `mcp serve` needs
+			expect(run.lines.at(-1)).toBe("for the command");
+		}
+	});
+
+	it("should leave nothing of its own in the shell that sources it", () => {
+		// GIVEN a checkout, and a shell with arguments of its own
+		const { root } = looseCheckout();
+
+		// WHEN that shell sources the sandbox and lists its arguments, variables and functions
+		const run = sourceSandbox(root, {
+			after: `printf 'argument: %s\\n' "$@"; set; typeset -f 2>/dev/null || true`,
+		});
+
+		// THEN its arguments are the ones it had
+		expect(run.lines.filter((line) => line.startsWith("argument: "))).toEqual([
+			"argument: one",
+			"argument: two words",
+		]);
+		// AND none of the script's variables or functions is left
+		expect(run.lines.filter((line) => line.startsWith("shorts_sandbox"))).toEqual([]);
+	});
+});
+
 describe("the sandbox's view of the real providers", () => {
 	it("should find every paid service and key the providers declare", () => {
 		// GIVEN the repository's real provider files, read as the sandbox reads them
@@ -655,13 +796,7 @@ describe("the sandbox's view of the real providers", () => {
 		const declared = (pattern: RegExp) => (sources.match(pattern) ?? []).length;
 
 		// WHEN the real sandbox is set up for this repository
-		const scratch = join(tempFolder(), "guard");
-		const result = spawnSync(
-			"sh",
-			["-c", 'checkout="$1"; . "$1/scripts/dev-sandbox.sh" && env', "sh", ROOT],
-			{ env: userEnv({ SHORTS_SANDBOX: "1", SHORTS_SANDBOX_DIR: scratch }), encoding: "utf8" },
-		);
-		const lines = result.stdout.split("\n");
+		const { lines } = sourceSandbox(ROOT);
 
 		// THEN it pointed one address per PaidService and NetworkService declaration at the dead port.
 		// (A declaration it can't read, such as one wrapped over several lines, would escape.)
@@ -677,16 +812,11 @@ describe("the sandbox's view of the real providers", () => {
 
 	it("should point Google Fonts at the dead port too, though it's free", () => {
 		// GIVEN the repository's real providers, Google Fonts among them with no key
-		const scratch = join(tempFolder(), "free");
 
 		// WHEN the real sandbox is set up for this repository
-		const result = spawnSync(
-			"sh",
-			["-c", 'checkout="$1"; . "$1/scripts/dev-sandbox.sh" && env', "sh", ROOT],
-			{ env: userEnv({ SHORTS_SANDBOX: "1", SHORTS_SANDBOX_DIR: scratch }), encoding: "utf8" },
-		);
+		const { lines } = sourceSandbox(ROOT);
 
 		// THEN font downloads go to the port that refuses connections, not to Google
-		expect(result.stdout.split("\n")).toContain("SHORTS_GOOGLE_FONTS_URL=http://127.0.0.1:9");
+		expect(lines).toContain("SHORTS_GOOGLE_FONTS_URL=http://127.0.0.1:9");
 	});
 });
