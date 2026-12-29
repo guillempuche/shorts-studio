@@ -111,4 +111,20 @@ describe("the board", () => {
 		// THEN the look isn't listed: it's picked as a look
 		expect(opening?.attempts.map((attempt) => attempt.id)).not.toContain("cccccccccccc");
 	});
+
+	it("should keep the image the opening shows now, also when it waits as a look", () => {
+		// GIVEN a look among the opening's attempts that is its image now
+		const offered = { ...(ATTEMPTS[0] as AttemptLine), id: "cccccccccccc", offered: true as const };
+		const post = mapBeats(postIn("creator"), (beat) =>
+			beat.index === 0 && beat.image !== undefined
+				? { ...beat, image: { ...beat.image, attempt: offered.id } }
+				: beat,
+		);
+
+		// WHEN the board is built
+		const [opening] = boardOf(post, undefined, [...ATTEMPTS, offered]);
+
+		// THEN it's there, marked as the current one
+		expect(opening?.attempts.find((attempt) => attempt.current)?.id).toBe("cccccccccccc");
+	});
 });

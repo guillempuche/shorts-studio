@@ -3,7 +3,12 @@
 // slides and the covers, the notes waiting, and the commands only the user runs to decide. Read
 // fresh on every request, so the page never shows a stale post.
 
-import { type AttemptLine, attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
+import {
+	type AttemptLine,
+	attemptsOf,
+	type HistoryLine,
+	isLook,
+} from "@shorts-studio/domain/attempts";
 import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
@@ -200,9 +205,12 @@ export const boardOf = (
 	lines: ReadonlyArray<HistoryLine> = [],
 ): ReadonlyArray<BoardBeat> => {
 	const postBeats = post.beats?.items ?? [];
-	// Looks offered for the opening are picked as a look, so the board leaves them out.
+	// Looks offered for the opening are picked as a look, so the board leaves them out, except the
+	// one the opening shows now.
+	const pickedAsLook = isLook(post, lines);
+	const shownNow = new Set(postBeats.map((beat) => beat.image?.attempt));
 	const images = attemptsOf(lines).filter(
-		(attempt) => attempt.job === "image" && attempt.offered !== true,
+		(attempt) => attempt.job === "image" && (!pickedAsLook(attempt) || shownNow.has(attempt.id)),
 	);
 	if (shown === undefined)
 		return postBeats.map((b) => ({ beat: b.index, text: b.text, ...madeOf(post, b, images) }));

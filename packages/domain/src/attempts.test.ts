@@ -5,6 +5,9 @@ import {
 	attemptsOf,
 	HistoryLine,
 	keptIds,
+	lastOffers,
+	type OfferLine,
+	offersOf,
 	recordsBy,
 	type VerdictLine,
 } from "./attempts.ts";
@@ -33,6 +36,12 @@ const verdict = (
 	kind: VerdictLine["verdict"],
 	at = "2026-12-03T10:00:00.000Z",
 ): VerdictLine => ({ type: "verdict", at, attempt: id, verdict: kind });
+
+const shown = (id: string, at = "2026-12-03T12:00:00.000Z"): OfferLine => ({
+	type: "offer",
+	at,
+	attempt: id,
+});
 
 const post = (current: string | undefined, fields: Partial<Post> = {}): Post => ({
 	manifestVersion: 1,
@@ -74,10 +83,10 @@ const approved: Partial<Post> = {
 };
 
 describe("HistoryLine", () => {
-	it("should read back an attempt and a verdict as they were written", () => {
-		// GIVEN an attempt line and a verdict line, as JSON
+	it("should read back an attempt, a verdict and an offer as they were written", () => {
+		// GIVEN one line of each kind, as JSON
 		const codec = Schema.fromJsonString(HistoryLine);
-		const lines = [attempt("aaaaaaaaaaaa"), verdict("aaaaaaaaaaaa", "kept")];
+		const lines = [attempt("aaaaaaaaaaaa"), verdict("aaaaaaaaaaaa", "kept"), shown("aaaaaaaaaaaa")];
 
 		// WHEN each is written and read again
 		const read = lines.map((line) =>
@@ -104,6 +113,102 @@ describe("attemptsOf", () => {
 
 		// THEN each attempt is listed once, in the order first written
 		expect(attemptsOf(lines).map((a) => a.id)).toEqual(["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
+	});
+});
+
+describe("lastOffers", () => {
+	const look = (id: string, fields: Partial<AttemptLine> = {}) =>
+		attempt(id, { beat: 0, world: "daylight", offered: true, ...fields });
+	const daylight = (lines: ReadonlyArray<HistoryLine>) => lastOffers(lines).get("daylight")?.id;
+
+	it("should give the look last shown, not the last drawn", () => {
+		// GIVEN looks a and b shown in daylight, then a shown again
+		const lines = [
+			look("aaaaaaaaaaaa"),
+			shown("aaaaaaaaaaaa", "2026-12-03T10:00:00.000Z"),
+			look("bbbbbbbbbbbb"),
+			shown("bbbbbbbbbbbb", "2026-12-03T11:00:00.000Z"),
+			shown("aaaaaaaaaaaa", "2026-12-03T12:00:00.000Z"),
+		];
+
+		// THEN daylight's look is a
+		expect(daylight(lines)).toBe("aaaaaaaaaaaa");
+	});
+
+	it("should leave out a look fetched later and never shown", () => {
+		// GIVEN look a shown, then look b fetched by a run that showed other worlds
+		const lines = [look("aaaaaaaaaaaa"), shown("aaaaaaaaaaaa"), look("bbbbbbbbbbbb")];
+
+		// THEN daylight's look is still a
+		expect(daylight(lines)).toBe("aaaaaaaaaaaa");
+	});
+
+	it("should follow the time a look was shown, whatever the order of merged lines", () => {
+		// GIVEN two machines' lines merged, the later showing first
+		const lines = [
+			look("aaaaaaaaaaaa"),
+			look("bbbbbbbbbbbb"),
+			shown("bbbbbbbbbbbb", "2026-12-03T12:00:00.000Z"),
+			shown("aaaaaaaaaaaa", "2026-12-03T10:00:00.000Z"),
+		];
+
+		// THEN the later one wins
+		expect(daylight(lines)).toBe("bbbbbbbbbbbb");
+	});
+
+	it("should give the last look drawn in a history that records no showing", () => {
+		// GIVEN looks offered by an earlier version, and an ordinary attempt
+		const lines = [
+			look("aaaaaaaaaaaa"),
+			look("bbbbbbbbbbbb"),
+			attempt("cccccccccccc", { beat: 0, world: "daylight" }),
+			look("dddddddddddd", { world: "dream" }),
+		];
+
+		// THEN each world has its latest offer
+		expect([...lastOffers(lines)].map(([world, { id }]) => [world, id])).toEqual([
+			["daylight", "bbbbbbbbbbbb"],
+			["dream", "dddddddddddd"],
+		]);
+	});
+
+	it("should list worlds in the order they were shown, whichever command drew each look", () => {
+		// GIVEN daylight drawn by image generate and dream by an offer, shown in that order
+		const lines = [
+			attempt("aaaaaaaaaaaa", { beat: 0, world: "daylight" }),
+			look("bbbbbbbbbbbb", { world: "dream" }),
+			shown("aaaaaaaaaaaa"),
+			shown("bbbbbbbbbbbb"),
+		];
+
+		// THEN daylight comes first, though only dream was drawn as an offer
+		expect([...lastOffers(lines).keys()]).toEqual(["daylight", "dream"]);
+	});
+
+	it("should skip a showing whose attempt isn't in the history", () => {
+		// GIVEN a showing whose attempt's line was removed by hand
+		const lines = [look("aaaaaaaaaaaa"), shown("bbbbbbbbbbbb")];
+
+		// THEN the look that's there counts
+		expect(daylight(lines)).toBe("aaaaaaaaaaaa");
+	});
+});
+
+describe("offersOf", () => {
+	it.each([
+		["flagged", { flagged: true as const }],
+		["drawn from an earlier prompt", { prompt: "a blue door" }],
+	])("should offer no older look in place of one %s", (_, fields) => {
+		// GIVEN a good look in daylight, then one that can't be picked, shown last
+		const lines = [
+			attempt("aaaaaaaaaaaa", { world: "daylight", offered: true }),
+			shown("aaaaaaaaaaaa", "2026-12-03T10:00:00.000Z"),
+			attempt("bbbbbbbbbbbb", { world: "daylight", offered: true, ...fields }),
+			shown("bbbbbbbbbbbb", "2026-12-03T11:00:00.000Z"),
+		];
+
+		// THEN daylight has no look to pick
+		expect(offersOf(lines, "a red door")).toEqual([]);
 	});
 });
 
@@ -167,6 +272,24 @@ describe("recordsBy", () => {
 				spentUsd: 0.006,
 				unknownCost: 1,
 			},
+		]);
+	});
+
+	it("should count an attempt once, however often it was offered", () => {
+		// GIVEN an ordinary attempt shown twice as a look, then picked
+		const lines = [
+			attempt("aaaaaaaaaaaa", { world: "daylight" }),
+			shown("aaaaaaaaaaaa"),
+			shown("aaaaaaaaaaaa"),
+			verdict("aaaaaaaaaaaa", "kept"),
+		];
+
+		// WHEN the report reads it by world
+		const records = recordsBy("world", [{ post: post("aaaaaaaaaaaa"), lines }]);
+
+		// THEN it's one attempt, kept, at what it cost
+		expect(records).toEqual([
+			{ job: "image", world: "daylight", attempts: 1, kept: 1, spentUsd: 0.003, unknownCost: 0 },
 		]);
 	});
 

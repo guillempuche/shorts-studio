@@ -1,17 +1,18 @@
-// A post's attempt history: `history.jsonl` in its folder, one line per attempt or verdict, only
-// ever added to. Every image a beat gets is an attempt, whether it's current or not; post.json
-// names the current one by id (`BeatImage.attempt`). Files never move, so a line's `file` stays
-// true for as long as the file is kept.
+// A post's attempt history: `history.jsonl` in its folder, one line per attempt, verdict or look
+// shown, only ever added to. Every image a beat gets is an attempt, whether it's current or not;
+// post.json names the current one by id (`BeatImage.attempt`). Files never move, so a line's `file`
+// stays true for as long as the file is kept.
 //
 // A clip from `clip animate` is an attempt too, with job `clip`: its video, as downloaded, is kept
 // in `clips/` and its line names the image it was made from. So are a voice-over (`voice`) and
 // music (`music`, as the post's audio or a bed under its voice), kept in `audio/`. Each came in as
 // new keys and literals, so lines already written still read.
 
-import { Schema } from "effect";
+import { Array as Arr, Order, Schema } from "effect";
 import { ViaFields } from "./decision.ts";
 import { ContinuityStepAside, Reference } from "./manifest/characters.ts";
-import { currentReview, Origin, type Post } from "./post.ts";
+import type { WorldName } from "./manifest/world.ts";
+import { currentReview, mapBeats, Origin, type Post } from "./post.ts";
 
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
 export const AttemptId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u));
@@ -92,7 +93,18 @@ export const VerdictLine = Schema.Struct({
 });
 export type VerdictLine = typeof VerdictLine.Type;
 
-export const HistoryLine = Schema.Union([AttemptLine, VerdictLine]);
+/**
+ * `world offer` showed this attempt as its world's look for the opening beat, whichever command
+ * drew it. Costs and verdicts stay on the attempt, so showing it again counts nothing.
+ */
+export const OfferLine = Schema.Struct({
+	type: Schema.tag("offer"),
+	at: Schema.String,
+	attempt: AttemptId,
+});
+export type OfferLine = typeof OfferLine.Type;
+
+export const HistoryLine = Schema.Union([AttemptLine, VerdictLine, OfferLine]);
 export type HistoryLine = typeof HistoryLine.Type;
 
 /**
@@ -108,20 +120,69 @@ export const attemptsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyArray<Att
 };
 
 /**
- * The looks `world offer` drew for the opening beat from `prompt`, its prompt as it reads now, the
- * safety checker's flagged ones left out: a look drawn from an earlier prompt can't be picked.
+ * Each world's look for the opening beat: the one `world offer` last showed. A world with no
+ * showing recorded has the last look an offer drew in it: its history is from before showings were
+ * recorded, or the run failed before showing it.
+ */
+export const lastOffers = (lines: ReadonlyArray<HistoryLine>): ReadonlyMap<string, AttemptLine> => {
+	const attempts = attemptsOf(lines);
+	const byId = new Map(attempts.map((attempt) => [attempt.id, attempt]));
+	// Lines merged from two machines are ordered by time, as verdicts are.
+	const showings = Arr.sortWith(
+		lines.filter((line) => line.type === "offer"),
+		(line) => line.at,
+		Order.String,
+	);
+	const shown = byWorld(showings.flatMap((line) => byId.get(line.attempt) ?? []));
+	const drawn = byWorld(attempts.filter((attempt) => attempt.offered === true));
+	return new Map([...shown, ...[...drawn].filter(([world]) => !shown.has(world))]);
+};
+
+/** The last of `looks` in each world, in the order the worlds first come. */
+const byWorld = (looks: ReadonlyArray<AttemptLine>): ReadonlyMap<string, AttemptLine> =>
+	new Map(looks.flatMap((look) => (look.world === undefined ? [] : [[look.world, look] as const])));
+
+/**
+ * The looks the user can pick for the opening beat, one per world: its last (`lastOffers`), unless
+ * the safety checker flagged it or it was drawn from another prompt than `prompt`, the opening's as
+ * it reads now. An older look of that world never takes its place: it isn't what the user last saw.
  */
 export const offersOf = (
 	lines: ReadonlyArray<HistoryLine>,
 	prompt: string | undefined,
 ): ReadonlyArray<AttemptLine> =>
-	attemptsOf(lines).filter(
-		(attempt) =>
-			attempt.offered === true &&
-			attempt.job === "image" &&
-			attempt.flagged !== true &&
-			attempt.prompt === prompt,
-	);
+	[...lastOffers(lines).values()].filter((look) => look.flagged !== true && look.prompt === prompt);
+
+/** The opening beat's prompt as it reads now: looks offered from another can't be picked. */
+export const openingPrompt = (post: Post) =>
+	post.beats?.items.find((beat) => beat.index === 0)?.prompt;
+
+/** The looks offered for the opening that wait for the user's pick: none once they picked one. */
+export const looksWaiting = (
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+): ReadonlyArray<AttemptLine> =>
+	post.lookPicked === undefined ? offersOf(lines, openingPrompt(post)) : [];
+
+/**
+ * Whether an attempt is chosen with world pick, not judged as one of its beat's: an offer drew it,
+ * or it waits among the looks, whichever command drew it.
+ */
+export const isLook = (
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+): ((attempt: AttemptLine) => boolean) => {
+	const waiting = new Set(looksWaiting(post, lines).map((look) => look.id));
+	return (attempt) => attempt.offered === true || waiting.has(attempt.id);
+};
+
+/** `post` moved to a look's world, as a pick leaves it: the opening gives up a world of its own. */
+export const inWorldOf = (post: Post, world: WorldName): Post =>
+	mapBeats({ ...post, world }, (beat) => {
+		if (beat.index !== 0) return beat;
+		const { world: _, ...rest } = beat;
+		return rest;
+	});
 
 /** Whether any image was tried beside a beat's own (`image generate --try`). */
 export const hasTries = (lines: ReadonlyArray<HistoryLine>): boolean =>

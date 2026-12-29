@@ -5,7 +5,8 @@
 // approved script, so it sends only each world's own pictures, never a character's: a person's
 // photo reaches a provider only once the user approves it for the post. It spends as the post's
 // own, under every cap, dry run first. Each image is an attempt of the opening beat, marked as
-// offered, beside its image: no run judges or picks it.
+// offered, beside its image: no run judges or picks it. The history records which looks each run
+// showed, some drawn long before, so that a pick takes what the user saw.
 //
 // Picking one is the user's decision, in their terminal or on the review page with a passkey.
 // It sets the post's world and makes the offer the opening's image, which the next run keeps
@@ -13,17 +14,24 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type AttemptLine, attemptsOf } from "@shorts-studio/domain/attempts";
+import {
+	attemptsOf,
+	type HistoryLine,
+	inWorldOf,
+	lastOffers,
+	offersOf,
+	openingPrompt,
+} from "@shorts-studio/domain/attempts";
 import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
 import type { WorldReference } from "@shorts-studio/domain/manifest/characters";
 import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Beat, Post } from "@shorts-studio/domain/post";
-import { agentStep, fail, typed, userStep } from "@shorts-studio/kernel";
+import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
 import type { Context } from "../context.ts";
 import { makeCurrent, readHistory } from "../history.ts";
 import { sentWorldOf } from "../image-look.ts";
-import { imageInputHash } from "../images/freshness.ts";
+import { imageInputHash, type LookShown, pickEffects } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { Budget, budgetFor } from "../ledger.ts";
 import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
@@ -45,7 +53,14 @@ import {
 	runPlan,
 	type Step,
 } from "./image-requests.ts";
-import { NextFields, nextAfterDryRun, nextFields, nextOf } from "./post.ts";
+import {
+	NextFields,
+	nextAfterDryRun,
+	nextFields,
+	nextOf,
+	pickCosts,
+	pickLookStep,
+} from "./post.ts";
 
 /** How many looks an offer draws: enough to choose from, few enough to stay cheap. */
 const OFFER_SIZE = { min: 2, max: 3 } as const;
@@ -121,10 +136,21 @@ const refuseOwnRequest = (ctx: Context, post: Post, opening: Beat) =>
 				),
 			);
 
+/** The opening's image attempts whose file is still there, so what an offer skips is what it shows. */
+const drawnForOpening = (ctx: Context, slug: string) =>
+	Effect.map(readHistory(ctx, slug), (lines) =>
+		attemptsOf(lines).filter(
+			(attempt) =>
+				attempt.beat === 0 &&
+				attempt.job === "image" &&
+				existsSync(join(postDir(ctx, slug), attempt.file)),
+		),
+	);
+
 /**
  * One step per world: the opening's prompt and seed in that world, with its model unless `model`
- * is given. A look already drawn the same way, as an attempt or the opening's image, is skipped
- * while its file is still there.
+ * is given. A look already drawn the same way, by any command, is skipped while its file is still
+ * there.
  */
 const planOffers = Effect.fnUntraced(function* (
 	ctx: Context,
@@ -134,10 +160,7 @@ const planOffers = Effect.fnUntraced(function* (
 	worlds: ReadonlyArray<UsableWorld>,
 	model: string | undefined,
 ) {
-	const isThere = (file: string) => existsSync(join(postDir(ctx, post.slug), file));
-	const made = attemptsOf(yield* readHistory(ctx, post.slug)).filter(
-		(attempt) => attempt.beat === opening.index && attempt.job === "image" && isThere(attempt.file),
-	);
+	const made = yield* drawnForOpening(ctx, post.slug);
 	const seed = seedOf(post.slug, opening);
 	const steps = yield* Effect.forEach(worlds, (world) =>
 		Effect.gen(function* () {
@@ -146,9 +169,7 @@ const planOffers = Effect.fnUntraced(function* (
 			const references = offerReferences(world);
 			const inputHash = imageInputHash(ctx, chosen, opening, seed, references, sent);
 			const resumes = opening.pending?.offered === true && opening.pending.inputHash === inputHash;
-			const drawn =
-				(opening.image?.inputHash === inputHash && isThere(opening.image.file)) ||
-				made.some((attempt) => attempt.inputHash === inputHash);
+			const drawn = made.some((attempt) => attempt.inputHash === inputHash);
 			return {
 				beat: opening,
 				model: chosen,
@@ -170,6 +191,54 @@ const planOffers = Effect.fnUntraced(function* (
 	return steps.map((step, i) => (waiting && i === 0 ? { ...step, fetchesSaved: true } : step));
 });
 
+/** The step when every look was flagged: the same offer again would show the same pictures. */
+const offerOthersStep = (slug: string): NextStep =>
+	agentStep(
+		"world_offer",
+		{ post: slug, name: "<worlds>", dryRun: true },
+		{ note: "other worlds, or the same ones with another model" },
+	);
+
+/**
+ * The steps after the looks of `shown` were shown: the user's pick comes before `next`, the post's
+ * own steps, which name it only for a storyteller whose opening has no image yet. When the pick may
+ * undo the script's approval, `next` would no longer hold, so the post is read again instead.
+ */
+const stepsAfterOffer = (
+	ctx: Context,
+	post: Post,
+	shown: ReadonlyArray<string>,
+	lines: ReadonlyArray<HistoryLine>,
+	next: ReadonlyArray<NextStep>,
+): ReadonlyArray<NextStep> => {
+	const looks = offersOf(lines, openingPrompt(post));
+	const pickable = looks.flatMap((look) => look.world ?? []);
+	if (pickable.length === 0) return [offerOthersStep(post.slug), ...next];
+	const effects = pickEffects(ctx, post, looks);
+	const first = pickLookStep(
+		post,
+		effects,
+		shown.filter((world) => pickable.includes(world)),
+		pickable.filter((world) => !shown.includes(world)),
+	);
+	return effects.unapproves.length > 0
+		? [first, agentStep("post_show", { post: post.slug }, { note: "once they've picked" })]
+		: [first, ...next.filter((step) => step.cli !== first.cli)];
+};
+
+/** What the user should hear before they accept the price of these looks, after the step's note. */
+const beforePaying = (ctx: Context, post: Post, looks: ReadonlyArray<LookShown>): string => {
+	const facts = [
+		...(post.lookPicked === undefined
+			? []
+			: [
+					"A look was picked already, so the review page won't list these: they pick with world pick, in their own terminal.",
+				]),
+		...pickCosts(post, pickEffects(ctx, post, looks)),
+	];
+	return facts.length === 0 ? "" : `. Tell them first: ${facts.join(" ")}`;
+};
+
 const Offered = Schema.Struct({
 	world: Schema.String,
 	model: Schema.String,
@@ -188,30 +257,43 @@ const nameOf = ({ world, flagged }: typeof Offered.Type): string =>
 	flagged ? `${world} (flagged by the provider's safety checker, so it can't be picked)` : world;
 
 /**
- * The picture each step drew, or found drawn, and whether it was flagged, keyed by its input's
- * hash. Read after the run.
+ * The look each step drew, or found drawn, keyed by its input's hash, once recorded as shown.
+ * Called after the run with the images lock still held, so what's recorded is what's returned.
  */
-const drawnLooks = Effect.fnUntraced(function* (ctx: Context, post: Post) {
-	const dir = postDir(ctx, post.slug);
-	const { image } = yield* openingOf(post);
-	const looks = new Map<string, Pick<typeof Offered.Type, "file" | "flagged">>();
-	// An image made before posts kept a history has no attempt there.
-	if (image !== undefined) looks.set(image.inputHash, { file: join(dir, image.file) });
-	for (const attempt of attemptsOf(yield* readHistory(ctx, post.slug))) {
-		if (attempt.beat === 0 && attempt.job === "image") {
-			looks.set(attempt.inputHash, {
-				file: join(dir, attempt.file),
-				...(attempt.flagged === true ? { flagged: true } : {}),
-			});
-		}
-	}
-	return looks;
+const showLooks = Effect.fnUntraced(function* (
+	ctx: Context,
+	slug: string,
+	steps: ReadonlyArray<Step>,
+) {
+	const dir = postDir(ctx, slug);
+	const made = yield* drawnForOpening(ctx, slug);
+	const shown = steps.flatMap(
+		(step) => made.findLast((attempt) => attempt.inputHash === step.inputHash) ?? [],
+	);
+
+	const at = ctx.now().toISOString();
+	// The update holds the post's lock, which history lines are written under.
+	yield* updatePost(ctx, slug, "world offer", (post) =>
+		AttemptHistory.use((history) =>
+			history.append(
+				dir,
+				shown.map((look) => ({ type: "offer", at, attempt: look.id })),
+			),
+		).pipe(Effect.as(post)),
+	);
+
+	return new Map(
+		shown.map((look): [string, Pick<typeof Offered.Type, "file" | "flagged">] => [
+			look.inputHash,
+			{ file: join(dir, look.file), ...(look.flagged === true ? { flagged: true } : {}) },
+		]),
+	);
 });
 
 export const worldOffer = defineOperation({
 	name: "world_offer",
 	description:
-		"Draw a post's opening beat once in each of 2 or 3 worlds (world list), for the user to pick a look before anything else is made: needs no approved script. Sends each world's own pictures, never a character's, so a person in the opening is drawn from the prompt alone until the user approves their pictures. Each image is kept as an offered attempt of beat 0; the user picks one on the review page or with world pick. Spends money: try dryRun first.",
+		"Draw a post's opening beat once in each of 2 or 3 worlds (world list), for the user to pick a look before anything else is made: needs no approved script. Sends each world's own pictures, never a character's, so a person in the opening is drawn from the prompt alone until the user approves their pictures. Each image is kept as an offered attempt of beat 0; the user picks one on the review page or with world pick. Each world has one look to pick, the last one shown: to go back to an earlier one, offer the same worlds again with the model they had, which costs nothing once they're drawn. Spends money: try dryRun first.",
 	params: {
 		post: p.string("Post slug"),
 		name: p.string("2 or 3 worlds, comma-separated (e.g. daylight,dream,ink)"),
@@ -255,8 +337,8 @@ export const worldOffer = defineOperation({
 			return fitted;
 		});
 
-		const plan = mode.dryRun
-			? yield* planFor(post)
+		const { plan, looks } = mode.dryRun
+			? { plan: yield* planFor(post), looks: undefined }
 			: yield* withImagesLock(
 					ctx,
 					input.post,
@@ -267,11 +349,10 @@ export const worldOffer = defineOperation({
 							fetchedIsCurrent: () => false,
 							experiment: undefined,
 						});
-						return steps;
+						return { plan: steps, looks: yield* showLooks(ctx, input.post, steps) };
 					}),
 				);
 		const after = yield* readPost(ctx, input.post);
-		const looks = mode.dryRun ? undefined : yield* drawnLooks(ctx, after);
 		const offered = plan.map((step) => {
 			return {
 				world: step.world?.name ?? "",
@@ -298,6 +379,11 @@ export const worldOffer = defineOperation({
 					{ plannedUsd: mode.plannedUsd, keys: maker.keys },
 				)
 			: undefined;
+		const made = yield* drawnForOpening(ctx, input.post);
+		const looksPlanned = plan.map((step) => ({
+			world: step.world?.name,
+			hash: made.findLast((attempt) => attempt.inputHash === step.inputHash)?.hash,
+		}));
 		const next = yield* nextOf(ctx, after);
 		const realRun = (options: Parameters<typeof agentStep>[2]) =>
 			agentStep(
@@ -316,13 +402,18 @@ export const worldOffer = defineOperation({
 			...(budget === undefined ? {} : { budget }),
 			...(charactersNote === undefined ? {} : { charactersNote }),
 			...(budget === undefined
-				? next
+				? nextFields(
+						stepsAfterOffer(ctx, after, names, yield* readHistory(ctx, input.post), next.nextSteps),
+					)
 				: plan.some(callsProvider)
 					? nextAfterDryRun(
 							budget,
 							realRun(
 								total > 0
-									? { yes: true, note: "once the user has seen the estimate" }
+									? {
+											yes: true,
+											note: `once the user has seen the estimate${beforePaying(ctx, after, looksPlanned)}`,
+										}
 									: { note: "it spends nothing" },
 							),
 						)
@@ -375,10 +466,11 @@ export const worldPick = defineOperation({
 		yield* requireUser(ctx, command, undefined, { ask: false });
 		const before = yield* readPost(ctx, input.post);
 		yield* refuseArchived(before, "world pick");
-		const offer = yield* offerIn(ctx, input.post, input.name);
-		yield* refuseStaleOffer(before, offer);
-		// Asked once the offer is found, so a world that wasn't offered fails before the user is asked.
-		yield* confirmByUser(ctx, command);
+		const look = yield* lookToPick(ctx, before, yield* readHistory(ctx, input.post), input.name);
+		// Asked once the look is found, so a world that wasn't offered fails before the user is asked.
+		yield* confirmByUser(ctx, command, undefined, [
+			`${input.name}'s look, drawn by ${look.model}: ${join(postDir(ctx, input.post), look.file)}`,
+		]);
 		const post = yield* withImagesLock(
 			ctx,
 			input.post,
@@ -387,8 +479,15 @@ export const worldPick = defineOperation({
 				Effect.gen(function* () {
 					yield* refuseArchived(current, "world pick");
 					const lines = yield* readHistory(ctx, input.post, { locked: true });
-					const attempt = yield* offerIn(ctx, input.post, input.name, lines);
-					yield* refuseStaleOffer(current, attempt);
+					const attempt = yield* lookToPick(ctx, current, lines, input.name);
+					if (attempt.id !== look.id) {
+						return yield* fail(
+							"conflict",
+							`Another look of ${input.name} was offered while you were asked, so none was picked.`,
+							`Look at the new one, then pick again: ${typed(command)}`,
+							[userStep(command, "the user's decision, once they've seen the new look")],
+						);
+					}
 					if (current.beats?.items.find((beat) => beat.index === 0)?.pending !== undefined) {
 						return yield* fail(
 							"conflict",
@@ -397,12 +496,10 @@ export const worldPick = defineOperation({
 						);
 					}
 					const at = ctx.now().toISOString();
-					const picked = { ...current, world: attempt.world as WorldName };
-					// The opening goes back to the post's world, now the picked one, with the offer's seed.
-					const next = makeCurrent(picked, 0, attempt, at, (beat) => {
-						const { world: _, ...rest } = beat;
-						return attempt.seed === undefined ? rest : { ...rest, seed: attempt.seed };
-					});
+					// The opening's next image starts from the offer's seed.
+					const next = makeCurrent(inWorldOf(current, input.name), 0, attempt, at, (beat) =>
+						attempt.seed === undefined ? beat : { ...beat, seed: attempt.seed },
+					);
 					yield* AttemptHistory.use((history) =>
 						history.append(postDir(ctx, input.post), [
 							...next.lines,
@@ -424,7 +521,7 @@ export const worldPick = defineOperation({
 		const opening = post.beats?.items.find((beat) => beat.index === 0);
 		return {
 			world: input.name,
-			attempt: offer.id,
+			attempt: look.id,
 			file: join(postDir(ctx, input.post), opening?.image?.file ?? ""),
 			ownWorlds: (post.beats?.items ?? [])
 				.filter((beat) => beat.world !== undefined)
@@ -445,47 +542,71 @@ export const worldPick = defineOperation({
 });
 
 /**
- * Refuses an offer drawn from another prompt than the opening has now: it would show a picture of
- * the old prompt, and the next run would pay to make it again.
+ * The look `world offer` last showed in `world` for `post`'s opening. Refused when there's none,
+ * when it was flagged, when its picture is gone, or when it was drawn from another prompt than the
+ * opening has now. The last two would have the next run pay to make the opening again.
  */
-const refuseStaleOffer = (post: Post, offer: AttemptLine) => {
-	const prompt = post.beats?.items.find((beat) => beat.index === 0)?.prompt;
-	return offer.prompt === undefined || offer.prompt === prompt
-		? Effect.void
-		: Effect.fail(
-				fail(
-					"conflict",
-					`The look of ${offer.world ?? "that world"} was drawn from the opening's earlier prompt, so it wasn't picked.`,
-					`Offer the looks again for the opening as it reads now: world offer --post ${post.slug} --name <worlds> --dry-run`,
-					[agentStep("world_offer", { post: post.slug, name: "<worlds>", dryRun: true })],
-				),
-			);
-};
-
-/** The latest look offered for `slug`'s opening in `world`; refused when there's none. */
-const offerIn = (
+const lookToPick = Effect.fnUntraced(function* (
 	ctx: Context,
-	slug: string,
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
 	world: string,
-	lines?: Parameters<typeof attemptsOf>[0],
-) =>
-	Effect.gen(function* () {
-		const offers = attemptsOf(lines ?? (yield* readHistory(ctx, slug))).filter(
-			(attempt) => attempt.offered === true && attempt.flagged !== true && attempt.beat === 0,
+) {
+	const { slug } = post;
+	const pickable = offersOf(lines, openingPrompt(post));
+	const look = pickable.find((offer) => offer.world === world);
+	if (look !== undefined && existsSync(join(postDir(ctx, slug), look.file))) return look;
+
+	const offerAgain = `world offer --post ${slug} --name <worlds> --dry-run`;
+	const offerStep = agentStep("world_offer", { post: slug, name: "<worlds>", dryRun: true });
+	if (look !== undefined) {
+		return yield* fail(
+			"not-found",
+			`The picture of ${world}'s look, ${look.file}, is gone, so it wasn't picked.`,
+			`Offer it again to draw it again, once the user has seen the price: ${offerAgain}`,
+			[offerStep],
 		);
-		const offer = offers.filter((attempt) => attempt.world === world).at(-1);
-		if (offer !== undefined) return offer;
-		const worlds = [...new Set(offers.flatMap((attempt) => attempt.world ?? []))];
+	}
+
+	const last = lastOffers(lines).get(world);
+	if (last !== undefined && last.flagged !== true) {
+		return yield* fail(
+			"conflict",
+			`The look of ${world} was drawn from another prompt than the opening has now, so it wasn't picked.`,
+			`Offer the looks again for the opening as it reads now: ${offerAgain}`,
+			[offerStep],
+		);
+	}
+
+	const others = pickable.flatMap((offer) => offer.world ?? []);
+	const [first] = others;
+	const pickInstead = (why: string, other: string) => {
+		const command = `world pick --post ${slug} --name ${other}`;
+		return fail(
+			"usage",
+			why,
+			`Pick one that was offered (${others.join(", ")}): ${typed(command)}`,
+			[userStep(command, "the user's decision")],
+		);
+	};
+	if (last !== undefined) {
+		const why = `The look of ${world} was flagged by the provider's safety checker, so it can't be picked.`;
+		if (first !== undefined) return yield* pickInstead(why, first);
+		return yield* fail("usage", why, `Offer other worlds, or another model: ${offerAgain}`, [
+			offerOthersStep(slug),
+		]);
+	}
+
+	if (first === undefined) {
 		return yield* fail(
 			"usage",
-			worlds.length === 0
-				? `No look was offered for ${slug}'s opening yet, so there's nothing to pick.`
-				: `${world} wasn't offered for ${slug}'s opening; ${worlds.join(", ")} ${worlds.length === 1 ? "was" : "were"}.`,
-			worlds.length === 0
-				? `Offer some first: world offer --post ${slug} --name <worlds> --dry-run`
-				: `Pick one of them: ${typed(`world pick --post ${slug} --name ${worlds[0]}`)}`,
-			worlds.length === 0
-				? [agentStep("world_offer", { post: slug, name: "<worlds>", dryRun: true })]
-				: [userStep(`world pick --post ${slug} --name ${worlds[0]}`, "the user's decision")],
+			`No look was offered for ${slug}'s opening as it reads now, so there's nothing to pick.`,
+			`Offer some first: ${offerAgain}`,
+			[offerStep],
 		);
-	});
+	}
+	return yield* pickInstead(
+		`${world} wasn't offered for ${slug}'s opening; ${others.join(", ")} ${others.length === 1 ? "was" : "were"}.`,
+		first,
+	);
+});

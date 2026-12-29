@@ -12,6 +12,7 @@ import {
 	type AttemptLine,
 	attemptsOf,
 	type HistoryLine,
+	isLook,
 	recordsBy,
 } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
@@ -76,14 +77,15 @@ const checkPickable = (
 	ctx: Context,
 	post: Post,
 	attempt: AttemptLine,
+	lines: ReadonlyArray<HistoryLine>,
 ): Effect.Effect<void, ShortsError> => {
 	const slug = post.slug;
 	// A look offered for the opening sets the post's world when picked: that's world pick's.
-	if (attempt.offered === true) {
+	if (isLook(post, lines)(attempt)) {
 		return Effect.fail(
 			fail(
 				"conflict",
-				`Attempt ${attempt.id} is a look offered for ${slug}'s opening, so attempt pick doesn't take it.`,
+				`Attempt ${attempt.id} is a look offered for ${slug}'s opening, so attempt pick doesn't take it: picking it puts the whole video in that look.`,
 				`Ask the user to pick the look on the review page or in their own terminal: ${typed(`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`)}`,
 				[
 					userStep(
@@ -249,7 +251,7 @@ export const attemptPick = defineOperation({
 					yield* refuseArchived(current, "attempt pick");
 					const lines = yield* readHistory(ctx, input.post, { locked: true });
 					const attempt = yield* findAttempt(lines, input.post, input.attempt);
-					yield* checkPickable(ctx, current, attempt);
+					yield* checkPickable(ctx, current, attempt, lines);
 					// An older attempt that passed the check above was made from the beat's prompt: the
 					// image records it, so image generate keeps the pick.
 					const prompt = current.beats?.items.find((b) => b.index === attempt.beat)?.prompt;

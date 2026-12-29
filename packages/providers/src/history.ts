@@ -1,5 +1,5 @@
-// The attempt history as a file: `history.jsonl` in each post's folder, one JSON line per attempt
-// or verdict. Lines are only added, so git can merge the file line by line (`merge=union`).
+// The attempt history as a file: `history.jsonl` in each post's folder, one JSON line per attempt,
+// verdict or look shown. Lines are only added, so git can merge the file line by line (`merge=union`).
 
 import { join } from "node:path";
 import { HistoryLine } from "@shorts-studio/domain/attempts";
@@ -11,12 +11,12 @@ export const HISTORY_FILE = "history.jsonl";
 
 const encodeLine = Schema.encodeSync(Schema.fromJsonString(HistoryLine));
 
-/** An attempt's line cut off mid-write names no file that matters: its image is still saved. */
+/** A line cut off mid-write names no file that matters: an attempt's image is still saved. */
 const CUT_OFF_FIX =
-	"A command was cut off while writing this line. Remove it: the image it records is still in the post's folder or its request is still saved, and the next run records it again.";
+	"A command was cut off while writing this line. Remove it: an image it records is still in the post's folder or its request is still saved, and the next run records it again; a look it says was shown is recorded when it's offered again, at no cost.";
 
 const BAD_LINE_FIX =
-	"This file is the record of the post's attempts and the user's verdicts, so what to do with that line is the user's decision.";
+	"This file is the record of the post's attempts, the user's verdicts and the looks they were shown, so what to do with that line is the user's decision.";
 
 /** Reads every line; `locked` says whether the caller holds the post's lock. */
 const readLines = (postDir: string, locked: boolean) =>

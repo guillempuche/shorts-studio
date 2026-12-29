@@ -32,6 +32,7 @@ import { Effect, Result, Schema } from "effect";
 import { Brands } from "../brand/ports.ts";
 import type { Context } from "../context.ts";
 import type { Budget } from "../ledger.ts";
+import type { PickEffects } from "../manifest/freshness.ts";
 import { type PostStatus, postStatusOf } from "../manifest/post-status.ts";
 import { scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { notesDirOf } from "../notes-dir.ts";
@@ -426,12 +427,64 @@ const lookSteps = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> | und
 			),
 		];
 	}
+	return [pickLookStep(post, fresh.pickEffects, fresh.offeredWorlds)];
+};
+
+/** "dream", "dream or ink", "daylight, dream or ink". */
+const eitherOf = (names: ReadonlyArray<string>): string =>
+	names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+
+/**
+ * What a pick with these effects undoes in `post`, a short sentence each: the script's approval,
+ * and pictures already paid for. Empty when it undoes nothing.
+ */
+export const pickCosts = (
+	post: Post,
+	{ unapproves, redraws, ownWorld }: PickEffects,
+): ReadonlyArray<string> => {
+	if (unapproves.length === 0 && redraws.length === 0) return [];
 	return [
-		userStep(
-			`world pick --post ${post.slug} --name <world>`,
-			`the user picks the look of the opening (${fresh.offeredWorlds.join(", ")}) on the review page or in their own terminal`,
+		post.world === undefined
+			? "The post has no look yet."
+			: `The post's look is ${post.world} now.`,
+		...(unapproves.length === 0
+			? []
+			: [`Picking ${eitherOf(unapproves)} needs the script approved again.`]),
+		...redraws.map(
+			({ worlds, beats }) =>
+				`Picking ${eitherOf(worlds)} draws the picture${beats.length === 1 ? "" : "s"} of ${beatsNamed(beats)} again, at a new cost.`,
 		),
+		...(ownWorld.length === 0
+			? []
+			: [
+					`${beatsNamed(ownWorld).replace(/^b/u, "B")} keep${ownWorld.length === 1 ? "s its" : " their"} own look.`,
+				]),
 	];
+};
+
+/**
+ * The user's pick among the looks of `worlds`, in the order they were shown, or of `earlier`, still
+ * on offer from before. The page lists none once a look was picked, so the step says where to pick.
+ */
+export const pickLookStep = (
+	post: Post,
+	effects: PickEffects,
+	worlds: ReadonlyArray<string>,
+	earlier: ReadonlyArray<string> = [],
+): NextStep => {
+	const where =
+		post.lookPicked === undefined
+			? "on the review page or in their own terminal"
+			: "in their own terminal";
+	const looks = [
+		...(worlds.length === 0 ? [] : [worlds.join(", ")]),
+		...(earlier.length === 0 ? [] : [`from before: ${earlier.join(", ")}`]),
+	].join("; ");
+	const costs = pickCosts(post, effects);
+	return userStep(
+		`world pick --post ${post.slug} --name <world>`,
+		`the user picks the look of the opening (${looks}) ${where}${costs.length === 0 ? "" : `. ${costs.join(" ")}`}`,
+	);
 };
 
 /**
