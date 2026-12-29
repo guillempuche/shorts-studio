@@ -617,7 +617,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 			});
 		});
 
-		it("should answer a reel's link given as the file with the user's download step", async () => {
+		it("should answer a reel's link given as the file with a question, and no terminal command", async () => {
 			// GIVEN a post called demo
 			const ctx = testContext();
 			await seedPost(ctx, DEMO);
@@ -635,17 +635,17 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 				}),
 			);
 
-			// THEN it's a usage error, whose step has the link and the full slug filled in
+			// THEN it's a usage error that has the agent ask, then gives calls with the full slug filled in
 			expect(result.isError).toBe(true);
 			expect(reportIn(result)).toMatchObject({
 				code: "usage",
 				nextSteps: [
-					{
-						by: "user",
-						cli: `shorts-studio source download --url https://example.com/reel/1/ --post ${DEMO} --origin others --kind speech`,
-					},
+					{ by: "user", note: expect.stringContaining("What do they like") },
+					{ by: "agent", tool: "script_set", args: { post: DEMO } },
+					{ by: "agent", tool: "source_import", args: { post: DEMO, file: "<saved-file>" } },
 				],
 			});
+			expect(JSON.stringify(reportIn(result))).not.toContain("source download");
 		});
 
 		it("should refuse to archive it, giving the call with the full slug", async () => {

@@ -220,7 +220,9 @@ Your review is still a command in your own terminal: from the phone, open an SSH
 { "download": { "cookiesFromBrowser": "chrome" } }
 ```
 
-For one reel or TikTok, `source download --url <url> --post <slug>` downloads it and makes it the post's audio, in place of `source import`. It counts as someone else's audio (`--origin others`) unless you say `--origin mine` or `ai`. It runs in a terminal only, not over MCP.
+Want a video like one you saw? Send your agent the link and say what you liked: the look, the music, the pace or the words. It makes something new, and nothing is downloaded. To use that very sound, add it in the app when you post, or save the video and tell the agent where the file is.
+
+In a terminal, for one reel or TikTok, `source download --url <url> --post <slug>` downloads it and makes it the post's audio, in place of `source import`. It counts as someone else's audio (`--origin others`) unless you say `--origin mine` or `ai`. A link to several videos brings the first.
 
 Put a collection's post URLs in `<posts>/saved/<name>/urls.txt`, one per line. To get them, open the collection in the browser, scroll to the end, and copy the links from the developer console. Then run `source download --collection <name>` and `source transcribe --collection <name>`.
 

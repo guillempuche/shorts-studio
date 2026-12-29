@@ -263,8 +263,13 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 				"source_import",
 				{ ...thisPost, file: "<audio-or-video>", origin: "mine", kind: "speech" },
 				{
-					// A note, not a step: an agent's step must be callable over MCP, and downloads aren't.
-					note: `for a reel or TikTok link, in a terminal (CLI only): ${typed(`source download --url <url> --post ${post.slug}`)}`,
+					// The question, not the download command: an agent that sees a command passes it on, and
+					// most people have no terminal.
+					note: `for a link to a reel or TikTok they like, first ask what they liked; ${
+						modeOf(post) === "storyteller"
+							? "its very sound they add in the app when posting, since here the draft is the finished video"
+							: "for its very sound, import the file they saved, with origin others"
+					}`,
 				},
 			),
 			agentStep("script_set", { ...thisPost, text: "<script>" }, { or: true }),

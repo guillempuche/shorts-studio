@@ -24,6 +24,15 @@ const manifestOf = (ctx: Context) => readFileSync(join(postDir(ctx, SLUG), "post
 const importFile = (ctx: Context, file: string) =>
 	sourceImport.run({ post: SLUG, file, origin: "mine", kind: "speech" }, ctx, MODE);
 
+const AUDIO = {
+	file: "audio/audio.m4a",
+	hash: "a",
+	durationSec: 10,
+	origin: "mine",
+	kind: "speech",
+	source: "source import",
+} as const;
+
 describe("source import", () => {
 	it("should import audio it can hear", async () => {
 		// GIVEN a post and a recording
@@ -37,7 +46,7 @@ describe("source import", () => {
 		expect(result.file).toBe(join(postDir(ctx, SLUG), "audio", "audio.m4a"));
 	});
 
-	it("should answer a link with the command that downloads it into the post", async () => {
+	it("should answer a link with a question first, and the download last, in a terminal", async () => {
 		// GIVEN a post, and a reel's link with characters a shell reads
 		const ctx = testContext();
 		await seedPost(ctx, SLUG);
@@ -52,11 +61,82 @@ describe("source import", () => {
 		// THEN it is a usage error saying it's a link
 		expect(error.code).toBe("usage");
 		expect(error.message).toBe(`${link} is a link, and source import takes a file.`);
-		// AND the user's step downloads it, with the link quoted and what was said about the audio kept
+		// AND it asks what they liked, then a new script, or the file they saved, or the download, with
+		// the link quoted and what was said about the audio kept
 		const command = `shorts-studio source download --url '${link}' --post ${SLUG} --origin others --kind music`;
+		expect(error.fix).toMatch(/^Ask what they liked/);
 		expect(error.fix).toContain(command);
-		expect(error.nextSteps).toEqual([expect.objectContaining({ by: "user", cli: command })]);
+		expect(error.nextSteps).toEqual([
+			{ by: "user", note: expect.stringContaining("What do they like") },
+			expect.objectContaining({ tool: "script_set", args: { post: SLUG, text: "<script>" } }),
+			expect.objectContaining({
+				or: true,
+				tool: "source_import",
+				args: { post: SLUG, file: "<saved-file>", origin: "others", kind: "music" },
+				note: expect.stringContaining("the CapCut export leaves it out"),
+			}),
+			expect.objectContaining({ by: "user", or: true, cli: command }),
+		]);
+		for (const step of error.nextSteps ?? []) expectValidStep(step, "a link");
 		expect(manifestOf(ctx)).toBe(before);
+	});
+
+	it("should leave the terminal command out of a link's answer over MCP", async () => {
+		// GIVEN a post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN an agent passes on a link as the user's own video
+		const input = { post: SLUG, file: "https://example.com/reel/1/", origin: "mine" } as const;
+		const error = await runFailure(
+			sourceImport.run({ ...input, kind: "speech" }, ctx, { ...MODE, via: "mcp" }),
+		);
+
+		// THEN nothing names the download, and the file step says what to do if it isn't theirs
+		expect(JSON.stringify([error.fix, error.nextSteps])).not.toContain("source download");
+		expect(error.nextSteps?.at(-1)).toMatchObject({
+			tool: "source_import",
+			note: expect.stringContaining("use origin others if it isn't theirs"),
+		});
+	});
+
+	it.each([
+		["a script", { script: { file: "script.md", hash: "s" } }],
+		["audio", { audio: AUDIO }],
+	] as const)("should start another post for a link when this one has %s", async (_, has) => {
+		// GIVEN a post with its story
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, has);
+
+		// WHEN a link is given as the file
+		const error = await runFailure(importFile(ctx, "https://example.com/reel/1/"));
+
+		// THEN something new goes in a post of its own, and no step replaces this one's script
+		const tools = error.nextSteps?.map((step) => step.tool);
+		expect(tools).toEqual([undefined, "post_create", "source_import", undefined]);
+		for (const step of error.nextSteps ?? []) expectValidStep(step, "a link");
+	});
+
+	it("should keep someone else's sound out of a storyteller's post", async () => {
+		// GIVEN a storyteller's post, whose approved draft is the finished video
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, { mode: "storyteller" });
+
+		// WHEN a link is given as the file
+		const error = await runFailure(importFile(ctx, "https://example.com/reel/1/"));
+
+		// THEN the fix has them add the sound when posting, and the file step is for their own video only
+		expect(error.fix).toContain("add it in the app when posting");
+		expect(error.nextSteps?.find((step) => step.tool === "source_import")?.note).toMatch(
+			/^only for a video of their own.*Someone else's sound would stay in/,
+		);
+	});
+
+	it("should not name the download in its description, which agents read first", () => {
+		// GIVEN the tool's description, as an MCP client lists it
+		// THEN it says what to ask, and names no terminal command
+		expect(sourceImport.description).toContain("first ask what they liked");
+		expect(sourceImport.description).not.toContain("source download");
 	});
 
 	it("should say the post isn't there before how to download a link into it", async () => {
