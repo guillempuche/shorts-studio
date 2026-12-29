@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closest } from "./closest.ts";
+import { allClosest, closest } from "./closest.ts";
 
 const CAPS = ["dailyUsd", "monthlyUsd", "postUsd"];
 
@@ -50,5 +50,33 @@ describe("closest", () => {
 
 		// THEN none is named, rather than a guess
 		expect(meant).toBeUndefined();
+	});
+});
+
+describe("allClosest", () => {
+	it("should name every candidate as near as the nearest, in the order given", () => {
+		// GIVEN three names one letter from the one wanted, and one two letters away
+		// WHEN the closest are looked for
+		const meant = allClosest("tip-3", ["tip-4", "tip-10", "tip-1", "tip-2"]);
+
+		// THEN the three are named, and the further one isn't
+		expect(meant).toEqual(["tip-4", "tip-1", "tip-2"]);
+	});
+
+	it("should name every shortest candidate the name is the start of", () => {
+		// GIVEN a name that starts two candidates of the same length and a longer one
+		// WHEN the closest are looked for
+		const meant = allClosest("tip", ["tip-10", "tip-1", "tip-2"]);
+
+		// THEN the longer one is left out
+		expect(meant).toEqual(["tip-1", "tip-2"]);
+	});
+
+	it("should name each candidate once, and none when none is close", () => {
+		// GIVEN the same candidate twice
+		// WHEN a near name and a far one are looked for
+		// THEN it's named once for the near one, and not at all for the far one
+		expect(allClosest("caps", ["cups", "cups"])).toEqual(["cups"]);
+		expect(allClosest("limits", ["cups"])).toEqual([]);
 	});
 });

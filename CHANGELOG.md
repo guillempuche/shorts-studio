@@ -53,6 +53,10 @@ Notable changes, newest first. The release workflow publishes each version's sec
 
 ### Fixed
 
+- `world sample --scene 0` draws only that test scene, of one world or several, and `--reroll` redraws only it. Before, asking for one scene drew and paid for them all. A picture already paid for, of a scene you left out, is named with the free call that fetches it.
+- A misspelt post name, or one written as you'd say it ("Grandmas Bakery"), gets a "did you mean", as a world's or a brand's does, naming up to three posts and the step that shows each. No command runs on the guess.
+- The MCP server's instructions tell agents to ask which post you mean, when it could be several, before changing any. They also say that, for images, a voice-over or music, an estimate you saw before approving the script isn't a yes.
+- When a provider doesn't answer a `world sample` request, the command to run later keeps your model and `--reroll`, and leaves out scenes redrawn already, so none is paid for twice.
 - An agent no longer sends you to a terminal for what it can run itself: archiving a rejected post, dropping a rejected carousel, making shorter music, or recording a video you trimmed. It asks, then runs it.
 - `world sample` returns the pictures it drew before along with the new ones, at no cost. When everything is drawn, its dry run offers to show them before drawing them again, as `world offer`'s does. Each scene gets its newest picture in the world's current style, and one whose file is gone is priced to draw again. When a run fails halfway, the error says what's kept.
 - A command for you to run is now whole: `shorts-studio script approve --post <slug>`, in next steps, errors, the review page and the skills agents read. Without the name, macOS ran its own `script` program instead.

@@ -10,6 +10,7 @@ import { join, sep } from "node:path";
 import { MANIFEST_VERSION, Post, SCHEMA_URL, Slug } from "@shorts-studio/domain/post";
 import {
 	agentStep,
+	allClosest,
 	busyPost,
 	ensureDir,
 	fail,
@@ -32,6 +33,7 @@ export const minePath = (ctx: Context): string => join(ctx.paths.posts, "mine");
 export const postDir = (ctx: Context, slug: string): string => join(minePath(ctx), slug);
 const manifestPath = (ctx: Context, slug: string): string => join(postDir(ctx, slug), "post.json");
 
+/** Refuses a `slug` that can't name a new post's folder. For an existing post: `existingPost`. */
 export const checkSlug = (slug: string): Effect.Effect<string, ShortsError> =>
 	isSlug(slug)
 		? Effect.succeed(slug)
@@ -50,43 +52,96 @@ export const DATED = /^\d{4}-\d{2}-\d{2}-/;
 export const postExists = (ctx: Context, slug: string): boolean =>
 	existsSync(manifestPath(ctx, slug));
 
-/** A valid slug whose post exists; checked before taking its lock, which needs the folder. */
+/**
+ * A valid slug whose post exists; checked before taking its lock, which needs the folder. What
+ * isn't a slug, such as a path, is never looked up on disk.
+ */
 const existingPost = (ctx: Context, slug: string): Effect.Effect<string, ShortsError> =>
-	checkSlug(slug).pipe(
-		Effect.flatMap((checked) =>
-			postExists(ctx, slug) ? Effect.succeed(checked) : notFound(ctx, slug),
-		),
+	// Suspended so the disk is read when this runs: an earlier step may have just made the post.
+	Effect.suspend(() =>
+		isSlug(slug) && postExists(ctx, slug) ? Effect.succeed(slug) : notFound(ctx, slug),
 	);
 
 /**
- * A post that isn't there. `post create` puts the date in front of a slug, so the fix names each
- * post that is the given slug with a date in front, newest first, with a `post_show` step each.
+ * The likely slug of a name written as people say it: "Grandma's Bakery" gives grandmas-bakery. Only
+ * for guessing the post meant. Empty when the name has no letter or digit a slug takes.
  */
-const notFound = (ctx: Context, slug: string): Effect.Effect<never, ShortsError> =>
-	datedSlugs(ctx, slug).pipe(
-		// A folder that can't be listed only loses the suggestion; the post is still not found.
-		Effect.orElseSucceed(() => []),
-		Effect.flatMap((dated) => {
-			const message = `No post "${slug}" in ${minePath(ctx)}.`;
-			if (dated.length === 0) {
-				return Effect.fail(
-					fail("not-found", message, "List posts with: post list", [agentStep("post_list", {})]),
-				);
-			}
-			const fix =
-				dated.length === 1
-					? `Did you mean ${dated[0]}? Show it with: post show --post ${dated[0]}`
-					: `Did you mean one of ${dated.join(", ")}? Show one with: post show --post <slug>`;
-			return Effect.fail(
-				fail(
-					"not-found",
-					message,
-					fix,
-					dated.map((meant, i) => agentStep("post_show", { post: meant }, { or: i > 0 })),
-				),
-			);
-		}),
-	);
+const slugGuessOf = (name: string): string =>
+	name
+		// Splits each accent from its letter, so "á" becomes "a" and not a dash.
+		.normalize("NFKD")
+		.replace(/[\p{M}'’‘ʼ`´]/gu, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")
+		// The most characters `Slug` allows.
+		.slice(0, 100);
+
+/** `slug` without the date in front, if it has one: the name its post was made with. */
+const undated = (slug: string): string => slug.replace(DATED, "");
+
+/** Those of `slugs` that are `name` with a date in front, in the order given. */
+const datedAs = (slugs: ReadonlyArray<string>, name: string): ReadonlyArray<string> =>
+	slugs.filter((slug) => DATED.test(slug) && undated(slug) === name);
+
+/** The day in front of `slug`, in milliseconds, if it has a real one. */
+const dayOf = (slug: string): number | undefined => {
+	const day = DATED.test(slug) ? Date.parse(slug.slice(0, 10)) : Number.NaN;
+	return Number.isNaN(day) ? undefined : day;
+};
+
+/** The most posts a misspelt name suggests: a long numbered series would fill the answer. */
+const MAX_GUESSES = 3;
+
+/**
+ * The posts whose name is the closest to a misspelt `slug`'s: nearest in days to its date if it
+ * has one, else newest first; none when no name is close. Names are compared without their dates,
+ * which would make any two posts look alike.
+ */
+const closestPosts = (slugs: ReadonlyArray<string>, slug: string): ReadonlyArray<string> => {
+	const names = allClosest(undated(slug), slugs.map(undated));
+	const posts = slugs.filter((other) => names.includes(undated(other)));
+
+	const wantedDay = dayOf(slug);
+	const daysAway = (post: string): number =>
+		// A post without a date goes last; a number and not Infinity, so two of them compare as equal.
+		wantedDay === undefined ? 0 : Math.abs((dayOf(post) ?? Number.MAX_SAFE_INTEGER) - wantedDay);
+	return posts.toSorted((a, b) => daysAway(a) - daysAway(b)).slice(0, MAX_GUESSES);
+};
+
+/**
+ * A post that isn't there. `post create` puts the date in front of a slug, so the fix names each
+ * post that is the given slug with a date in front, newest first, with a `post_show` step each. With
+ * none, or when what was given isn't a slug, it names the posts with the closest name, as guesses.
+ * Their step is `post_show` too, not the call that failed: that one may change the post, and a guess
+ * can be another real one.
+ */
+const notFound = Effect.fnUntraced(function* (ctx: Context, slug: string) {
+	// A folder that can't be listed only loses the suggestion; the post is still not found.
+	const slugs = yield* listSlugs(ctx).pipe(Effect.orElseSucceed(() => []));
+	const message = `No post "${slug}" in ${minePath(ctx)}.`;
+
+	const dated = isSlug(slug) ? datedAs(slugs, slug) : [];
+	const isGuess = dated.length === 0;
+	const meant = isGuess ? closestPosts(slugs, isSlug(slug) ? slug : slugGuessOf(slug)) : dated;
+	if (meant.length === 0) {
+		return yield* fail("not-found", message, "List posts with: post list", [
+			agentStep("post_list", {}),
+		]);
+	}
+
+	const fix =
+		meant.length === 1
+			? `Did you mean ${meant[0]}? Show it with: post show --post ${meant[0]}`
+			: `Did you mean one of ${meant.join(", ")}? Show one with: post show --post <slug>`;
+	const note = isGuess
+		? { note: "a guess from the name: check it's the post meant before changing it" }
+		: {};
+	return yield* fail("not-found", message, fix, [
+		...meant.map((post, i) => agentStep("post_show", { post }, { or: i > 0, ...note })),
+		...(isGuess ? [agentStep("post_list", {}, { or: true })] : []),
+	]);
+});
 
 const decodePost = Schema.decodeUnknownEffect(Post, { errors: "all" });
 // Fails on keys no field takes, where `decodePost` drops them; a post written by commands has none.
@@ -383,9 +438,7 @@ export const datedSlugs = (
 	ctx: Context,
 	name: string,
 ): Effect.Effect<ReadonlyArray<string>, ShortsError> =>
-	Effect.map(listSlugs(ctx), (slugs) =>
-		slugs.filter((slug) => DATED.test(slug) && slug.replace(DATED, "") === name),
-	);
+	Effect.map(listSlugs(ctx), (slugs) => datedAs(slugs, name));
 
 /** The post's transcript, beside its post.json. */
 export const TRANSCRIPT_FILE = "transcript.json";

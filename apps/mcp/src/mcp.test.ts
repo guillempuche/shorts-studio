@@ -71,6 +71,21 @@ describe("the server's instructions", () => {
 		expect(SERVER_INSTRUCTIONS).toMatch(/never edited a video/);
 		expect(SERVER_INSTRUCTIONS).toMatch(/mode is storyteller/);
 	});
+
+	it("should say to ask which post is meant before changing any", () => {
+		// GIVEN the instructions a client reads when it connects
+		// THEN they cover a request that could mean several posts
+		expect(SERVER_INSTRUCTIONS).toMatch(/several posts, ask which one before you change any/);
+	});
+
+	it("should say an estimate from before the approval isn't a yes for what waits for it", () => {
+		// GIVEN the instructions a client reads when it connects
+		// THEN they say to show the estimate again for the three that need the approved script, and
+		// not for looks, which are tried and paid for before it
+		expect(SERVER_INSTRUCTIONS).toMatch(
+			/images \(not the looks tried first\), voice-over or music, an estimate shown before the user approved the script isn't their yes: show it again/,
+		);
+	});
 });
 
 /** Connects an in-memory MCP client speaking `version` to the server and runs `use` with it. */

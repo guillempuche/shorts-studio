@@ -1,10 +1,12 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 import type { Context } from "../context.ts";
 import { readLedger } from "../ledger.ts";
 import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
+import { expectValidStep } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { budgetShow } from "./budget.ts";
 import { worldSample } from "./world-sample.ts";
@@ -27,8 +29,9 @@ const sample = (
 		dryRun = false,
 		reroll = false,
 		model,
-	}: { dryRun?: boolean; reroll?: boolean; model?: string } = {},
-) => worldSample.run({ name, model, reroll }, ctx, { dryRun, confirmed: true });
+		scene,
+	}: { dryRun?: boolean; reroll?: boolean; model?: string; scene?: string } = {},
+) => worldSample.run({ name, scene, model, reroll }, ctx, { dryRun, confirmed: true });
 
 const ledgerOf = (ctx: Context) => Effect.runPromise(readLedger(ctx));
 
@@ -124,10 +127,14 @@ describe("world sample", () => {
 		expect(dry.nextSteps[0]?.args).not.toHaveProperty("yes");
 		// AND that run returns the same pictures, unconfirmed and unpaid
 		const again = await run(
-			worldSample.run({ name: "daylight", model: "fake-fast", reroll: false }, ctx, {
-				dryRun: false,
-				confirmed: false,
-			}),
+			worldSample.run(
+				{ name: "daylight", scene: undefined, model: "fake-fast", reroll: false },
+				ctx,
+				{
+					dryRun: false,
+					confirmed: false,
+				},
+			),
 			ports,
 		);
 		expect(again.samples).toEqual(first.samples);
@@ -322,6 +329,11 @@ describe("world sample", () => {
 		// THEN it's refused, naming --scenes
 		expect(error.code).toBe("usage");
 		expect(error.fix).toContain("--scenes");
+		// AND the agent's step gives that world its scenes
+		expect(error.nextSteps).toMatchObject([
+			{ tool: "world_add", args: { name: "plain", scenes: "<scenes>" }, fill: ["scenes"] },
+		]);
+		for (const step of error.nextSteps) expectValidStep(step, "a world without scenes");
 	});
 
 	it("should refuse, before reserving, a world with pictures and a model that takes none", async () => {
@@ -405,4 +417,321 @@ describe("world sample's picture limits", () => {
 		expect(error.message).toContain("at most 3");
 		expect(await ledgerOf(ctx)).toEqual([]);
 	});
+});
+
+describe("world sample on some scenes", () => {
+	it("should plan and price only the scene named, and suggest the run for it", async () => {
+		// GIVEN daylight with two scenes at 1 cent each
+		const { ctx, ports } = ready();
+
+		// WHEN its second scene is asked for with a dry run
+		const dry = await run(
+			sample(ctx, "daylight", { scene: "1", model: "fake-fast", dryRun: true }),
+			ports,
+		);
+
+		// THEN only that scene is planned and priced, under the number it has among all of them
+		expect(dry.planned.map((row) => [row.world, row.scene, row.action])).toEqual([
+			["daylight", 1, "generate"],
+		]);
+		expect(dry.estimateUsd).toBeCloseTo(0.01);
+		// AND the step is the real run on that scene
+		expect(dry.nextSteps[0]?.args).toEqual({
+			name: "daylight",
+			scene: "1",
+			model: "fake-fast",
+			yes: true,
+		});
+	});
+
+	it("should draw and pay for the scene named alone, in each world", async () => {
+		// GIVEN daylight and dream, each with two scenes
+		const { ctx, maker, ports } = ready();
+
+		// WHEN the second scene of both is sampled
+		const drawn = await run(sample(ctx, "daylight,dream", { scene: "1" }), ports);
+
+		// THEN each world's second scene is drawn and paid for, and no other
+		expect(maker.submits.map((s) => s.prompt)).toEqual([
+			"a street. Style: soft daylight.",
+			"a stair. Style: pastel haze.",
+		]);
+		const reserved = (await ledgerOf(ctx)).filter((entry) => entry.type === "reserve");
+		expect(reserved).toHaveLength(2);
+		// AND the results and the pictures' labels give its number, and say nothing of the others
+		expect(drawn.planned.map((row) => row.scene)).toEqual([1, 1]);
+		expect(drawn.samples.map((s) => [s.world, s.scene])).toEqual([
+			["daylight", 1],
+			["dream", 1],
+		]);
+		expect(worldSample.pictures?.(drawn).map((picture) => picture.label)).toEqual([
+			"daylight, scene 1",
+			"dream, scene 1",
+		]);
+		expect(worldSample.render?.(drawn)).not.toContain("scene 0");
+	});
+
+	it("should keep the scene and the reroll in the run a dry run suggests", async () => {
+		// GIVEN daylight with both scenes drawn
+		const { ctx, ports } = ready();
+		await run(sample(ctx, "daylight"), ports);
+
+		// WHEN drawing one of them again is priced
+		const dry = await run(
+			sample(ctx, "daylight", { scene: "1", reroll: true, dryRun: true }),
+			ports,
+		);
+
+		// THEN the step that pays draws that scene again, and no other
+		expect(dry.nextSteps[0]?.args).toEqual({
+			name: "daylight",
+			scene: "1",
+			reroll: true,
+			yes: true,
+		});
+	});
+
+	it("should take several scenes, each once", async () => {
+		// GIVEN a world with three scenes
+		const { ctx, ports } = ready();
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a", "b", "c"] });
+
+		// WHEN two are named, one of them twice
+		const dry = await run(sample(ctx, "daylight", { scene: "2, 0,2", dryRun: true }), ports);
+
+		// THEN each is planned once
+		expect(dry.planned.map((row) => row.scene)).toEqual([0, 2]);
+	});
+
+	it("should draw only the scene named again on reroll, keeping the other's picture", async () => {
+		// GIVEN daylight with both scenes drawn
+		const { ctx, maker, ports } = ready();
+		const first = await run(sample(ctx, "daylight"), ports);
+
+		// WHEN its second scene is rerolled
+		const rerolled = await run(sample(ctx, "daylight", { scene: "1", reroll: true }), ports);
+
+		// THEN only that scene is sent again, with another seed
+		expect(maker.submits).toHaveLength(3);
+		expect(maker.submits[2]?.prompt).toBe(maker.submits[1]?.prompt);
+		expect(maker.submits[2]?.seed).not.toBe(maker.submits[1]?.seed);
+		expect(rerolled.samples.map((s) => s.scene)).toEqual([1]);
+		// AND the world now shows the first scene's picture and the new one
+		const all = await run(sample(ctx, "daylight"), ports);
+		expect(all.samples).toEqual([first.samples[0], rerolled.samples[0]]);
+	});
+
+	it("should offer to show or redraw just the scene named once it's drawn", async () => {
+		// GIVEN daylight with its first scene drawn
+		const { ctx, ports } = ready();
+		await run(sample(ctx, "daylight", { scene: "0" }), ports);
+
+		// WHEN that scene is asked for again with a dry run
+		const dry = await run(sample(ctx, "daylight", { scene: "0", dryRun: true }), ports);
+
+		// THEN both steps, showing it and drawing it again, are for that scene
+		expect(dry.nextSteps.map((step) => step.args)).toEqual([
+			{ name: "daylight", scene: "0" },
+			{ name: "daylight", scene: "0", reroll: true, dryRun: true },
+		]);
+	});
+
+	it("should say a paid picture of a scene left out is waiting, and how to fetch it for free", async () => {
+		// GIVEN daylight's second scene paid for with a model of the user's choice, whose download dropped
+		const { ctx, maker, ports } = ready();
+		maker.downloadFails = 1;
+		await runFailure(sample(ctx, "daylight", { scene: "1", model: "fake-fast" }), ports);
+		const fetchesBefore = maker.results;
+
+		// WHEN the first scene is priced, then sampled
+		const dry = await run(sample(ctx, "daylight", { scene: "0", dryRun: true }), ports);
+		const first = await run(sample(ctx, "daylight", { scene: "0" }), ports);
+
+		// THEN only the first scene's image is fetched
+		expect(first.samples.map((s) => s.scene)).toEqual([0]);
+		expect(maker.results).toBe(fetchesBefore + 1);
+		// AND both answers name the second as waiting, with the call for it, which takes no yes
+		for (const answer of [dry, first]) {
+			expect(answer.waiting).toEqual([{ world: "daylight", scene: 1 }]);
+			expect(worldSample.render?.(answer)).toContain("daylight, scene 1");
+			const step = answer.nextSteps.find((next) => next.args?.["scene"] === "1");
+			expect(step?.args).toEqual({ name: "daylight", scene: "1", model: "fake-fast" });
+			if (step !== undefined) expectValidStep(step, "world sample");
+		}
+		// AND that call, unconfirmed, fetches it and pays for nothing more
+		const fetched = await run(
+			worldSample.run({ name: "daylight", scene: "1", model: "fake-fast", reroll: false }, ctx, {
+				dryRun: false,
+				confirmed: false,
+			}),
+			ports,
+		);
+		expect(fetched.samples.map((s) => s.scene)).toEqual([1]);
+		expect(fetched.waiting).toBeUndefined();
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should point at a dry run for a waiting picture the world has moved on from", async () => {
+		// GIVEN a paid picture of daylight's second scene waiting, and the world left with one scene
+		const { ctx, maker, ports } = ready();
+		maker.downloadFails = 1;
+		await runFailure(sample(ctx, "daylight", { scene: "1" }), ports);
+		seedWorld(ctx, "daylight", { style: "soft daylight", scenes: ["a kitchen"] });
+
+		// WHEN its first scene is priced
+		const dry = await run(sample(ctx, "daylight", { scene: "0", dryRun: true }), ports);
+
+		// THEN the step for it can't pay: a dry run of the whole world, whose run fetches it
+		expect(dry.waiting).toEqual([{ world: "daylight", scene: 1 }]);
+		expect(dry.nextSteps.at(-1)?.args).toEqual({ name: "daylight", dryRun: true });
+		// AND once that run has fetched it, none is waiting
+		await run(sample(ctx, "daylight"), ports);
+		const after = await run(sample(ctx, "daylight", { scene: "0", dryRun: true }), ports);
+		expect(after.waiting).toBeUndefined();
+	});
+
+	it("should not offer to fetch a waiting picture while the provider's key is missing", async () => {
+		// GIVEN a paid picture of daylight's second scene waiting, and the provider's key gone since
+		const { ctx, maker, ports } = ready();
+		maker.downloadFails = 1;
+		await runFailure(sample(ctx, "daylight", { scene: "1" }), ports);
+		const keyed = fakeImageMaker({ keys: [{ env: "FAKE_IMAGES_KEY", keychain: "fake-images" }] });
+
+		// WHEN the first scene is priced
+		const dry = await run(
+			sample(ctx, "daylight", { scene: "0", dryRun: true }),
+			fakePorts({ imageMaker: keyed }),
+		);
+
+		// THEN the picture is named, and the steps only ask for the key, which fetching needs too
+		expect(dry.budget?.stoppedBy).toBe("missing-key");
+		expect(dry.waiting).toEqual([{ world: "daylight", scene: 1 }]);
+		expect(dry.nextSteps.some((step) => step.tool === "world_sample")).toBe(false);
+	});
+
+	it("should name the scene in the command to run again when the provider doesn't answer", async () => {
+		// GIVEN a provider that never answers a request
+		const { ctx, maker, ports } = ready();
+		maker.answer = "held";
+
+		// WHEN one scene is sampled and the deadline passes
+		const error = await Effect.runPromise(
+			Effect.gen(function* () {
+				const running = yield* Effect.forkChild(
+					Effect.flip(sample(ctx, "daylight", { scene: "0" })),
+				);
+				yield* Effect.promise(() => vi.waitUntil(() => maker.held === 1));
+				yield* TestClock.adjust("60 seconds");
+				return yield* Fiber.join(running);
+			}).pipe(Effect.provide(ports), Effect.provide(TestClock.layer())),
+		);
+
+		// THEN the command doesn't draw the scene left out
+		expect(error.fix).toContain("world sample --name daylight --scene 0 ");
+	});
+
+	it("should keep the model and leave out scenes redrawn already when a reroll gets no answer", async () => {
+		// GIVEN daylight drawn, and a provider that stops answering after one more request
+		const { ctx, maker, ports } = ready();
+		await run(sample(ctx, "daylight", { model: "fake-fast" }), ports);
+		const submitsBeforeStall = maker.submits.length + 1;
+		const stalling: FakeImageMaker = Object.assign(Object.create(maker), {
+			submit: (...request: Parameters<FakeImageMaker["submit"]>) =>
+				Effect.suspend(() => {
+					if (maker.submits.length === submitsBeforeStall) maker.answer = "held";
+					return maker.submit(...request);
+				}),
+		});
+
+		// WHEN both scenes are rerolled, and the deadline passes on the second
+		const error = await Effect.runPromise(
+			Effect.gen(function* () {
+				const running = yield* Effect.forkChild(
+					Effect.flip(sample(ctx, "daylight", { model: "fake-fast", reroll: true })),
+				);
+				yield* Effect.promise(() => vi.waitUntil(() => maker.held === 1));
+				yield* TestClock.adjust("60 seconds");
+				return yield* Fiber.join(running);
+			}).pipe(
+				Effect.provide(fakePorts({ imageMaker: stalling })),
+				Effect.provide(TestClock.layer()),
+			),
+		);
+
+		// THEN the command redraws only the second, with the same model: the first is paid for
+		expect(error.fix).toContain(
+			"world sample --name daylight --scene 1 --model fake-fast --reroll",
+		);
+	});
+
+	it("should name the scene when the model can't take the world's pictures", async () => {
+		// GIVEN daylight with a picture, and fake-fast, which takes none
+		const { ctx, ports } = ready();
+		seedWorldPictures(ctx, "daylight", "window");
+
+		// WHEN one scene is sampled with it
+		const error = await runFailure(sample(ctx, "daylight", { scene: "0" }), ports);
+
+		// THEN the command with another model is for that scene
+		expect(error.fix).toContain("world sample --name daylight --scene 0 --model <model>");
+	});
+
+	it("should refuse a scene the world doesn't have, naming the ones it has", async () => {
+		// GIVEN dream with one scene
+		const { ctx, maker, ports } = ready();
+		seedWorld(ctx, "dream", { style: "pastel haze", scenes: ["a cloud room"] });
+
+		// WHEN the scene an agent counting from one would name is sampled
+		const error = await runFailure(sample(ctx, "dream", { scene: "1" }), ports);
+
+		// THEN it's refused, with the number and the text of the scene there is
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain('"1"');
+		expect(error.message).toContain('0 ("a cloud room")');
+		expect(maker.submits).toEqual([]);
+		expect(await ledgerOf(ctx)).toEqual([]);
+		// AND its step is a dry run with the scene left to fill in
+		const [step] = error.nextSteps;
+		expect(step).toMatchObject({
+			tool: "world_sample",
+			args: { name: "dream", dryRun: true },
+			fill: ["scene"],
+		});
+		if (step !== undefined) expectValidStep(step, "world sample");
+	});
+
+	it("should draw nothing when a later world lacks the scene", async () => {
+		// GIVEN daylight with two scenes and dream with one
+		const { ctx, maker, ports } = ready();
+		seedWorld(ctx, "dream", { style: "pastel haze", scenes: ["a cloud room"] });
+
+		// WHEN the second scene of both is sampled
+		const error = await runFailure(sample(ctx, "daylight,dream", { scene: "1" }), ports);
+
+		// THEN dream is named, with the scenes of both, and daylight isn't drawn either
+		expect(error.message).toContain('No scene "1" in dream');
+		expect(error.message).toContain('daylight has 0 ("a kitchen"), 1 ("a street")');
+		expect(error.message).toContain('dream has 0 ("a cloud room")');
+		expect(maker.submits).toEqual([]);
+		// AND each world has its own step, so the scene picked for dream isn't drawn in daylight
+		expect(error.nextSteps.map((step) => step.args)).toEqual([
+			{ name: "daylight", scene: "1", dryRun: true },
+			{ name: "dream", scene: "<scene>", dryRun: true },
+		]);
+	});
+
+	it.each(["dog park", "1.5", "-1", "0x0", "", "0,"])(
+		"should refuse %j as a scene number",
+		async (scene) => {
+			// GIVEN daylight with two scenes
+			const { ctx, maker, ports } = ready();
+
+			// WHEN it's sampled with a scene that isn't a whole number from 0
+			const error = await runFailure(sample(ctx, "daylight", { scene }), ports);
+
+			// THEN it's refused, and no scene is drawn in its place
+			expect(error.code).toBe("usage");
+			expect(maker.submits).toEqual([]);
+		},
+	);
 });
