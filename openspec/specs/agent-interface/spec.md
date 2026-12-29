@@ -113,7 +113,7 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 #### Scenario: A step that's the user's
 
 - **WHEN** `post show` runs on a post whose script waits for approval
-- **THEN** its first step is `script approve --post <slug>`, by `user`, with no tool
+- **THEN** its first step is `shorts-studio script approve --post <slug>`, by `user`, with no tool
 
 #### Scenario: New audio after the beats
 
@@ -174,7 +174,13 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 #### Scenario: A rejected draft
 
 - **WHEN** the user's review rejects the draft
-- **THEN** the step is the user's, asking whether to rework the post or archive it, with no tool
+- **THEN** the first step is the user's, asking whether to rework the post or archive it, with nothing to run
+- **AND** the next is the tool `post_archive`, by `agent`, only if the user chose to archive it
+
+#### Scenario: A rejected draft beside a carousel
+
+- **WHEN** the user's review rejects the draft while a carousel is in progress
+- **THEN** the steps are the same, and the question says that archiving stops the carousel too
 
 #### Scenario: After the CapCut export
 
@@ -666,7 +672,7 @@ When a fix names a command to run or a step only the user can take, the error ob
 
 - **WHEN** `image_generate` runs on a post whose script isn't approved
 - **THEN** it fails with `needs-approval`
-- **AND** its first step is `script approve --post <slug>`, by `user`, with no tool
+- **AND** its first step is `shorts-studio script approve --post <slug>`, by `user`, with no tool
 
 #### Scenario: A setting that can't be used
 
@@ -1193,6 +1199,16 @@ An operation whose output names pictures SHALL be defined once in the operation 
 - **WHEN** an MCP client lists the tools
 - **THEN** `draft_preview` is listed with the same parameters as the CLI's `draft preview`
 
+#### Scenario: Looks to choose from
+
+- **WHEN** a client draws looks with `world_sample` or `world_offer`
+- **THEN** each picture comes back after the result's JSON: an offer's in the order asked for, samples by scene, so one scene's worlds are side by side
+
+#### Scenario: An offer names its files
+
+- **WHEN** `world offer` runs for real
+- **THEN** each look's row gives its picture's `file`, one already drawn too, and a dry run's rows give none
+
 ### Requirement: Checks SHALL report problems in one shape
 
 `draft check` and `layout check` SHALL report every problem as one item, with where it is, what is wrong, by how much and in what unit. Captions SHALL be named by their word range and start time, numbered from 0. With problems they SHALL fail with code `problems` and exit 1, listing them in the error; with none they SHALL exit 0.
@@ -1285,17 +1301,22 @@ Every `copy set` SHALL write `copy.md` in the post's folder: one section per pla
 
 ### Requirement: The server SHALL publish its skills
 
-The MCP server SHALL publish `make-shorts` and `story-direction` through the MCP Skills extension (`io.modelcontextprotocol/skills`) on every protocol it speaks, at `skill://shorts-studio/<name>/SKILL.md`. Each skill file SHALL also be a resource, for clients without the extension. Links that leave a skill SHALL be full addresses.
+The MCP server SHALL publish `make-shorts`, `story-direction` and `storyteller` through the MCP Skills extension (`io.modelcontextprotocol/skills`) on every protocol it speaks, at `skill://shorts-studio/<name>/SKILL.md`. Each skill file SHALL also be a resource, for clients without the extension. Links that leave a skill SHALL be full addresses.
 
 #### Scenario: A client lists skills
 
 - **WHEN** an MCP client with the Skills extension lists the server's skills
-- **THEN** `make-shorts` and `story-direction` are listed
+- **THEN** `make-shorts`, `story-direction` and `storyteller` are listed
 
 #### Scenario: A client without the extension
 
 - **WHEN** a client reads `skill://shorts-studio/make-shorts/SKILL.md` as a resource
 - **THEN** it gets the skill's text
+
+#### Scenario: Someone who has never edited a video
+
+- **WHEN** a client reads the server's instructions
+- **THEN** they give the address of `storyteller` and say when to read it: a storyteller post, or a person without video words
 
 ### Requirement: The default number of render slots SHALL follow memory and cores
 
@@ -1579,6 +1600,11 @@ A spending tool that needs `--yes` on the CLI SHALL take `yes` over MCP. Called 
 
 - **WHEN** a client calls `image_generate` without `yes` and every image is a saved request
 - **THEN** the images are fetched
+
+#### Scenario: A tool that needs no yes
+
+- **WHEN** a client reads the server's instructions
+- **THEN** they name every spending tool that runs without `yes`, and say it spends at once
 
 ### Requirement: A decision SHALL ask the person outside the shell
 
@@ -1920,7 +1946,7 @@ A run confirmed with `--yes`, a command that removes files or slides, `post publ
 
 - **WHEN** `script approve --post demo` runs
 - **THEN** it exits 3 with `needs-approval`, without asking the user
-- **AND** its step is `script approve --post 2026-12-08-demo`, by `user`
+- **AND** its step is `shorts-studio script approve --post 2026-12-08-demo`, by `user`
 
 #### Scenario: Publishing
 
@@ -2066,3 +2092,140 @@ The first step of a post with neither audio nor script SHALL be `source import`,
 - **WHEN** a beat's image was made in the world `dream`, the brand has a style of its own, and `post history` runs after the world is deleted
 - **THEN** the attempt has `world: "dream"` and a `style` that starts with dream's and ends with the brand's
 - **AND** it has dream's avoid list when its model was sent it
+
+### Requirement: A command for the user SHALL be whole
+
+A command the user types SHALL start with the program's name, `shorts-studio`: in a `user` step's `cli`, in a fix, on the review page and in the skills the server publishes. Pasted into a terminal as given, it SHALL run no other program. An agent's step SHALL keep naming the command alone, beside its tool. A command that has an MCP tool SHALL never be a `user` step's: where the choice is the user's, a step SHALL ask them, and the agent's step SHALL say it runs only once they chose.
+
+#### Scenario: Approving a script
+
+- **WHEN** `image generate` is refused because the script isn't approved
+- **THEN** its fix and its first step both give `shorts-studio script approve --post <slug>`
+
+#### Scenario: Enrolling a passkey
+
+- **WHEN** the review page says no passkey is enrolled
+- **THEN** it gives `shorts-studio review passkey add`
+
+#### Scenario: A skill's command for the user
+
+- **WHEN** a client reads a published skill that has the user approve, review or pick in their terminal
+- **THEN** the command there starts with `shorts-studio`
+
+#### Scenario: Shorter music
+
+- **WHEN** music already paid for runs past a platform's limit
+- **THEN** its fix is the tool `audio_music` with `dryRun: true`, by `agent`, with a note to ask the user first
+
+### Requirement: A look over MCP SHALL come back small and named
+
+A look's picture SHALL come back over MCP as a copy at most 1024 pixels on its long side, and the file the result names SHALL stay as the model sent it. Each picture SHALL follow a text that says what it shows: its world, and its scene for a sample. When a copy can't be made, a text in its place SHALL say so and name the file.
+
+#### Scenario: A 2K look
+
+- **WHEN** `world_sample` draws a 1536×2752 picture
+- **THEN** the picture in the result is 1024 pixels tall, and the file in `samples` is unchanged
+
+#### Scenario: A picture that can't be read
+
+- **WHEN** one of two looks isn't a whole picture
+- **THEN** the call succeeds with its JSON, a text that names the look without a picture, and the other look after its name
+
+### Requirement: A flagged look SHALL say so
+
+When the provider's safety checker flagged a look, its row (`flagged`) and its picture's text SHALL say so, for a sample and an offer. An offer's text SHALL also say it can't be picked.
+
+#### Scenario: A flagged look
+
+- **WHEN** the safety checker flagged daylight's picture in a `world_offer`
+- **THEN** its row has `flagged: true`, and the text before its picture says it can't be picked, when offered again too
+
+### Requirement: One result's looks SHALL share a limit
+
+The looks of one result SHALL take at most 120,000 characters together, as base64. When they'd take more, every copy SHALL be made smaller, to the same size, down to 384 pixels on the long side. Those that still don't fit SHALL be left out, and a text SHALL name each with its file.
+
+#### Scenario: Several detailed looks
+
+- **WHEN** two looks fit one at a time at 1024 pixels, but not together
+- **THEN** both come back, at the same smaller size
+
+#### Scenario: Too many looks
+
+- **WHEN** four or more looks don't all fit even at 384 pixels
+- **THEN** the result holds those that fit, and a text names the others with their files
+
+### Requirement: One world's looks SHALL always be shown
+
+Up to three looks, as many as one world's scenes or one offer, SHALL never be left out for their size, since no call could ask for fewer: they SHALL be made smaller still, down to 128 pixels on the long side.
+
+#### Scenario: One world's detailed scenes
+
+- **WHEN** a client samples one world with three scenes, and one look alone is over the limit at 384 pixels
+- **THEN** all three come back, smaller
+
+### Requirement: Sampling again SHALL show what's kept
+
+`world sample` SHALL return one picture for every scene it plans: the newest that shows the scene as its world is now, a reroll's too, at no cost when it's kept. When every scene is drawn already, its dry run's first step SHALL be the run that shows them, and drawing them again SHALL come after it, marked `or`.
+
+#### Scenario: One world more
+
+- **WHEN** `daylight` was sampled and `world sample --name daylight,dream` runs
+- **THEN** only dream's scenes are drawn and paid for
+- **AND** the result names both worlds' pictures
+
+#### Scenario: Everything drawn
+
+- **WHEN** a client calls `world_sample` without `yes` for worlds whose scenes are all drawn
+- **THEN** it gets their pictures, and nothing is reserved or sent
+
+#### Scenario: After a failure
+
+- **WHEN** a run paid for daylight's scenes and then failed on dream's, and it's run again
+- **THEN** daylight's pictures come back without a new request
+
+### Requirement: A sample SHALL show its world as it is now
+
+`world sample` SHALL fetch and keep a picture paid for before its world changed, and SHALL NOT return it. A scene whose kept picture is gone SHALL be planned as one to draw. When a run fails after fetching pictures, the error SHALL say they're kept and come back at no cost.
+
+#### Scenario: A style changed while a request waited
+
+- **WHEN** daylight's picture was paid for but not fetched, its style changed, and it's sampled again
+- **THEN** both pictures are fetched and kept
+- **AND** the result has one picture for the scene, in the new style
+
+#### Scenario: A kept picture is gone
+
+- **WHEN** a kept picture's file was deleted, and `world sample --dry-run` runs
+- **THEN** it estimates drawing that scene again, and its first step is the real run, with `yes`
+
+### Requirement: Offering looks again SHALL show them
+
+When every look of `world offer` is drawn already, its dry run's first step SHALL be the run that shows them, at no cost, before the user's pick. A look whose picture is gone SHALL be planned as one to draw.
+
+#### Scenario: All looks drawn
+
+- **WHEN** `world offer --dry-run` runs for worlds whose looks are all drawn
+- **THEN** its first step is the tool `world_offer` for the same worlds, without `yes`
+
+### Requirement: A path SHALL take the home folder's short form
+
+A path to a file or folder that starts with `~/`, or is `~` alone, SHALL be read from the user's home folder, since no shell expands it over MCP. A `~` anywhere else SHALL stay as it is.
+
+#### Scenario: A file in Downloads
+
+- **WHEN** a client calls `source_import` with `file: "~/Downloads/talk.m4a"`
+- **THEN** it reads `Downloads/talk.m4a` in the home folder
+
+#### Scenario: Nothing there
+
+- **WHEN** that file doesn't exist
+- **THEN** the error names its full path in the home folder
+
+### Requirement: Voice search SHALL say a voice's gender
+
+`voice search` SHALL list the gender the library gives a voice first among its `tags`, in the library's own word, and leave it out when the library gives none.
+
+#### Scenario: A woman's voice
+
+- **WHEN** the library answers with a voice whose gender is `female`
+- **THEN** `voice search` lists `female` first in that voice's `tags`
