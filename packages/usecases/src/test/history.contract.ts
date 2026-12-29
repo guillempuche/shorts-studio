@@ -40,6 +40,12 @@ const verdict: HistoryLine = {
 	reason: "the door is blue",
 };
 
+const offer: HistoryLine = {
+	type: "offer",
+	at: "2026-12-03T11:00:00.000Z",
+	attempt: "0123456789ab",
+};
+
 export const historyContract = (name: string, harness: HistoryHarness): void => {
 	describe(`${name}, as an attempt history`, () => {
 		it("should have no lines before a post's first attempt", async () => {
@@ -59,14 +65,16 @@ export const historyContract = (name: string, harness: HistoryHarness): void => 
 			// GIVEN a post's history
 			const { history, postDir } = await harness.make();
 
-			// WHEN an attempt is added, then a verdict on it
+			// WHEN an attempt is added, then a verdict on it, then its showing as a look
 			await Effect.runPromise(history.append(postDir, [attempt]));
 			await Effect.runPromise(history.append(postDir, [verdict]));
+			await Effect.runPromise(history.append(postDir, [offer]));
 
-			// THEN both read back as they were written, in that order
+			// THEN they read back as they were written, in that order
 			expect(await Effect.runPromise(history.read(postDir, { locked: true }))).toEqual([
 				attempt,
 				verdict,
+				offer,
 			]);
 		});
 

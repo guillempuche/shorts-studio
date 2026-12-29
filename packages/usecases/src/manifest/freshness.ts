@@ -68,10 +68,25 @@ export interface Freshness {
 	readonly carousel: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>;
 	/** The worlds `world offer` drew the opening beat in, for the user to pick a look from. */
 	readonly offeredWorlds: ReadonlyArray<string>;
+	/** What picking one of those looks changes besides the look. */
+	readonly pickEffects: PickEffects;
 	/** Some image was tried beside a beat's own (`image generate --try`). */
 	readonly tried: boolean;
 	/** The worlds in use that can't be read, each with the beats that use it. */
 	readonly unreadableWorlds: ReadonlyArray<WorldToFix>;
+}
+
+/** What a pick changes in a post besides its look, for the user to hear before they pay or pick. */
+export interface PickEffects {
+	/** The worlds whose pick undoes the script's approval. */
+	readonly unapproves: ReadonlyArray<string>;
+	/** The beats, by number, whose picture is made again at a new cost, for the worlds that do it. */
+	readonly redraws: ReadonlyArray<{
+		readonly worlds: ReadonlyArray<string>;
+		readonly beats: ReadonlyArray<number>;
+	}>;
+	/** The beats after the opening with a world of their own, which keep it. */
+	readonly ownWorld: ReadonlyArray<number>;
 }
 
 /** A post whose every output is up to date. */
@@ -87,6 +102,7 @@ export const UP_TO_DATE: Freshness = {
 	exportMatches: true,
 	carousel: {},
 	offeredWorlds: [],
+	pickEffects: { unapproves: [], redraws: [], ownWorld: [] },
 	tried: false,
 	unreadableWorlds: [],
 };

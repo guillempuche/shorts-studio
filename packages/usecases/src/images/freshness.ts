@@ -3,20 +3,26 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hasTries, offersOf } from "@shorts-studio/domain/attempts";
+import { hasTries, inWorldOf, offersOf, openingPrompt } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { madeAgainAfter, previousBeat, referencesFor } from "@shorts-studio/domain/continuity";
 import type { Reference } from "@shorts-studio/domain/manifest/characters";
 import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Beat, type Post, withoutPending } from "@shorts-studio/domain/post";
+import {
+	type Beat,
+	isScriptApproved,
+	mapBeats,
+	type Post,
+	withoutPending,
+} from "@shorts-studio/domain/post";
 import { hashOf } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { fitsBeat, legacyImageText, type SentWorld } from "../image-look.ts";
 import { SEED_LIMIT, seedOf } from "../manifest/beat-seed.ts";
-import type { Freshness, ImageWhy } from "../manifest/freshness.ts";
+import type { Freshness, ImageWhy, PickEffects } from "../manifest/freshness.ts";
 import type { NamedModel } from "../models.ts";
 import { postDir } from "../post-store.ts";
 import { worldsInUseOf } from "../worlds.ts";
@@ -162,13 +168,86 @@ export const flaggedFor = (post: Post, beat: Beat, why: ImageWhy, imported: bool
 		referencesFor(post, beat, worldNameOf(post, beat), beat.flagged.continuity),
 	);
 
-/** The opening beat's prompt as it reads now: looks offered from another can't be picked. */
-export const openingPrompt = (post: Post) =>
-	post.beats?.items.find((beat) => beat.index === 0)?.prompt;
+/** A look as `world offer` shows it. One a dry run hasn't drawn yet has no `hash`. */
+export interface LookShown {
+	readonly world?: string | undefined;
+	/** Its picture's. */
+	readonly hash?: string | undefined;
+}
+
+/** `post` once `look` is picked: moved to its world, with its picture as the opening's image. */
+const withLook = (post: Post, world: string, hash = "not drawn yet"): Post =>
+	mapBeats(inWorldOf(post, world), (beat) =>
+		beat.index === 0
+			? // A beat that carries on reads only the picture's hash, and that it wasn't imported.
+				{
+					...beat,
+					image: {
+						file: "",
+						hash,
+						inputHash: "",
+						provider: "",
+						model: "",
+						seed: 0,
+						source: "generated",
+					},
+				}
+			: beat,
+	);
+
+/**
+ * The beats after the opening whose image fits now and wouldn't in `after`: its world changed, or
+ * the picture it carries on from. A beat that shows a clip isn't drawn, as in `image generate`.
+ */
+const redrawnIn = (ctx: Context, post: Post, after: Post): ReadonlyArray<number> => {
+	const redrawn = new Set<number>();
+	const later = [...(after.beats?.items ?? [])]
+		.filter((beat) => beat.index !== 0 && beat.clip === undefined)
+		.sort((a, b) => a.index - b.index);
+	for (const beat of later) {
+		if (imageWhy(ctx, post, beat) !== undefined) continue;
+		const earlier = previousBeat(after, beat);
+		const followsRedrawn =
+			earlier !== undefined && redrawn.has(earlier.index) && madeAgainAfter(after, earlier, beat);
+		if (followsRedrawn || imageWhy(ctx, after, beat) !== undefined) redrawn.add(beat.index);
+	}
+	return [...redrawn];
+};
+
+/**
+ * What picking each of `looks` changes in `post`, by the same rules that later take the approval
+ * back and make images again. A new world's own pictures aren't counted: they aren't approved yet.
+ */
+export const pickEffects = (
+	ctx: Context,
+	post: Post,
+	looks: ReadonlyArray<LookShown>,
+): PickEffects => {
+	const picks = looks.flatMap(({ world, hash }) =>
+		world === undefined ? [] : [{ world, after: withLook(post, world, hash) }],
+	);
+	const redraws = new Map<string, { worlds: Array<string>; beats: ReadonlyArray<number> }>();
+	for (const { world, after } of picks) {
+		const beats = redrawnIn(ctx, post, after);
+		if (beats.length === 0) continue;
+		const same = redraws.get(beats.join());
+		if (same === undefined) redraws.set(beats.join(), { worlds: [world], beats });
+		else same.worlds.push(world);
+	}
+	return {
+		unapproves: isScriptApproved(post)
+			? picks.filter(({ after }) => !isScriptApproved(after)).map(({ world }) => world)
+			: [],
+		redraws: [...redraws.values()],
+		ownWorld: (post.beats?.items ?? []).flatMap((beat) =>
+			beat.index === 0 || beat.world === undefined ? [] : [beat.index],
+		),
+	};
+};
 
 /**
  * Images' share of a post's freshness: the beats whose image needs work (a beat with a clip shows
- * the clip, so never these), the worlds the opening beat was offered in, whether any image was
+ * the clip, so never these), the worlds the opening beat was offered in and what picking one changes, whether any image was
  * tried beside a beat's own, and the worlds in use that can't be read.
  */
 export const imagesFreshness = (ctx: Context, post: Post) =>
@@ -191,11 +270,14 @@ export const imagesFreshness = (ctx: Context, post: Post) =>
 		});
 		const history = yield* readHistory(ctx, post.slug);
 		const [, unreadable] = yield* worldsInUseOf(ctx, post);
-		const share: Pick<Freshness, "images" | "offeredWorlds" | "tried" | "unreadableWorlds"> = {
+		const looks = offersOf(history, openingPrompt(post));
+		const share: Pick<
+			Freshness,
+			"images" | "offeredWorlds" | "pickEffects" | "tried" | "unreadableWorlds"
+		> = {
 			images,
-			offeredWorlds: [
-				...new Set(offersOf(history, openingPrompt(post)).flatMap((offer) => offer.world ?? [])),
-			],
+			offeredWorlds: looks.flatMap((look) => look.world ?? []),
+			pickEffects: pickEffects(ctx, post, looks),
 			tried: hasTries(history),
 			unreadableWorlds: unreadable.map((world) => ({
 				...world,

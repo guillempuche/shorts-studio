@@ -1,0 +1,6 @@
+### Fixed
+
+- `world pick` and the review page take the look `world offer` last showed you for that world. A look drawn by `image generate` and then offered was refused as not offered, and a world offered with one model, another, then the first again gave the second's picture. A look the provider's safety checker flagged is refused with that reason, and never replaced by an older one.
+- While looks wait for your pick, the review page lists each picture once, as a look, and `attempt pick` leaves it to `world pick`. If another look of that world is offered while the terminal asks you to confirm, or the look's picture is gone, nothing is picked.
+- `world offer` always says how to pick, also when the opening already has an image, and suggests other worlds or another model when every look was flagged. Before you accept its price, it says what a pick would undo: the script's approval, pictures to pay for again, and, once you've picked a look, that the next pick needs your terminal. The terminal now shows which picture you're confirming, and `post history` marks the looks you can pick now (`onOffer`).
+- `history.jsonl` now records which looks were shown, and an older shorts-studio calls that line corrupt: don't delete it, but update every machine that shares your posts, and restart running agents and `review serve`.

@@ -4,7 +4,15 @@
 // so a choice made on something that changed since is refused (apply.ts).
 
 import { join } from "node:path";
-import { attemptsOf, type HistoryLine, offersOf, verdictsOf } from "@shorts-studio/domain/attempts";
+import {
+	attemptsOf,
+	type HistoryLine,
+	isLook,
+	looksWaiting,
+	offersOf,
+	openingPrompt,
+	verdictsOf,
+} from "@shorts-studio/domain/attempts";
 import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
 import { type Beat, isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
@@ -151,13 +159,14 @@ export const attemptEntriesOf = (
 ): ReadonlyArray<AttemptsEntry> => {
 	const verdicts = verdictsOf(lines);
 	const images = attemptsOf(lines).filter((a) => a.job === "image" && a.beat !== undefined);
+	const pickedAsLook = isLook(post, lines);
 	return (post.beats?.items ?? []).flatMap((beat) => {
 		// A picked look is the opening's image; offered looks are picked with world pick, never
 		// judged as the opening's attempts.
 		const current = images.find((a) => a.id === beat.image?.attempt);
 		const candidates = images.filter(
 			(a) =>
-				a.beat === beat.index && a.id !== current?.id && !verdicts.has(a.id) && a.offered !== true,
+				a.beat === beat.index && a.id !== current?.id && !verdicts.has(a.id) && !pickedAsLook(a),
 		);
 		if (candidates.length === 0) return [];
 		return [
@@ -173,26 +182,16 @@ export const attemptEntriesOf = (
 	});
 };
 
-/** The latest look offered in each world, in the order they were offered. */
-const latestOffers = (post: Post, lines: ReadonlyArray<HistoryLine>) => {
-	const prompt = post.beats?.items.find((beat) => beat.index === 0)?.prompt;
-	const byWorld = new Map<string, ReturnType<typeof offersOf>[number]>();
-	for (const offer of offersOf(lines, prompt))
-		if (offer.world !== undefined) byWorld.set(offer.world, offer);
-	return [...byWorld.values()];
-};
-
 /** The version of the looks offered for `post`'s opening: a pick made on others is refused. */
 export const lookVersionOf = (post: Post, lines: ReadonlyArray<HistoryLine>): string =>
-	hashOf(latestOffers(post, lines).map((offer) => offer.id)).slice(0, 16);
+	hashOf(offersOf(lines, openingPrompt(post)).map((offer) => offer.id)).slice(0, 16);
 
 /** The post's looks to pick from, once offered and until the user picked one. */
 export const lookEntryOf = (
 	post: Post,
 	lines: ReadonlyArray<HistoryLine>,
 ): ReadonlyArray<LookEntry> => {
-	if (post.lookPicked !== undefined) return [];
-	const offers = latestOffers(post, lines);
+	const offers = looksWaiting(post, lines);
 	if (offers.length === 0) return [];
 	return [
 		{

@@ -4,7 +4,15 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type AttemptLine, attemptsOf, Job, verdictsOf } from "@shorts-studio/domain/attempts";
+import {
+	type AttemptLine,
+	attemptsOf,
+	isLook,
+	Job,
+	offersOf,
+	openingPrompt,
+	verdictsOf,
+} from "@shorts-studio/domain/attempts";
 import type { Beat } from "@shorts-studio/domain/post";
 import { parseBeatList, typed } from "@shorts-studio/kernel";
 import { Effect, Schema } from "effect";
@@ -36,8 +44,10 @@ const Attempt = Schema.Struct({
 	experiment: Schema.optionalKey(Schema.String),
 	/** Made by `image generate --try`. */
 	tried: Schema.Boolean,
-	/** A look `world offer` drew for the opening, in this world. */
+	/** A look `world offer` drew or showed for the opening, in this world. */
 	offeredIn: Schema.optionalKey(Schema.String),
+	/** World pick takes it now: the last look shown in its world, with its picture still there. */
+	onOffer: Schema.Boolean,
 	/** Copied at no cost by `post fork` from this post. */
 	from: Schema.optionalKey(Schema.String),
 	/** Made before history was kept. */
@@ -75,7 +85,7 @@ const BeatAttempts = Schema.Struct({
 export const postHistory = defineOperation({
 	name: "post_history",
 	description:
-		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, world, style, avoid list, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick.",
+		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, world, style, avoid list, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick, or a look offered for the opening (onOffer: the last shown in its world) with world pick.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -87,6 +97,8 @@ export const postHistory = defineOperation({
 		audio: Schema.Array(Attempt),
 		/** The command the user runs to make an attempt the beat's image again. */
 		pick: Schema.String,
+		/** The command the user runs to pick a look that's `onOffer`, when any listed is. */
+		pickLook: Schema.optionalKey(Schema.String),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -99,10 +111,13 @@ export const postHistory = defineOperation({
 		const verdicts = verdictsOf(lines);
 		const dir = postDir(ctx, input.post);
 		const planned = post.beats?.items ?? [];
+		const pickedAsLook = isLook(post, lines);
+		const onOffer = new Set(offersOf(lines, openingPrompt(post)).map(({ id }) => id));
 
 		const viewOf = (attempt: AttemptLine, beat: Beat | undefined) => {
 			const verdict = verdicts.get(attempt.id);
 			const file = join(dir, attempt.file);
+			const fileThere = existsSync(file);
 			return {
 				id: attempt.id,
 				job: attempt.job,
@@ -119,7 +134,8 @@ export const postHistory = defineOperation({
 				...(attempt.billed === undefined ? {} : { billed: attempt.billed }),
 				...(attempt.experiment === undefined ? {} : { experiment: attempt.experiment }),
 				tried: attempt.tried === true,
-				...(attempt.offered === true ? { offeredIn: attempt.world ?? "" } : {}),
+				...(pickedAsLook(attempt) ? { offeredIn: attempt.world ?? "" } : {}),
+				onOffer: fileThere && onOffer.has(attempt.id),
 				...(attempt.from === undefined ? {} : { from: attempt.from }),
 				before: attempt.before === true,
 				flagged: attempt.flagged === true,
@@ -131,7 +147,7 @@ export const postHistory = defineOperation({
 					post.audio?.attempt === attempt.id ||
 					post.music?.attempt === attempt.id,
 				file,
-				fileThere: existsSync(file),
+				fileThere,
 			};
 		};
 
@@ -163,6 +179,9 @@ export const postHistory = defineOperation({
 					? []
 					: made.filter((a) => a.beat === undefined).map((a) => viewOf(a, undefined)),
 			pick: typed(`attempt pick --post ${post.slug} --attempt <id>`),
+			...(beats.some((beat) => beat.attempts.some((attempt) => attempt.onOffer))
+				? { pickLook: typed(`world pick --post ${post.slug} --name <world>`) }
+				: {}),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -181,7 +200,13 @@ export const postHistory = defineOperation({
 					`  ${a.current ? "*" : " "} ${a.id}  ${a.job === "clip" ? "clip " : ""}${a.model}`,
 					a.seed === undefined ? "" : ` seed ${a.seed}`,
 					`  ${costOf(a)}`,
-					a.offeredIn !== undefined ? `  look offered in ${a.offeredIn}` : a.tried ? "  tried" : "",
+					a.onOffer
+						? `  look on offer in ${a.world}`
+						: a.offeredIn !== undefined
+							? `  look offered in ${a.offeredIn}, no longer on offer`
+							: a.tried
+								? "  tried"
+								: "",
 					a.from === undefined ? "" : `  copied from ${a.from}`,
 					a.flagged ? "  flagged" : "",
 					a.experiment === undefined ? "" : `  [${a.experiment}]`,
@@ -196,7 +221,7 @@ export const postHistory = defineOperation({
 		return [
 			...(audio.length === 0 ? [] : ["voice-over and music", ...audio]),
 			...(lines.length === 0 ? ["No beats yet."] : lines),
-			`* is what the post shows and plays now. To use another, the user runs: ${o.pick}`,
+			`* is what the post shows and plays now. To use another, the user runs: ${o.pick}${o.pickLook === undefined ? "" : `; for a look on offer, ${o.pickLook}`}`,
 			`Next: ${o.next}`,
 		].join("\n");
 	},
