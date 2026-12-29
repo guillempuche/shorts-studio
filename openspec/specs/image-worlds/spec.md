@@ -67,7 +67,7 @@ The beat's world style SHALL be added to its prompt as a sentence after the beat
 
 ### Requirement: A beat's world and its pictures SHALL be approved with the script
 
-`script approve` SHALL cover each beat's world and the reference pictures of every world in use. A beat moved to another world after approval SHALL need approval again. A world picture added, changed or removed after approval SHALL stop the run with `needs-approval` before anything is reserved. World pictures SHALL go only to models that take references; `post show` SHALL list them before approval.
+`script approve` SHALL cover each beat's world and the reference pictures of every world in use. A beat moved to another world after approval SHALL need approval again. A world picture added, changed or removed after approval SHALL stop the run with `needs-approval` before anything is reserved; a dry run the caller asked for SHALL price it instead. World pictures SHALL go only to models that take references; `post show` SHALL list them before approval.
 
 #### Scenario: A new picture after approval
 
