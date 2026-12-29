@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isEntryFile } from "./check-changelog.ts";
 
 const SKIPPED_FOLDERS = new Set(["vendors"]);
 // `[text](target#anchor)`: the first group is the target, without its anchor.
@@ -27,6 +28,9 @@ const markdownFiles = (root: string): Array<string> =>
 		// A doc deleted from the folder stays in git's list until the deletion is staged.
 		.filter((path) => existsSync(join(root, path)));
 
+/** The folder a file's links start from. An entry's text ends up in CHANGELOG.md, at the root. */
+const linkBase = (file: string): string => (isEntryFile(file) ? "." : dirname(file));
+
 /** Each relative link that points nowhere, as `file: target`. */
 export const brokenLinks = (root: string): Array<string> =>
 	markdownFiles(root).flatMap((file) =>
@@ -34,7 +38,7 @@ export const brokenLinks = (root: string): Array<string> =>
 			.map((match) => match[1] ?? "")
 			.filter((target) => !/^[a-z]+:/i.test(target))
 			// Decoded because a link writes a space in a file name as %20.
-			.filter((target) => !existsSync(join(root, dirname(file), decodeURIComponent(target))))
+			.filter((target) => !existsSync(join(root, linkBase(file), decodeURIComponent(target))))
 			.map((target) => `${file}: ${target}`),
 	);
 

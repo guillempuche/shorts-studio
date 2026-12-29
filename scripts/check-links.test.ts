@@ -88,6 +88,19 @@ describe("brokenLinks", () => {
 		expect(`${run.stdout}${run.stderr}`).toMatch(/All relative links resolve|Broken links/);
 	});
 
+	it("should read a changelog entry's links from the root, where its text ends up", () => {
+		// GIVEN an entry file with one link written from the root and one from its own folder
+		const root = makeTracked({
+			...DOCS,
+			"changelog/README.md": "[The guide](../docs/guide.md)\n",
+			"changelog/a.md": "### Added\n\n- [Good](docs/guide.md), [bad](../docs/guide.md).\n",
+		});
+
+		// WHEN the links are checked
+		// THEN only the entry's second one is broken; the folder's README has ordinary links
+		expect(brokenLinks(root)).toEqual(["changelog/a.md: ../docs/guide.md"]);
+	});
+
 	it("should leave vendored docs alone", () => {
 		// GIVEN a vendored library's doc with a link that only resolves upstream
 		const root = makeTracked({ ...DOCS, "docs/vendors/lib/README.md": "[api](api.md)\n" });

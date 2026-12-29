@@ -100,12 +100,16 @@ export const trackedRepos = (): ((files: Readonly<Record<string, string>>) => st
 /**
  * Called once at the top of a test file, returns a function that makes a repository on `main` with
  * one commit holding `files`, for tests that each need a fresh one. Each is a copy of the first, so
- * making it starts no git at all.
+ * making it starts no git at all. `prepare` does once what else they all need, such as a tag.
  */
-export const committedRepos = (files: Readonly<Record<string, string>>): (() => string) => {
+export const committedRepos = (
+	files: Readonly<Record<string, string>>,
+	prepare: (first: string) => void = () => {},
+): (() => string) => {
 	let first = "";
 	beforeAll(() => {
 		first = makeRepo(files);
+		prepare(first);
 	});
 	return () => {
 		const root = join(tempFolder(), "repo");
