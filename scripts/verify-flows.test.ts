@@ -138,6 +138,17 @@ describe("flowsFor", () => {
 		expect(flows).toEqual(["release"]);
 	});
 
+	it("should rehearse a release for how entries are gathered, not for a change's own entry", () => {
+		// GIVEN a change to the plugin that gathers the entries, and a change's entry file
+		// WHEN the flows are picked for each
+		const [plugin, entry] = [["scripts/release-changelog.ts"], ["changelog/new-voices.md"]].map(
+			ids,
+		);
+
+		// THEN only the plugin needs one
+		expect([plugin, entry]).toEqual([["release"], []]);
+	});
+
 	it("should need no flow for tests, test helpers, docs and generated skills", () => {
 		// GIVEN a change no user runs
 		const paths = [

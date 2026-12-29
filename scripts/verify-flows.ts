@@ -268,13 +268,15 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		paths: [
 			".release-it.json",
 			"scripts/release-calver.ts",
+			"scripts/release-changelog.ts",
+			"scripts/check-changelog.ts",
 			".github/workflows/release.yml",
 			".github/workflows/binaries.yml",
 			".github/release-notes-preamble.md",
 			"scripts/check-release-assets.sh",
 			".agents/skills/release/",
 		],
-		walk: "Walk .agents/skills/verify/references/release.md: two releases the same day in a scratch clone pushing to a local bare origin (gates run, commit, tag, CHANGELOG section, version, then -1), release.yml's tag check and notes on that tree, and pnpm release --dry-run in the worktree showing the next version and its notes. Nothing reaches GitHub.",
+		walk: "Walk .agents/skills/verify/references/release.md: two releases the same day in a scratch clone pushing to a local bare origin (gates run, commit, tag, CHANGELOG section with the [Unreleased] entries and changelog/'s files, those files gone, version, then -1), a refused push that restores them, release.yml's tag check and notes on that tree, and pnpm release --dry-run in the worktree showing the next version and its notes. Nothing reaches GitHub.",
 	},
 	{
 		id: "skill",
