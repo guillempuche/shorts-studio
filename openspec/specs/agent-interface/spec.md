@@ -8,14 +8,14 @@ How people and agents use shorts-studio. One list of operations becomes both CLI
 
 ### Requirement: Every shared operation SHALL be both a CLI command and an MCP tool
 
-Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI and as `noun_verb` over MCP, with the same parameters (kebab-case flags, camelCase tool fields). Operations that record the user's own decision SHALL be CLI-only.
+Each operation SHALL be defined once. It SHALL appear as `noun verb` on the CLI and as `noun_verb` over MCP, with the same parameters (kebab-case flags, camelCase tool fields). Operations that record the user's own decision SHALL be CLI-only, and the review page SHALL be the only other way to record one.
 
 #### Scenario: Listing tools
 
 - **WHEN** an MCP client lists the server's tools
 - **THEN** every shared operation is listed, with its parameters as the tool's inputs
 - **AND** `script_approve` is not listed
-- **AND** the `world_*` tools are listed
+- **AND** the `world_*` tools, `review_serve` and `review_wait` are listed
 
 #### Scenario: A spending tool
 
@@ -202,7 +202,7 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 
 ### Requirement: The evening check SHALL be the user's
 
-`post review` SHALL be CLI-only. It SHALL record in `post.json` the decision (approve, fix, reject), the user's notes, the beats chosen for animation, and the hash of the draft that was reviewed.
+`post review` SHALL be CLI-only. A draft review SHALL be recorded only by `post review` or by a signed submission on the review page. It SHALL record in `post.json` the decision (approve, fix, reject), the user's notes, the beats chosen for animation, the hash of the draft that was reviewed, and where the decision came from.
 
 #### Scenario: An agent's tools
 
@@ -213,6 +213,11 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 
 - **WHEN** an approved draft is rendered again
 - **THEN** the post waits for a new review
+
+#### Scenario: Reviewed on the page
+
+- **WHEN** the user asks for a fix on the page and confirms with a passkey
+- **THEN** `post.json` records the fix, its notes, and that it came from the page
 
 ### Requirement: Downloads SHALL stay on the CLI
 
@@ -382,22 +387,22 @@ API keys SHALL come only from the environment or the OS's own key store (the mac
 - **WHEN** `FAL_KEY` is unset on Windows and Credential Manager holds a generic credential named like its Keychain entry
 - **THEN** that credential is used as the key
 
-### Requirement: The user's decisions SHALL need an interactive terminal
+### Requirement: The user's decisions SHALL need a terminal or a passkey
 
-`script approve`, `post review`, `carousel review`, `attempt pick` and `attempt reject` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. An agent's shell has no terminal, and one that has a pseudo-terminal may still carry its marker.
+`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or when a known agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. Their fix SHALL name the command in the user's own terminal and, once a passkey is enrolled and `review.pageDecisions` is on, the review page (`review serve`).
 
 #### Scenario: An agent runs an approval
 
 - **WHEN** `script approve` runs with stdin that isn't a terminal
 - **THEN** the script stays unapproved
 - **AND** the command exits 3 with code `needs-approval`
-- **AND** the fix asks the user to run it in their own terminal
+- **AND** the fix asks the user to run it in their own terminal or to approve on the review page
 
 #### Scenario: An agent with a pseudo-terminal
 
 - **WHEN** `script approve` runs with a terminal and `CLAUDECODE` set
 - **THEN** the script stays unapproved
-- **AND** the fix asks the user to run it in a terminal outside the agent
+- **AND** the fix asks the user to run it in a terminal outside the agent or to approve on the review page
 
 #### Scenario: A Codex shell
 
@@ -1141,7 +1146,7 @@ A command that never asks the user anything, run on several posts, SHALL handle 
 
 ### Requirement: Carousels SHALL be reviewed by the user
 
-`carousel review --platform <p> --render <id> --decision approve|fix|reject` SHALL be CLI-only, and SHALL refuse with code `needs-approval`, recording nothing, when stdin isn't an interactive terminal or an agent's marker is set. It SHALL need rendered slides for that platform, and SHALL record a review only of the render named, while its slides and pictures are still the ones drawn. It SHALL take a note and notes per slide.
+`carousel review --platform <p> --render <id> --decision approve|fix|reject` SHALL be CLI-only, and SHALL refuse with code `needs-approval`, recording nothing, when stdin isn't an interactive terminal or an agent's marker is set; a signed submission on the review page SHALL record the same review. It SHALL need rendered slides for that platform, and SHALL record a review only of the render named, while its slides and pictures are still the ones drawn. It SHALL take a note and notes per slide.
 
 #### Scenario: An agent tries to approve
 
@@ -1433,20 +1438,6 @@ Each `post report` row SHALL carry the post's length (its final video's, else it
 
 - **WHEN** `post report --sort views` runs and a post with numbers is archived
 - **THEN** that post is listed
-
-### Requirement: The review page SHALL only show posts and take notes
-
-`post watch` SHALL be CLI-only and SHALL refuse with code `needs-approval` when stdin isn't an interactive terminal or an agent's marker is set. It SHALL listen only on 127.0.0.1, require the token in its address, reject a `Host` other than its own, and serve only the selected posts' files. The page SHALL write nothing but notes, and SHALL offer no way to approve, fix or reject.
-
-#### Scenario: Another site tries to read it
-
-- **WHEN** a request reaches the page with a different `Host` or without the token
-- **THEN** it gets no post data
-
-#### Scenario: An agent's shell
-
-- **WHEN** `post watch` runs with stdin that isn't a terminal
-- **THEN** it exits 3 and serves nothing
 
 ### Requirement: Notes SHALL be tied to the frame on screen
 
