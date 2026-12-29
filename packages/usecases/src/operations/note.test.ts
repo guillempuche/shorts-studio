@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HistoryLine } from "@shorts-studio/domain/attempts";
+import { Result } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
@@ -34,7 +35,7 @@ const exportNote = (ctx: Context, folder: FakeNotesFolder) =>
 	run(noteExport.run({ post: SLUG }, ctx, MODE), fakePorts({ notes: folder }));
 
 const properties = (folder: FakeNotesFolder) =>
-	parseYaml(folder.folders.get(NOTES)?.get(SLUG)?.split("---\n")[1] ?? "");
+	Result.getOrThrow(parseYaml(folder.folders.get(NOTES)?.get(SLUG)?.split("---\n")[1] ?? ""));
 
 /** One image attempt tagged with `experiment`, in the post's history. */
 const triedWith = (ctx: Context, id: string, experiment: string) => {

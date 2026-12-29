@@ -19,7 +19,7 @@ import type { Context } from "@shorts-studio/usecases/context";
 import { type Picture, type RunMode, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { fullNames, shortNameLine, shortNamesIn } from "@shorts-studio/usecases/post-names";
-import { Array as Arr, Effect, Layer, Logger, Schema } from "effect";
+import { Array as Arr, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";
 
@@ -331,4 +331,4 @@ export const mcpServerLayer = (
 		instructions: SERVER_INSTRUCTIONS,
 		protocols: MCP_PROTOCOLS,
 		registrations: mcpRegistrations(operations, ctx),
-	}).pipe(Layer.provideMerge(Layer.succeed(Logger.LogToStderr, true)));
+	});

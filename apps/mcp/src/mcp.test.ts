@@ -17,14 +17,16 @@ import {
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
 import { seedWorld } from "@shorts-studio/usecases/test/worlds";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Sink, Stdio, Stream } from "effect";
 import { type McpSchema, McpTest } from "effect/ai";
+import { TestConsole } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import {
 	LOOKS_MAX_CHARS,
 	MCP_PROTOCOLS,
 	mcpOperations,
 	mcpRegistrations,
+	mcpServerLayer,
 	SERVER_INSTRUCTIONS,
 	skillUri,
 } from "./mcp.ts";
@@ -95,7 +97,7 @@ const refusalText = (call: ReturnType<McpTest.Client["callTool"]>) =>
 			const [content] = result.content;
 			return content?.type === "text" ? content.text : "";
 		}),
-		Effect.catch((error) => Effect.succeed(error.message)),
+		Effect.catch((error) => Effect.succeed("message" in error ? error.message : "")),
 	);
 
 // Every case runs once per version the server offers, against the server's own list.
@@ -998,6 +1000,110 @@ describe.each(VERSIONS)("the skills on %s", (version) => {
 				"utf8",
 			),
 		);
+	});
+});
+
+/**
+ * What the server writes to standard output and logs for `requests` sent over standard input, which
+ * then closes. Each request says it's from a client speaking `version` that takes skills.
+ */
+const serveStdio = (
+	version: Version,
+	served: Parameters<typeof mcpServerLayer>[0],
+	requests: ReadonlyArray<{ readonly method: string; readonly params?: object }>,
+) => {
+	const clientInfo = { name: "test", version: "0.0.0" };
+	const capabilities = { extensions: { "io.modelcontextprotocol/skills": {} } };
+	// 2026-07-28 has no handshake: each request carries what `initialize` says on the others.
+	const stateless = version === "2026-07-28";
+	const _meta = {
+		"io.modelcontextprotocol/protocolVersion": version,
+		"io.modelcontextprotocol/clientInfo": clientInfo,
+		"io.modelcontextprotocol/clientCapabilities": capabilities,
+	};
+	const messages = [
+		...(stateless
+			? []
+			: [
+					{
+						id: 0,
+						method: "initialize",
+						params: { protocolVersion: version, capabilities, clientInfo },
+					},
+					{ method: "notifications/initialized" },
+				]),
+		...requests.map(({ method, params }, i) => ({
+			id: i + 1,
+			method,
+			params: stateless ? { ...params, _meta } : params,
+		})),
+	];
+	const input = messages
+		.map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+		.join("");
+	const written: Array<string | Uint8Array> = [];
+	const stdio = Stdio.layerTest({
+		stdin: Stream.encodeText(Stream.make(input)),
+		stdout: () => Sink.forEachArray((chunks) => Effect.sync(() => written.push(...chunks))),
+	});
+	return Effect.runPromise(
+		Effect.gen(function* () {
+			// Its own fiber: a session that ends interrupts the fiber that launched it.
+			const session = yield* Effect.forkChild(
+				Layer.launch(mcpServerLayer(served, testContext(), "0.0.0")),
+			);
+			yield* Fiber.await(session);
+			return {
+				stdout: written.map((chunk) => Buffer.from(chunk).toString("utf8")).join(""),
+				consoleLog: yield* TestConsole.logLines,
+				consoleError: yield* TestConsole.errorLines,
+			};
+		}).pipe(Effect.provide(Layer.mergeAll(stdio, fakePorts(), TestConsole.layer))),
+	);
+};
+
+/** The result of request `id` among the messages in `stdout`, one a line. */
+const resultOf = (stdout: string, id: number) =>
+	stdout
+		.trimEnd()
+		.split("\n")
+		.map((line) => JSON.parse(line) as { id?: number; result?: Record<string, unknown> })
+		.find((message) => message.id === id)?.result;
+
+describe.each(VERSIONS)("the server over stdio on %s", (version) => {
+	it("should list its skills to a client that takes the Skills extension", async () => {
+		// GIVEN a client that takes skills
+		// WHEN it asks for them, then closes the server's input
+		const { stdout } = await serveStdio(version, operations, [{ method: "skills/list" }]);
+
+		// THEN every served skill is listed, and the server has stopped by itself
+		const { skills } = resultOf(stdout, 1) as { skills: Array<{ uri: string }> };
+		expect(skills.map(({ uri }) => uri).sort()).toEqual(
+			["make-shorts", "story-direction", "storyteller"].map(skillUri),
+		);
+	});
+
+	it("should keep what a tool logs off standard output", async () => {
+		// GIVEN a post_list that logs while it runs
+		const logging = operations.map((op) =>
+			op.name === "post_list"
+				? {
+						...op,
+						run: (...args: Parameters<typeof op.run>) =>
+							Effect.tap(op.run(...args), () => Effect.log("listing posts")),
+					}
+				: op,
+		);
+
+		// WHEN a client calls it
+		const { stdout, consoleLog, consoleError } = await serveStdio(version, logging, [
+			{ method: "tools/call", params: { name: "post_list", arguments: {} } },
+		]);
+
+		// THEN the call is answered, and the log went to standard error alone
+		expect(resultOf(stdout, 1)).toMatchObject({ content: [{ type: "text" }] });
+		expect(consoleLog).toEqual([]);
+		expect(consoleError.join("\n")).toContain("listing posts");
 	});
 });
 

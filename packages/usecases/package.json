@@ -15,7 +15,7 @@
     "@passwordless-id/webauthn": "2.5.0",
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/kernel": "workspace:*",
-    "effect": "4.1.2"
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@shorts-studio/tsconfig": "workspace:*",
