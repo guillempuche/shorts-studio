@@ -18,8 +18,8 @@ interface Props {
 	readonly cannotSign: string | undefined;
 	readonly passkeys: ReadonlyArray<string>;
 	readonly onRecorded: (receipt: Receipt) => void;
-	/** The server refused the batch: nothing was recorded, for this reason. */
-	readonly onRefused: (reason: string) => void;
+	/** Nothing was recorded, for the error's reason; on `NoAnswer`, the batch may have been. */
+	readonly onRefused: (error: unknown) => void;
 }
 
 export function ConfirmBar({
@@ -98,7 +98,7 @@ export function ConfirmBar({
 				);
 			} else {
 				setOpen(false);
-				onRefused(error instanceof Error ? error.message : String(error));
+				onRefused(error);
 			}
 		} finally {
 			setSigning(false);

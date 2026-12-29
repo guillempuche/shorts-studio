@@ -2,7 +2,7 @@
 // MCP, and hand the user its address: the page records a decision only with the user's passkey.
 // It listens on 127.0.0.1 only, behind a token only this process knows, and is opened at
 // `localhost`, where passkeys live. One page serves a process: over MCP it outlives the call that
-// started it, and a later call adds its posts to it.
+// started it, a later call adds its posts to it, and it closes with the server.
 
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -15,7 +15,7 @@ import { defineOperation, p } from "@shorts-studio/usecases/operation";
 import { withPostNames } from "@shorts-studio/usecases/post-names";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { makeNonces, RP_ID } from "@shorts-studio/usecases/review-page/signature";
-import { Console, Deferred, Effect, Layer, Ref, Schema, Semaphore } from "effect";
+import { Console, Deferred, Effect, Exit, Layer, Ref, Schema, Scope, Semaphore } from "effect";
 import { Command } from "effect/cli";
 import { HttpRouter, HttpServer } from "effect/http";
 import { batchFlags, postsMatching, type Selection, selectPosts, textError } from "./cli.ts";
@@ -104,9 +104,19 @@ export const servePage = (options: {
 		),
 	);
 
+// Module state, like `running` below: the page outlives the call that started it, not the program.
+const pageScope = Scope.makeUnsafe();
+
+/**
+ * Stops the page and waits for the batch it is recording. The program runs this as it ends: a
+ * signal would otherwise cut that batch off, and without a signal an open page would keep the
+ * process alive.
+ */
+export const closePage = Effect.suspend(() => Scope.close(pageScope, Exit.void));
+
 /**
  * Starts serving in the background and waits until it listens; a port that can't be used fails
- * here. The server runs detached from the caller, as long as the process.
+ * here. The server runs apart from the caller, until `closePage`.
  */
 export const startPage = (
 	ctx: Context,
@@ -116,7 +126,7 @@ export const startPage = (
 ) =>
 	Effect.gen(function* () {
 		const listening = yield* Deferred.make<ServedPage, ShortsError>();
-		yield* Effect.forkDetach(
+		yield* Effect.forkIn(
 			servePage({
 				ctx,
 				ports,
@@ -124,6 +134,7 @@ export const startPage = (
 				port,
 				started: (page) => Deferred.succeed(listening, page).pipe(Effect.asVoid),
 			}).pipe(Effect.catch((error) => Deferred.fail(listening, error))),
+			pageScope,
 		);
 		return yield* Deferred.await(listening);
 	});

@@ -30,17 +30,25 @@ const FIXES = {
 	skipUnendedLast: true,
 };
 
+/** For a new submission, which isn't recorded while the file can't be read. */
+const FIXES_BEFORE_ADDING = {
+	...FIXES,
+	cutOff:
+		"An earlier submission was cut off while it was written. Remove that last line, then confirm again.",
+	badLine: "Remove that line, then confirm again: the posts hold what was recorded before.",
+};
+
 /** Every submission so far, oldest first. */
-export const readEvents = (ctx: Context) =>
+export const readEvents = (ctx: Context, fixes: typeof FIXES = FIXES) =>
 	Effect.suspend(() =>
 		existsSync(eventsFile(ctx))
-			? Effect.map(readJsonLines(eventsFile(ctx), ReviewEvent, FIXES), (lines) => lines.entries)
+			? Effect.map(readJsonLines(eventsFile(ctx), ReviewEvent, fixes), (lines) => lines.entries)
 			: Effect.succeed([] as ReadonlyArray<ReviewEvent>),
 	);
 
 /** The last submission's number, or 0: where a wait that starts now begins. */
-export const lastSeq = (ctx: Context) =>
-	Effect.map(readEvents(ctx), (events) => events.at(-1)?.seq ?? 0);
+export const lastSeq = (ctx: Context, fixes?: typeof FIXES) =>
+	Effect.map(readEvents(ctx, fixes), (events) => events.at(-1)?.seq ?? 0);
 
 /** Records a submission that changed `posts`, numbered after the last one. */
 export const appendEvent = (ctx: Context, event: Omit<ReviewEvent, "seq" | "at">) =>
@@ -51,7 +59,7 @@ export const appendEvent = (ctx: Context, event: Omit<ReviewEvent, "seq" | "at">
 				"review page",
 				lockBusy("The review events file"),
 				Effect.gen(function* () {
-					const seq = (yield* lastSeq(ctx)) + 1;
+					const seq = (yield* lastSeq(ctx, FIXES_BEFORE_ADDING)) + 1;
 					const line: ReviewEvent = { seq, at: ctx.now().toISOString(), ...event };
 					yield* appendText(eventsFile(ctx), `${JSON.stringify(line)}\n`);
 					return line;

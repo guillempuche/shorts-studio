@@ -1,5 +1,8 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { isScriptApproved, stageOf } from "@shorts-studio/domain/post";
-import { Effect } from "effect";
+import { takeLock } from "@shorts-studio/kernel";
+import { Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
@@ -432,6 +435,61 @@ describe("a batch that can't be recorded whole", () => {
 		expect(await Effect.runPromise(readEvents(ctx))).toEqual([]);
 	});
 
+	it("should put the post back when the submission's event can't be recorded", async () => {
+		// GIVEN a script waiting for approval, and an events file with a broken line
+		const ctx = testContext();
+		await scriptWaiting(ctx);
+		const version = await Effect.runPromise(scriptVersionOf(ctx, await postOf(ctx)));
+		const signed = await signedBy(ctx, {
+			items: [{ kind: "approve-script", post: SLUG, version }],
+		});
+		writeFileSync(join(ctx.paths.data, "review", "events.jsonl"), "not json\n{}\n");
+
+		// WHEN the page records the approval
+		const error = await runFailure(applyBatch(ctx, signed, [SLUG]));
+
+		// THEN the script still waits, so "nothing was recorded" is true, and the fix says to try again
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+		expect(error.fix).toContain("confirm again");
+	});
+
+	it("should finish a batch, its event too, when it's interrupted after its first write", async () => {
+		// GIVEN another command holding the events file. The batch asks when its holder started only
+		// once it has written the post and waits for that file
+		const waiting = Promise.withResolvers<void>();
+		const ctx = testContext({
+			processStartedAt: async () => {
+				waiting.resolve();
+				return undefined;
+			},
+		});
+		// AND a signed approval
+		await scriptWaiting(ctx);
+		const version = await Effect.runPromise(scriptVersionOf(ctx, await postOf(ctx)));
+		const signed = await signedBy(ctx, {
+			items: [{ kind: "approve-script", post: SLUG, version }],
+		});
+		const lock = await Effect.runPromise(
+			takeLock(join(ctx.paths.data, "review", "events.lock"), "test"),
+		);
+
+		// WHEN it's interrupted between the post and the event, and only then the file is let go
+		const exit = await run(
+			Effect.gen(function* () {
+				const fiber = yield* Effect.forkChild(applyBatch(ctx, signed, [SLUG]));
+				yield* Effect.promise(() => waiting.promise);
+				fiber.interruptUnsafe();
+				lock.release();
+				return yield* Fiber.await(fiber);
+			}),
+		);
+
+		// THEN the caller was interrupted, with the approval and its event both recorded
+		expect(Exit.hasInterrupts(exit)).toBe(true);
+		expect((await postOf(ctx)).script?.approvedVia).toBe("page");
+		expect(await Effect.runPromise(readEvents(ctx))).toMatchObject([{ seq: 1, posts: [SLUG] }]);
+	});
+
 	it("should refuse an approval once a character got a picture the page didn't show", async () => {
 		// GIVEN the page showed maria's two pictures, and the agent then added a third
 		const ctx = testContext();
@@ -448,6 +506,37 @@ describe("a batch that can't be recorded whole", () => {
 		// THEN it's stale, and nothing is approved
 		expect(error.code).toBe("stale");
 		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it("should refuse to judge a clip, which the page never offers", async () => {
+		// GIVEN a clip made for beat 0
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, readyForImages());
+		const clip = {
+			type: "attempt" as const,
+			id: "0123456789ab",
+			at: "2026-12-11T09:00:00Z",
+			job: "clip" as const,
+			beat: 0,
+			source: "imported" as const,
+			provider: "test",
+			model: "test",
+			file: "clips/beat-00.mp4",
+			hash: "h",
+			inputHash: "i",
+		};
+		await run(AttemptHistory.use((history) => history.append(postDir(ctx, SLUG), [clip])));
+		const signed = await signedBy(ctx, {
+			items: [
+				{ kind: "judge-attempt", post: SLUG, version: "none", attempt: clip.id, verdict: "pick" },
+			],
+		});
+
+		// WHEN the batch runs
+		const error = await runFailure(applyBatch(ctx, signed, [SLUG]));
+
+		// THEN it's refused before the pick, which could wait for a render
+		expect(error.message).toContain("no image attempt");
 	});
 
 	it("should refuse two picks on one beat", async () => {
