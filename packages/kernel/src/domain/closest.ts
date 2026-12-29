@@ -6,26 +6,37 @@
  * third of `name`'s length. Undefined when none is that close: guessing further would mislead,
  * so the caller lists the candidates instead.
  */
-export const closest = (name: string, candidates: ReadonlyArray<string>): string | undefined => {
-	const wanted = name.toLowerCase();
-	if (wanted === "") return undefined;
-	const completion = candidates
-		.filter((candidate) => candidate.toLowerCase().startsWith(wanted))
-		.reduce<string | undefined>(
-			(shortest, candidate) =>
-				shortest === undefined || candidate.length < shortest.length ? candidate : shortest,
-			undefined,
-		);
-	if (completion !== undefined) return completion;
+export const closest = (name: string, candidates: ReadonlyArray<string>): string | undefined =>
+	allClosest(name, candidates)[0];
 
-	let nearest: { readonly candidate: string; readonly distance: number } | undefined;
-	for (const candidate of candidates) {
-		const distance = editDistance(wanted, candidate.toLowerCase());
-		if (nearest === undefined || distance < nearest.distance) nearest = { candidate, distance };
-	}
-	return nearest !== undefined && nearest.distance <= Math.floor(name.length / 3)
-		? nearest.candidate
-		: undefined;
+/**
+ * Every candidate as close to `name` as the closest one, each once, in the order given: `tip-3`
+ * is as close to `tip-1` as to `tip-2`, so naming one alone would hide the other.
+ */
+export const allClosest = (
+	name: string,
+	candidates: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+	const wanted = name.toLowerCase();
+	if (wanted === "") return [];
+
+	const unique = [...new Set(candidates)];
+	const completions = unique.filter((candidate) => candidate.toLowerCase().startsWith(wanted));
+	if (completions.length > 0) return lowest(completions, (candidate) => candidate.length);
+
+	const distanceTo = (candidate: string) => editDistance(wanted, candidate.toLowerCase());
+	const maxDistance = Math.floor(name.length / 3);
+	return lowest(unique, distanceTo).filter((candidate) => distanceTo(candidate) <= maxDistance);
+};
+
+/** The candidates with the lowest score. */
+const lowest = (
+	candidates: ReadonlyArray<string>,
+	scoreOf: (candidate: string) => number,
+): ReadonlyArray<string> => {
+	const scores = candidates.map(scoreOf);
+	const best = Math.min(...scores);
+	return candidates.filter((_, i) => scores[i] === best);
 };
 
 /** How many characters to add, remove or change to turn `a` into `b` (Levenshtein). */

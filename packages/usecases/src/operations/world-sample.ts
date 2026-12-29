@@ -14,6 +14,8 @@ import {
 	agentStep,
 	alsoSaying,
 	appendText,
+	cliOf,
+	definedArgs,
 	ensureDir,
 	fail,
 	fileStep,
@@ -171,18 +173,19 @@ const pictureOf = (
 	samples.findLast((sample) => shows(ctx, step, sample) && existsSync(sample.file));
 
 /**
- * One world's plan: fetch a scene's picture that's pending, skip a scene that has one, else draw
- * it. With `reroll`, each scene gets a seed none of its samples used.
+ * One world's plan for `scenes`: fetch a scene's picture that's pending, skip a scene that has one,
+ * else draw it. With `reroll`, each scene gets a seed none of its samples used.
  */
 const planWorld = (
 	ctx: Context,
 	world: UsableWorld,
+	scenes: ReadonlyArray<number>,
 	model: NamedModel,
 	pending: ReadonlyArray<PendingSample>,
 	samples: ReadonlyArray<SampleLine>,
 	reroll: boolean,
 ): ReadonlyArray<Planned> =>
-	(world.world.scenes ?? []).map((_, scene) => {
+	scenes.map((scene) => {
 		const timesDrawn = samples.filter((sample) => sample.scene === scene).length;
 		const seed = seedOf(world.name, scene, reroll ? timesDrawn : 0);
 		const inputHash = inputHashOf(ctx, world, scene, model, seed);
@@ -207,8 +210,23 @@ const stepUsd = (step: Planned): number =>
 const estimateOf = (plan: ReadonlyArray<Planned>): number =>
 	plan.reduce((sum, step) => sum + stepUsd(step), 0);
 
+/** What a run was asked for, which every step and command it suggests repeats. */
+interface Asked {
+	readonly name: string;
+	readonly scene: string | undefined;
+	readonly model: string | undefined;
+	readonly reroll: true | undefined;
+}
+
+/**
+ * The command that samples `world` alone as `asked`. It keeps the scenes: without them, running it
+ * would draw, and pay for, those the user left out.
+ */
+const sampleCommand = (world: UsableWorld, asked: Asked): string =>
+	cliOf("world_sample", definedArgs({ ...asked, name: world.name }));
+
 /** Refuses, before anything is reserved, pictures a model can't take. */
-const checkPictures = (world: UsableWorld, model: NamedModel) =>
+const checkPictures = (world: UsableWorld, model: NamedModel, asked: Asked) =>
 	Effect.gen(function* () {
 		if (world.pictures.length === 0) return;
 		const reference = model.reference;
@@ -217,7 +235,7 @@ const checkPictures = (world: UsableWorld, model: NamedModel) =>
 		if (reference === undefined) {
 			return yield* refuse(
 				`The world ${world.name} has reference pictures, and ${model.name} takes none`,
-				`Sample it with a model that takes them: world sample --name ${world.name} --model <model> (models list shows them).`,
+				`Sample it with a model that takes them: ${sampleCommand(world, { ...asked, model: "<model>" })} (models list shows them).`,
 			);
 		}
 		// The same limits as a beat's request (`fitPictures`): checked here, before anything is
@@ -240,17 +258,71 @@ const checkPictures = (world: UsableWorld, model: NamedModel) =>
 		}
 	});
 
-/** Refuses a world with no test scenes, naming the field to set. */
-const checkScenes = (world: UsableWorld): Effect.Effect<void, ShortsError> =>
-	(world.world.scenes ?? []).length === 0
-		? Effect.fail(
-				fail(
-					"usage",
-					`The world ${world.name} has no test scenes, so there's nothing to sample.`,
-					`Give it one to three: world add --name ${world.name} --scenes '["a quiet street at dawn"]'`,
+/** The scene numbers in `asked`, as written: maybe not numbers, or not scenes a world has. */
+const scenesAsked = (asked: Asked): ReadonlyArray<string> | undefined =>
+	asked.scene?.split(",").map((part) => part.trim());
+
+/** The numbers of the scenes a run draws in `world`: those `asked` names, else all. */
+const scenesOf = (world: UsableWorld, asked: Asked): ReadonlyArray<number> => {
+	const all = (world.world.scenes ?? []).map((_, scene) => scene);
+	const named = scenesAsked(asked)?.map(Number);
+	return named === undefined ? all : all.filter((scene) => named.includes(scene));
+};
+
+/**
+ * Refuses a world with no test scenes, naming the field to set, and a scene a world doesn't have,
+ * naming those each world has.
+ */
+const checkScenes = Effect.fnUntraced(function* (worlds: ReadonlyArray<UsableWorld>, asked: Asked) {
+	const bare = worlds.find((world) => (world.world.scenes ?? []).length === 0);
+	if (bare !== undefined) {
+		return yield* fail(
+			"usage",
+			`The world ${bare.name} has no test scenes, so there's nothing to sample.`,
+			`Give it one to three: world add --name ${bare.name} --scenes '["a quiet street at dawn"]'`,
+			[
+				agentStep(
+					"world_add",
+					{ name: bare.name, scenes: "<scenes>" },
+					{ note: 'one to three test scenes, e.g. ["a quiet street at dawn"]' },
 				),
-			)
-		: Effect.void;
+			],
+		);
+	}
+
+	const lacking = worlds.flatMap(({ name, world }) => {
+		const count = world.scenes?.length ?? 0;
+		const unknown = (scenesAsked(asked) ?? []).filter(
+			(part) => !/^\d+$/.test(part) || Number(part) >= count,
+		);
+		return unknown.length === 0 ? [] : [{ name, unknown }];
+	});
+	if (lacking.length === 0) return;
+
+	const missing = lacking.map(
+		({ name, unknown }) =>
+			`No scene ${unknown.map((part) => `"${part}"`).join(" or ")} in ${name}.`,
+	);
+	const scenesOfEach = worlds.map(
+		({ name, world }) =>
+			`${name} has ${(world.scenes ?? []).map((text, scene) => `${scene} ("${text}")`).join(", ")}`,
+	);
+	return yield* fail(
+		"usage",
+		`${missing.join(" ")} ${scenesOfEach.join("; ")}.`,
+		"Pass scene numbers separated by commas, e.g. 0,1. They go for every world named, so sample worlds with different scenes one at a time.",
+		// One step per world: the number that fits one could draw a scene nobody asked for in another.
+		worlds.map(({ name }) =>
+			lacking.some((world) => world.name === name)
+				? agentStep(
+						"world_sample",
+						definedArgs({ ...asked, name, scene: "<scene>", dryRun: true }),
+						{ note: "with the number of the scene the user meant" },
+					)
+				: agentStep("world_sample", definedArgs({ ...asked, name, dryRun: true })),
+		),
+	);
+});
 
 /** Fetches one sent request, keeps its image and records it, then settles its reservation. */
 const fetchSample = (ctx: Context, maker: Maker, world: UsableWorld, request: PendingSample) =>
@@ -302,8 +374,11 @@ const fetchSample = (ctx: Context, maker: Maker, world: UsableWorld, request: Pe
 		return line;
 	});
 
-/** Sends one scene's request and saves it as pending in the same step, then fetches it. */
-const drawSample = (ctx: Context, maker: Maker, step: Planned) =>
+/**
+ * Sends one scene's request and saves it as pending in the same step, then fetches it. `again` is
+ * the command to run later if the provider doesn't answer.
+ */
+const drawSample = (ctx: Context, maker: Maker, step: Planned, again: string) =>
 	Effect.gen(function* () {
 		const { world, scene, model, seed, inputHash } = step;
 		const prompt = world.world.scenes?.[scene] ?? "";
@@ -314,7 +389,6 @@ const drawSample = (ctx: Context, maker: Maker, step: Planned) =>
 			),
 		);
 		const cost = requestCost(model, pictures.length);
-		const again = `world sample --name ${world.name}`;
 		const request = yield* sendUninterrupted(
 			ctx,
 			`${world.name} scene ${scene}`,
@@ -422,6 +496,9 @@ const PlannedRow = Schema.Struct({
 	estimateUsd: Schema.Finite,
 });
 
+/** A scene the run left out, whose picture is paid for and not fetched yet. */
+const Waiting = Schema.Struct({ world: Schema.String, scene: Schema.Int });
+
 const Sample = Schema.Struct({
 	world: Schema.String,
 	scene: Schema.Int,
@@ -430,22 +507,77 @@ const Sample = Schema.Struct({
 	flagged: Schema.optionalKey(Schema.Literal(true)),
 });
 
+/**
+ * The paid requests in `world` for scenes the run left out, each with the step that fetches it. The
+ * run doesn't fetch them: one's failure would stop a run about another scene. But a provider keeps
+ * a result about an hour, so the answer says they're waiting.
+ */
+const waitingIn = Effect.fnUntraced(function* (
+	ctx: Context,
+	maker: Maker,
+	world: UsableWorld,
+	asked: Asked,
+) {
+	// Without `scene`, the run fetches every request, even for scenes the world no longer has.
+	if (asked.scene === undefined) return [];
+
+	const scenes = scenesOf(world, asked);
+	const leftOut = (yield* readPending(ctx, world.name)).filter(
+		(request) => !scenes.includes(request.scene),
+	);
+
+	return yield* Effect.forEach(leftOut, (request) =>
+		// Its own model, since with another one that scene would be drawn, and paid for, again.
+		chooseModel(ctx, maker, "image", request.model).pipe(
+			Effect.map((model) => shows(ctx, { world, scene: request.scene, model }, request)),
+			// A model that's gone from the settings only loses the direct step.
+			Effect.orElseSucceed(() => false),
+			Effect.map((isCurrent) => ({
+				world: world.name,
+				scene: request.scene,
+				step: isCurrent
+					? agentStep(
+							"world_sample",
+							{ name: world.name, scene: String(request.scene), model: request.model },
+							{ note: "already paid for: fetches it at no cost, within the hour" },
+						)
+					: agentStep(
+							"world_sample",
+							{ name: world.name, dryRun: true },
+							{
+								note: `scene ${request.scene}'s picture is paid for, but the world or the models have changed since: a run of all its scenes fetches it`,
+							},
+						),
+			})),
+		),
+	);
+});
+
 /** A sample's name, as its picture's label. */
-const nameOf = ({ world, scene, flagged }: typeof Sample.Type): string =>
+const nameOf = ({
+	world,
+	scene,
+	flagged,
+}: Pick<typeof Sample.Type, "world" | "scene" | "flagged">): string =>
 	`${world}, scene ${scene}${flagged ? " (flagged by the provider's safety checker)" : ""}`;
 
 export const worldSample = defineOperation({
 	name: "world_sample",
 	description:
-		"Draw each world's test scenes in it, to compare worlds before a post uses one. A scene already drawn with the same style, avoid list, pictures and model isn't paid for again: its newest picture comes back (reroll draws it again with the next seed), unless its file is gone. A request sent and not fetched is fetched first, at no cost. An MCP result shows as many pictures as fit and names the rest: to see those, call it again for one world at a time, with the same model, at no cost. Images go to the data folder's worlds/<name>/samples/. Spends money under the ledger's caps, counted as worlds/<name>: try dryRun first.",
+		"Draw each world's test scenes in it, to compare worlds before a post uses one. A scene already drawn with the same style, avoid list, pictures and model isn't paid for again: its newest picture comes back (reroll draws it again with the next seed), unless its file is gone. A request sent and not fetched is fetched first, at no cost. To draw only some scenes, name them with scene: the others aren't drawn, paid for or fetched, and waiting names those already paid for. An MCP result shows as many pictures as fit and names the rest: to see those, call it again for one world at a time, with the same scene and model, at no cost. Images go to the data folder's worlds/<name>/samples/. Spends money under the ledger's caps, counted as worlds/<name>: try dryRun first.",
 	params: {
 		name: p.string("The worlds to sample, comma-separated (world list)"),
+		scene: p.optional(
+			p.string(
+				"Only these test scenes of each world, comma-separated (e.g. 0,2), numbered from 0 in the order world show lists them; default: all",
+			),
+		),
 		model: p.optional(
 			p.string(
 				"Image model for every world; default: each world's own, else image.model in config.json",
 			),
 		),
-		reroll: p.boolean("Draw every scene again, with a seed none of its samples used"),
+		reroll: p.boolean("Draw the scenes again, each with a seed none of its samples used"),
 	},
 	output: Schema.Struct({
 		planned: Schema.Array(PlannedRow),
@@ -454,6 +586,8 @@ export const worldSample = defineOperation({
 		budget: Schema.optionalKey(Budget),
 		/** Each planned scene's newest picture, drawn now or before; none on a dry run. */
 		samples: Schema.Array(Sample),
+		/** Pictures paid for and not fetched yet, of scenes left out; `nextSteps` fetch them. */
+		waiting: Schema.optionalKey(Schema.Array(Waiting)),
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -471,25 +605,45 @@ export const worldSample = defineOperation({
 			),
 		];
 		// An empty --name still goes through knownWorld, which refuses it and lists the worlds.
-		const asked = names.length === 0 ? [""] : names;
-		const known = yield* Effect.forEach(asked, (name) =>
-			knownWorld(ctx, name, (near) => agentStep("world_sample", { name: near, dryRun: true })),
+		const named = names.length === 0 ? [""] : names;
+		const { scene, model } = input;
+		const reroll = input.reroll || undefined;
+		const known = yield* Effect.forEach(named, (name) =>
+			knownWorld(ctx, name, (near) =>
+				agentStep("world_sample", definedArgs({ name: near, scene, model, reroll, dryRun: true })),
+			),
 		);
+		const asked: Asked = { name: known.join(","), scene, model, reroll };
+		// All of them first, so a refusal can say which scenes each world has.
+		const worlds = yield* Effect.forEach(known, (name) => usableWorld(ctx, name));
+		yield* checkScenes(worlds, asked);
+
+		const leftWaiting = (yield* Effect.forEach(worlds, (world) =>
+			waitingIn(ctx, maker, world, asked),
+		)).flat();
+		const waitingSteps = leftWaiting.map(({ step }) => step);
+		const waiting =
+			leftWaiting.length === 0
+				? {}
+				: { waiting: leftWaiting.map(({ world, scene }) => ({ world, scene })) };
+
 		const fallbackModel = yield* chooseModel(ctx, maker, "image", input.model);
 
 		/** One world's plan, after checking it can be sampled at all. */
 		const planOf = (name: WorldName) =>
 			Effect.gen(function* () {
 				const world = yield* usableWorld(ctx, name);
-				yield* checkScenes(world);
+				// Again, since the world may have changed by the time this runs under its lock.
+				yield* checkScenes([world], asked);
 				const model =
 					input.model === undefined && world.world.model !== undefined
 						? yield* chooseModel(ctx, maker, "image", world.world.model)
 						: fallbackModel;
-				yield* checkPictures(world, model);
+				yield* checkPictures(world, model, asked);
 				return planWorld(
 					ctx,
 					world,
+					scenesOf(world, asked),
 					model,
 					yield* readPending(ctx, name),
 					yield* readSamples(ctx, name),
@@ -502,40 +656,37 @@ export const worldSample = defineOperation({
 			const budget = yield* dryRunBudget(ctx, maker, known, plans, mode.plannedUsd ?? 0);
 			const plan = plans.flat();
 			const total = roundUsd(estimateOf(plan));
-			const asGiven = {
-				name: known.join(","),
-				...(input.model === undefined ? {} : { model: input.model }),
-			};
 			return {
 				planned: plan.map(rowOf),
 				estimateUsd: total,
 				dryRun: true,
 				...(budget === undefined ? {} : { budget }),
 				samples: [],
-				...(plan.every((step) => step.action === "skip")
-					? nextFields([
-							agentStep("world_sample", asGiven, {
-								note: "every scene is drawn already: this shows them, and costs nothing",
-							}),
-							agentStep(
-								"world_sample",
-								{ ...asGiven, reroll: true, dryRun: true },
-								{ or: true, note: "draws them again" },
-							),
-						])
-					: dryRunNext(
-							budget,
-							agentStep(
-								"world_sample",
-								{
-									...asGiven,
-									...(input.reroll ? { reroll: true } : {}),
-								},
-								total > 0
-									? { yes: true, note: "once the user has seen the estimate" }
-									: { note: "it only fetches what's paid for" },
-							),
-						)),
+				...waiting,
+				...nextFields([
+					...(plan.every((step) => step.action === "skip")
+						? [
+								agentStep("world_sample", definedArgs({ ...asked }), {
+									note: "all drawn already: this shows them, and costs nothing",
+								}),
+								agentStep("world_sample", definedArgs({ ...asked, reroll: true, dryRun: true }), {
+									or: true,
+									note: "draws them again",
+								}),
+							]
+						: dryRunSteps(
+								budget,
+								agentStep(
+									"world_sample",
+									definedArgs({ ...asked }),
+									total > 0
+										? { yes: true, note: "once the user has seen the estimate" }
+										: { note: "it only fetches what's paid for" },
+								),
+							)),
+					// Fetching needs the key too.
+					...(budget?.stoppedBy === "missing-key" ? [] : waitingSteps),
+				]),
 			};
 		}
 
@@ -563,15 +714,29 @@ export const worldSample = defineOperation({
 					// Each step carries the world planOf read, and checkScenes leaves at least one step.
 					const world = plan[0]?.world;
 					if (world !== undefined) {
+						const pending = yield* readPending(ctx, name);
 						yield* Effect.forEach(
-							yield* readPending(ctx, name),
+							// A request for a scene left out waits for a run that includes it: its failure would
+							// stop this one. Without `scene`, all are fetched, even for scenes since removed.
+							scene === undefined
+								? pending
+								: pending.filter((request) => plan.some((step) => step.scene === request.scene)),
 							(request) => inSlot(fetchSample(ctx, maker, world, request)),
 							{ discard: true },
 						);
 					}
+					const toDraw = plan.filter((step) => step.action === "generate");
 					yield* Effect.forEach(
-						plan.filter((step) => step.action === "generate"),
-						(step) => inSlot(drawSample(ctx, maker, step)),
+						toDraw,
+						(step, i) => {
+							// A reroll run again would pay again for the scenes redrawn before this one.
+							const left = toDraw.slice(i).map((later) => later.scene);
+							const again = sampleCommand(
+								step.world,
+								asked.reroll ? { ...asked, scene: left.join(",") } : asked,
+							);
+							return inSlot(drawSample(ctx, maker, step, again));
+						},
 						{ discard: true },
 					);
 					// Read again, not taken from what was just fetched: that may be from an earlier style.
@@ -594,7 +759,9 @@ export const worldSample = defineOperation({
 			estimateUsd: roundUsd(estimateOf(planned)),
 			dryRun: false,
 			samples,
+			...waiting,
 			...nextFields([
+				...waitingSteps,
 				agentStep(
 					"post_create",
 					{ post: "<slug>", world: "<world>" },
@@ -612,6 +779,9 @@ export const worldSample = defineOperation({
 		return [
 			head,
 			...o.samples.map((sample) => `  ${nameOf(sample)}: ${sample.file}`),
+			...(o.waiting === undefined
+				? []
+				: [`Paid for and not fetched yet: ${o.waiting.map(nameOf).join("; ")}.`]),
 			...(o.budget === undefined ? [] : [budgetLine(o.budget)]),
 			`Next: ${o.next}`,
 		].join("\n");
@@ -625,8 +795,8 @@ export const worldSample = defineOperation({
 });
 
 /** After a dry run: the real run when it fits the caps, else what clears the way. */
-const dryRunNext = (budget: Budget | undefined, realRun: NextStep) =>
-	budget === undefined ? nextFields([realRun]) : nextAfterDryRun(budget, realRun);
+const dryRunSteps = (budget: Budget | undefined, realRun: NextStep): ReadonlyArray<NextStep> =>
+	budget === undefined ? [realRun] : nextAfterDryRun(budget, realRun).nextSteps;
 
 const rowOf = (step: Planned): typeof PlannedRow.Type => ({
 	world: step.world.name,

@@ -1,12 +1,15 @@
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { takeLock } from "@shorts-studio/kernel";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { postArchive } from "./operations/lifecycle.ts";
+import { withPostNames } from "./post-names.ts";
 import {
 	createPost,
+	minePath,
 	postDir,
 	readPost,
 	readPosts,
@@ -15,7 +18,9 @@ import {
 	updatePost,
 } from "./post-store.ts";
 import { testContext } from "./test/context.ts";
+import { runFailure } from "./test/fakes.ts";
 import { handEdit, seedPost } from "./test/posts.ts";
+import { expectValidStep } from "./test/steps.ts";
 
 const SLUG = "2026-11-04-store";
 
@@ -207,15 +212,76 @@ describe("readPost", () => {
 		expect(error.nextSteps[0]?.by).toBe("user");
 	});
 
-	it("should refuse a slug that isn't lowercase words and dashes", async () => {
-		// GIVEN a context
+	it("should suggest the post meant when its name is written as people say it", async () => {
+		// GIVEN a post called grandmas-bakery, and another
 		const ctx = testContext();
+		await seedPost(ctx, "2026-11-08-grandmas-bakery");
+		await seedPost(ctx, "2026-11-08-other");
 
-		// WHEN a post with spaces in its slug is read
-		const error = await Effect.runPromise(Effect.flip(readPost(ctx, "My Post")));
+		// WHEN it's read by its name with capitals, spaces, signs, accents or a typo
+		for (const name of [
+			"Grandmas Bakery",
+			"grandma bakery",
+			"Grandma’s Bakery!",
+			"grandma's_bakery",
+			" Grandmás  Bakery ",
+			"2026-11-08 Grandmas Bakery",
+		]) {
+			const error = await Effect.runPromise(Effect.flip(readPost(ctx, name)));
 
-		// THEN it is a usage error
-		expect(error.code).toBe("usage");
+			// THEN it's not found under what was written, and the first step shows the post, as a guess
+			expect(error.code, name).toBe("not-found");
+			expect(error.message, name).toContain(`"${name}"`);
+			expect(error.nextSteps, name).toMatchObject([
+				{ tool: "post_show", args: { post: "2026-11-08-grandmas-bakery" } },
+				{ tool: "post_list", or: true },
+			]);
+			expect(error.nextSteps[0]?.note, name).toContain("guess");
+			for (const step of error.nextSteps) expectValidStep(step, name);
+		}
+	});
+
+	it("should only point at the list when the name given has nothing a slug can hold", async () => {
+		// GIVEN a post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN a post is read by signs alone, nothing, or letters no post name has
+		for (const name of ["", "  ", "?!", "日本語", "..", "-"]) {
+			const error = await Effect.runPromise(Effect.flip(readPost(ctx, name)));
+
+			// THEN it's not found, with the list as the only step
+			expect(error.code, name).toBe("not-found");
+			expect(
+				error.nextSteps.map((step) => step.tool),
+				name,
+			).toEqual(["post_list"]);
+		}
+	});
+
+	it("should never read a post outside the posts folder", async () => {
+		// GIVEN a post.json beside the posts folder, that a path could reach
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		const outside = join(minePath(ctx), "..", "secret");
+		mkdirSync(outside, { recursive: true });
+		copyFileSync(join(postDir(ctx, SLUG), "post.json"), join(outside, "post.json"));
+
+		// WHEN it's read, or changed, by its path
+		for (const path of ["../secret", outside, `${SLUG}/../../secret`]) {
+			const read = await Effect.runPromise(Effect.flip(readPost(ctx, path)));
+			const changed = await Effect.runPromise(
+				Effect.flip(updatePost(ctx, path, "test", (post) => Effect.succeed(post))),
+			);
+
+			// THEN neither finds a post, and no step names one outside
+			for (const error of [read, changed]) {
+				expect(error.code, path).toBe("not-found");
+				for (const step of error.nextSteps) {
+					expect([undefined, SLUG], path).toContain(step.args?.["post"]);
+				}
+			}
+		}
 	});
 
 	it("should say how to list posts when the post doesn't exist", async () => {
@@ -275,9 +341,134 @@ describe("readPost", () => {
 			["post_show", "2026-11-07-ax-test", true],
 		]);
 	});
+
+	it("should suggest the post whose name is closest to a misspelt one, as a guess to check", async () => {
+		// GIVEN a post called grandmas-bakery, and another
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-08-grandmas-bakery");
+		await seedPost(ctx, "2026-11-08-other");
+
+		// WHEN it's read misspelt, without its date
+		const error = await Effect.runPromise(Effect.flip(readPost(ctx, "grandmas-bakrey")));
+
+		// THEN it's not found, and the fix asks whether that post was meant
+		expect(error.code).toBe("not-found");
+		expect(error.fix).toContain("Did you mean 2026-11-08-grandmas-bakery?");
+		// AND the first step shows it, saying it's a guess, with the list as the other choice
+		expect(error.nextSteps).toMatchObject([
+			{ tool: "post_show", args: { post: "2026-11-08-grandmas-bakery" } },
+			{ tool: "post_list", or: true },
+		]);
+		expect(error.nextSteps[0]?.note).toContain("guess");
+		for (const step of error.nextSteps) expectValidStep(step, "a misspelt post");
+	});
+
+	it("should put the post from the nearest day first when the name given has a date", async () => {
+		// GIVEN posts called morning-walk from three days
+		const ctx = testContext();
+		await seedPost(ctx, "2026-02-01-morning-walk");
+		await seedPost(ctx, "2026-11-30-morning-walk");
+		await seedPost(ctx, "2027-06-01-morning-walk");
+
+		// WHEN one is read a day off, across the end of a month, and another with a typo in its name
+		const dayOff = await Effect.runPromise(Effect.flip(readPost(ctx, "2026-12-01-morning-walk")));
+		const misspelt = await Effect.runPromise(Effect.flip(readPost(ctx, "2026-02-01-mornign-walk")));
+
+		// THEN each names the nearest day's post first, by days and not by spelling
+		expect(dayOff.nextSteps.map((step) => step.args?.["post"])).toEqual([
+			"2026-11-30-morning-walk",
+			"2027-06-01-morning-walk",
+			"2026-02-01-morning-walk",
+			undefined,
+		]);
+		expect(misspelt.nextSteps[0]?.args).toEqual({ post: "2026-02-01-morning-walk" });
+	});
+
+	it("should suggest every name equally close, up to three", async () => {
+		// GIVEN a numbered series with one number missing
+		const ctx = testContext();
+		for (const n of [1, 2, 4, 5]) await seedPost(ctx, `2026-11-0${n}-tip-${n}`);
+
+		// WHEN the missing one is read
+		const error = await Effect.runPromise(Effect.flip(readPost(ctx, "tip-3")));
+
+		// THEN the three newest are suggested, since no name is closer than another, then the list
+		expect(error.nextSteps.map((step) => step.args?.["post"])).toEqual([
+			"2026-11-05-tip-5",
+			"2026-11-04-tip-4",
+			"2026-11-02-tip-2",
+			undefined,
+		]);
+	});
+
+	it("should suggest every post with the closest name when no date was given", async () => {
+		// GIVEN two posts called ax-test
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-07-ax-test");
+		await seedPost(ctx, "2026-11-08-ax-test");
+
+		// WHEN the name is read misspelt
+		const error = await Effect.runPromise(Effect.flip(readPost(ctx, "ax-tets")));
+
+		// THEN both are named, newest first, then the list
+		expect(error.fix).toContain("2026-11-08-ax-test, 2026-11-07-ax-test");
+		expect(error.nextSteps.map((step) => [step.args?.["post"], step.or])).toEqual([
+			["2026-11-08-ax-test", undefined],
+			["2026-11-07-ax-test", true],
+			[undefined, true],
+		]);
+	});
+
+	it("should not take two posts for alike because of their dates", async () => {
+		// GIVEN a post from the day named, with another name
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-08-cat");
+
+		// WHEN a post that isn't there is read
+		const error = await Effect.runPromise(Effect.flip(readPost(ctx, "2026-11-08-dog")));
+
+		// THEN it's pointed at the list, with no guess
+		expect(error.fix).not.toContain("Did you mean");
+		expect(error.nextSteps.map((step) => step.tool)).toEqual(["post_list"]);
+	});
+
+	it("should change nothing when a misspelt name is given to a command that writes", async () => {
+		// GIVEN a post called grandmas-bakery
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-08-grandmas-bakery");
+		const file = join(postDir(ctx, "2026-11-08-grandmas-bakery"), "post.json");
+		const before = readFileSync(file, "utf8");
+
+		// WHEN it's archived under a misspelt name, with and without its date, and as people say it
+		for (const post of ["grandmas-bakrey", "2026-11-08-grandmas-bakrey", "Grandmas Bakery"]) {
+			const error = await runFailure(
+				withPostNames(postArchive).run({ post }, ctx, { dryRun: false, confirmed: true }),
+			);
+
+			// THEN it's not found, and the step only shows the post meant
+			expect(error.code).toBe("not-found");
+			expect(error.nextSteps[0]?.tool).toBe("post_show");
+		}
+		// AND the post is as it was
+		expect(readFileSync(file, "utf8")).toBe(before);
+	});
 });
 
 describe("createPost", () => {
+	it("should say what a new post's name may hold when it's given one it can't have", async () => {
+		// GIVEN a context
+		const ctx = testContext();
+
+		// WHEN a post is created with spaces and capitals in its name
+		const error = await Effect.runPromise(
+			Effect.flip(createPost(ctx, { slug: "My Post", createdAt: "x" })),
+		);
+
+		// THEN it is a usage error that says how to write one
+		expect(error.code).toBe("usage");
+		expect(error.fix).toContain("lowercase letters, digits and dashes");
+	});
+
 	it("should refuse to replace a post that already exists", async () => {
 		// GIVEN a post with a title
 		const ctx = testContext();

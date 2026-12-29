@@ -26,8 +26,9 @@ import { SERVED_SKILLS } from "./skills.generated.ts";
 export const SERVER_INSTRUCTIONS = [
 	"shorts-studio turns audio into vertical short videos (Reels, TikTok, Shorts) from AI images timed to the audio.",
 	"Start with post_list or post_show: post_show always returns `next`, the exact step to take.",
+	"When the user could mean several posts, ask which one before you change any.",
 	"Approving a script or a draft is the user's decision and isn't available as a tool.",
-	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate. Only once the user has seen it, call again with yes: true; without yes, a call that would spend stops with needs-confirmation and spends nothing. Transcription is the exception: audio_transcribe and source_transcribe take no yes and spend at once unless dryRun is set, so call them with dryRun first too and tell the user the estimate, usually under a cent per recording.",
+	"Tools that spend money take dryRun: call them with dryRun first and show the user the estimate. Only once the user has seen it, call again with yes: true; without yes, a call that would spend stops with needs-confirmation and spends nothing. For a post's images (not the looks tried first), voice-over or music, an estimate shown before the user approved the script isn't their yes: show it again before you call with yes: true. Transcription is the exception: audio_transcribe and source_transcribe take no yes and spend at once unless dryRun is set, so call them with dryRun first too and tell the user the estimate, usually under a cent per recording.",
 	"Fixes name CLI commands: `noun verb --some-flag` is the tool noun_verb with someFlag. An error's `nextSteps` give the tool and its arguments; a step by `user` is the user's to take, so ask them. If it has a `cli`, only they can run it: first settle with them anything in `<…>`, then give them the command whole.",
 	"The daily loop, step by step, is the skill at skill://shorts-studio/make-shorts/SKILL.md: read it as a resource if your client doesn't list skills.",
 	"When the person has never edited a video or has no video words, or post_show says the post's mode is storyteller, read skill://shorts-studio/storyteller/SKILL.md too, before you answer them: it says how to talk with them and offer looks.",
@@ -101,8 +102,8 @@ const SMALLER = [0.75, 0.5, 0.375] as const;
 
 /**
  * The sizes tried next for up to `ALWAYS_SHOWN` looks: 320, 256, 192, 128. One world has at most
- * three scenes, and an offer three looks, so no call can ask for fewer: any left out would never
- * be seen.
+ * three scenes, and an offer three looks, so whoever asks for one world or one offer sees them all
+ * at once, to compare.
  */
 const SMALLEST = [0.3125, 0.25, 0.1875, 0.125] as const;
 const ALWAYS_SHOWN = 3;
