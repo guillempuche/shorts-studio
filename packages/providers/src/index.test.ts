@@ -59,8 +59,11 @@ describe("providersLayer", () => {
 	});
 
 	it("should have doctor report an unknown provider", async () => {
-		// GIVEN config.json asking for an image provider that doesn't exist
-		const ctx = providerContext({ config: { image: { provider: "nope" } } });
+		// GIVEN config.json asking for an image provider that doesn't exist, and no tools to look for
+		const ctx = providerContext({
+			config: { image: { provider: "nope" } },
+			run: notInstalled,
+		});
 
 		// WHEN doctor runs
 		const error = await Effect.runPromise(
