@@ -377,6 +377,25 @@ describe("source download", () => {
 		},
 	);
 
+	it("should pass on what the import warns about: the length, and whose sound it is", async () => {
+		// GIVEN a post, and a link to a 200-second reel
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-reel");
+		const downloader = fakeDownloader({ ok: true, errors: "" }, "reel.mp3");
+
+		// WHEN it is downloaded into the post
+		const result = await run(
+			download(ctx, { url: "https://example.com/p/1", post: "2026-11-04-reel" }),
+			fakePorts({ downloader, mediaTools: fakeMediaTools({ durationSec: 200 }) }),
+		);
+
+		// THEN both warnings come through, in its data and its text
+		expect(result.lengthWarnings?.map((warning) => warning.platform)).toContain("youtube");
+		expect(result.soundWarning).toContain("someone else's sound");
+		expect(sourceDownload.render?.(result)).toContain("Warning: YouTube");
+		expect(sourceDownload.render?.(result)).toContain("Warning: This video plays someone else");
+	});
+
 	it("should not pass off a warning as the reason when a finished download left no audio", async () => {
 		// GIVEN a yt-dlp that finishes with a warning and leaves no mp3
 		const ctx = testContext();

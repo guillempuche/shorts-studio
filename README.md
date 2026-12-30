@@ -85,7 +85,7 @@ shorts-studio draft render --post 2026-11-06-morning-routine
 
 **Does it cost money?** A little. Together charges for transcription by the minute of audio, and an image costs about a cent. Spending caps stop you from overspending ([providers](docs/providers.md)).
 
-**Can I use audio from someone else's reel?** Yes, as a guide track. The CapCut export leaves it out, so you publish with the platform's sound. The rights are your responsibility.
+**Can I use audio from someone else's reel?** Yes, as a guide track. The CapCut export leaves it out, so you publish with the platform's sound. A video posted without CapCut keeps it, so shorts-studio warns you before you approve it and before you post. The rights are your responsibility.
 
 **Which languages?** Any language Whisper detects. To force one, use `--language`.
 

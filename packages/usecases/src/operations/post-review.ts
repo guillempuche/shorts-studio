@@ -7,6 +7,7 @@ import {
 	Decision,
 	type DraftNote,
 	defineOperation,
+	draftSoundWarning,
 	type Mark,
 	markOf,
 	noteLine,
@@ -20,6 +21,7 @@ import {
 	refuseArchived,
 	requireUser,
 	Stage,
+	soundWarningLines,
 	stageOf,
 	syncOutbox,
 	takeIn,
@@ -130,6 +132,9 @@ export const postReview = defineOperation({
 		const shown = notesSignedFor(ctx, before.waitingNotes?.draft ?? []);
 		const noteLines = waitingNoteLines(shown, before.draft?.hash);
 		for (const line of noteLines) ctx.log(line);
+		if (input.decision === "approve") {
+			for (const line of soundWarningLines(draftSoundWarning(before).soundWarning)) ctx.log(line);
+		}
 		// Asked once the input is checked and the notes listed: they're what the user confirms.
 		yield* confirmByUser(ctx, command, undefined, shown.length === 0 ? [] : noteLines);
 		const shownIds = new Set(shown.map((note) => note.id));

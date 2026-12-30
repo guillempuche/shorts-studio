@@ -262,3 +262,40 @@ describe("source import, against the platforms' limits", () => {
 		expect(result.lengthWarnings).toBeUndefined();
 	});
 });
+
+describe("source import, of someone else's sound", () => {
+	const importAs = (ctx: Context, origin: "mine" | "others" | "ai") =>
+		run(
+			sourceImport.run(
+				{ post: SLUG, file: userFile(ctx, "reel.mp4"), origin, kind: "speech" },
+				ctx,
+				MODE,
+			),
+		);
+
+	it("should warn, in its data and its text, and import it all the same", async () => {
+		// GIVEN a post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN someone else's sound is imported
+		const result = await importAs(ctx, "others");
+
+		// THEN it's there, with a warning about it
+		expect(JSON.parse(manifestOf(ctx)).audio.origin).toBe("others");
+		expect(result.soundWarning).toContain("someone else's sound");
+		expect(sourceImport.render?.(result)).toContain("Warning: This video plays someone else");
+	});
+
+	it.each(["mine", "ai"] as const)("should say nothing of audio with origin %s", async (origin) => {
+		// GIVEN a post
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+
+		// WHEN that audio is imported
+		const result = await importAs(ctx, origin);
+
+		// THEN there's no warning about whose it is
+		expect(result.soundWarning).toBeUndefined();
+	});
+});

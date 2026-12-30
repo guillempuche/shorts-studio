@@ -61,4 +61,4 @@ They never edit a file. When `post show` says a look has a mistake in it, run th
 
 ## Finishing
 
-A storyteller's approved draft is the finished video: `post show` names `post finalize` with the draft itself, no editing in CapCut. Ask before posting, and remind them of each platform's AI label as make-shorts says.
+A storyteller's approved draft is the finished video: `post show` names `post finalize` with the draft itself, no editing in CapCut. Ask before posting, and remind them of each platform's AI label as make-shorts says. When a result has a `soundWarning`, the video plays someone else's sound: say so before they look at it, as "This has the sound from the video you saved, and the app may mute it. When you post, turn this video's sound down and add the real one there, if the app lets you." If they also talk over it, that would silence them too: ask them to record their voice alone, and use that instead.

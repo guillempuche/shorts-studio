@@ -26,6 +26,7 @@ export * from "./domain/ai-parts.ts";
 export * from "./domain/attempts.ts";
 export * from "./domain/beat-clips.ts";
 export * from "./domain/beat-media.ts";
+export * from "./domain/borrowed-sound.ts";
 export * from "./domain/brand-name.ts";
 export * from "./domain/caption-edits.ts";
 export * from "./domain/carousel.ts";

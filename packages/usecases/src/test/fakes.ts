@@ -441,11 +441,14 @@ export type FakeDownloader = Downloader["Service"] & {
 /** A downloader in memory that downloads nothing and answers `result`: done, unless set. */
 export const fakeDownloader = (
 	result: DownloadResult = { ok: true, errors: "" },
+	/** The file each download leaves in its folder; none by default. */
+	leaves?: string,
 ): FakeDownloader => {
 	const calls: Array<string> = [];
 	const answer = (job: { readonly cwd: string }) =>
 		Effect.sync(() => {
 			calls.push(job.cwd);
+			if (leaves !== undefined) writeFileSync(join(job.cwd, leaves), "sound");
 			return result;
 		});
 	return {

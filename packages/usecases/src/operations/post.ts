@@ -42,6 +42,7 @@ import {
 	p,
 	postDir,
 	postStatusOf,
+	publishSoundNote,
 	type Stage,
 	scriptApprovalStep,
 	stageOf,
@@ -213,17 +214,22 @@ const flaggedSteps = (slug: string, beats: ReadonlyArray<number>): ReadonlyArray
 
 /**
  * A `post_publish` step for `platform`. A post with parts made by AI also needs the user's label
- * decision, so the step asks for it and says why.
+ * decision, so the step asks for it and says why. It also says when the video plays someone else's
+ * sound: this is the last step before the user posts it.
  */
 const publishStep = (post: Post, platform: string, note: string): NextStep => {
 	const publishArgs = { post: post.slug, platform, url: "<url>" };
+	const soundNote = publishSoundNote(post);
+	const withSound = soundNote === undefined ? note : `${note}; ${soundNote}`;
 	return hasAiParts(aiPartsOf(post))
 		? agentStep(
 				"post_publish",
 				{ ...publishArgs, aiLabel: "<on|off>" },
-				{ note: `${note}; ${AI_LABEL_REMINDER}: ask them, and pass their answer as --ai-label` },
+				{
+					note: `${withSound}; ${AI_LABEL_REMINDER}: ask them, and pass their answer as --ai-label`,
+				},
 			)
-		: agentStep("post_publish", publishArgs, { note });
+		: agentStep("post_publish", publishArgs, { note: withSound });
 };
 
 /**

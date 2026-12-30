@@ -1010,6 +1010,20 @@
         "hinted": {
           "type": "boolean",
           "enum": [true]
+        },
+        "sound": {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string"
+            },
+            "origin": {
+              "type": "string",
+              "enum": ["mine", "others", "ai"]
+            }
+          },
+          "required": ["hash", "origin"],
+          "additionalProperties": true
         }
       },
       "required": ["file", "hash", "inputHash", "rendererVersion", "durationSec"],
@@ -1255,6 +1269,20 @@
         },
         "durationSec": {
           "type": "number"
+        },
+        "sound": {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string"
+            },
+            "origin": {
+              "type": "string",
+              "enum": ["mine", "others", "ai"]
+            }
+          },
+          "required": ["hash", "origin"],
+          "additionalProperties": true
         }
       },
       "required": ["file", "hash", "at"],

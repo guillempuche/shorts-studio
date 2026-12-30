@@ -64,6 +64,10 @@ const Generated = {
 	inputHash: Schema.String,
 };
 
+/** The audio a video played when it was made: which file, and whose sound it was said to be then. */
+export const PlayedSound = Schema.Struct({ hash: Schema.String, origin: Origin });
+export type PlayedSound = typeof PlayedSound.Type;
+
 export const Word = Schema.Struct({
 	text: Schema.String,
 	start: Schema.Finite,
@@ -431,6 +435,8 @@ export const Post = Schema.Struct({
 			 * draft with hints counts as out of date: one without can't have been changed by it.
 			 */
 			hinted: Schema.optionalKey(Schema.Literal(true)),
+			/** The post's audio can be another by now. Older drafts don't have it. */
+			sound: Schema.optionalKey(PlayedSound),
 		}),
 	),
 	/** Notes taken on the draft or the slides that wait for the user's review to take them in. */
@@ -465,6 +471,11 @@ export const Post = Schema.Struct({
 			at: Schema.String,
 			/** Its length, measured when it was recorded; missing on posts finalized before it was kept. */
 			durationSec: Schema.optionalKey(Schema.Finite),
+			/**
+			 * Its draft's, when it's that same file: what another file plays can't be known. For a draft
+			 * from before drafts recorded theirs, the audio the post had when this was finalized.
+			 */
+			sound: Schema.optionalKey(PlayedSound),
 		}),
 	),
 	published: Schema.optionalKey(Schema.Array(PublishedEntry)),
