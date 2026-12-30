@@ -4,9 +4,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
 	test: {
-		include: ["src/**/*.integration.test.ts"],
+		globalSetup: "./vitest.temp-folder.ts",
+		include: ["packages/*/src/**/*.integration.test.ts", "apps/*/src/**/*.integration.test.ts"],
 		fileParallelism: false,
-		passWithNoTests: true,
 		testTimeout: 120_000,
 	},
 });

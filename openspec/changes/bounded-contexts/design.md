@@ -217,7 +217,7 @@ The 23 kernel files and their tests moved into `packages/kernel` with `git mv`, 
 - **The check:** `check-boundaries.ts` resolves `@shorts-studio/<name>` to the package's `src/index.ts` and `<name>/test` to its test helpers. A context's package may declare only the packages of contexts it may depend on, besides the shared tsconfig; a layer package counts as no context's, so a kernel test can't depend on usecases either.
 - **Not a crossing to undo:** the layer packages and the apps declare `@shorts-studio/kernel` and import it by name.
 - **Test helpers stay out of production code:** the biome rule now also bars the bare `@shorts-studio/<name>/test`, which its `/test/*` pattern didn't match.
-- **turbo's cache follows package dependencies:** a `transit` task makes `check-types` and `test` of a package run again when a package it depends on changes. Before, a kernel edit left the other packages' results cached as passing.
+- **turbo's cache follows package dependencies:** a `transit` task makes `check-types` and `test` of a package run again when a package it depends on changes. Before, a kernel edit left the other packages' results cached as passing. Since then, one type check and one test run cover every package, without turbo, so a new package needs no scripts or test configs of its own.
 
 ## Risks / Trade-offs
 

@@ -8,7 +8,7 @@ import type { Host } from "@shorts-studio/kernel";
 import { runProcess, startPiped } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/usecases/context";
 import { testContext } from "@shorts-studio/usecases/test/context";
-import { Effect, type Layer, type Context as Services } from "effect";
+import { Clock, Duration, Effect, type Layer, type Context as Services } from "effect";
 import type { HttpClient } from "effect/http";
 import { type ProviderEnv, withEnv } from "../env.ts";
 import type { ProviderContext } from "../node.ts";
@@ -56,3 +56,33 @@ export const closedUrl = async (): Promise<string> => {
 	await new Promise<void>((closed) => server.close(() => closed()));
 	return url;
 };
+
+/** A provider's pauses are at most this: 1 s between checks, 0.8 s before a last retry. */
+const LONGEST_PAUSE = Duration.seconds(2);
+
+/**
+ * Runs `effect` without its short pauses, between checks on a waiting request or before a retry, so
+ * a test takes only as long as its requests. The time limits on requests are longer than any pause,
+ * so they still run on the real clock.
+ */
+export const runWithoutPauses = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+	Effect.runPromise(
+		Clock.Clock.pipe(
+			Effect.flatMap((clock) =>
+				effect.pipe(
+					Effect.provideService(Clock.Clock, {
+						currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+						currentTimeMillis: clock.currentTimeMillis,
+						currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+						currentTimeNanos: clock.currentTimeNanos,
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) =>
+							Duration.isLessThanOrEqualTo(duration, LONGEST_PAUSE)
+								? Effect.yieldNow
+								: clock.sleep(duration),
+					}),
+				),
+			),
+		),
+	);

@@ -535,13 +535,36 @@ const holdOpen = async (file: string): Promise<() => Promise<void>> => {
 async function renderChecks(): Promise<void> {
 	const media = join(root, "media");
 	mkdirSync(media, { recursive: true });
-	const music = join(media, "tone.wav");
-	const card = join(media, "card.png");
 	const make = (args: ReadonlyArray<string>) =>
 		spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { env });
-	// Long enough that a render is still running when Ctrl-C comes, even on a fast machine.
-	make(["-f", "lavfi", "-i", "sine=frequency=440:duration=30", music]);
-	make(["-f", "lavfi", "-i", "color=c=gray:size=1080x1920", "-frames:v", "1", card]);
+	/** A 9:16 card drawn by an ffmpeg source, such as `testsrc2=`, whose options follow its name. */
+	const cardOf = (source: string, name: string): string => {
+		const file = join(media, `${name}.png`);
+		make(["-f", "lavfi", "-i", `${source}size=1080x1920`, "-frames:v", "1", file]);
+		return file;
+	};
+	// Flat, so the frames' only bright and dark pixels are the text the checks look for.
+	const plainCard = cardOf("color=c=gray:", "plain");
+	// Detailed, so ffmpeg writes bytes as soon as it starts and Ctrl-C comes early in the render.
+	const busyCard = cardOf("testsrc2=", "busy");
+
+	/** Cuts a tone of `seconds` into the post's beats, each with `card` as its image. */
+	const fill = (slug: string, seconds: number, card: string) => {
+		const music = join(media, `tone-${seconds}.wav`);
+		make(["-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`, music]);
+		const source = ["--file", music, "--origin", "mine", "--kind", "music"];
+		run(["source", "import", "--post", slug, ...source]);
+		const planned = run(["beat", "plan", "--post", slug, "--force", "--json"]);
+		const beats = (field(jsonOf(planned), ["result", "beats"]) ?? []) as Array<{ index: number }>;
+		const imported = beats.map((beat) =>
+			run(["image", "import", "--post", slug, "--beat", String(beat.index), "--file", card]),
+		);
+		check(
+			`a post is made ready to render: ${beats.length} beats of ${seconds} s with imported cards`,
+			beats.length > 0 && imported.every((result) => result.status === 0),
+			planned,
+		);
+	};
 
 	const post = String(
 		field(jsonOf(run(["post", "create", "--post", "render", "--json"])), ["result", "slug"]),
@@ -556,7 +579,8 @@ async function renderChecks(): Promise<void> {
 		}
 	};
 	const draftHash = () => drafted(["hash"]);
-	run(["source", "import", "--post", post, "--file", music, "--origin", "mine", "--kind", "music"]);
+	// A few seconds are enough to see the text: encoding is what takes this script's time.
+	fill(post, 4, plainCard);
 	run([
 		"script",
 		"set",
@@ -567,16 +591,6 @@ async function renderChecks(): Promise<void> {
 		"--hook",
 		"Drawn from a folder with é",
 	]);
-	const planned = run(["beat", "plan", "--post", post, "--json"]);
-	const beats = (field(jsonOf(planned), ["result", "beats"]) ?? []) as Array<{ index: number }>;
-	const imported = beats.map((beat) =>
-		run(["image", "import", "--post", post, "--beat", String(beat.index), "--file", card]),
-	);
-	check(
-		`a post is made ready to render: ${beats.length} beats with imported cards`,
-		beats.length > 0 && imported.every((result) => result.status === 0),
-		planned,
-	);
 
 	const RENDER_MS = 240_000;
 	const first = run(["draft", "render", "--post", post, "--json"], {}, RENDER_MS);
@@ -630,6 +644,8 @@ async function renderChecks(): Promise<void> {
 		);
 	}
 
+	// Long enough that the render is still running when Ctrl-C comes, even on a fast machine.
+	fill(post, 15, busyCard);
 	for (const attempt of [1, 2, 3]) {
 		const code = await ctrlC(
 			["draft", "render", "--post", post, "--force", "--json"],
@@ -651,6 +667,8 @@ async function renderChecks(): Promise<void> {
 			left.length === 0,
 		);
 	}
+	// The same post, short again: this one runs to its end.
+	fill(post, 4, plainCard);
 	const after = run(["draft", "render", "--post", post, "--force", "--json"], {}, RENDER_MS);
 	check(
 		"draft render runs at once after Ctrl-C, with nothing left busy",

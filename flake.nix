@@ -54,7 +54,7 @@
             inherit (pnpmSettings) pnpm_config_node_version pnpm_config_runtime_on_fail;
             pnpm = pkgs.pnpm_12;
             fetcherVersion = 5;
-            hash = "sha256-QFj6GicRHhpbCgPfhwC4zj3PWAbJx2rRi9L7xN9vWZM=";
+            hash = "sha256-b2r9gAjO2qXmPuU5pfZMQmsQ0jy9qEqwZkc/ExuvOT0=";
           };
 
           # The build sandbox has no network, and pnpm's supply-chain check (pnpm-workspace.yaml)
@@ -155,9 +155,12 @@
           # yt-dlp is deliberately absent: Instagram and TikTok break old versions often, so
           # install it yourself and keep it current (`pip install -U yt-dlp`).
 
+          # Every `nix develop -c <command>` runs this first, so it does nothing slow for them. The
+          # hooks are installed once (lefthook keeps them current itself), and the versions, which
+          # start four programs, are only for a person who opens the shell.
           shellHook = ''
-            pnpm exec lefthook install >/dev/null 2>&1 || true
-            echo "shorts-studio: node $(node --version), pnpm $(pnpm --version 2>/dev/null || echo '?'), $(ffmpeg -version 2>/dev/null | head -1 | cut -d' ' -f1-3), openspec $(openspec --version 2>/dev/null)"
+            [ -e "$(git rev-parse --git-path hooks/pre-push 2>/dev/null)" ] || pnpm exec lefthook install >/dev/null 2>&1 || true
+            [ ! -t 1 ] || echo "shorts-studio: node $(node --version), pnpm $(pnpm --version 2>/dev/null || echo '?'), $(ffmpeg -version 2>/dev/null | head -1 | cut -d' ' -f1-3), openspec $(openspec --version 2>/dev/null)"
           '';
         };
       });

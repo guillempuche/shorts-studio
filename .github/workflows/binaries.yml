@@ -1,9 +1,9 @@
 name: Binaries
 # Builds every release binary on a machine of its own kind and runs it through
 # scripts/smoke-binary.ts. CI calls this on every pull request and push to main, and release.yml
-# on a tag, so a release publishes what CI already proved. Only the macOS leg's ffmpeg differs in
-# a pull request, to save its slow install (below). Each leg uploads its file with its SHA-256
-# only after the smoke test passed; release.yml publishes only those files.
+# on a tag, so a release publishes what CI already proved. Only the ffmpeg of the macOS and Linux
+# legs differs in a pull request, to save its slow install (below). Each leg uploads its file with
+# its SHA-256 only after the smoke test passed; release.yml publishes only those files.
 on:
   workflow_call:
     inputs:
@@ -31,10 +31,14 @@ jobs:
             target: bun-linux-x64
             asset: shorts-studio-linux-x64
             smoke: runner
+            ffmpeg: linux64
+            ffmpeg-sha256: 1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6
           - os: ubuntu-24.04-arm
             target: bun-linux-arm64
             asset: shorts-studio-linux-arm64
             smoke: runner
+            ffmpeg: linuxarm64
+            ffmpeg-sha256: 6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884
           # Alpine and other musl systems. Built on the Linux runner of the same CPU, with Takumi's
           # musl build installed next to the runner's own, and smoke-tested inside Alpine.
           - os: ubuntu-latest
@@ -51,6 +55,8 @@ jobs:
             target: bun-darwin-arm64
             asset: shorts-studio-macos-arm64
             smoke: runner
+            ffmpeg: macarm64
+            ffmpeg-sha256: d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f
           - os: windows-latest
             target: bun-windows-x64
             asset: shorts-studio-windows-x64.exe
@@ -65,12 +71,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           ref: ${{ inputs.ref }}
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: "26"
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # Adds Takumi's musl build; the lockfile already lists it, so nothing new is resolved.
       - if: matrix.smoke == 'alpine'
         run: pnpm install --frozen-lockfile --os linux --cpu ${{ matrix.cpu }} --libc glibc --libc musl
@@ -80,21 +81,22 @@ jobs:
           bun-version: 1.4.5
       - run: bun --version
       # An ffmpeg with libass on every runner, so the smoke test renders a draft with captions
-      # everywhere. It's the one docs/getting-started.md tells each OS to install, except on macOS
-      # in a pull request.
-      - if: runner.os == 'Linux' && matrix.smoke == 'runner'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      # Homebrew unpacks ffmpeg-full's 64 formulas one by one, about 2.5 minutes that every installer
-      # job waited for. A pull request takes Jellyfin's build instead, pinned by its SHA-256.
-      - if: runner.os == 'macOS' && github.event_name == 'pull_request'
+      # everywhere. Main and releases take the one docs/getting-started.md tells each OS to install.
+      # On macOS and Linux a pull request takes Jellyfin's build instead, pinned by its SHA-256: a
+      # package manager needs from 20 s (apt) to 2.5 minutes (Homebrew, one by one) for the same.
+      - if: runner.os != 'Windows' && matrix.smoke == 'runner' && github.event_name == 'pull_request'
+        env:
+          BUILD: ${{ matrix.ffmpeg }}
+          SHA256: ${{ matrix.ffmpeg-sha256 }}
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg.tar.xz" https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz
-          echo "d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f  $RUNNER_TEMP/ffmpeg.tar.xz" | shasum -a 256 -c -
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg.tar.xz" "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_$BUILD-gpl.tar.xz"
+          echo "$SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | shasum -a 256 -c -
           mkdir "$RUNNER_TEMP/ffmpeg"
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg"
           echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
-      # Main and releases test the formula Mac users install. It's keg-only: it lands outside PATH
-      # until its bin folder is added.
+      - if: runner.os == 'Linux' && matrix.smoke == 'runner' && github.event_name != 'pull_request'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # Keg-only: it lands outside PATH until its bin folder is added.
       - if: runner.os == 'macOS' && github.event_name != 'pull_request'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -105,7 +107,7 @@ jobs:
       # Gyan's essentials build, the one winget installs, pinned by its SHA-256.
       - if: runner.os == 'Windows'
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/ffmpeg.7z" https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg.7z" https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
           echo "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c  $RUNNER_TEMP/ffmpeg.7z" | sha256sum -c -
           7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/ffmpeg.7z" > /dev/null
           cygpath -w "$RUNNER_TEMP/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"

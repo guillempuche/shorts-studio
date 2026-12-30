@@ -11,23 +11,22 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  # Always runs, and it's cheap: a leaked credential can hide in a doc as easily as in code.
-  secrets:
-    name: Secret scan
+  # Everything that comes out the same on every OS, once: formatting, boundaries, types, skills,
+  # links and leaked credentials, which can hide in a doc as easily as in code.
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Actions are pinned by commit SHA, because a tag can be moved to point at new code.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: "26"
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint-secrets
-  ci:
-    name: Check, types, test (${{ matrix.os }})
+      - uses: ./.github/actions/setup
+      # At once, and each to its end, so a run shows all of its failures.
+      - run: |
+          node scripts/parallel.ts "pnpm check" "pnpm check-types" "pnpm check-links" "pnpm lint-secrets" \
+            "node scripts/skills-sync.ts --check"
+  test:
+    name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -36,25 +35,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: "26"
-          cache: "pnpm"
-      # Fails on an out-of-date lockfile and applies the supply-chain rules in pnpm-workspace.yaml.
-      - run: pnpm install --frozen-lockfile
-      # Formatting, types, skills and links come out the same on every OS: two runners are enough.
-      - if: runner.os != 'Windows'
-        run: pnpm check
-      - if: runner.os != 'Windows'
-        run: pnpm check-types
-      - if: runner.os != 'Windows'
-        run: node scripts/skills-sync.ts --check
-      - if: runner.os != 'Windows'
-        run: node scripts/check-links.ts
-      # Unit tests use fakes: no API keys, no ffmpeg, no network. --continue runs every package's
-      # tests even after one fails, so a run shows all of its failures at once.
-      - run: pnpm test --continue
+      - uses: ./.github/actions/setup
+      # Unit tests use fakes: no API keys, no ffmpeg, no network.
+      - run: pnpm test
   # The tests run on Node, but the release binaries are compiled by Bun, a different engine.
   # binaries.yml builds every release binary on its own kind of machine and smoke-tests it,
   # as release.yml does, so a gap shows up here instead of in a release.
@@ -63,32 +46,33 @@ jobs:
     with:
       retention-days: 3
   # Builds what the installer checks install, the same way binaries.yml does but untested, so they
-  # don't wait about 1.5 minutes for its smoke tests. release.yml never publishes these files.
+  # don't wait for its smoke tests. All on Linux, the quickest runner to set up: Bun builds for
+  # Windows there too. release.yml never publishes these files.
   installer-files:
-    name: Files for the installers (${{ matrix.os }})
+    name: Files for the installers (${{ matrix.for }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, builds: linux-x64 linux-x64-musl, cpu: x64 }
-          - { os: ubuntu-24.04-arm, builds: linux-arm64 linux-arm64-musl, cpu: arm64 }
-          - { os: windows-latest, builds: windows-x64 }
-    runs-on: ${{ matrix.os }}
+          # `for` is the runner that installs them. `native` adds each build's Takumi file to the
+          # packages this Linux x64 runner needs itself, which must stay in the list: lefthook's
+          # install step fails without its own.
+          - for: ubuntu-latest
+            builds: linux-x64 linux-x64-musl
+            native: --os linux --cpu x64 --libc glibc --libc musl
+          - for: ubuntu-24.04-arm
+            builds: linux-arm64 linux-arm64-musl
+            native: --os linux --cpu x64 --cpu arm64 --libc glibc --libc musl
+          - for: windows-latest
+            builds: windows-x64
+            native: --os linux --os win32 --cpu x64
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: ./.github/actions/setup
         with:
-          node-version: "26"
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      # Adds Takumi's musl build, as binaries.yml does.
-      - if: runner.os == 'Linux'
-        run: pnpm install --frozen-lockfile --os linux --cpu ${{ matrix.cpu }} --libc glibc --libc musl
+          install-flags: ${{ matrix.native }}
       # Only binaries.yml pins the version. If none is found, stop: setup-bun would take the newest.
       - name: Read the pinned Bun version
         id: bun
@@ -106,12 +90,10 @@ jobs:
             node scripts/build-binary.ts "bun-$build" "release/shorts-studio-$build$extension"
           done
           cd release
-          # On Windows sha256sum writes " *" before the name; a release's file has two spaces.
-          sha256sum shorts-studio-* | sed 's/ \*/  /' > checksums.txt
-          cat checksums.txt
+          sha256sum shorts-studio-* | tee checksums.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-files-${{ matrix.os }}
+          name: installer-files-${{ matrix.for }}
           path: release
           retention-days: 3
           if-no-files-found: error
