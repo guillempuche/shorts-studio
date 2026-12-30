@@ -14,6 +14,7 @@ import {
 	run,
 	runFailure,
 } from "../test/fakes.ts";
+import { seedPost } from "../test/posts.ts";
 import { savedPath, sourceDownload, sourceTranscribe } from "./source-download.ts";
 
 // Transcription needs no --yes, so these runs never confirm.
@@ -350,6 +351,49 @@ describe("source download", () => {
 		// THEN it fails as a provider failure carrying yt-dlp's lines
 		expect(error.code).toBe("provider");
 		expect(error.message).toContain("cookies: no such browser");
+	});
+
+	it.each([
+		["ERROR: [Instagram] 1: login required", "ERROR: [Instagram] 1: login required"],
+		["", "yt-dlp printed no error."],
+	])(
+		"should say why one link couldn't be downloaded, when yt-dlp printed %j",
+		async (errors, says) => {
+			// GIVEN a post, and a yt-dlp that fails
+			const ctx = testContext();
+			await seedPost(ctx, "2026-11-04-reel");
+			const downloader = fakeDownloader({ ok: false, errors });
+
+			// WHEN a link is downloaded into it
+			const error = await runFailure(
+				download(ctx, { url: "https://example.com/p/1", post: "2026-11-04-reel" }),
+				fakePorts({ downloader }),
+			);
+
+			// THEN it fails as a provider failure that names the link and the reason
+			expect(error.code).toBe("provider");
+			expect(error.message).toContain("https://example.com/p/1");
+			expect(error.message).toContain(says);
+		},
+	);
+
+	it("should not pass off a warning as the reason when a finished download left no audio", async () => {
+		// GIVEN a yt-dlp that finishes with a warning and leaves no mp3
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-reel");
+		const downloader = fakeDownloader({ ok: true, errors: "WARNING: your yt-dlp is old" });
+
+		// WHEN a link is downloaded
+		const error = await runFailure(
+			download(ctx, { url: "https://example.com/p/1", post: "2026-11-04-reel" }),
+			fakePorts({ downloader }),
+		);
+
+		// THEN it says there was no audio, and what can cause it, without the warning
+		expect(error.code).toBe("provider");
+		expect(error.message).toContain("left no audio");
+		expect(error.message).not.toContain("WARNING");
+		expect(error.fix).toContain("yt-dlp settings");
 	});
 
 	it.each([

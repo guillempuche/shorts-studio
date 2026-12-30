@@ -41,14 +41,24 @@ const versionCheck = async (ctx: ProviderContext): Promise<Check> => {
 		: { name: "yt-dlp", status: "ok", detail: version };
 };
 
+/** `text` with `…` for what can be a secret in its links: a connection error can print a whole one. */
+const withoutLinkSecrets = (text: string): string =>
+	text
+		// A login before the host, up to the last @, since a password can hold one.
+		.replace(/\/\/[^\s/?#]+@/g, "//…@")
+		// All that follows the `?`, where platforms sign their media links. A signature can hold quotes
+		// and brackets, but ones that end the match belong to the sentence around the link, so they stay.
+		.replace(/\?[^\s"<>]*[^\s"<>'():,.]/g, "?…");
+
 /**
  * What went wrong, from yt-dlp's stderr: its ERROR lines, or its last 5 lines when none says
  * ERROR, so a failure that names no error, such as a bad cookies setting, still says something.
+ * Links in them lose what can be a secret, since an agent reads these lines.
  */
 export const errorLines = (stderr: string): string => {
 	const lines = stderr.split("\n").filter((line) => line.trim() !== "");
 	const errors = lines.filter((line) => line.includes("ERROR"));
-	return (errors.length > 0 ? errors : lines.slice(-5)).join("\n");
+	return withoutLinkSecrets((errors.length > 0 ? errors : lines.slice(-5)).join("\n"));
 };
 
 const downloader = (ctx: ProviderContext): Downloader["Service"] => {
