@@ -4,14 +4,18 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import type { Post } from "@shorts-studio/domain/post";
 import { fail, MediaTools } from "@shorts-studio/kernel";
+import type { AttemptLine, Context, Post } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	postDir,
+	readPost,
+	refuseArchived,
+	updatePost,
+	viaOf,
+	withImagesLock,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
 
 /** Where an attempt goes back to: the post's audio, or the bed under its voice. */
 export const slotOf = (attempt: AttemptLine): "audio" | "bed" =>

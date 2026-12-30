@@ -8,10 +8,15 @@ import { basename } from "node:path";
 import type { Model } from "@shorts-studio/domain/models";
 import type { KeySpec } from "@shorts-studio/kernel";
 import { fail, failWith, requireKey } from "@shorts-studio/kernel";
+import {
+	addressChecks,
+	type PaidService,
+	ProviderEnv,
+	providerFailure,
+} from "@shorts-studio/manifest";
 import { Transcriber } from "@shorts-studio/usecases/audio/ports";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { addressChecks, type PaidService, ProviderEnv, providerFailure } from "./env.ts";
 
 export const TOGETHER_KEY: KeySpec = { env: "TOGETHER_API_KEY", keychain: "together-api-key" };
 const TOGETHER: PaidService = { id: "together", name: "Together", key: TOGETHER_KEY };

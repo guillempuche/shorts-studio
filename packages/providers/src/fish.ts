@@ -6,14 +6,6 @@ import type { Model } from "@shorts-studio/domain/models";
 import type { KeySpec } from "@shorts-studio/kernel";
 import { requireKey } from "@shorts-studio/kernel";
 import {
-	type FoundVoice,
-	type SpeakJob,
-	VoiceMaker,
-	type VoiceQuery,
-} from "@shorts-studio/usecases/audio/ports";
-import { Effect, Layer, Schema } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import {
 	addressChecks,
 	audioOf,
 	audioReplyOf,
@@ -22,7 +14,15 @@ import {
 	PLAIN_ERRORS,
 	ProviderEnv,
 	providerFailure,
-} from "./env.ts";
+} from "@shorts-studio/manifest";
+import {
+	type FoundVoice,
+	type SpeakJob,
+	VoiceMaker,
+	type VoiceQuery,
+} from "@shorts-studio/usecases/audio/ports";
+import { Effect, Layer, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 // Each on one line: the worktree sandbox finds paid services and keys by reading these lines.
 export const FISH_KEY: KeySpec = { env: "FISH_API_KEY", keychain: "fish-audio-key" };

@@ -1,14 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
+import { characterFile, characterFolder, postDir, readPost } from "@shorts-studio/manifest";
+import { tempDir, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { characterFile, characterFolder } from "../characters.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { planInputHash, recutInputHash } from "../story/freshness.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { tempDir, testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { type PostFields, seedPost } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";

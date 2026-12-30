@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapBeats } from "@shorts-studio/domain/post";
 import { fail, reportOf, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import {
 	carouselNow,
 	placeInPost,
@@ -14,7 +14,6 @@ import {
 	slideInputs,
 } from "../test/carousel.ts";
 import { beatClip, fakeClipTools, fakeFrame } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePng, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { fakeLayoutDrawer } from "../test/fonts.ts";
 import { seedPost } from "../test/posts.ts";

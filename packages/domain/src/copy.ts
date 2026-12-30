@@ -6,14 +6,15 @@
 // The platforms' limits only warn. They change without notice and the sources disagree
 // (docs/research/platform-copy.md), and a refusal on a stale number would block a posting day.
 
-import { Schema } from "effect";
-import { Hashtag, type PostCopy } from "./manifest/copy.ts";
 import {
 	type CopyPlatform,
+	Hashtag,
 	PLATFORM_NAMES,
 	type PlatformCopy,
+	type PostCopy,
 	platformsOf,
-} from "./manifest/platforms.ts";
+} from "@shorts-studio/manifest";
+import { Schema } from "effect";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 
 /** Each platform's limits. Sources and the date they were read: docs/research/platform-copy.md. */

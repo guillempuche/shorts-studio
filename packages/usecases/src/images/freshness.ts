@@ -1,31 +1,33 @@
 // Whether a post's images still match its inputs: each beat's seed, what its image was made
-// from, and its share of the post's freshness. Part of the Freshness service (manifest/freshness.ts).
+// from, and its share of the post's freshness. Part of the Freshness service (packages/manifest/src/application/freshness.ts).
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hasTries, inWorldOf, offersOf, openingPrompt } from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { madeAgainAfter, previousBeat, referencesFor } from "@shorts-studio/domain/continuity";
-import type { Reference } from "@shorts-studio/domain/manifest/characters";
-import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
+import { hashOf } from "@shorts-studio/kernel";
+import type { Context, Freshness, ImageWhy, PickEffects, Reference } from "@shorts-studio/manifest";
 import {
 	type Beat,
+	hasTries,
+	IMAGE_SIZE,
+	inWorldOf,
 	isScriptApproved,
 	mapBeats,
+	offersOf,
+	openingPrompt,
 	type Post,
+	postDir,
+	readHistory,
+	SEED_LIMIT,
+	seedOf,
 	withoutPending,
-} from "@shorts-studio/domain/post";
-import { hashOf } from "@shorts-studio/kernel";
+	worldNameOf,
+	worldsInUseOf,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { fitsBeat, legacyImageText, type SentWorld } from "../image-look.ts";
-import { SEED_LIMIT, seedOf } from "../manifest/beat-seed.ts";
-import type { Freshness, ImageWhy, PickEffects } from "../manifest/freshness.ts";
 import type { NamedModel } from "../models.ts";
-import { postDir } from "../post-store.ts";
-import { worldsInUseOf } from "../worlds.ts";
 
 /** The seed a reroll makes a beat's image with. */
 export const rerolledSeed = (slug: string, beat: Beat): number =>

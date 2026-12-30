@@ -1,9 +1,9 @@
+import type { Beat, Post } from "@shorts-studio/manifest";
+import { type Cover, Covers } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { coverStaleness, gridProblems, hookOf } from "./cover.ts";
 import { type Layout, SHIPPED_LAYOUTS } from "./layouts.ts";
-import { type Cover, Covers } from "./manifest/cover.ts";
-import type { Beat, Post } from "./post.ts";
 
 const post = (fields: Partial<Post> = {}): Post => ({
 	manifestVersion: 1,

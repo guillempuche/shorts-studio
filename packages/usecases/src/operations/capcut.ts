@@ -14,9 +14,6 @@ import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MUSIC } from "@shorts-studio/domain/audio/numbers";
 import { CAPCUT_TARGET } from "@shorts-studio/domain/capcut-draft";
-import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
-import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { cutsOf, type RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import {
@@ -28,6 +25,22 @@ import {
 	userStep,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Beat, Context, Post } from "@shorts-studio/manifest";
+import {
+	COPY_FILE,
+	clipsFromOthers,
+	defineOperation,
+	FRAME,
+	framesOf,
+	freshnessOf,
+	type InRenderSlot,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	refuseArchived,
+	withRender,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import {
 	type CapcutProject,
@@ -36,15 +49,10 @@ import {
 	writeCapcutProject,
 } from "../capcut-project.ts";
 import { clipProblems } from "../clip-problems.ts";
-import type { Context } from "../context.ts";
 import { beatHintsOf } from "../draft-hints.ts";
-import { freshnessOf } from "../manifest/freshness.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { COPY_FILE, postDir, readPost, refuseArchived } from "../post-store.ts";
 import { ownInputsMatch } from "../render/freshness.ts";
 import { Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
-import { type InRenderSlot, withRender } from "../slots.ts";
 import { draftText, lookOfText } from "./draft.ts";
 import { NextFields, nextFields, nextOf, nextStep, refuseUnapproved } from "./post.ts";
 

@@ -1,8 +1,8 @@
+import type { Config } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Config } from "./context.ts";
 import { chooseModel, modelsFor } from "./models.ts";
-import { testContext } from "./test/context.ts";
 import { fakeImageMaker } from "./test/fakes.ts";
 
 /** A new image model as config.json would add it, without its provider. */

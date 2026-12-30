@@ -1,10 +1,10 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { characterFile, characterFolder } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import { characterFile, characterFolder } from "../characters.ts";
-import type { Context } from "../context.ts";
 import { fakeJpeg, seedCharacter } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { characterAdd, characterList } from "./character.ts";
 

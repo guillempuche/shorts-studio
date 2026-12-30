@@ -2,15 +2,14 @@ import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { commandPath, type ErrorCode, fail } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { defineOperation, p, postDir, readPost } from "@shorts-studio/manifest";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import type { Context } from "@shorts-studio/usecases/context";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
-import { defineOperation, p } from "@shorts-studio/usecases/operation";
 import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { type AppOperation, operations } from "@shorts-studio/usecases/operations/index";
-import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
-import { BROKEN_CONFIG, testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
 	readyForImages,

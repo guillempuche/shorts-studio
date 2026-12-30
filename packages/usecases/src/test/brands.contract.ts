@@ -1,12 +1,11 @@
 // What every source of brand profiles must do, as a test suite. The file layer and the in-memory
 // fake both run it, so the use-case tests' fake can't drift from the files.
 
-import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { ShortsError } from "@shorts-studio/kernel";
+import type { Brand, BrandName } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Brands } from "../brand/ports.ts";
-import type { Brand } from "../context.ts";
 
 export interface BrandsHarness {
 	/** A source holding these profiles, and the data folder they're in. */

@@ -1,8 +1,8 @@
+import type { PlatformCopy } from "@shorts-studio/manifest";
+import { PostCopy } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { captionOf, cleanHashtags, copyMarkdown, copyWarnings, lengthOf } from "./copy.ts";
-import { PostCopy } from "./manifest/copy.ts";
-import type { PlatformCopy } from "./manifest/platforms.ts";
 
 describe("PostCopy", () => {
 	it("should say what a hashtag is when a hand edit stores one with #", () => {

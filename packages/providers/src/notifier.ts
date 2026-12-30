@@ -4,10 +4,10 @@
 
 import type { Check } from "@shorts-studio/kernel";
 import { tryRun } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { ProviderEnv } from "@shorts-studio/manifest";
 import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { Effect, Layer } from "effect";
-import { ProviderEnv } from "./env.ts";
-import type { ProviderContext } from "./node.ts";
 
 /** The program and arguments that show a notification here, or undefined on another system. */
 export const notifyCommand = (

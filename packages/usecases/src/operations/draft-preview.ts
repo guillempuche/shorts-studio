@@ -10,10 +10,6 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { frameAt } from "@shorts-studio/domain/manifest/frames";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
-import type { DraftHints } from "@shorts-studio/domain/manifest/world-file";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import {
 	beatAtFrame,
 	cellRect,
@@ -34,15 +30,23 @@ import {
 	withLock,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Beat, Context, DraftHints, Post } from "@shorts-studio/manifest";
+import {
+	defineOperation,
+	FRAME,
+	type Freshness,
+	frameAt,
+	freshnessOf,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	withRenderSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema, Stream } from "effect";
-import type { Context } from "../context.ts";
 import { type BeatHints, beatHintOf, beatHintsOf, hintOf, knownHintsOf } from "../draft-hints.ts";
-import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { draftInputHash } from "../render/freshness.ts";
 import { type DraftText, LayoutDrawer, Renderer, type StillPicture } from "../render/ports.ts";
-import { withRenderSlot } from "../slots.ts";
 import { pictureAt, previewable, scopedTempDir } from "../still-picture.ts";
 import { draftTextAndCaptions } from "./draft.ts";
 

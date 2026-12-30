@@ -1,9 +1,8 @@
-import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
+import type { Context } from "@shorts-studio/manifest";
+import { draftBeatsOf, readPost, updatePost } from "@shorts-studio/manifest";
+import { NOW, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { readPost, updatePost } from "../post-store.ts";
-import { NOW, testContext } from "../test/context.ts";
 import { runFailure } from "../test/fakes.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
 import { addDraftNote } from "./notes.ts";

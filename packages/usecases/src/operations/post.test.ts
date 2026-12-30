@@ -1,12 +1,18 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Post, Stage, stageOf } from "@shorts-studio/domain/post";
+import {
+	type Freshness,
+	type Post,
+	postDir,
+	readPost,
+	Stage,
+	stageOf,
+	UP_TO_DATE,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { DateTime, Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { type Freshness, UP_TO_DATE } from "../manifest/freshness.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
 import { stepsOf } from "../test/post-status.ts";
 import {

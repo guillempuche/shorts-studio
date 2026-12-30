@@ -1,6 +1,6 @@
 // Whether a post's draft, clips and carousel still match its inputs: what the draft is made from,
 // its look, and render's share of the post's freshness. Part of the Freshness service
-// (manifest/freshness.ts).
+// (the manifest's freshness.ts).
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -9,9 +9,6 @@ import { editsFor } from "@shorts-studio/domain/caption-edits";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { coversBeat } from "@shorts-studio/domain/clip";
 import type { Layout } from "@shorts-studio/domain/layouts";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
-import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import { type Beat, currentReview, type Post } from "@shorts-studio/domain/post";
 import { TEXT_MOTION } from "@shorts-studio/domain/render/numbers";
 import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import { CAPTION_LIMITS } from "@shorts-studio/domain/story/numbers";
@@ -22,15 +19,22 @@ import {
 } from "@shorts-studio/domain/text-direction";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { hashOf } from "@shorts-studio/kernel";
+import type { ClipWhy, Context, Freshness } from "@shorts-studio/manifest";
+import {
+	type Beat,
+	currentReview,
+	FRAME,
+	type Post,
+	postDir,
+	type ResolvedLook,
+	resolveLook,
+} from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
 import { carouselFreshness } from "../carousel-checks.ts";
-import type { Context } from "../context.ts";
 import { type BeatHints, hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { loadTextFonts, lookFontsHash } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
-import type { ClipWhy, Freshness } from "../manifest/freshness.ts";
 import { postCaptions } from "../post-captions.ts";
-import { postDir } from "../post-store.ts";
 import { type PictureJob, Renderer, type TextRenderer } from "./ports.ts";
 import { WIDE_WORDS_LOOKS, type WideWordsLook, wideWordsLook } from "./wide-words.ts";
 

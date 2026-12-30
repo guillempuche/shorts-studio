@@ -4,17 +4,22 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { AttemptLine, Context, RunMode } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	type Beat,
+	clipRequestHeld,
+	mapBeats,
+	type Post,
+	postDir,
+	readPost,
+	refuseArchived,
+	updatePost,
+	viaOf,
+	withRender,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { clipRequestHeld } from "../manifest/clip-requests.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import type { RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
-import { withRender } from "../slots.ts";
 import { aiBeatClip, clipLengthAgainst, convertAiVideo } from "./clip-animate.ts";
 
 /**

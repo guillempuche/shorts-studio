@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "@shorts-studio/usecases/test/context";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { IDENTITY_PATH, parseStandaloneArgs } from "./standalone.ts";
 

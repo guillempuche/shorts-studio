@@ -9,14 +9,14 @@ import {
 import { join } from "node:path";
 import { daysNow, failBecause, ProviderFailed } from "@shorts-studio/kernel";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
-import type { Context } from "../context.ts";
 import { readLedger, spent } from "../ledger.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import {
 	type FakeImageMaker,
 	fakeImageBytes,

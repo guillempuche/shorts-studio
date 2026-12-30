@@ -13,14 +13,12 @@ import {
 	emptyBeatProblems,
 	withoutEmoji,
 } from "@shorts-studio/domain/draft-checks";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/story/caption-checks";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import { agentStep, type NextStep, type Problem } from "@shorts-studio/kernel";
+import type { Beat, Context, Post } from "@shorts-studio/manifest";
+import { FRAME, postDir } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "./context.ts";
-import { postDir } from "./post-store.ts";
 import { type BoxFit, type DraftText, LayoutDrawer, type TextRenderer } from "./render/ports.ts";
 import {
 	adviseOnce,

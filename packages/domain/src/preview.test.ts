@@ -1,5 +1,5 @@
+import { frameAt } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
-import { frameAt } from "./manifest/frames.ts";
 import { beatAtFrame, cellRect, middleFrame, sheetGrid } from "./preview.ts";
 import { PREVIEW } from "./render/numbers.ts";
 

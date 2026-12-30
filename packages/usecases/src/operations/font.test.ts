@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { tempDir, testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { fontsFolder } from "../fonts.ts";
-import { tempDir, testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { fakeFontDownloader, renamedInter } from "../test/fonts.ts";
 import { fontAdd, fontList } from "./font.ts";

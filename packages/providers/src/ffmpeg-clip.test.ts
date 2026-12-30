@@ -1,4 +1,5 @@
 import { ClipTools } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,7 +13,6 @@ import {
 	pictureFilters,
 	probedClip,
 } from "./ffmpeg-clip.ts";
-import type { ProviderContext } from "./node.ts";
 import { providerContext, providerOf } from "./test/context.ts";
 
 type Probe = typeof FfprobeOutput.Type;

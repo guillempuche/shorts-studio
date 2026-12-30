@@ -6,18 +6,27 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
+import { fail, readText, type ShortsError, writeFileAtomic } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import {
+	attemptsOf,
+	type HistoryLine,
 	isScriptApproved,
+	mintPageDecider,
 	type PageEdit,
 	type PageEditKind,
+	POST_LOCK_FILES,
 	type Post,
-} from "@shorts-studio/domain/post";
-import { fail, readText, type ShortsError, writeFileAtomic } from "@shorts-studio/kernel";
+	postDir,
+	readHistory,
+	readPost,
+	readPosts,
+	refuseArchived,
+	syncOutbox,
+	updatePost,
+	withPostFileLock,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
-import { syncOutbox } from "../manifest/outbox-sync.ts";
 import { attemptPick, attemptReject, checkImagePick } from "../operations/attempt.ts";
 import { beatSet } from "../operations/beat.ts";
 import { captionFix, checkCaptionEdit } from "../operations/caption.ts";
@@ -31,17 +40,7 @@ import {
 } from "../operations/script.ts";
 import { checkLookPick, worldPick } from "../operations/world-offer.ts";
 import { contextForBrand } from "../post-brand.ts";
-import {
-	POST_LOCK_FILES,
-	postDir,
-	readPost,
-	readPosts,
-	refuseArchived,
-	updatePost,
-	withPostFileLock,
-} from "../post-store.ts";
 import { type Batch, type BatchItem, inApplyOrder } from "./batch.ts";
-import { mintPageDecider } from "./decider.ts";
 import { appendEvent } from "./events.ts";
 import { beatImageVersionOf, lookVersionOf, scriptVersionOf } from "./inbox.ts";
 import { namesOf, promptWords } from "./prompt-words.ts";

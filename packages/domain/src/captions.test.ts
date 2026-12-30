@@ -1,6 +1,6 @@
+import type { Word } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CAPTION_STYLE, fromSrt, groupCaptions, toAss, toSrt } from "./captions.ts";
-import type { Word } from "./post.ts";
 import { CAPTION_LAYOUT } from "./render/numbers.ts";
 import { CAPTION_LIMITS } from "./story/numbers.ts";
 

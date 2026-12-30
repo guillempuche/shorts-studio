@@ -8,7 +8,6 @@
 // `--day`, `--in-stage`). MCP tools stay single-post: an agent loops instead, and each tool
 // keeps one input shape and one output shape.
 
-import { Stage, stageOf } from "@shorts-studio/domain/post";
 import {
 	cliOf,
 	commandPath,
@@ -21,6 +20,20 @@ import {
 	type ShortsError,
 } from "@shorts-studio/kernel";
 import {
+	type Context,
+	MAKES_A_POST,
+	p,
+	readPosts,
+	refuseShortNames,
+	resolveNames,
+	type SettingsIssue,
+	Stage,
+	settingsIssueLine,
+	shortNameLine,
+	stageOf,
+	stepArgs,
+} from "@shorts-studio/manifest";
+import {
 	afterDryRun,
 	confirmationError,
 	estimateOf,
@@ -28,23 +41,10 @@ import {
 	needsConfirmation,
 	runModeOf,
 } from "@shorts-studio/usecases/confirm";
-import {
-	type Context,
-	type SettingsIssue,
-	settingsIssueLine,
-} from "@shorts-studio/usecases/context";
-import { p, stepArgs } from "@shorts-studio/usecases/operation";
 import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { contextForInput } from "@shorts-studio/usecases/post-brand";
-import {
-	MAKES_A_POST,
-	refuseShortNames,
-	resolveNames,
-	shortNameLine,
-} from "@shorts-studio/usecases/post-names";
-import { readPosts } from "@shorts-studio/usecases/post-store";
 import { Console, Effect, Layer, Option, Result, Schema } from "effect";
 import {
 	CliConfig,

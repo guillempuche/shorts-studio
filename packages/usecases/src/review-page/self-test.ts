@@ -4,8 +4,8 @@
 
 import { server } from "@passwordless-id/webauthn";
 import type { Check } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
 import { howToAsk, whyItCantAsk } from "./owner-reasons.ts";
 import { RP_ID } from "./signature.ts";
 

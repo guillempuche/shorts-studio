@@ -5,10 +5,10 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Model } from "@shorts-studio/domain/models";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Transcriber } from "../audio/ports.ts";
-import { tempDir } from "./context.ts";
 import { defaultModelOf } from "./models.ts";
 
 export interface TranscriberHarness {

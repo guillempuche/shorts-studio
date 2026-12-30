@@ -3,9 +3,6 @@
 // It changes nothing.
 
 import { existsSync } from "node:fs";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { Metric } from "@shorts-studio/domain/manifest/stats";
-import { Platform, type Post, Stage, stageOf, worldsInUse } from "@shorts-studio/domain/post";
 import {
 	type PostFacts,
 	ReportRow,
@@ -24,12 +21,22 @@ import {
 	RELATIVE_PATH,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	defineOperation,
+	Metric,
+	Platform,
+	type Post,
+	p,
+	readHistory,
+	readPosts,
+	Stage,
+	stageOf,
+	worldsInUse,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { type LedgerEntry, readLedger, spent } from "../ledger.ts";
-import { defineOperation, p } from "../operation.ts";
-import { readPosts } from "../post-store.ts";
 
 const FORMATS = ["md", "csv", "json"] as const;
 type Format = (typeof FORMATS)[number];

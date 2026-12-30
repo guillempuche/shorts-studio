@@ -2,12 +2,10 @@
 // more, on a copy in memory that holds the approval `script approve` would record now. Skipping the
 // approval check instead would price too low: the pictures sent with each image come from that record.
 
-import type { Post } from "@shorts-studio/domain/post";
 import type { ShortsError } from "@shorts-studio/kernel";
+import type { Context, Post, RunMode } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "../context.ts";
 import type { Budget } from "../ledger.ts";
-import type { RunMode } from "../operation.ts";
 import { isScriptTextApproved, nextBeforeApproval } from "./post.ts";
 import { scriptApprovedNow } from "./script.ts";
 

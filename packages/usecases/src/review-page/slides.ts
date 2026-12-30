@@ -2,8 +2,8 @@
 // matches the slides: a post's card shows them, and its inbox entry asks for their review.
 
 import { type CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
-import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Post } from "@shorts-studio/manifest";
+import { CarouselPlatform } from "@shorts-studio/manifest";
 import { carouselInputHash } from "../carousel-checks.ts";
 
 export interface PlatformSlides {

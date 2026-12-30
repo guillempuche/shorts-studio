@@ -1,12 +1,12 @@
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { fail } from "@shorts-studio/kernel";
 import { noOwnerPrompt } from "@shorts-studio/kernel/test";
-import type { Context } from "@shorts-studio/usecases/context";
+import type { Context } from "@shorts-studio/manifest";
+import { draftBeatsOf, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { captionFix } from "@shorts-studio/usecases/operations/caption";
 import { worldOffer } from "@shorts-studio/usecases/operations/world-offer";
-import { postDir, readPost, updatePost } from "@shorts-studio/usecases/post-store";
 import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
 import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
@@ -16,7 +16,6 @@ import {
 	fakeAuthenticator,
 } from "@shorts-studio/usecases/test/authenticator";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
-import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakePorts, run } from "@shorts-studio/usecases/test/fakes";
 import { handEdit, seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { enrolledKey, macThatSays } from "@shorts-studio/usecases/test/signed";

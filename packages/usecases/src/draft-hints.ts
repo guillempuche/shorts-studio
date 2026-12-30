@@ -2,13 +2,20 @@
 // renderer moves, grades and cuts it by. Only the world's JSON is read, never its pictures, since
 // every operation's next step asks for them through `freshnessOf`.
 
-import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
-import type { DraftHints, World } from "@shorts-studio/domain/manifest/world-file";
-import { type Beat, type Post, worldsInUse } from "@shorts-studio/domain/post";
 import { hintsOfWorld } from "@shorts-studio/domain/world";
+import type { Context, DraftHints, World } from "@shorts-studio/manifest";
+import {
+	type Beat,
+	type Post,
+	readWorldFile,
+	type UnreadableWorld,
+	usableEntry,
+	type WorldName,
+	worldNameOf,
+	worldsInUse,
+	worldsInUseOf,
+} from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
-import type { Context } from "./context.ts";
-import { readWorldFile, type UnreadableWorld, usableEntry, worldsInUseOf } from "./worlds.ts";
 
 /** Each beat's hints, in the order of the post's beats; undefined for a beat without any. */
 export type BeatHints = ReadonlyArray<DraftHints | undefined>;

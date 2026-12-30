@@ -1,10 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
-import type { Context } from "@shorts-studio/usecases/context";
-import { postDir, readPost } from "@shorts-studio/usecases/post-store";
-import { testContext } from "@shorts-studio/usecases/test/context";
+import type { Context } from "@shorts-studio/manifest";
+import { draftBeatsOf, postDir, readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { macThatSays } from "@shorts-studio/usecases/test/signed";

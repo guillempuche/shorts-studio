@@ -1,13 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { stageOf } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost, stageOf } from "@shorts-studio/manifest";
+import { tempDir, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { NO_HINTS } from "../draft-hints.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { draftInputHash } from "../render/freshness.ts";
-import { tempDir, testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, seedPost } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";

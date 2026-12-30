@@ -2,7 +2,7 @@
 // that frame falls in, and the grid of a sheet of beats. Pure, so the use case and the renderer
 // agree on every number.
 
-import { FRAME, frameOf } from "./manifest/numbers.ts";
+import { FRAME, frameOf } from "@shorts-studio/manifest";
 import { PREVIEW } from "./render/numbers.ts";
 
 /** The beat on frame `frame`: the one whose frames, counted as the draft counts them, hold it. */

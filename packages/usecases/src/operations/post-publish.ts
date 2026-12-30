@@ -4,8 +4,6 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { aiPartsOf, describeAiParts, hasAiParts } from "@shorts-studio/domain/ai-parts";
-import { AiLabel, currentReview, Platform, type Post } from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	fail,
@@ -17,11 +15,27 @@ import {
 	type ShortsError,
 	userStep,
 } from "@shorts-studio/kernel";
+import {
+	AiLabel,
+	aiPartsOf,
+	currentReview,
+	defineOperation,
+	describeAiParts,
+	hasAiParts,
+	type InputOf,
+	OutboxField,
+	outboxWarningLines,
+	Platform,
+	type Post,
+	p,
+	postDir,
+	readPost,
+	refuseArchived,
+	syncOutbox,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { defineOperation, type InputOf, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf, refuseUnapproved } from "./post.ts";
 
 /** A platform may be recorded for an approved draft, a final video, or a post already published. */

@@ -1,7 +1,8 @@
-import { fullHex } from "./manifest/resolved-look.ts"; // The brand's look in brand.json: which font families titles, body text and captions use, the
-
+// The brand's look in brand.json: which font families titles, body text and captions use, the
 // colours, the text size and corner radius, and the caption layout. Text is drawn only from font
 // files, so a family named here must have a file (the data folder's `fonts/`, or a shipped one).
+
+import { fullHex } from "@shorts-studio/manifest";
 
 const channels = (colour: string): readonly [number, number, number, number] => {
 	const hex = fullHex(colour);

@@ -5,17 +5,14 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { beatsNamed, fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Beat, Context, Post } from "@shorts-studio/manifest";
+import { attemptsOf, type HistoryLine, postDir, seedOf } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
 import type { SentWorld } from "../image-look.ts";
 import { imageInputHash, rerolledSeed } from "../images/freshness.ts";
-import { seedOf } from "../manifest/beat-seed.ts";
 import type { NamedModel } from "../models.ts";
-import { postDir } from "../post-store.ts";
 import { fetchSavedFix, type Step, sendableBy } from "./image-requests.ts";
 
 /**

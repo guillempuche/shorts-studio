@@ -1,40 +1,19 @@
 // Posts seeded at a given stage, as if the commands that record each step had already run.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { approvalOf, mapBeats, type Post } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import { approvalOf, mapBeats, type Post, postDir, updatePost } from "@shorts-studio/manifest";
+import { type PostFields, seedPost } from "@shorts-studio/manifest/test";
 import { Effect, Result } from "effect";
-import type { Context } from "../context.ts";
 import { hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
-import { createPost, postDir, updatePost } from "../post-store.ts";
 import { draftInputHash, draftLook } from "../render/freshness.ts";
 import { LayoutDrawer, Renderer, ShippedFonts } from "../render/ports.ts";
 import { planInputHash } from "../story/freshness.ts";
-import { NOW } from "./context.ts";
 import { fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { type FakeRenderer, fakeRenderer } from "./renderer.ts";
 
-export type PostFields = Partial<Omit<Post, "slug" | "manifestVersion" | "revision">>;
-
-/** Creates a post with these fields, as if the commands that record them had already run. */
-export const seedPost = (ctx: Context, slug: string, fields: PostFields = {}): Promise<Post> =>
-	Effect.runPromise(
-		createPost(ctx, { slug, createdAt: NOW.toISOString() }).pipe(
-			Effect.andThen(
-				updatePost(ctx, slug, "test", (post) => Effect.succeed({ ...post, ...fields })),
-			),
-		),
-	);
-
-/** Edits a post's post.json by hand, as the user would: `edit` gets and returns its JSON. */
-export const handEdit = (
-	ctx: Context,
-	slug: string,
-	edit: (json: Record<string, unknown>) => Record<string, unknown>,
-): void => {
-	const file = join(postDir(ctx, slug), "post.json");
-	writeFileSync(file, JSON.stringify(edit(JSON.parse(readFileSync(file, "utf8")))));
-};
+export { handEdit, type PostFields, seedPost } from "@shorts-studio/manifest/test";
 
 /** These fields with the script approved as they stand, as `script approve` records it. */
 export const approvedAsIs = (fields: PostFields): PostFields => {

@@ -1,11 +1,11 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { keyFix } from "@shorts-studio/kernel";
+import { BROKEN_CONFIG, tempDir, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeBrands } from "../test/brands.ts";
 import { fakeClipTools } from "../test/clip-tools.ts";
-import { BROKEN_CONFIG, tempDir, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { handEdit, seedPost } from "../test/posts.ts";
 import { mergeUpdateState, updateFile } from "../update-check.ts";

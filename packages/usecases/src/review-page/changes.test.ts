@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { postDir, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
-import { postDir, updatePost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
 import { changesBetween, type PostSnapshot, snapshotOf, watchChanges } from "./changes.ts";

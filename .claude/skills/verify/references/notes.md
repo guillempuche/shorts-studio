@@ -4,7 +4,7 @@ Read this when `pnpm verify:flows` prints `notes`: a change to `note export`, `p
 
 ## 1. Posts to report on
 
-`post create --post <date>-notes-a --title "…"` and a second post. For a published one, build it in memory (SKILL.md step 3): a scratch `.ts` in `$SANDBOX` that runs `seedPost` from `packages/usecases/src/test/posts.ts` with `published` set, on a context from `makeContext` in `packages/providers/src/node.ts` with the sandbox's folders (`testContext` needs a running test), and appends an attempt tagged with an experiment through `historyFilesLayer`. Import `effect` from `packages/usecases/node_modules/effect/dist/index.js`: `$SANDBOX` has no `node_modules`. Give one post copy with `copy set`.
+`post create --post <date>-notes-a --title "…"` and a second post. For a published one, build it in memory (SKILL.md step 3): a scratch `.ts` in `$SANDBOX` that runs `seedPost` from `packages/usecases/src/test/posts.ts` with `published` set, on a context from `makeContext` in `packages/manifest/src/infra/node.ts` with the sandbox's folders (`testContext` needs a running test), and appends an attempt tagged with an experiment through `historyFilesLayer`. Import `effect` from `packages/usecases/node_modules/effect/dist/index.js`: `$SANDBOX` has no `node_modules`. Give one post copy with `copy set`.
 
 ## 2. note export
 

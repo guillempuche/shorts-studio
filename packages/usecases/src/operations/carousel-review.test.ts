@@ -1,14 +1,13 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapBeats } from "@shorts-studio/domain/post";
 import type { ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { addSlideNote } from "../review-page/notes.ts";
 import { carouselNow, seedWithImages, setSlides, slideInputs } from "../test/carousel.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { withDraft } from "../test/posts.ts";
 import { slideSet } from "./carousel.ts";

@@ -1,13 +1,16 @@
 // Each world a post uses, as post show lists it: its beats, its pictures, and the beats whose image
 // was made before the world's style or model changed.
 
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Post, worldsInUse } from "@shorts-studio/domain/post";
+import type { AttemptLine, Context } from "@shorts-studio/manifest";
+import {
+	type Post,
+	usableWorld,
+	type WorldName,
+	worldNameOf,
+	worldsInUse,
+} from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
-import type { Context } from "../context.ts";
 import { sentWorldOf, styleOf } from "../image-look.ts";
-import { usableWorld } from "../worlds.ts";
 
 /** A world a post's beats use, as `post show` reports it. */
 export interface WorldState {

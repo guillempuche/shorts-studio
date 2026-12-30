@@ -1,15 +1,19 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MUSIC, VOICE } from "@shorts-studio/domain/audio/numbers";
-import { changesSinceApproval, type Post } from "@shorts-studio/domain/post";
+import type { Context, RunMode } from "@shorts-studio/manifest";
+import {
+	changesSinceApproval,
+	type Post,
+	postDir,
+	readHistory,
+	readPost,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
-import type { RunMode } from "../operation.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { fakeMusicMaker, fakeRhythmFinder, fakeVoiceMaker } from "../test/audio-makers.ts";
-import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";

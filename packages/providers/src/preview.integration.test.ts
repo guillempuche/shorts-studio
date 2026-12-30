@@ -4,15 +4,14 @@
 
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { motionAt } from "@shorts-studio/domain/render/numbers";
 import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
 import type { Motion } from "@shorts-studio/domain/story/numbers";
+import { FRAME, withEnv } from "@shorts-studio/manifest";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { type DraftText, Renderer, type StillPicture } from "@shorts-studio/usecases/render/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
 import { ffmpegRendererLayer } from "./ffmpeg.ts";
 import { providerContext } from "./test/context.ts";
 import { realDraftText } from "./test/draft-text.ts";

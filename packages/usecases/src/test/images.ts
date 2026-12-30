@@ -1,9 +1,9 @@
 // Running `image generate` in a test: a plain call with only the flags a test sets, and a run cut
 // short while it waits for the image, which leaves a paid request saved and not fetched.
 
+import type { Context } from "@shorts-studio/manifest";
 import { Effect, Fiber } from "effect";
 import { vi } from "vitest";
-import type { Context } from "../context.ts";
 import { imageGenerate } from "../operations/image.ts";
 import type { FakeImageMaker, fakePorts } from "./fakes.ts";
 

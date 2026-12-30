@@ -1,9 +1,8 @@
 // Whether a post's transcript is of its audio as it is now: audio's share of the post's
-// freshness. Part of the Freshness service (manifest/freshness.ts).
+// freshness. Part of the Freshness service (the manifest's freshness.ts).
 
-import type { Post } from "@shorts-studio/domain/post";
 import { hashOf } from "@shorts-studio/kernel";
-import type { Freshness } from "../manifest/freshness.ts";
+import type { Freshness, Post } from "@shorts-studio/manifest";
 
 export const transcriptOf = (post: Post): Freshness["transcript"] => {
 	const { audio, transcript } = post;

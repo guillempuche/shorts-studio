@@ -8,6 +8,7 @@ scopes:
   apps/cli: cli
   apps/mcp: mcp
   packages/kernel: kernel
+  packages/manifest: manifest
   packages/domain: domain
   packages/usecases: usecases
   packages/providers: providers

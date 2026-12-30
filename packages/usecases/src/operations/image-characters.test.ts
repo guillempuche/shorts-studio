@@ -3,16 +3,21 @@
 
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapBeats, stageOf } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	characterFolder,
+	freshnessOf,
+	mapBeats,
+	pictureFileName,
+	readPost,
+	stageOf,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
-import { characterFolder, pictureFileName } from "../characters.ts";
-import type { Context } from "../context.ts";
 import { readLedger } from "../ledger.ts";
-import { freshnessOf } from "../manifest/freshness.ts";
-import { readPost, updatePost } from "../post-store.ts";
 import { fakeJpeg, seedCharacter } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags } from "../test/images.ts";
 import { seedPost, seedUpToDate } from "../test/posts.ts";

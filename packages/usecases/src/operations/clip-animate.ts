@@ -11,16 +11,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { aiClipFit, lengthFor } from "@shorts-studio/domain/clip";
-import type { AiClip, BeatClip } from "@shorts-studio/domain/manifest/clip";
-import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
-import {
-	type Beat,
-	type ClipRequest,
-	isMarked,
-	mapBeats,
-	type Post,
-	savedMediaOf,
-} from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
@@ -40,9 +30,33 @@ import {
 	typed,
 	userStep,
 } from "@shorts-studio/kernel";
+import type { AiClip, BeatClip, Context } from "@shorts-studio/manifest";
+import {
+	attemptIdOf,
+	type Beat,
+	type ClipRequest,
+	clipAttemptFile,
+	defineOperation,
+	FRAME,
+	fetchClipCommand,
+	framesOf,
+	type InRenderSlot,
+	isMarked,
+	mapBeats,
+	type Post,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	recordAttempt,
+	refuseArchived,
+	savedMediaOf,
+	updatePost,
+	withImagesLock,
+	withRender,
+	withRequestSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Schema, Struct } from "effect";
-import type { Context } from "../context.ts";
-import { attemptIdOf, clipAttemptFile, recordAttempt } from "../history.ts";
 import {
 	Budget,
 	budgetFor,
@@ -53,14 +67,10 @@ import {
 	settingsRefusal,
 	settle,
 } from "../ledger.ts";
-import { fetchClipCommand } from "../manifest/clip-requests.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
 import { ClipMaker, type ClipMedia } from "../render/ports.ts";
-import { type InRenderSlot, withRender, withRequestSlot } from "../slots.ts";
 import { beatOf, CLIPS_DIR, ensureWorkingCopy, workingCopyOf } from "./clip.ts";
 import { fetchSavedFix, withCommand } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";

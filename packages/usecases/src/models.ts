@@ -3,7 +3,6 @@
 // config.json works without code.
 
 import { join } from "node:path";
-import type { Job } from "@shorts-studio/domain/manifest/model-settings";
 import { Model, price } from "@shorts-studio/domain/models";
 import type { Check, ProviderInfo } from "@shorts-studio/kernel";
 import {
@@ -14,8 +13,8 @@ import {
 	issueLine,
 	type ShortsError,
 } from "@shorts-studio/kernel";
+import type { Context, Job } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "./context.ts";
 import type { PaidCall } from "./ledger.ts";
 import type { OwnModels } from "./spending/ports.ts";
 

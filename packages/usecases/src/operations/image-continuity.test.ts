@@ -4,19 +4,22 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import type { Beat } from "@shorts-studio/domain/post";
-import { mapBeats } from "@shorts-studio/domain/post";
 import { hashBytes } from "@shorts-studio/kernel";
+import type { Beat, Context } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	freshnessOf,
+	mapBeats,
+	postDir,
+	readHistory,
+	readPost,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import { freshnessOf } from "../manifest/freshness.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakeImageMaker, fakePng, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/images.ts";
 import { approveAsIs, approvedAsIs, seedPost } from "../test/posts.ts";

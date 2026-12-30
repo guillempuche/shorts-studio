@@ -1,10 +1,10 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import type { Context } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
-import type { Context } from "../context.ts";
 import { readLedger } from "../ledger.ts";
-import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { expectValidStep } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";

@@ -1,6 +1,6 @@
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { imageTextOf, type SentWorld } from "./image-look.ts";
-import { testContext } from "./test/context.ts";
 
 const DAYLIGHT: SentWorld = { name: "daylight", style: "soft daylight", avoid: [] };
 

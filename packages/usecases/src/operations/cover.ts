@@ -9,13 +9,6 @@ import { dirname, join, posix } from "node:path";
 import { textProblems } from "@shorts-studio/domain/carousel";
 import { CoverPlatform, GRID_AREA, gridProblems, hookOf } from "@shorts-studio/domain/cover";
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
-import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
-import { type Cover, CoverPicture, HookSource } from "@shorts-studio/domain/manifest/cover";
-import { frameAt } from "@shorts-studio/domain/manifest/frames";
-import { frameOf } from "@shorts-studio/domain/manifest/numbers";
-import { PLATFORM_NAMES } from "@shorts-studio/domain/manifest/platforms";
-import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { beatAtFrame, middleFrame } from "@shorts-studio/domain/preview";
 import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
@@ -33,15 +26,31 @@ import {
 	type ShortsError,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Beat, Context, Post } from "@shorts-studio/manifest";
+import {
+	type Cover,
+	CoverPicture,
+	clipsFromOthers,
+	defineOperation,
+	frameAt,
+	frameOf,
+	HookSource,
+	OutboxField,
+	outboxWarningLines,
+	PLATFORM_NAMES,
+	p,
+	postDir,
+	type ResolvedLook,
+	readPost,
+	resolveLook,
+	syncOutbox,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "../context.ts";
 import { coverLookOf } from "../covers.ts";
 import { beatHintOf } from "../draft-hints.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { layoutNamed } from "../layouts.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { LayoutDrawer, Renderer, type StillPicture, type TextFonts } from "../render/ports.ts";
 import { adviseOnce, boxFitProblems, outgrownNote } from "../render/wide-words.ts";
 import { finishOf } from "../render-beats.ts";

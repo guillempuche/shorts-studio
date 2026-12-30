@@ -1,13 +1,12 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { keyFix } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost, readTranscript } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { readLedger, spent } from "../ledger.ts";
-import { readTranscript } from "../manifest/transcript.ts";
-import { postDir, readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import {
 	type FakeTranscriber,
 	fakePorts,

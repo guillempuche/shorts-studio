@@ -1,6 +1,6 @@
+import type { Word } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import { planBeats, planByMoment, sectionsOf } from "./beats.ts";
-import type { Word } from "./post.ts";
 import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /**

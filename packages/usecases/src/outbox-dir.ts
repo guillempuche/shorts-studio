@@ -3,8 +3,8 @@
 
 import { isAbsolute } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { Option, Result } from "effect";
-import type { Context } from "./context.ts";
 
 export const SET_OUTBOX =
 	'Set outbox.dir in config.json, e.g. { "outbox": { "dir": "/path/to/synced/folder" } }, or SHORTS_OUTBOX_DIR, to the absolute path of an existing folder.';

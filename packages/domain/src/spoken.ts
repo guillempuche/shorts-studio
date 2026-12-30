@@ -12,8 +12,8 @@
 // between the lines' audio, since voice models don't all take a pause. Any other `[tag]` is the
 // provider's emotion tag, sent as written. Headings and `<!-- notes -->` aren't read aloud.
 
+import { Moment } from "@shorts-studio/manifest";
 import { Result } from "effect";
-import { Moment } from "./manifest/numbers.ts";
 import { SPEECH } from "./story/numbers.ts";
 
 /** One run of speech, in one voice and moment, or a silence between them. */

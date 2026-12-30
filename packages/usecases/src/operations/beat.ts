@@ -7,11 +7,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { planBeats, planByMoment, sectionsOf } from "@shorts-studio/domain/beats";
-import { carryClips, type DroppedClip } from "@shorts-studio/domain/manifest/beat-clips";
-import { Moment, MotionType } from "@shorts-studio/domain/manifest/numbers";
-import { modeOf } from "@shorts-studio/domain/mode";
-import { beatWords } from "@shorts-studio/domain/plain-words";
-import { type Beat, mapBeats, type Post, type Word } from "@shorts-studio/domain/post";
 import { beatsOnRhythm } from "@shorts-studio/domain/rhythm";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import {
@@ -25,26 +20,38 @@ import {
 	readText,
 	type ShortsError,
 } from "@shorts-studio/kernel";
-import { Effect, Schema, Struct } from "effect";
-import { readCharacters } from "../characters.ts";
-import type { Context } from "../context.ts";
-import { clipRequestHeld } from "../manifest/clip-requests.ts";
-import { freshnessOf } from "../manifest/freshness.ts";
-import { SavedRequests } from "../manifest/saved-requests.ts";
-import { readTranscript } from "../manifest/transcript.ts";
-import { closedStruct, defineOperation, p } from "../operation.ts";
+import type { Context } from "@shorts-studio/manifest";
 import {
+	type Beat,
+	beatWords,
+	carryClips,
+	clipRequestHeld,
+	closedStruct,
+	type DroppedClip,
+	defineOperation,
+	freshnessOf,
+	knownWorld,
+	Moment,
+	MotionType,
+	mapBeats,
+	modeOf,
+	type Post,
+	p,
 	postDir,
+	readCharacters,
 	readPost,
+	readTranscript,
 	refuseArchived,
+	SavedRequests,
 	TRANSCRIPT_FILE,
 	unknownKeysOf,
 	updatePost,
+	type Word,
 	withImagesLock,
-} from "../post-store.ts";
+} from "@shorts-studio/manifest";
+import { Effect, Schema, Struct } from "effect";
 import { planInputHash, recutInputHash } from "../story/freshness.ts";
 import { PromptChecks } from "../story/ports.ts";
-import { knownWorld } from "../worlds.ts";
 import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 /** The words to cut beats from: none for music, or before there's a transcript. */

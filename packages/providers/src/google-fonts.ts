@@ -3,11 +3,16 @@
 // .ttf on fonts.gstatic.com (developers.google.com/fonts/docs/css2). Free and keyless.
 
 import { fail } from "@shorts-studio/kernel";
+import {
+	addressChecks,
+	explain,
+	type NetworkService,
+	ProviderEnv,
+	urlVariable,
+} from "@shorts-studio/manifest";
 import { type DownloadedFont, FontDownloader } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
-import { addressChecks, explain, type NetworkService, ProviderEnv } from "./env.ts";
-import { urlVariable } from "./node.ts";
 
 const GOOGLE_FONTS: NetworkService = { id: "google-fonts", name: "Google Fonts" };
 const CSS_URL = "https://fonts.googleapis.com";

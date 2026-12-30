@@ -1,11 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Context, Post } from "@shorts-studio/manifest";
+import { postDir } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir } from "../post-store.ts";
 import { seedCharacter } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, approvedAsIs, handEdit, seedPost } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";

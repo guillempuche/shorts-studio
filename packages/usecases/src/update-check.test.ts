@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import { tempDir } from "./test/context.ts";
 import {
 	isDueNotice,
 	isStale,

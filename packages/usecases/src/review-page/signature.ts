@@ -13,8 +13,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { parsers, server } from "@passwordless-id/webauthn";
 import { fail, issueLine, type OwnerAnswer, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { Effect, Ref, Schema } from "effect";
-import type { Context } from "../context.ts";
 import { type Batch, BatchText, STRICT } from "./batch.ts";
 import { howToAsk, whyItCantAsk } from "./owner-reasons.ts";
 import { findPasskey, type Passkey, readPasskeys, updatePasskeys } from "./passkeys.ts";

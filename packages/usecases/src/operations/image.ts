@@ -22,30 +22,39 @@ import {
 	previousBeat,
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
-import { type WorldName, worldNameOf } from "@shorts-studio/domain/manifest/world";
-import {
-	type Beat,
-	isScriptApproved,
-	type Post,
-	referencesIn,
-	worldsInUse,
-} from "@shorts-studio/domain/post";
 import { agentStep, beatsNamed, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	approvalBeforeFetching,
+	type Beat,
+	checkWorldPictures,
+	clipRequestHeld,
+	defineOperation,
+	isScriptApproved,
+	knownWorld,
+	type Post,
+	p,
+	postDir,
+	type RunMode,
+	readHistory,
+	readPost,
+	referencesIn,
+	refuseArchived,
+	seedOf,
+	type UsableWorld,
+	usableWorld,
+	type WorldName,
+	withImagesLock,
+	worldNameOf,
+	worldsInUse,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { avoidRouteOf, fitsBeat, type SentWorld, sentWorldOf } from "../image-look.ts";
 import { imageFits, imageInputHash, rerolledSeed } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { Budget, budgetFor, budgetLine } from "../ledger.ts";
-import { seedOf } from "../manifest/beat-seed.ts";
-import { clipRequestHeld } from "../manifest/clip-requests.ts";
-import { approvalBeforeFetching } from "../manifest/user-decisions.ts";
 import { chooseModel, modelsFor, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
-import { checkWorldPictures, knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import {
 	PRICE_ONLY,
 	planBeforeApproval,

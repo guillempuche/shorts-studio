@@ -2,14 +2,14 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fail } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import type { Context } from "@shorts-studio/usecases/context";
 import { readLedger } from "@shorts-studio/usecases/ledger";
 import { operations } from "@shorts-studio/usecases/operations/index";
-import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { fakeClipTools } from "@shorts-studio/usecases/test/clip-tools";
-import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
 	readyForImages,

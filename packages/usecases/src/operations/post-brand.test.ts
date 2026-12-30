@@ -3,12 +3,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import { readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { withPostBrand } from "../post-brand.ts";
-import { readPost } from "../post-store.ts";
 import { fakeBrands } from "../test/brands.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { postCreate } from "./post.ts";

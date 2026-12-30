@@ -1,5 +1,5 @@
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
 import { modelsList } from "./models.ts";
 

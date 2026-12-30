@@ -8,10 +8,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
-import type { FontRole, ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { fail, hashBytes, hashOf, type ShortsError, typed } from "@shorts-studio/kernel";
+import type { FontRole, ResolvedLook } from "@shorts-studio/manifest";
+import { brandFileOf, type Context } from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
-import { brandFileOf, type Context } from "./context.ts";
 import { type FontFile, ShippedFonts, type TextFonts } from "./render/ports.ts";
 
 export const FONT_EXTENSIONS: ReadonlySet<string> = new Set([".ttf", ".otf"]);

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { hashOf } from "@shorts-studio/kernel";
+import { resolveLook } from "@shorts-studio/manifest";
 import type { DraftText, PictureJob, TextFonts } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

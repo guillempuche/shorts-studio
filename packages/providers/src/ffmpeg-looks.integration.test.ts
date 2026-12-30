@@ -7,9 +7,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import type { ClipBeat, ImageBeat, RenderBeat } from "@shorts-studio/domain/render/numbers";
 import type { Motion } from "@shorts-studio/domain/story/numbers";
+import { FRAME } from "@shorts-studio/manifest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderArgs } from "./ffmpeg-render.ts";
 

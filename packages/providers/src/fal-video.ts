@@ -5,13 +5,13 @@
 // says so as data (`clip`): a model added in config.json needs no code.
 
 import { readFile } from "node:fs/promises";
-import type { ClipRequestShape } from "@shorts-studio/domain/manifest/model-settings";
 import type { Model } from "@shorts-studio/domain/models";
 import type { QueuedRequest } from "@shorts-studio/kernel";
 import { fail } from "@shorts-studio/kernel";
+import type { ClipRequestShape } from "@shorts-studio/manifest";
+import { addressChecks } from "@shorts-studio/manifest";
 import { type ClipAsk, ClipMaker, type ClipMedia } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Schema } from "effect";
-import { addressChecks } from "./env.ts";
 import { FAL, FAL_KEY, falQueue, jpegDataUri, type WaitLimit, withoutMedia } from "./fal-queue.ts";
 
 /** Every whole second from `from` to `to`, for models that make any length in a range. */

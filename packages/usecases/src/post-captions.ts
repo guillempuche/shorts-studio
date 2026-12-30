@@ -6,13 +6,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type EditedCaption, editedCaptions, editsFor } from "@shorts-studio/domain/caption-edits";
-import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
-import { type Post, Transcript, type Word } from "@shorts-studio/domain/post";
 import { fail, hashBytes, readText } from "@shorts-studio/kernel";
+import type { CaptionEdits, Context } from "@shorts-studio/manifest";
+import {
+	type Post,
+	postDir,
+	TRANSCRIPT_FILE,
+	Transcript,
+	type Word,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "./context.ts";
-
-import { postDir, TRANSCRIPT_FILE } from "./post-store.ts";
 
 /** The transcript and the hash of the bytes it was read from, as `fileHash` would give it. */
 export const readTranscriptWithHash = Effect.fnUntraced(function* (ctx: Context, slug: string) {

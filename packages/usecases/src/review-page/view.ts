@@ -3,40 +3,37 @@
 // slides and the covers, the notes waiting, and the commands only the user runs to decide. Read
 // fresh on every request, so the page never shows a stale post.
 
+import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
+import { CoverPlatform } from "@shorts-studio/domain/cover";
+import { motionOf } from "@shorts-studio/domain/story/numbers";
+import type { Context, DraftBeat, DraftNote, SlideWaitingNote } from "@shorts-studio/manifest";
 import {
 	type AttemptLine,
 	attemptsOf,
-	type HistoryLine,
-	isLook,
-} from "@shorts-studio/domain/attempts";
-import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
-import { CoverPlatform } from "@shorts-studio/domain/cover";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Mode, modeOf } from "@shorts-studio/domain/mode";
-import {
+	type Beat,
 	CLIP_WORDS,
 	CONTINUES_WORDS,
 	FRESH_START_WORDS,
+	type HistoryLine,
+	isLook,
+	isScriptApproved,
 	MOMENT_WORDS,
 	MOTION_WORDS,
-} from "@shorts-studio/domain/plain-words";
-import {
-	type Beat,
-	isScriptApproved,
+	type Mode,
+	modeOf,
 	type Post,
+	postDir,
+	readHistory,
+	readPost,
 	type Stage,
 	stageOf,
-} from "@shorts-studio/domain/post";
-import type { DraftBeat, DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
-import { motionOf } from "@shorts-studio/domain/story/numbers";
+	worldNameOf,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import type { SentWorld } from "../image-look.ts";
 import { canExport, midjourneyLineFor, readExportRecord } from "../operations/image-export.ts";
 import { nextOf } from "../operations/post.ts";
 import { contextForBrand } from "../post-brand.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { sheetCount } from "./files.ts";
 import { entriesOf, type InboxEntry } from "./inbox.ts";
 import { draftBeatsShown } from "./notes.ts";

@@ -1,10 +1,9 @@
 // Whether a post's beats still match what they were planned from: the plan's input hashes, and
-// story's share of the post's freshness. Part of the Freshness service (manifest/freshness.ts).
+// story's share of the post's freshness. Part of the Freshness service (the manifest's freshness.ts).
 
 import { PLANNER_VERSION, sectionsOf } from "@shorts-studio/domain/beats";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { hashOf } from "@shorts-studio/kernel";
-import type { Freshness } from "../manifest/freshness.ts";
+import type { Beat, Freshness, Post } from "@shorts-studio/manifest";
 
 /** What the plan is made from: the transcript for speech, the audio itself for music. */
 export const planInputHash = (post: Post): string | undefined => {

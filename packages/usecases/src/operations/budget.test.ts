@@ -1,10 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { DateTime, Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { type PaidCall, reserve } from "../ledger.ts";
-import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { budgetShow } from "./budget.ts";

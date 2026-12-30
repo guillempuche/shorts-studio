@@ -7,9 +7,9 @@
 // bills, or a hiccup of the queue, after which the same request can still be fetched.
 
 import { userStep } from "@shorts-studio/kernel";
+import type { ErrorReader, Fix, ProviderSaid } from "@shorts-studio/manifest";
+import { plainSaid } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import type { ErrorReader, Fix, ProviderSaid } from "./env.ts";
-import { plainSaid } from "./env.ts";
 
 /** One problem a model found, without the input it echoes back: Struct drops keys it doesn't name. */
 const ModelProblem = Schema.Struct({

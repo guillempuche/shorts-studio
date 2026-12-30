@@ -7,17 +7,16 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { decodeWorld } from "@shorts-studio/domain/manifest/world-file";
 import { reportOf } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { decodeWorld, worldFile, worldsFolder } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { fakeJpeg } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { WORLD_EXAMPLES } from "../world-examples.ts";
-import { worldFile, worldsFolder } from "../world-files.ts";
 import { configCheck } from "./config.ts";
 import { worldAdd, worldCheck, worldList, worldShow } from "./world.ts";
 import { worldImport } from "./world-make.ts";

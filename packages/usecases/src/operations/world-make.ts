@@ -4,9 +4,6 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { WorldName } from "@shorts-studio/domain/manifest/world";
-import { decodeWorld, type World } from "@shorts-studio/domain/manifest/world-file";
 import { MAX_PICTURES_PER_WORLD } from "@shorts-studio/domain/world";
 import {
 	ensureDir,
@@ -19,14 +16,24 @@ import {
 	withLock,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	decodeWorld,
+	defineOperation,
+	p,
+	postDir,
+	readHistory,
+	readPost,
+	type World,
+	WorldName,
+	worldFile,
+	worldPicturesFolder,
+	worldsFolder,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { modelNameFor, modelsFor } from "../models.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost } from "../post-store.ts";
-import { worldFile, worldPicturesFolder, worldsFolder } from "../world-files.ts";
 import { keepPictures } from "./character.ts";
 
 const isWorldName = Schema.is(WorldName);

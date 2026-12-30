@@ -4,7 +4,6 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Job } from "@shorts-studio/domain/manifest/model-settings";
 import { installCommand } from "@shorts-studio/domain/release";
 import type { Check, ProviderInfo } from "@shorts-studio/kernel";
 import {
@@ -19,32 +18,34 @@ import {
 	problemLines,
 	RhythmFinder,
 } from "@shorts-studio/kernel";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
-import { Downloader, Transcriber } from "../audio/ports.ts";
-import { Brands } from "../brand/ports.ts";
+import type { Job } from "@shorts-studio/manifest";
 import {
 	CORES_PER_RENDER_SLOT,
 	type Context,
 	defaultRenderSlots,
+	defineOperation,
 	MEMORY_KEPT_BACK,
 	MEMORY_PER_RENDER_SLOT,
+	readPosts,
 	settingsIssueLine,
-} from "../context.ts";
+	unknownKeysOf,
+	worldNames,
+} from "@shorts-studio/manifest";
+import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Downloader, Transcriber } from "../audio/ports.ts";
+import { Brands } from "../brand/ports.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { jobOffers } from "../job-offers.ts";
 import { caps, ledgerFile, readLedger } from "../ledger.ts";
 import { lookChecks } from "../look-checks.ts";
 import { modelChecks, modelNameFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation } from "../operation.ts";
 import { outboxDirOf } from "../outbox-dir.ts";
 import { withProfile } from "../post-brand.ts";
-import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { FontDownloader, Renderer, type TextRenderer } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
 import { ownerPromptCheck, passkeyCheck } from "../review-page/self-test.ts";
 import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";
-import { worldNames } from "../worlds.ts";
 import { worldProblems } from "./world.ts";
 
 const CheckRow = Schema.Struct({

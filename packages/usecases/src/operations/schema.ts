@@ -3,13 +3,19 @@
 // theirs in schemas/, so an editor completes and checks them.
 
 import { Layout } from "@shorts-studio/domain/layouts";
-import { CharacterFile } from "@shorts-studio/domain/manifest/character-file";
-import { World } from "@shorts-studio/domain/manifest/world-file";
-import { Post } from "@shorts-studio/domain/post";
 import { fail } from "@shorts-studio/kernel";
+import {
+	type AnyOperation,
+	Brand,
+	CharacterFile,
+	Config,
+	defineOperation,
+	Post,
+	p,
+	toolInputSchema,
+	World,
+} from "@shorts-studio/manifest";
 import { Effect, JsonSchema, Schema } from "effect";
-import { Brand, Config } from "../context.ts";
-import { type AnyOperation, defineOperation, p, toolInputSchema } from "../operation.ts";
 
 /**
  * A standalone draft 2020-12 JSON Schema file for one Effect Schema. `closed` publishes every

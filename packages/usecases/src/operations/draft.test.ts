@@ -1,14 +1,12 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
-import type { Beat } from "@shorts-studio/domain/post";
-import { mapBeats } from "@shorts-studio/domain/post";
+import type { Beat, Context } from "@shorts-studio/manifest";
+import { mapBeats, postDir, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir, updatePost } from "../post-store.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont, fakeLayoutDrawer } from "../test/fonts.ts";
 import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";

@@ -14,25 +14,24 @@ import {
 	upscaleOf,
 } from "@shorts-studio/domain/carousel";
 import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts";
-import type {
-	Aspect,
-	Carousel,
-	CarouselPlatform,
-	Slide,
-} from "@shorts-studio/domain/manifest/carousel";
-import { type ResolvedLook, resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import type { Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import type { Problem } from "@shorts-studio/kernel";
 import { fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
+import type {
+	Aspect,
+	Carousel,
+	CarouselFreshness,
+	CarouselPlatform,
+	Context,
+	Post,
+	Slide,
+} from "@shorts-studio/manifest";
+import { postDir, type ResolvedLook, resolveLook } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { draftsOfSlides } from "./carousel-slides.ts";
-import type { Context } from "./context.ts";
 import { loadTextFonts } from "./fonts.ts";
 import { loadLayouts } from "./layouts.ts";
-import type { CarouselFreshness } from "./manifest/freshness.ts";
-import { postDir } from "./post-store.ts";
 import { LayoutDrawer, type PictureJob, type TextFonts } from "./render/ports.ts";
 import { adviseOnce, boxFitProblems, type FitProblem, wideWordsLook } from "./render/wide-words.ts";
 

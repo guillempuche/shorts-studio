@@ -53,15 +53,16 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 ## 7. Phase 1: kernel and manifest packages
 
 - [x] 7.1 Create `packages/kernel` with `src/{domain,application,infra}`, an `exports`-only `index.ts`, and `src/test`. `git mv` the kernel files and rewrite imports with `scripts/move-imports.ts`. Add the package to `pnpm-workspace.yaml`, refresh `flake.nix`'s `pnpmDeps`, and make `check-boundaries` read package dependencies as well as the file map. Verified by `nix build`, by CI's binary smoke test, and by an import of a kernel internal from another package failing to resolve.
-- [ ] 7.2 Create `packages/manifest` the same way, from the manifest folders. Verified as in 7.1, plus `pnpm schemas` showing no diff.
+- [x] 7.2 Create `packages/manifest` the same way, from the manifest folders. Verified as in 7.1, plus `pnpm schemas` showing no diff.
 
 ## 8. Phase 1: review-contract and the page on HttpApi
 
 - [ ] 8.1 Create `packages/review-contract`, holding the `HttpApi` of the review page:
   - the posts, checks, notes, deciding and events groups, plus the files group as raw endpoints;
   - schemas for each answer, built from manifest's schemas;
-  - the report error schema and the `Choices` schema.
-  - Verified by contract tests that encode today's answers from the routes fixtures and decode them back unchanged.
+  - the report error schema and the `Choices` schema;
+  - an entry with only the schemas in the kernel's and the manifest's packages, which the contract imports, since their indexes also export code that reads files.
+  - Verified by contract tests that encode today's answers from the routes fixtures and decode them back unchanged, and by a browser bundle of the contract with no `node:` import.
 - [ ] 8.2 Serve the routes with `HttpApiBuilder`. The guard becomes an `HttpApiMiddleware`, and draft and pictures use raw handlers. Verified by `routes.test.ts` passing with the same statuses, headers and bodies, including the CSP, the 421/404/403 refusals and byte ranges.
 - [ ] 8.3 Move the page's `api.ts` and `posts.ts` to `HttpApiClient` on `FetchHttpClient`, with the change stream as typed SSE and an exponential retry capped at 5 s. Decode stored choices with `Choices`. Move `usd` to spending's domain, re-exported by the contract. Remove the page's `usecases` dependency. Verified by:
   - `model.test.ts` and new page tests: a reply missing a field shows the reload message naming it, and the confirm bar is disabled; stored choices that don't fit start empty; a dropped stream reloads every post once;
@@ -77,9 +78,12 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 ## 10. Phase 1: story, audio, images and media
 
 - [ ] 10.1 Create `packages/story`. Verified by `pnpm test`, and by `beat plan`, `script set` and `caption fix` walked in the sandbox.
-- [ ] 10.2 Create `packages/media` (ffmpeg media tools, process helpers, the FAL queue), `infra` only. Verified by the providers' contract tests and the integration tests (`pnpm test:integration`) that need ffmpeg.
-- [ ] 10.3 Create `packages/audio`. Verified by `pnpm test`, and `source import` plus `audio transcribe` against the fakes walked in the sandbox.
-- [ ] 10.4 Create `packages/images`. Verified by `pnpm test`, and `image generate` against the fakes walked in the sandbox.
+- [ ] 10.2 Before any provider moves, make the sandbox find paid services and keys in every package. `scripts/dev-sandbox.sh` reads only `packages/providers/src/*.ts`, and the test that guards it counts in that same folder. So once a provider moves out, a worktree would reach the real service with the real key and spend the user's money, while the test still passes.
+  - The script and its test read each package's whole `src`, folders inside it included, without test files; `fake-services.sh` finds each provider's fake server wherever it is.
+  - Verified by a test with a paid service declared in another package's `src/infra`, whose address and key the sandbox replaces, and by `doctor` in a worktree showing every paid provider at the dead port.
+- [ ] 10.3 Create `packages/media` (ffmpeg media tools, process helpers, the FAL queue), `infra` only. Verified by the providers' contract tests and the integration tests (`pnpm test:integration`) that need ffmpeg.
+- [ ] 10.4 Create `packages/audio`. Verified by `pnpm test`, and `source import` plus `audio transcribe` against the fakes walked in the sandbox.
+- [ ] 10.5 Create `packages/images`. Verified by `pnpm test`, and `image generate` against the fakes walked in the sandbox.
 
 ## 11. Phase 1: render and publishing
 

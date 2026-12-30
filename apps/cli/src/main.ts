@@ -7,9 +7,9 @@
 
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
 import { exitCodeOf } from "@shorts-studio/kernel";
+import { isCompiledBinary, makeContext, resolvePaths } from "@shorts-studio/manifest";
 import { mcpServerLayer } from "@shorts-studio/mcp/mcp";
 import { providersLayer } from "@shorts-studio/providers/index";
-import { isCompiledBinary, makeContext, resolvePaths } from "@shorts-studio/providers/node";
 import { configCheck } from "@shorts-studio/usecases/operations/config";
 import { operations } from "@shorts-studio/usecases/operations/index";
 import { updateFile } from "@shorts-studio/usecases/update-check";

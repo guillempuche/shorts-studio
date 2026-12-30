@@ -1,11 +1,11 @@
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { textOrderOf } from "@shorts-studio/domain/text-direction";
+import { resolveLook } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { loadTextFonts } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
-import { testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
 import { type LookInputs, lookOf, shownTexts, textDrawingOf } from "./freshness.ts";
 import { WIDE_WORDS_LOOKS } from "./wide-words.ts";

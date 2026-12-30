@@ -1,8 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { aiPartsOf } from "@shorts-studio/domain/ai-parts";
 import { modelOf } from "@shorts-studio/domain/images/midjourney";
-import type { Post } from "@shorts-studio/domain/post";
 import {
 	DOWNLOAD_AS_SEEN,
 	downloadAsSeen,
@@ -14,14 +12,12 @@ import {
 } from "@shorts-studio/domain/test/image-files";
 import type { NextStep } from "@shorts-studio/kernel";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
+import type { Context, Post } from "@shorts-studio/manifest";
+import { aiPartsOf, postDir, readPost, seedOf } from "@shorts-studio/manifest";
+import { historyOf, sharedHistory, testContext } from "@shorts-studio/manifest/test";
 import { DateTime, Effect, Option } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Context } from "../context.ts";
-import { seedOf } from "../manifest/beat-seed.ts";
-import { postDir, readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { historyOf, sharedHistory } from "../test/history.ts";
 import { approveAsIs, approvedAsIs, handEdit, seedPost, seedUpToDate } from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { attemptReport } from "./attempt.ts";

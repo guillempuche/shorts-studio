@@ -3,9 +3,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hashBytes } from "@shorts-studio/kernel";
-import { pictureFileName } from "../characters.ts";
-import type { Context } from "../context.ts";
-import { worldFile, worldPicturesFolder, worldsFolder } from "../world-files.ts";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	pictureFileName,
+	worldFile,
+	worldPicturesFolder,
+	worldsFolder,
+} from "@shorts-studio/manifest";
 import { fakeJpeg } from "./characters.ts";
 
 /** Writes `worlds/<name>.json` as given, even when it isn't a valid world: a hand-edited file. */

@@ -2,11 +2,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
+import { type Beat, mapBeats, type Post, postDir, seedOf } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import { seedOf } from "../manifest/beat-seed.ts";
-import { postDir } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { approvedAsIs, seedPost } from "../test/posts.ts";
 import { type LookShown, pickEffects } from "./freshness.ts";
 

@@ -180,7 +180,7 @@ These are re-ranked after the measurements in section 5.
 
 ## 5. What the first draft missed: the selection decodes every post
 
-A page started with `--day` or `--in-stage` selects its posts with `postsMatching` (`apps/cli/src/review-serve.ts:28-46`), which calls `readPosts` and so decodes **every** post.json in the posts folder, not just the page's (`packages/usecases/src/post-store.ts`, `readPosts`). The selection runs on every change look (each second, per open tab), on every routed request through `onPage` (`apps/cli/src/review-page/routes.ts:44-46`, which includes each picture and video), on `GET api/posts`, and in the notifier every 10 seconds.
+A page started with `--day` or `--in-stage` selects its posts with `postsMatching` (`apps/cli/src/review-serve.ts:28-46`), which calls `readPosts` and so decodes **every** post.json in the posts folder, not just the page's (`packages/manifest/src/application/post-store.ts`, `readPosts`). The selection runs on every change look (each second, per open tab), on every routed request through `onPage` (`apps/cli/src/review-page/routes.ts:44-46`, which includes each picture and video), on `GET api/posts`, and in the notifier every 10 seconds.
 
 A probe on 300 seeded posts of 1.7 KB each: decoding them all took **16.9 ms**, reading and comparing their text **5.2 ms**, and stat-ing them **1.9 ms**. Real posts are larger, and decoding grows with them faster than reading does.
 

@@ -8,42 +8,43 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type AttemptLine,
-	attemptsOf,
-	type HistoryLine,
-	isLook,
-	recordsBy,
-} from "@shorts-studio/domain/attempts";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { agentStep, fail, type ShortsError, typed, userStep } from "@shorts-studio/kernel";
+import type { Beat, Context, Post } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	type AttemptLine,
+	attemptsOf,
+	clipRequestHeld,
+	confirmByUser,
+	defineOperation,
+	type HistoryLine,
+	isLook,
+	makeCurrent,
+	markPicked,
+	p,
+	postDir,
+	readHistory,
+	readPost,
+	readPosts,
+	recordsBy,
+	refuseArchived,
+	requireUser,
+	updatePost,
+	verdictLine,
+	withImagesLock,
+	withPostLock,
+	worldNameOf,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { makeCurrent, readHistory } from "../history.ts";
 import { imageInputHash } from "../images/freshness.ts";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
-import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
-import { clipRequestHeld } from "../manifest/clip-requests.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p } from "../operation.ts";
-import {
-	postDir,
-	readPost,
-	readPosts,
-	refuseArchived,
-	updatePost,
-	withImagesLock,
-	withPostLock,
-} from "../post-store.ts";
 import { pickAudio, slotOf } from "./audio-pick.ts";
 import { pickClip } from "./clip-pick.ts";
 import { fetchSavedFix } from "./image-requests.ts";

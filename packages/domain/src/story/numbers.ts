@@ -2,8 +2,8 @@
 // captions and the hook read. Evidence for every number, and how strong it is, is in
 // docs/research/; how an agent picks moments is in the story-direction skill.
 
+import { type Moment, MotionType } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import { type Moment, MotionType } from "../manifest/numbers.ts";
 
 // --- Pacing (docs/research/pacing.md) -------------------------------------------------------
 

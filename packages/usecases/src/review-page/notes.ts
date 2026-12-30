@@ -3,22 +3,23 @@
 // refused when that draft or render is no longer the post's: the page loads the new one instead.
 
 import { randomUUID } from "node:crypto";
-import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import { type Post, withWaitingNotes } from "@shorts-studio/domain/post";
+import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { CarouselPlatform, Context } from "@shorts-studio/manifest";
 import {
 	type DraftBeat,
 	type DraftNote,
 	draftBeatAt,
 	draftBeatsOf,
 	noteFrame,
+	type Post,
+	refuseArchived,
 	type SlideWaitingNote,
-} from "@shorts-studio/domain/review-notes";
-import { fail, type ShortsError } from "@shorts-studio/kernel";
+	updatePost,
+	withWaitingNotes,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { carouselOf } from "../carousel-checks.ts";
-import type { Context } from "../context.ts";
 import { NO_HINTS } from "../draft-hints.ts";
-import { refuseArchived, updatePost } from "../post-store.ts";
 import { ownInputsMatch } from "../render/freshness.ts";
 
 /**

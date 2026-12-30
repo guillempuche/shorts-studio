@@ -4,12 +4,10 @@
 // it didn't make.
 
 import type { Problem } from "@shorts-studio/kernel";
+import type { Cover, CoverPicture, Finish, HookSource, Post } from "@shorts-studio/manifest";
+import { CopyPlatform, PLATFORM_NAMES } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { type ClearEdges, type DrawnBox, drawnRows, type Layout, reachInto } from "./layouts.ts";
-import type { Finish } from "./manifest/beat-media.ts";
-import type { Cover, CoverPicture, HookSource } from "./manifest/cover.ts";
-import { CopyPlatform, PLATFORM_NAMES } from "./manifest/platforms.ts";
-import type { Post } from "./post.ts";
 import { beatAtFrame } from "./preview.ts";
 import { COVER } from "./render/numbers.ts";
 

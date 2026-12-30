@@ -16,10 +16,9 @@ import {
 	typed,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
+import { type Context, defineOperation, LibraryVoice, p, VoiceName } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { type FoundVoice, VoiceMaker } from "../audio/ports.ts";
-import { type Context, LibraryVoice, VoiceName } from "../context.ts";
-import { defineOperation, p } from "../operation.ts";
 import { profileNamed } from "../post-brand.ts";
 
 const FoundRow = Schema.Struct({

@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { carouselInputHash } from "../carousel-checks.ts";
-import type { Context } from "../context.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { type FakeOutbox, fakeOutbox } from "../test/outbox.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";

@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
+import { resolveLook } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { fontLibrary, fontsFolder, loadTextFonts, lookFontsHash } from "./fonts.ts";
-import { testContext } from "./test/context.ts";
 import { run, runFailure } from "./test/fakes.ts";
 import { addBrandFont, renamedInter, writeBrandFont } from "./test/fonts.ts";
 

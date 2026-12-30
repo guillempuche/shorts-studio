@@ -1,6 +1,8 @@
-import type { DraftHints, World } from "./manifest/world-file.ts"; // Worlds: a named look for a post's pictures, apart from its brand. A world is a file in the data
+// Worlds: a named look for a post's pictures, apart from its brand. A world is a file in the data
 // folder's `worlds/<name>.json`, with its reference pictures in `worlds/<name>/`; a beat uses its
 // own world, else its post's, and the post's is fixed when it's created.
+
+import type { DraftHints, World } from "@shorts-studio/manifest";
 
 /** The most reference pictures a world keeps; they go with every beat in it. */
 export const MAX_PICTURES_PER_WORLD = 4;

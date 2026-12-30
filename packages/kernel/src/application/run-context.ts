@@ -1,6 +1,6 @@
 // What every run has, whatever it does: its folders, its clock, its log, its keys, the terminal it
-// runs in and the locks it holds. The kernel's plumbing takes this; the full Context (context.ts)
-// adds the settings files every context reads.
+// runs in and the locks it holds. The kernel's plumbing takes this; the full Context
+// (packages/manifest/src/application/context.ts) adds the settings files every context reads.
 
 import { type DateTime, type Effect, type Redacted, Schema } from "effect";
 

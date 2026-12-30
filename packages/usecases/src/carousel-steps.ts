@@ -2,18 +2,16 @@
 // slides are written, the user's review once they're rendered, the user's notes after a fix
 // request. Approving stays the user's: their step names the render they look at.
 
-import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/domain/ai-parts";
 import {
 	type CarouselStatus,
 	carouselStatusOf,
 	currentCarouselReview,
 	slidePartOf,
 } from "@shorts-studio/domain/carousel";
-import type { Carousel, CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
 import type { NextStep, Problem } from "@shorts-studio/kernel";
 import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
-import type { CarouselFreshness } from "./manifest/freshness.ts";
+import type { Carousel, CarouselFreshness, CarouselPlatform, Post } from "@shorts-studio/manifest";
+import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/manifest";
 
 /** A post that's only a carousel: no script, audio or beats, so no video steps either. */
 export const isCarouselOnly = (post: Post): boolean =>

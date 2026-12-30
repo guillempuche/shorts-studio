@@ -3,8 +3,8 @@
 // can say yes to. It only reads: `world add --repair` keeps the broken file and saves.
 
 import { closest, issueLine, schemaIssues } from "@shorts-studio/kernel";
+import { DraftHints, World, worldTextOf } from "@shorts-studio/manifest";
 import { Predicate, Result, Schema } from "effect";
-import { DraftHints, World, worldTextOf } from "./manifest/world-file.ts";
 
 /** A broken world's file, repaired as far as its text allows. */
 export interface WorldRepair {

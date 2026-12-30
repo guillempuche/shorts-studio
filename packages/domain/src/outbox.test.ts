@@ -1,7 +1,6 @@
+import type { Carousel, Post } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
-import type { Carousel } from "./manifest/carousel.ts";
 import { type OutboxContents, outboxOf } from "./outbox.ts";
-import type { Post } from "./post.ts";
 
 const post = (fields: Partial<Post> = {}): Post => ({
 	manifestVersion: 1,

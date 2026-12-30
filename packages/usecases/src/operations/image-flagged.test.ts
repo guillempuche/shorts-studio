@@ -1,15 +1,12 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import { mapBeats } from "@shorts-studio/domain/post";
+import type { AttemptLine, Context } from "@shorts-studio/manifest";
+import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { historyOf, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { readLedger } from "../ledger.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
-import { historyOf } from "../test/history.ts";
 import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/images.ts";
 import { approveAsIs, type PostFields, seedUpToDate, withDraft } from "../test/posts.ts";
 import { draftRender } from "./draft.ts";

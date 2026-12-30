@@ -4,27 +4,29 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { parseBeatList, typed } from "@shorts-studio/kernel";
+import type { Beat } from "@shorts-studio/manifest";
 import {
+	AttemptJob,
 	type AttemptLine,
 	attemptsOf,
+	defineOperation,
 	isLook,
-	Job,
 	offersOf,
 	openingPrompt,
+	p,
+	postDir,
+	readHistory,
+	readPost,
 	verdictsOf,
-} from "@shorts-studio/domain/attempts";
-import type { Beat } from "@shorts-studio/domain/post";
-import { parseBeatList, typed } from "@shorts-studio/kernel";
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import { readHistory } from "../history.ts";
 import { usd } from "../money.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 const Attempt = Schema.Struct({
 	id: Schema.String,
-	job: Job,
+	job: AttemptJob,
 	at: Schema.String,
 	source: Schema.Literals(["generated", "imported"]),
 	provider: Schema.String,

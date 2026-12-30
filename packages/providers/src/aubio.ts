@@ -3,9 +3,9 @@
 
 import type { Check } from "@shorts-studio/kernel";
 import { attempt, aubioFix, failWith, RhythmFinder, tryRun } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { ProviderEnv } from "@shorts-studio/manifest";
 import { Effect, Layer } from "effect";
-import { ProviderEnv } from "./env.ts";
-import type { ProviderContext } from "./node.ts";
 
 const TRACKER = "aubiotrack";
 

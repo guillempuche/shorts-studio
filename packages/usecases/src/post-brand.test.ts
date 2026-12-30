@@ -1,11 +1,11 @@
 import type { ShortsError } from "@shorts-studio/kernel";
+import type { SettingsIssue } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { brandFile } from "./brand-files.ts";
-import type { SettingsIssue } from "./context.ts";
 import { settingsRefusal } from "./ledger.ts";
 import { contextForInput } from "./post-brand.ts";
 import { fakeBrands } from "./test/brands.ts";
-import { testContext } from "./test/context.ts";
 import { fakePorts, run, runFailure } from "./test/fakes.ts";
 import { seedPost } from "./test/posts.ts";
 

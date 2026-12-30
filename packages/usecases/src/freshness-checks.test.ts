@@ -1,26 +1,31 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import { hashOf } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	type Beat,
+	freshnessOf,
+	mapBeats,
+	type Post,
+	postDir,
+	seedOf,
+	UP_TO_DATE,
+	worldFile,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "./context.ts";
 import { type BeatHints, beatHintsOf, hasHints, NO_HINTS } from "./draft-hints.ts";
 import { imageInputHash } from "./images/freshness.ts";
-import { seedOf } from "./manifest/beat-seed.ts";
-import { freshnessOf, UP_TO_DATE } from "./manifest/freshness.ts";
-import { postDir } from "./post-store.ts";
 import { draftInputHash, draftLook, legacyDraftInputHash } from "./render/freshness.ts";
 import { LayoutDrawer, Renderer, ShippedFonts } from "./render/ports.ts";
 import { planInputHash, recutInputHash } from "./story/freshness.ts";
 import { beatClip } from "./test/clip-tools.ts";
-import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
 import { fakeLayoutDrawer, sharedShippedFonts } from "./test/fonts.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
 import { fakeRenderer } from "./test/renderer.ts";
 import { seedWorld } from "./test/worlds.ts";
-import { worldFile } from "./world-files.ts";
 
 const SLUG = "2026-11-04-fresh";
 const RENDERER = fakeRenderer().videoVersion;

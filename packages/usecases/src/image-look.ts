@@ -13,13 +13,9 @@ import {
 	lostInPaste,
 	pasteable,
 } from "@shorts-studio/domain/images/midjourney";
-import type { Reference } from "@shorts-studio/domain/manifest/characters";
-import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { Model } from "@shorts-studio/domain/models";
-import type { Beat } from "@shorts-studio/domain/post";
 import { avoidPhrase } from "@shorts-studio/domain/world";
-import type { Context } from "./context.ts";
-import type { UsableWorld } from "./worlds.ts";
+import type { Beat, Context, Reference, UsableWorld, WorldName } from "@shorts-studio/manifest";
 
 /** The part of a world a request carries, as it was when the request was planned. */
 export interface SentWorld {

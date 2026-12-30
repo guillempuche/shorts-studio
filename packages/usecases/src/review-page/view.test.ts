@@ -1,10 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { postDir } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { imageExport } from "../operations/image-export.ts";
-import { postDir } from "../post-store.ts";
 import { fakeBrands } from "../test/brands.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
 import { approveAsIs, readyForImages, seedPost, withDraft } from "../test/posts.ts";
 import { readPostView } from "./view.ts";

@@ -13,10 +13,6 @@ import {
 	onFrame,
 	workingSize,
 } from "@shorts-studio/domain/clip";
-import { ClipSound, type Focus } from "@shorts-studio/domain/manifest/beat-media";
-import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
-import { FRAME, frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
-import { type Beat, mapBeats, Origin, type Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	type ClipProbe,
@@ -29,12 +25,28 @@ import {
 	RELATIVE_PATH,
 	type ShortsError,
 } from "@shorts-studio/kernel";
+import type { BeatClip, Context } from "@shorts-studio/manifest";
+import {
+	type Beat,
+	ClipSound,
+	defineOperation,
+	type Focus,
+	FRAME,
+	frameOf,
+	framesOf,
+	mapBeats,
+	Origin,
+	type Post,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	refuseArchived,
+	refuseClipRequest,
+	updatePost,
+	withRender,
+} from "@shorts-studio/manifest";
 import { Effect, Schema, Struct } from "effect";
-import type { Context } from "../context.ts";
-import { refuseClipRequest } from "../manifest/clip-requests.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { withRender } from "../slots.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 export const CLIPS_DIR = "clips";

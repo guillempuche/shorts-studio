@@ -1,7 +1,7 @@
 // How a transcript's words group into captions: at most a few words, cut at pauses and sentence
 // ends, by story's caption limits. Renderers draw these groups; they don't decide them.
 
-import type { Word } from "../post.ts";
+import type { Word } from "@shorts-studio/manifest";
 import { CAPTION_LIMITS } from "./numbers.ts";
 
 export interface CaptionGroup {

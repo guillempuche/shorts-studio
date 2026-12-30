@@ -5,10 +5,10 @@
 
 import type { Check } from "@shorts-studio/kernel";
 import { attempt, failWith, tryRun, ytDlpInstall, ytDlpUpdate } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { ProviderEnv } from "@shorts-studio/manifest";
 import { Downloader, type DownloadResult } from "@shorts-studio/usecases/audio/ports";
 import { Effect, Layer } from "effect";
-import { ProviderEnv } from "./env.ts";
-import type { ProviderContext } from "./node.ts";
 
 /** yt-dlp needs updating once it's this old: the platforms change faster than that. */
 const MAX_AGE_DAYS = 60;

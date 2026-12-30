@@ -7,12 +7,10 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
-import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Context, Post } from "@shorts-studio/manifest";
+import { CarouselPlatform, postDir, readPost } from "@shorts-studio/manifest";
 import { type Duration, Effect, Schedule, Stream } from "effect";
-import type { Context } from "../context.ts";
 import { exportRecordFile } from "../operations/image-export.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { SHEETS_DIR } from "./files.ts";
 
 /** What the page reloads: the video only for `draft`; the post's details for every change. */

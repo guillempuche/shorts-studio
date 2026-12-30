@@ -1,26 +1,32 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
 import { takeLock } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	isScriptApproved,
+	mintPageDecider,
+	type Post,
+	postDir,
+	readPost,
+	stageOf,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
 import { captionFix } from "../operations/caption.ts";
 import { postReview } from "../operations/post-review.ts";
 import { postShow } from "../operations/post-show.ts";
 import { scriptApprove } from "../operations/script.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { seedCharacter } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, readyForImages, seedPost, withDraft } from "../test/posts.ts";
 import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/signed.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { applyBatch, recordOnComputer } from "./apply.ts";
 import type { BatchItem } from "./batch.ts";
-import { mintPageDecider } from "./decider.ts";
 import { readEvents } from "./events.ts";
 import { readInbox, scriptVersionOf } from "./inbox.ts";
 import { COMPUTER, makeNonces, type SignedBatch } from "./signature.ts";

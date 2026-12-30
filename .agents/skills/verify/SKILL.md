@@ -50,7 +50,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **CLI:** keep the command, the exit code and the part of the output that proves the step, never a whole JSON body.
 - **MCP:** start `bin/shorts-studio mcp serve` in the sandbox's shell, write its process id to `$SANDBOX/mcp.pid` (`echo $! > "$SANDBOX/mcp.pid"`: the next command's shell won't know `$!`), and send JSON-RPC lines on stdin: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`.
 - **Spending commands:** `--dry-run` first and show the estimate; the real run only against the dead port or this run's fakes, after `doctor` shows them (see the gotchas).
-- **States past the user's decision:** build the post in memory with `packages/usecases/src/test/{context,posts,fakes}.ts`, from a scratch `.ts` in `$SANDBOX` run with `node`.
+- **States past the user's decision:** build the post in memory with `packages/usecases/src/test/{posts,fakes}.ts`, on a context from `makeContext` (`packages/manifest/src/infra/node.ts`), from a scratch `.ts` in `$SANDBOX` run with `node` in the sandbox's shell. `testContext` only works inside a test.
 - **Pictures and video:** look at every picture the change makes. For a video, extract a frame per beat (`ffmpeg -ss <t> -i draft.mp4 -frames:v 1 frame-<n>.png`) and check that the text is placed and readable, nothing is cut off, and the motion is the one expected. Pictures stay in `$SANDBOX`, never in a commit.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
 - **The `attempts` flow** has its own walk: [references/attempts.md](references/attempts.md). Read it when `pnpm verify:flows` prints `attempts`.

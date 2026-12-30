@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { toAss } from "@shorts-studio/domain/captions";
-import { framesOf } from "@shorts-studio/domain/manifest/numbers";
 import { shownHook } from "@shorts-studio/domain/text-timeline";
 import type { Check } from "@shorts-studio/kernel";
 import {
@@ -26,6 +25,7 @@ import {
 	tryRun,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import { framesOf, isFile, type ProviderContext, ProviderEnv } from "@shorts-studio/manifest";
 import {
 	type DraftJob,
 	type DraftText,
@@ -37,7 +37,6 @@ import {
 } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Stream } from "effect";
 import { assFontsCheck, assFontsFolder } from "./ass-fonts.ts";
-import { ProviderEnv } from "./env.ts";
 import {
 	ASS_VERSION,
 	overlayArgs,
@@ -46,7 +45,6 @@ import {
 	stillArgs,
 	type TextInput,
 } from "./ffmpeg-render.ts";
-import { isFile, type ProviderContext } from "./node.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
 

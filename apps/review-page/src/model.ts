@@ -437,7 +437,7 @@ export const cardsOf = (posts: ReadonlyArray<PostView>): ReadonlyArray<Card> => 
 		.map(({ post }) => ({ post, folded: post.entries.length === 0 }));
 };
 
-/** The drafts' frame rate (FRAME.fps in manifest/numbers.ts). */
+/** The drafts' frame rate (FRAME.fps in packages/manifest/src/domain/numbers.ts). */
 export const FPS = 30;
 
 /** The frame shown at `seconds`, as the server's noteFrame counts it. */

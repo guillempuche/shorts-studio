@@ -11,12 +11,11 @@ import {
 	SHIPPED_LAYOUTS,
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
-import type { ResolvedLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import type { Problem } from "@shorts-studio/kernel";
 import { fail, issueLine } from "@shorts-studio/kernel";
+import type { Context, ResolvedLook } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "./context.ts";
 import type { TextRenderer } from "./render/ports.ts";
 
 /** The data folder's `layouts/`, where a fork keeps its own layouts. */

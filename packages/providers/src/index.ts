@@ -3,6 +3,8 @@
 
 import type { Check } from "@shorts-studio/kernel";
 import { fail } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { historyFilesLayer, type ProviderEnv, withEnv } from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { MusicMaker, Transcriber, VoiceMaker } from "@shorts-studio/usecases/audio/ports";
 import { freshnessChecksLayer } from "@shorts-studio/usecases/freshness-checks";
@@ -20,15 +22,12 @@ import { aubioLayer } from "./aubio.ts";
 import { brandFilesLayer } from "./brands.ts";
 import { capcutAppLayer } from "./capcut-app.ts";
 import { elevenLabsMusicLayer, elevenLabsVoiceLayer } from "./elevenlabs.ts";
-import { type ProviderEnv, withEnv } from "./env.ts";
 import { falLayer } from "./fal.ts";
 import { falVideoLayer } from "./fal-video.ts";
 import { ffmpegLayer, ffmpegRendererLayer } from "./ffmpeg.ts";
 import { ffmpegClipLayer } from "./ffmpeg-clip.ts";
 import { fishLayer } from "./fish.ts";
 import { googleFontsLayer } from "./google-fonts.ts";
-import { historyFilesLayer } from "./history.ts";
-import type { ProviderContext } from "./node.ts";
 import { notesFolderLayer } from "./notes-folder.ts";
 import { notifierLayer } from "./notifier.ts";
 import { outboxFolderLayer } from "./outbox-folder.ts";

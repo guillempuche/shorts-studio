@@ -4,18 +4,26 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cliOf, commandPath, typed } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	dateNote,
+	defineOperation,
+	fullNames,
+	isUserDecision,
+	minePath,
+	p,
+	postDir,
+	shortNamesIn,
+	stepArgs,
+	withPostNames,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "./context.ts";
 import { readLedger, reserve } from "./ledger.ts";
-import { isUserDecision } from "./manifest/user-decisions.ts";
-import { defineOperation, p, stepArgs } from "./operation.ts";
 import { type AppOperation, operations } from "./operations/index.ts";
 import { withPostBrand } from "./post-brand.ts";
-import { dateNote, fullNames, shortNamesIn, withPostNames } from "./post-names.ts";
-import { minePath, postDir } from "./post-store.ts";
 import { fakeBrands } from "./test/brands.ts";
-import { testContext } from "./test/context.ts";
 import { fakePorts, run, runFailure } from "./test/fakes.ts";
 import { type PostFields, seedPost } from "./test/posts.ts";
 

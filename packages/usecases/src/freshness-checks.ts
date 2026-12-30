@@ -1,12 +1,12 @@
 // A post's freshness, put together from each context's share: audio checks the transcript, story
 // the beats, images the beats' images, render the clips, the draft and the carousel. The manifest
-// declares the record and the service (manifest/freshness.ts); this is the one place that knows
+// declares the record and the service (packages/manifest/src/application/freshness.ts); this is the one place that knows
 // every context, as the composition of the app.
 
+import { type Freshness, FreshnessChecks } from "@shorts-studio/manifest";
 import { Effect, Layer } from "effect";
 import { transcriptOf } from "./audio/freshness.ts";
 import { imagesFreshness } from "./images/freshness.ts";
-import { type Freshness, FreshnessChecks } from "./manifest/freshness.ts";
 import { renderFreshness } from "./render/freshness.ts";
 import { beatsOf } from "./story/freshness.ts";
 

@@ -14,36 +14,45 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
+import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
+import type { Beat, Context, Post, WorldName, WorldReference } from "@shorts-studio/manifest";
 import {
+	AttemptHistory,
 	attemptsOf,
+	confirmByUser,
+	defineOperation,
 	type HistoryLine,
 	inWorldOf,
+	isScriptApproval,
+	knownWorld,
 	lastOffers,
+	makeCurrent,
+	markPicked,
 	offersOf,
 	openingPrompt,
-} from "@shorts-studio/domain/attempts";
-import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
-import type { WorldReference } from "@shorts-studio/domain/manifest/characters";
-import type { WorldName } from "@shorts-studio/domain/manifest/world";
-import type { Beat, Post } from "@shorts-studio/domain/post";
-import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
+	p,
+	postDir,
+	type RunMode,
+	readHistory,
+	readPost,
+	refuseArchived,
+	requireUser,
+	seedOf,
+	type UsableWorld,
+	updatePost,
+	usableWorld,
+	verdictLine,
+	viaOf,
+	withImagesLock,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { makeCurrent, readHistory } from "../history.ts";
 import { sentWorldOf } from "../image-look.ts";
 import { imageInputHash, type LookShown, pickEffects } from "../images/freshness.ts";
 import { ImageMaker } from "../images/ports.ts";
 import { Budget, budgetFor } from "../ledger.ts";
-import { markPicked, verdictLine } from "../manifest/attempt-lines.ts";
-import { seedOf } from "../manifest/beat-seed.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import { confirmByUser, isScriptApproval, requireUser } from "../manifest/user-decisions.ts";
 import { chooseModel, modelsFor } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost, withImagesLock } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
-import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import {
 	callsProvider,
 	checkCanRun,

@@ -7,6 +7,14 @@ import type { Model } from "@shorts-studio/domain/models";
 import type { KeySpec } from "@shorts-studio/kernel";
 import { requireKey } from "@shorts-studio/kernel";
 import {
+	addressChecks,
+	audioOf,
+	audioReplyOf,
+	failureOf,
+	type PaidService,
+	ProviderEnv,
+} from "@shorts-studio/manifest";
+import {
 	type ComposeJob,
 	type FoundVoice,
 	MusicMaker,
@@ -17,14 +25,6 @@ import {
 import { type Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { elevenLabsErrors } from "./elevenlabs-errors.ts";
-import {
-	addressChecks,
-	audioOf,
-	audioReplyOf,
-	failureOf,
-	type PaidService,
-	ProviderEnv,
-} from "./env.ts";
 
 // Each on one line: the worktree sandbox finds paid services and keys by reading these lines.
 const KEY: KeySpec = { env: "ELEVENLABS_API_KEY", keychain: "elevenlabs-api-key" };
