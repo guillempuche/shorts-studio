@@ -4,8 +4,8 @@
 
 import { isAbsolute } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { Result } from "effect";
-import type { Context } from "./context.ts";
 
 const SET_FOLDER =
 	'Set notes.dir in config.json, e.g. { "notes": { "dir": "/path/to/notes" } }, or SHORTS_NOTES_DIR, to the absolute path of an existing folder.';

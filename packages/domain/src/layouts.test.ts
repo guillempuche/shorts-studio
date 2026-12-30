@@ -1,3 +1,4 @@
+import { DEFAULT_LOOK, FRAME } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import {
 	type Box,
@@ -9,8 +10,6 @@ import {
 	stackRows,
 	textRoom,
 } from "./layouts.ts";
-import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
-import { FRAME } from "./manifest/numbers.ts";
 import { CAPTION_LAYOUT, SLIDE_SIZES } from "./render/numbers.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 

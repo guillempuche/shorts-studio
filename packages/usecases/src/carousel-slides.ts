@@ -8,17 +8,19 @@ import {
 	type SlideDraft,
 	slideName,
 } from "@shorts-studio/domain/carousel";
-import { Focus } from "@shorts-studio/domain/manifest/beat-media";
-import { type Slide, type SlidePhoto, SlideRole } from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
 import type { ClipTools, Problem } from "@shorts-studio/kernel";
 import { type ErrorCode, fail, type ShortsError } from "@shorts-studio/kernel";
+import type { AttemptHistory, Context, Post } from "@shorts-studio/manifest";
+import {
+	closedStruct,
+	Focus,
+	readHistory,
+	type Slide,
+	type SlidePhoto,
+	SlideRole,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "./context.ts";
-import { readHistory } from "./history.ts";
 import { loadLayouts } from "./layouts.ts";
-import type { AttemptHistory } from "./manifest/ports.ts";
-import { closedStruct } from "./operation.ts";
 import { type ResolvedPhoto, resolveSlidePhoto, SlideImage } from "./slide-photos.ts";
 
 /** What the agent writes for one slide. Loose on purpose: `run` names every slide that's wrong. */

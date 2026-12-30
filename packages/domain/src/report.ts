@@ -1,16 +1,20 @@
 // What `post report` lists and `note export` writes about a post: one row of facts, the same in
 // a table, a spreadsheet or a note, so the user can compare posts by stage and experiment.
 
-import { Schema } from "effect";
 import {
+	AiLabel,
 	COUNTS,
+	isAiImage,
 	METRICS,
 	type Metric,
+	Platform,
+	type Post,
 	type Reading,
 	ReadingDay,
 	ReadingNumbers,
-} from "./manifest/stats.ts";
-import { AiLabel, isAiImage, Platform, type Post, Stage } from "./post.ts";
+	Stage,
+} from "@shorts-studio/manifest";
+import { Schema } from "effect";
 import { isRate, latestReading, METRIC_COLUMN } from "./stats.ts";
 
 /** What a post's history and the spend ledger say about it, read by the use case. */

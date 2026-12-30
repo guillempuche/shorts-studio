@@ -1,7 +1,7 @@
+import type { SettingsIssue } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import type { SettingsIssue } from "../context.ts";
 import { fakeBrands } from "../test/brands.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { brandList } from "./brand.ts";

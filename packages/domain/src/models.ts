@@ -2,9 +2,8 @@
 // ship the models they know, and config.json can add more or change a price, so a new model
 // from a family a provider already handles needs no code.
 
+import { IMAGE_SIZE, type Job, ModelFields, type Unit } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import { IMAGE_SIZE } from "./manifest/image-size.ts";
-import { type Job, ModelFields, type Unit } from "./manifest/model-settings.ts";
 
 /** The units each job can be billed by; a model billed any other way can't be priced. */
 export const UNITS_BY_JOB: Readonly<Record<Job, ReadonlyArray<Unit>>> = {

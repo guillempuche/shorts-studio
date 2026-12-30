@@ -4,16 +4,13 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { BrandName } from "@shorts-studio/domain/manifest/brand-name";
-import { Slug } from "@shorts-studio/domain/post";
 import type { NextStep } from "@shorts-studio/kernel";
 import { issueLine } from "@shorts-studio/kernel";
+import type { Context, Operation, Params, SettingsIssue } from "@shorts-studio/manifest";
+import { BrandName, postDir, readPost, Slug } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
 import { type BrandProfile, Brands } from "./brand/ports.ts";
 import { brandFile, unknownBrand } from "./brand-files.ts";
-import type { Context, SettingsIssue } from "./context.ts";
-import type { Operation, Params } from "./operation.ts";
-import { postDir, readPost } from "./post-store.ts";
 
 const isSlug = Schema.is(Slug);
 const decodeBrandName = Schema.decodeUnknownResult(BrandName);

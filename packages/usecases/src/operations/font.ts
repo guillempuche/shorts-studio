@@ -15,7 +15,6 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { type FontFace, readFontFace } from "@shorts-studio/domain/font-file";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import {
 	fail,
 	fileStep,
@@ -25,10 +24,10 @@ import {
 	typed,
 	withLock,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { defineOperation, p, resolveLook } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
-import type { Context } from "../context.ts";
 import { faceKey, familiesOf, fontLibrary, fontsFolder, missingFamilies } from "../fonts.ts";
-import { defineOperation, p } from "../operation.ts";
 import { FontDownloader } from "../render/ports.ts";
 
 /** The weights `--google` downloads unless `--weights` says: what captions and body text use. */

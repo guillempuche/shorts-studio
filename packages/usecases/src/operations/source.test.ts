@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";

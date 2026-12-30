@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MCP_WAIT_MS } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { withRender, withRequestSlot } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Exit, Fiber, type Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import type { Ports } from "./app-ports.ts";
-import type { Context } from "./context.ts";
 import { draftRender } from "./operations/draft.ts";
-import { withRender, withRequestSlot } from "./slots.ts";
-import { testContext } from "./test/context.ts";
 import { fakePorts } from "./test/fakes.ts";
 import { seedUpToDate, withDraft } from "./test/posts.ts";
 import { fakeRenderer } from "./test/renderer.ts";

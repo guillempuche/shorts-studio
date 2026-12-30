@@ -3,14 +3,6 @@
 // Rendering and the user's review are in `carousel-render.ts` and `carousel-review.ts`.
 
 import { carouselProblems, carouselStatusOf } from "@shorts-studio/domain/carousel";
-import { Focus } from "@shorts-studio/domain/manifest/beat-media";
-import {
-	Aspect,
-	type Carousel,
-	CarouselPlatform,
-	type Slide,
-	SlideRole,
-} from "@shorts-studio/domain/manifest/carousel";
 import { CAROUSEL_LENGTH } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
@@ -24,6 +16,23 @@ import {
 	readText,
 	type ShortsError,
 } from "@shorts-studio/kernel";
+import {
+	Aspect,
+	type Carousel,
+	CarouselPlatform,
+	closedStruct,
+	defineOperation,
+	Focus,
+	OutboxField,
+	outboxWarningLines,
+	p,
+	readPost,
+	refuseArchived,
+	type Slide,
+	SlideRole,
+	syncOutbox,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { aspectFor, carouselFor, carouselOf, planCarousel } from "../carousel-checks.ts";
 import {
@@ -38,9 +47,6 @@ import {
 	slideOf,
 } from "../carousel-slides.ts";
 import { cutWordSteps, slideFixSteps } from "../carousel-steps.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { closedStruct, defineOperation, p } from "../operation.ts";
-import { readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { outgrownNote } from "../render/wide-words.ts";
 import { type ResolvedPhoto, SlideImage } from "../slide-photos.ts";
 import { NextFields, nextFields, nextOf } from "./post.ts";

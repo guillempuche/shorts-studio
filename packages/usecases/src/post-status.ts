@@ -1,10 +1,14 @@
 // A post's status, put together from its freshness and render's share of it. The manifest declares
-// the record and the service (manifest/post-status.ts); this is the app's composition.
+// the record and the service (packages/manifest/src/application/post-status.ts); this is the app's composition.
 
-import type { Post } from "@shorts-studio/domain/post";
+import type { Post } from "@shorts-studio/manifest";
+import {
+	type Freshness,
+	FreshnessChecks,
+	type PostStatus,
+	PostStatusChecks,
+} from "@shorts-studio/manifest";
 import { Effect, Layer } from "effect";
-import { type Freshness, FreshnessChecks } from "./manifest/freshness.ts";
-import { type PostStatus, PostStatusChecks } from "./manifest/post-status.ts";
 import { renderStatus } from "./render/status.ts";
 
 /** The status of a post whose freshness is known. */

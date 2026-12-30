@@ -1,10 +1,10 @@
 // Every operation, in the order `--help` lists them. Adding one here puts it on both the CLI
 // and MCP. The parity test checks that they agree.
 
+import type { Operation, Params } from "@shorts-studio/manifest";
+import { withPostNames } from "@shorts-studio/manifest";
 import type { Ports } from "../app-ports.ts";
-import type { Operation, Params } from "../operation.ts";
 import { withPostBrand } from "../post-brand.ts";
-import { withPostNames } from "../post-names.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { audioTranscribe } from "./audio.ts";
 import { audioMusic } from "./audio-music.ts";

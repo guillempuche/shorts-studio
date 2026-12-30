@@ -7,11 +7,11 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { withEnv } from "@shorts-studio/manifest";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { Renderer } from "@shorts-studio/usecases/render/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { withEnv } from "./env.ts";
 import { ffmpegRendererLayer } from "./ffmpeg.ts";
 import { makeTextLayers } from "./takumi.ts";
 import { providerContext } from "./test/context.ts";

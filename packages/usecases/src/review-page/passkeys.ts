@@ -13,9 +13,9 @@ import {
 	withLock,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { PasskeyStatus } from "@shorts-studio/manifest";
 import { Effect, Layer, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { PasskeyStatus } from "../manifest/user-decisions.ts";
 
 /** The algorithms enrolment offers, as WebAuthn names them and as the browser numbers them. */
 export const PasskeyAlgorithm = Schema.Literals(["ES256", "RS256"]);

@@ -1,13 +1,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Post, type Stage, stageOf } from "@shorts-studio/domain/post";
 import type { NextStep } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	type Post,
+	readPost,
+	type Stage,
+	stageOf,
+	toolInputSchema,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { toolInputSchema } from "../operation.ts";
-import { readPost, updatePost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { approveAsIs } from "../test/posts.ts";
 import { imageGenerate } from "./image.ts";

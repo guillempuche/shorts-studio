@@ -3,14 +3,12 @@
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { FRAME, frameOf } from "@shorts-studio/domain/manifest/numbers";
-import type { DraftHints } from "@shorts-studio/domain/manifest/world-file";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import { motionAt } from "@shorts-studio/domain/render/numbers";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import { fail, fileStep } from "@shorts-studio/kernel";
+import type { Beat, Context, DraftHints, Post } from "@shorts-studio/manifest";
+import { FRAME, frameOf } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "./context.ts";
 import { nextStep } from "./operations/post.ts";
 import type { StillPicture } from "./render/ports.ts";
 import { finishOf } from "./render-beats.ts";

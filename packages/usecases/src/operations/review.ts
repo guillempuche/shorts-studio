@@ -2,14 +2,17 @@
 // submission on the posts it names, then reads what was recorded from the posts themselves:
 // `review/events.jsonl` only says which batches changed which posts.
 
-import { verdictsOf } from "@shorts-studio/domain/attempts";
-import { stageOf } from "@shorts-studio/domain/post";
 import { daysNow, fail, isDay } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	defineOperation,
+	p,
+	readHistory,
+	readPost,
+	stageOf,
+	verdictsOf,
+} from "@shorts-studio/manifest";
 import { Duration, Effect, Option, Schema } from "effect";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
-import { defineOperation, p } from "../operation.ts";
-import { readPost } from "../post-store.ts";
 import { lastSeq, type ReviewEvent, readEvents } from "../review-page/events.ts";
 import { nextOf, PricedNextFields, withPrice } from "./post.ts";
 

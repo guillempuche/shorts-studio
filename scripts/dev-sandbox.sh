@@ -70,7 +70,8 @@ case "${SHORTS_SANDBOX:-}" in
 1) shorts_sandbox_on=1 ;;
 0)
 	# Off in a worktree means branch code on the user's real posts, keys and money: their call,
-	# from their own terminal, as approvals are (requireUser in packages/kernel/src/application/inputs.ts).
+	# from their own terminal, as approvals are (requireUser in
+	# packages/manifest/src/application/user-decisions.ts).
 	# An agent's shell sets CLAUDECODE or has no terminal.
 	if shorts_sandbox_in_worktree && { [ -n "${CLAUDECODE:-}" ] || [ ! -t 0 ]; }; then
 		echo "shorts-studio: SHORTS_SANDBOX=0 would run this worktree's code on the user's real posts and keys, so it works only from the user's own terminal, not an agent's shell. Work on posts in the sandbox, or ask the user." >&2
@@ -99,7 +100,7 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 
 	# Never the user's real data, nor a folder holding it or inside it: otherwise any shell could
 	# point the sandbox at the real posts. The real data is where the CLI looks without the
-	# sandbox (resolvePaths in packages/providers/src/node.ts); symbolic links are resolved first.
+	# sandbox (resolvePaths in packages/manifest/src/infra/node.ts); symbolic links are resolved first.
 	shorts_sandbox_real=${SHORTS_DATA_DIR:-$HOME/shorts-studio}
 	shorts_sandbox_resolved() {
 		if [ -d "$1" ]; then (cd "$1" && pwd -P); else printf '%s' "${1%/}"; fi
@@ -142,7 +143,7 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 	for shorts_sandbox_key in $(shorts_sandbox_declared 'KeySpec = { env: "[A-Z0-9_]*"' | grep -o '"[A-Z0-9_]*"' | tr -d '"'); do
 		export "$shorts_sandbox_key=fake-sandbox-key"
 	done
-	# Keychain lookups name $USER as the account (packages/providers/src/node.ts), so a key the
+	# Keychain lookups name $USER as the account (packages/manifest/src/infra/node.ts), so a key the
 	# loop above missed still finds nothing.
 	export USER=shorts-sandbox
 fi

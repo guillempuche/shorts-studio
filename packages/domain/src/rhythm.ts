@@ -3,8 +3,8 @@
 // them into the post's beats. A cut lands on a whole frame at or just before the musical beat,
 // never after it: sound that runs ahead of the picture is noticed sooner than sound behind it.
 
+import { FRAME } from "@shorts-studio/manifest";
 import type { BeatSpan } from "./beats.ts";
-import { FRAME } from "./manifest/numbers.ts";
 import { BEATS_PER_CUT, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /** The steadiest tempos a detector reports reliably, as seconds between beats (40–240 BPM). */

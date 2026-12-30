@@ -6,7 +6,6 @@
 
 import { extname } from "node:path";
 import { workingSize } from "@shorts-studio/domain/clip";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { CLIP } from "@shorts-studio/domain/render/numbers";
 import type { Check, PictureSize } from "@shorts-studio/kernel";
 import {
@@ -17,11 +16,11 @@ import {
 	noZscaleFix,
 	tryRun,
 } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { FRAME, ProviderEnv } from "@shorts-studio/manifest";
 import { SLIDE_PHOTO_MAX } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Result, Schema } from "effect";
-import { ProviderEnv } from "./env.ts";
 import { runFfmpeg, runTool } from "./ffmpeg.ts";
-import type { ProviderContext } from "./node.ts";
 
 /** Bump when working copies come out differently: it's in their names, so old ones aren't reused. */
 export const CLIP_CONVERT_VERSION = 1;

@@ -2,17 +2,18 @@
 // fixes it. A step the agent runs only once the user chose or did their part says so in its note;
 // one with nothing to run, or an approval, is the user's. Never a failure, so no exit code changes.
 
+import { SPEECH } from "@shorts-studio/domain/story/numbers";
+import type { NextStep } from "@shorts-studio/kernel";
+import { agentStep, userStep } from "@shorts-studio/kernel";
 import {
 	LengthWarning,
 	type Overrun,
 	overrunsOf,
 	overrunText,
+	type Post,
+	stageOf,
 	targetPlatforms,
-} from "@shorts-studio/domain/platform-length";
-import { type Post, stageOf } from "@shorts-studio/domain/post";
-import { SPEECH } from "@shorts-studio/domain/story/numbers";
-import type { NextStep } from "@shorts-studio/kernel";
-import { agentStep, userStep } from "@shorts-studio/kernel";
+} from "@shorts-studio/manifest";
 import { Schema } from "effect";
 
 /** The optional output field, spread into an operation's output struct. */

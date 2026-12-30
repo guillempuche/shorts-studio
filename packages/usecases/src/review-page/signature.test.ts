@@ -1,8 +1,8 @@
+import type { Context } from "@shorts-studio/manifest";
+import { NOW, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { type FakeAuthenticator, FLAGS, fakeAuthenticator } from "../test/authenticator.ts";
-import { NOW, testContext } from "../test/context.ts";
 import { runFailure } from "../test/fakes.ts";
 import { readPasskeys, updatePasskeys } from "./passkeys.ts";
 import {

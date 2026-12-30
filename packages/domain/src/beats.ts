@@ -8,9 +8,8 @@
 // Once the agent has marked each beat's story moment, `planByMoment` re-cuts each stretch of
 // one moment with that moment's length range (story/numbers.ts).
 
+import type { Moment, Word } from "@shorts-studio/manifest";
 import { Array as Arr, Number as N } from "effect";
-import type { Moment } from "./manifest/numbers.ts";
-import type { Word } from "./post.ts";
 import { BEAT_LENGTH, DEFAULT_BEAT_LENGTH } from "./story/numbers.ts";
 
 /** Part of every beat plan's input hash: a change here makes existing plans stale. */

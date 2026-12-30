@@ -1,6 +1,6 @@
+import { ModelSettings } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { ModelSettings } from "./manifest/model-settings.ts";
 import { audioAmount, imageAmount, Model, picturesUsd, price } from "./models.ts";
 
 const flux: Model = {

@@ -22,6 +22,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		paths: [
 			"apps/cli/",
 			"packages/kernel/src/",
+			"packages/manifest/src/",
 			"packages/usecases/src/",
 			"packages/domain/src/",
 			"bin/",
@@ -30,17 +31,27 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	},
 	{
 		id: "mcp",
-		paths: ["apps/mcp/", "packages/kernel/src/", "packages/usecases/src/"],
+		paths: [
+			"apps/mcp/",
+			"packages/kernel/src/",
+			"packages/manifest/src/application/",
+			"packages/usecases/src/",
+		],
 		walk: "tools/list shows the tool and its schema; tools/call on a sandbox post gives what the CLI's --json gives.",
 	},
 	{
 		id: "provider",
-		paths: ["packages/providers/src/", "packages/kernel/src/infra/"],
+		paths: [
+			"packages/providers/src/",
+			"packages/kernel/src/infra/",
+			"packages/manifest/src/infra/",
+		],
 		walk: "The command that uses it with --dry-run, then for real against the dead port: it fails with the error and fix it should, and spends nothing. Then with fake-services.sh started: the real run reaches the fake, and only the sandbox's ledger records it. For a failure, steer the fakes: an image prompt with [ended], [rejected], [cancelled], [expired] or [queued] for FAL; a voice id, a music-prompt word or a voice search of fails-<code> for ElevenLabs (codes in ELEVENLABS_FAILURES, plus json-200 and empty-200). Check each fix, nextSteps, whether the request stays in post.json, and the ledger (release, settle, or still reserved).",
 	},
 	{
 		id: "render",
 		paths: [
+			"packages/manifest/src/domain/",
 			"packages/domain/src/",
 			"packages/providers/src/ffmpeg",
 			"packages/providers/src/takumi",
@@ -94,7 +105,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	{
 		id: "brands",
 		paths: [
-			"packages/domain/src/manifest/brand-name.ts",
+			"packages/manifest/src/domain/brand-name.ts",
 			"packages/usecases/src/brand-files.ts",
 			"packages/usecases/src/post-brand.ts",
 			"packages/usecases/src/operations/brand.ts",
@@ -106,6 +117,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		id: "worlds",
 		paths: [
 			"packages/domain/src/world.ts",
+			"packages/manifest/src/application/world",
 			"packages/usecases/src/world",
 			"packages/usecases/src/image-look.ts",
 			"packages/usecases/src/operations/world",
@@ -145,7 +157,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"packages/domain/src/caption-edits.ts",
 			"packages/domain/src/draft-checks.ts",
 			"packages/domain/src/preview.ts",
-			"packages/domain/src/manifest/frames.ts",
+			"packages/manifest/src/domain/frames.ts",
 			"packages/kernel/src/domain/problems.ts",
 			"packages/usecases/src/post-captions.ts",
 			"packages/usecases/src/draft-problems.ts",
@@ -169,19 +181,22 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	},
 	{
 		id: "concurrency",
-		paths: ["packages/usecases/src/slots.ts", "packages/kernel/src/application/lock.ts"],
+		paths: [
+			"packages/manifest/src/application/slots.ts",
+			"packages/kernel/src/application/lock.ts",
+		],
 		walk: "Two draft render on one sandbox post at once: the second waits, then skips. render.slots 1 in config.json with two posts: the second says who holds the slot. mcp serve: a second draft_render while one runs returns conflict naming the first after the wait. Ctrl-C while waiting exits 130 and leaves no file in the cache folder's slots/.",
 	},
 	{
 		id: "attempts",
 		paths: [
-			"packages/domain/src/attempts.ts",
-			"packages/usecases/src/history.ts",
+			"packages/manifest/src/domain/attempts.ts",
+			"packages/manifest/src/application/history.ts",
 			"packages/usecases/src/operations/image",
 			"packages/usecases/src/operations/attempt.ts",
 			"packages/usecases/src/operations/post-history.ts",
 			"packages/usecases/src/operations/lifecycle.ts",
-			"packages/providers/src/history.ts",
+			"packages/manifest/src/infra/history.ts",
 		],
 		walk: "Walk .agents/skills/verify/references/attempts.md: image generate, two rerolls and post history; image generate --try as a dry run, against the dead port, then with fake-services.sh started; attempt pick and attempt reject as the user's steps; attempt report; post archive; and two clones of a scratch data repository merging history.jsonl with merge=union.",
 	},
@@ -196,7 +211,10 @@ export const FLOWS: ReadonlyArray<Flow> = [
 	},
 	{
 		id: "length",
-		paths: ["packages/domain/src/platform-length.ts", "packages/usecases/src/length-warnings.ts"],
+		paths: [
+			"packages/manifest/src/domain/platform-length.ts",
+			"packages/usecases/src/length-warnings.ts",
+		],
 		walk: "On sandbox posts: source import of over-180.wav (200 s) warns for YouTube and Instagram, over-600.wav (620 s) for TikTok too, tone.wav for nothing, all exit 0; copy set for tiktok only quiets the 200 s post; post show, draft check (exit 0) and draft render keep the warning; script set of a 600-word voice-over warns as an estimate with script_set as the agent's fix; audio music --dry-run --seconds 200 warns before spending; the same lengthWarnings over mcp serve.",
 	},
 	{
@@ -260,7 +278,8 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"apps/cli/src/review-passkey.ts",
 			"apps/cli/src/review-page/",
 			"apps/review-page/",
-			"packages/domain/src/review-notes.ts",
+			"packages/manifest/src/domain/review-notes.ts",
+			"packages/manifest/src/application/page-decider.ts",
 			"packages/usecases/src/review-page/",
 		],
 		walk: "Walk .agents/skills/verify/references/page.md: start review serve in the sandbox and open its localhost address in the built-in browser; one card per post, those waiting first, a post with nothing waiting folded; play from a beat, pause, press N and save a note on the beat on screen, which its tile and the draft's review list; choose, edit a prompt, then draft render after a change and see that draft's choice taken back, the others and typed text kept, and the new draft at the same moment; Review and confirm opens a dialog listing each choice with the terminal commands, since the sandbox switches the Mac's prompt off and no passkey is enrolled, and Escape returns the focus; no CSP violation, axe finds nothing serious, the keyboard reaches everything, 375 px doesn't scroll sideways; curl with another Host, no token, another post, a cross-site POST, an OPTIONS, an unsigned or replayed submission, a batch for the Mac to confirm and an enrolment without a code gets nothing; review passkey add refuses the agent's shell; review wait ends pending; confirming with Touch ID or the password, and enrolling and signing with a real passkey, are the user's, not walked.",

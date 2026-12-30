@@ -5,11 +5,10 @@
 import { join } from "node:path";
 import { OUTBOX_FOLDERS } from "@shorts-studio/domain/outbox";
 import { fail } from "@shorts-studio/kernel";
+import { defineOperation, p, readPost } from "@shorts-studio/manifest";
 import { Effect, Option, Schema } from "effect";
-import { defineOperation, p } from "../operation.ts";
 import { syncOutboxOrFail } from "../outbox.ts";
 import { SET_OUTBOX } from "../outbox-dir.ts";
-import { readPost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** What one outbox folder of the post holds now: its path, and its files. */

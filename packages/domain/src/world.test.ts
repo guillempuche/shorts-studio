@@ -1,8 +1,7 @@
 import { issueLine } from "@shorts-studio/kernel";
+import { decodeWorld, WorldName, worldNameOf } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { WorldName, worldNameOf } from "./manifest/world.ts";
-import { decodeWorld } from "./manifest/world-file.ts";
 import { avoidPhrase, hintsOfWorld } from "./world.ts";
 
 const isWorldName = Schema.is(WorldName);

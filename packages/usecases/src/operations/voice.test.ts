@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { RunMode } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { brandFile } from "../brand-files.ts";
-import type { RunMode } from "../operation.ts";
 import { fakeVoiceMaker } from "../test/audio-makers.ts";
 import { fakeBrands } from "../test/brands.ts";
-import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { voiceAdd, voicePreview, voiceSearch } from "./voice.ts";
 

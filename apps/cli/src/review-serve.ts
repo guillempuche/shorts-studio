@@ -8,12 +8,10 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { Stage } from "@shorts-studio/domain/post";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Context, PostMemo } from "@shorts-studio/manifest";
+import { defineOperation, p, Stage, withPostNames } from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import type { Context, PostMemo } from "@shorts-studio/usecases/context";
-import { defineOperation, p } from "@shorts-studio/usecases/operation";
-import { withPostNames } from "@shorts-studio/usecases/post-names";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { makeNonces, RP_ID } from "@shorts-studio/usecases/review-page/signature";
 import { Console, Deferred, Effect, Exit, Layer, Ref, Schema, Scope, Semaphore } from "effect";

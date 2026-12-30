@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeHistory, historyContract } from "@shorts-studio/manifest/test";
 import { musicMakerContract, voiceMakerContract } from "./audio-maker.contract.ts";
 import { fakeMusicMaker, fakeVoiceMaker } from "./audio-makers.ts";
 import { clipMakerContract } from "./clip-maker.contract.ts";
@@ -8,8 +9,6 @@ import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeImageMaker, fakeTranscriber } from "./fakes.ts";
 import { fontDownloaderContract } from "./font-downloader.contract.ts";
 import { fakeFontDownloader, fontBytes } from "./fonts.ts";
-import { historyContract } from "./history.contract.ts";
-import { fakeHistory } from "./history.ts";
 import { imageMakerContract } from "./image-maker.contract.ts";
 import { notesFolderContract } from "./notes-folder.contract.ts";
 import { fakeNotesFolder } from "./notes-folder.ts";

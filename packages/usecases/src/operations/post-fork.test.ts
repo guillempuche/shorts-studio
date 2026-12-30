@@ -3,18 +3,24 @@
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { type Beat, mapBeats, stageOf } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	attemptsOf,
+	type Beat,
+	mapBeats,
+	postDir,
+	readHistory,
+	readPost,
+	stageOf,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { readPostView } from "../review-page/view.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
 import {

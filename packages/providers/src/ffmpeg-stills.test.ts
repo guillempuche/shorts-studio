@@ -1,4 +1,3 @@
-import { FRAME, MotionType } from "@shorts-studio/domain/manifest/numbers";
 import {
 	type ClipBeat,
 	type ImageBeat,
@@ -7,6 +6,7 @@ import {
 	PUNCH,
 } from "@shorts-studio/domain/render/numbers";
 import { DEFAULT_MOTION, type Motion } from "@shorts-studio/domain/story/numbers";
+import { FRAME, MotionType } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import { byStill, motionExpressions, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
 

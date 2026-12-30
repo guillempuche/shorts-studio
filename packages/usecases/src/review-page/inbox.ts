@@ -4,34 +4,36 @@
 // so a choice made on something that changed since is refused (apply.ts).
 
 import { join } from "node:path";
+import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
+import type {
+	CarouselPlatform,
+	Context,
+	DraftNote,
+	SlideWaitingNote,
+} from "@shorts-studio/manifest";
 import {
+	approvalOf,
 	attemptsOf,
+	type Beat,
 	type HistoryLine,
 	isLook,
+	isScriptApproved,
 	looksWaiting,
 	offersOf,
 	openingPrompt,
-	verdictsOf,
-} from "@shorts-studio/domain/attempts";
-import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import {
-	approvalOf,
-	type Beat,
-	isScriptApproved,
 	type Post,
+	picturesOf,
+	postDir,
+	readHistory,
+	readPost,
 	stageOf,
-} from "@shorts-studio/domain/post";
-import type { DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
-import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
+	verdictsOf,
+	worldNameOf,
+	worldsOfPost,
+} from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import { picturesOf } from "../characters.ts";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { approvedVoicesOf } from "../operations/script.ts";
 import { contextForBrand } from "../post-brand.ts";
-import { postDir, readPost } from "../post-store.ts";
-import { worldsOfPost } from "../worlds.ts";
 import { slidesOf } from "./slides.ts";
 
 /** A beat as the script's approval shows it. */

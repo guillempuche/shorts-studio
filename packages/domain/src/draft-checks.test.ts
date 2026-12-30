@@ -1,3 +1,4 @@
+import type { Word } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import { editedCaptions, NO_EDITS, withBreak, withWordEdit } from "./caption-edits.ts";
 import {
@@ -6,7 +7,6 @@ import {
 	cutProblems,
 	emptyBeatProblems,
 } from "./draft-checks.ts";
-import type { Word } from "./post.ts";
 import { captionLimitProblems } from "./story/caption-checks.ts";
 
 const steadyWords = (count: number, from = 0): Array<Word> =>

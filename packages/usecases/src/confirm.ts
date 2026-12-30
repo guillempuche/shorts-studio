@@ -3,17 +3,17 @@
 // surfaces use this, so an agent meets the same rule whichever it drives.
 
 import { agentStep, fail, NextStep, type ShortsError } from "@shorts-studio/kernel";
-import { Effect, Predicate, Schema } from "effect";
-import type { Context } from "./context.ts";
-import { Budget } from "./ledger.ts";
-import { usd } from "./money.ts";
+import type { Context } from "@shorts-studio/manifest";
 import {
 	type AnyOperation,
 	type Operation,
 	type Params,
 	type RunMode,
 	stepArgs,
-} from "./operation.ts";
+} from "@shorts-studio/manifest";
+import { Effect, Predicate, Schema } from "effect";
+import { Budget } from "./ledger.ts";
+import { usd } from "./money.ts";
 
 /** Whether a run of `op` stands in a dry run for a confirmation it wasn't given. */
 export const needsConfirmation = (

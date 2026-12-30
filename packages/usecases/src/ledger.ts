@@ -8,7 +8,6 @@
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { Unit } from "@shorts-studio/domain/manifest/model-settings";
 import {
 	agentStep,
 	appendText,
@@ -26,14 +25,15 @@ import {
 	userStep,
 	withLock,
 } from "@shorts-studio/kernel";
-import { Effect, Schema } from "effect";
 import {
 	type Context,
 	capSetBy,
 	DEFAULT_CAPS,
 	type SettingsIssue,
 	settingsIssueLine,
-} from "./context.ts";
+	Unit,
+} from "@shorts-studio/manifest";
+import { Effect, Schema } from "effect";
 import { roundUsd, usd, usdOf } from "./money.ts";
 
 /**

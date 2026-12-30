@@ -18,7 +18,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE, toAss } from "@shorts-studio/domain/captions";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { Check } from "@shorts-studio/kernel";
 import {
 	fail,
@@ -28,6 +27,8 @@ import {
 	noLibassTakumiFix,
 	type ShortsError,
 } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { resolveLook } from "@shorts-studio/manifest";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
 import {
 	ShippedFonts,
@@ -35,7 +36,6 @@ import {
 	type TextRenderer,
 } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
-import type { ProviderContext } from "./node.ts";
 
 /** The files libass needs: the caption family's. It takes missing letters from system fonts. */
 const captionFiles = (fonts: TextFonts) => {

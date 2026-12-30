@@ -1,3 +1,5 @@
+import type { Beat } from "@shorts-studio/manifest";
+import { BeatClip, carryClips, clipsFromOthers } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,9 +10,6 @@ import {
 	soundOf,
 	workingSize,
 } from "./clip.ts";
-import { carryClips, clipsFromOthers } from "./manifest/beat-clips.ts";
-import { BeatClip } from "./manifest/clip.ts";
-import type { Beat } from "./post.ts";
 
 const clip = (fields: Partial<BeatClip> = {}): BeatClip => ({
 	file: "clips/a.mp4",

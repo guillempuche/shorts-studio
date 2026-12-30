@@ -1,5 +1,5 @@
+import { tempDir } from "@shorts-studio/manifest/test";
 import { Downloader } from "@shorts-studio/usecases/audio/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { providerContext, providerOf } from "./test/context.ts";

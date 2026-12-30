@@ -2,11 +2,9 @@
 // with its world's finish and cut.
 
 import { soundOf } from "@shorts-studio/domain/clip";
-import type { Finish } from "@shorts-studio/domain/manifest/beat-media";
-import type { DraftHints } from "@shorts-studio/domain/manifest/world-file";
-import type { Beat } from "@shorts-studio/domain/post";
 import type { RenderBeat } from "@shorts-studio/domain/render/numbers";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
+import type { Beat, DraftHints, Finish } from "@shorts-studio/manifest";
 
 /** A beat's finish from its hints, or undefined when it draws nothing: none, or only `neutral`. */
 export const finishOf = (hints: DraftHints | undefined): Finish | undefined => {

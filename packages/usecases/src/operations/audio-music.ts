@@ -8,10 +8,8 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { MUSIC, VOICE } from "@shorts-studio/domain/audio/numbers";
 import { musicAmount } from "@shorts-studio/domain/models";
-import type { Post } from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	ensureDir,
@@ -21,10 +19,21 @@ import {
 	MediaTools,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { AttemptLine, Context, Post } from "@shorts-studio/manifest";
+import {
+	audioAttemptFile,
+	defineOperation,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	recordPostAttempt,
+	refuseArchived,
+	withImagesLock,
+	withRequestSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { MusicMaker } from "../audio/ports.ts";
-import type { Context } from "../context.ts";
-import { audioAttemptFile, recordPostAttempt } from "../history.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
 import {
 	LengthWarningsField,
@@ -35,9 +44,6 @@ import {
 } from "../length-warnings.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
-import { withRequestSlot } from "../slots.ts";
 import {
 	PRICE_ONLY,
 	planBeforeApproval,

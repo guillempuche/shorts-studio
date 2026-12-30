@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { tempDir } from "@shorts-studio/usecases/test/context";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { shippedTextFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

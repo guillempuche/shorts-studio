@@ -256,6 +256,9 @@ importers:
       '@shorts-studio/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@shorts-studio/manifest':
+        specifier: workspace:*
+        version: link:../../packages/manifest
       '@shorts-studio/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -287,6 +290,9 @@ importers:
       '@shorts-studio/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@shorts-studio/manifest':
+        specifier: workspace:*
+        version: link:../../packages/manifest
       '@shorts-studio/usecases':
         specifier: workspace:*
         version: link:../../packages/usecases
@@ -348,6 +354,9 @@ importers:
       '@shorts-studio/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@shorts-studio/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       effect:
         specifier: 4.2.2
         version: 4.2.2
@@ -378,6 +387,25 @@ importers:
         specifier: ^5.0.0
         version: 5.0.5(@types/node@26.6.5)(vite@8.3.5(@types/node@26.6.5)(jiti@2.7.0))
 
+  packages/manifest:
+    dependencies:
+      '@shorts-studio/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
+    devDependencies:
+      '@shorts-studio/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^26.5.0
+        version: 26.6.5
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.5(@types/node@26.6.5)(vite@8.3.5(@types/node@26.6.5)(jiti@2.7.0))
+
   packages/providers:
     dependencies:
       '@effect/platform-node-shared':
@@ -389,6 +417,9 @@ importers:
       '@shorts-studio/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@shorts-studio/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       '@shorts-studio/usecases':
         specifier: workspace:*
         version: link:../usecases
@@ -425,6 +456,9 @@ importers:
       '@shorts-studio/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@shorts-studio/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       effect:
         specifier: 4.2.2
         version: 4.2.2

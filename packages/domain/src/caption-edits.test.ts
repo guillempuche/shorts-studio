@@ -1,4 +1,6 @@
 import { schemaIssues } from "@shorts-studio/kernel";
+import type { Word } from "@shorts-studio/manifest";
+import { type CaptionEdits, WordEdit } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -14,8 +16,6 @@ import {
 	withWordEdit,
 } from "./caption-edits.ts";
 import { groupCaptions } from "./captions.ts";
-import { type CaptionEdits, WordEdit } from "./manifest/caption-edits.ts";
-import type { Word } from "./post.ts";
 
 /** A steady speaker: short words of 0.3 s with 0.05 s between them, so captions hold four. */
 const steadyWords = (count: number): Array<Word> =>

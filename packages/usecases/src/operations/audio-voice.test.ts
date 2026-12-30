@@ -1,17 +1,20 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VOICE } from "@shorts-studio/domain/audio/numbers";
-import { changesSinceApproval, type Post } from "@shorts-studio/domain/post";
 import { SPEECH } from "@shorts-studio/domain/story/numbers";
+import type { Context, LibraryVoice, RunMode } from "@shorts-studio/manifest";
+import {
+	changesSinceApproval,
+	type Post,
+	postDir,
+	readHistory,
+	readPost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context, LibraryVoice } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import type { RunMode } from "../operation.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { fakeVoiceMaker } from "../test/audio-makers.ts";
-import { testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { attemptPick } from "./attempt.ts";

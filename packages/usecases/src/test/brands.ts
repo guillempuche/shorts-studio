@@ -1,10 +1,9 @@
 // In-memory brand profiles, by name, for use-case tests. Every data folder sees the same ones.
 
-import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
+import type { Brand, BrandName, SettingsIssue } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import type { Brands } from "../brand/ports.ts";
 import { brandFile, missingBrand } from "../brand-files.ts";
-import type { Brand, SettingsIssue } from "../context.ts";
 
 /** A profile's settings, and optionally what's wrong in its file. */
 export interface FakeProfile {

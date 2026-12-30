@@ -1,8 +1,8 @@
 import type { Layout } from "@shorts-studio/domain/layouts";
 import { SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { coverLookOf } from "./covers.ts";
-import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
 
 describe("coverLookOf", () => {

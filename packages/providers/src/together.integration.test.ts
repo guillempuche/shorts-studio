@@ -3,8 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "@shorts-studio/manifest/test";
 import { Transcriber } from "@shorts-studio/usecases/audio/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { providerContext, providerOf } from "./test/context.ts";

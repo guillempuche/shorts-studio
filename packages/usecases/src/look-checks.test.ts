@@ -1,6 +1,6 @@
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { lookChecks } from "./look-checks.ts";
-import { testContext } from "./test/context.ts";
 import { run } from "./test/fakes.ts";
 import { renamedInter, writeBrandFont } from "./test/fonts.ts";
 

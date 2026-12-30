@@ -6,8 +6,8 @@
 // older name, which some errors still use alone, such as music's `bad_prompt`.
 
 import { userStep } from "@shorts-studio/kernel";
+import { type ErrorReader, type Fix, type ProviderSaid, plainSaid } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import { type ErrorReader, type Fix, type ProviderSaid, plainSaid } from "./env.ts";
 
 const Detail = Schema.Struct({
 	type: Schema.optionalKey(Schema.NullOr(Schema.String)),

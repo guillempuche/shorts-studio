@@ -5,9 +5,9 @@
 // (packages/providers/src/takumi-layout.ts), so neither an agent nor a fork writes CSS. Forks add
 // their own as JSON in the data folder's `layouts/`, checked by the same Schema.
 
+import type { FontRole } from "@shorts-studio/manifest";
+import { FRAME } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import { FRAME } from "./manifest/numbers.ts";
-import type { FontRole } from "./manifest/resolved-look.ts";
 import { CAPTION_LAYOUT, COVER } from "./render/numbers.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";
 

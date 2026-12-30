@@ -15,11 +15,10 @@ import {
 } from "@shorts-studio/domain/note";
 import { reportRowOf } from "@shorts-studio/domain/report";
 import { fail } from "@shorts-studio/kernel";
+import { defineOperation, p, readPost } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { readLedger } from "../ledger.ts";
 import { notesDirOf } from "../notes-dir.ts";
-import { defineOperation, p } from "../operation.ts";
-import { readPost } from "../post-store.ts";
 import { NotesFolder } from "../posts/ports.ts";
 import { NextFields, nextOf } from "./post.ts";
 import { factsOf } from "./post-report.ts";

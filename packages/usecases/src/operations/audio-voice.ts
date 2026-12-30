@@ -8,10 +8,8 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
 import { VOICE } from "@shorts-studio/domain/audio/numbers";
 import { voiceAmount } from "@shorts-studio/domain/models";
-import type { Post } from "@shorts-studio/domain/post";
 import {
 	type SegmentOrPause,
 	segmentsOf,
@@ -31,10 +29,23 @@ import {
 	typed,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { AttemptLine, Context, LibraryVoice, Post } from "@shorts-studio/manifest";
+import {
+	audioAttemptFile,
+	defineOperation,
+	ONCE_PRICED,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	recordPostAttempt,
+	refuseArchived,
+	scriptApprovalStep,
+	withImagesLock,
+	withRequestSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
 import { VoiceMaker } from "../audio/ports.ts";
-import type { Context, LibraryVoice } from "../context.ts";
-import { audioAttemptFile, recordPostAttempt } from "../history.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
 import {
 	audioLengthWarnings,
@@ -44,12 +55,8 @@ import {
 	shortenApprovedScript,
 	shortenScript,
 } from "../length-warnings.ts";
-import { ONCE_PRICED, scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { chooseModel, costOf, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, withImagesLock } from "../post-store.ts";
-import { withRequestSlot } from "../slots.ts";
 import {
 	PRICE_ONLY,
 	planBeforeApproval,

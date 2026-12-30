@@ -18,8 +18,8 @@ import {
 } from "@shorts-studio/domain/capcut-draft";
 import { fromSrt } from "@shorts-studio/domain/captions";
 import { fileStep, readText, writeJsonFile } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { DateTime, Effect } from "effect";
-import type { Context } from "./context.ts";
 import { CapcutApp } from "./render/ports.ts";
 
 /** The project folder inside the export. */

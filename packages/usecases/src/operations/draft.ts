@@ -9,9 +9,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { toSrt } from "@shorts-studio/domain/captions";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
-import { currentReview, type Post } from "@shorts-studio/domain/post";
-import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import {
 	agentStep,
 	beatsNamed,
@@ -24,19 +21,35 @@ import {
 	renameIntoPlace,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	currentReview,
+	defineOperation,
+	draftBeatsOf,
+	type Freshness,
+	freshnessOf,
+	type InRenderSlot,
+	OutboxField,
+	outboxWarningLines,
+	type Post,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	refuseArchived,
+	resolveLook,
+	syncOutbox,
+	updatePost,
+	withRender,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { clipProblems } from "../clip-problems.ts";
-import type { Context } from "../context.ts";
 import { beatHintsOf, hasHints } from "../draft-hints.ts";
 import { draftProblems } from "../draft-problems.ts";
 import { loadTextFonts } from "../fonts.ts";
 import { captionLayoutOf } from "../layouts.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
-import { type Freshness, freshnessOf } from "../manifest/freshness.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
 import { postCaptions } from "../post-captions.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import {
 	captionStyle,
 	draftInputHash,
@@ -48,7 +61,6 @@ import {
 } from "../render/freshness.ts";
 import { type DraftText, Renderer } from "../render/ports.ts";
 import { renderBeatOf } from "../render-beats.ts";
-import { type InRenderSlot, withRender } from "../slots.ts";
 import { flaggedFix, NextFields, nextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";

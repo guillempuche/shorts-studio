@@ -1,15 +1,14 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { mapBeats } from "@shorts-studio/domain/post";
 import { reportOf } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { NO_HINTS } from "../draft-hints.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { legacyDraftInputHash, ownInputsMatch } from "../render/freshness.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { fakeLayoutDrawer } from "../test/fonts.ts";
 import { lastingAudio, withDraft } from "../test/posts.ts";

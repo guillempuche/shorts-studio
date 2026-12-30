@@ -4,11 +4,10 @@
 // edges, and emoji ASS can't draw. Exits 1 when it finds any.
 
 import { failWithProblems, Problem, problemLines } from "@shorts-studio/kernel";
+import { defineOperation, p, readPost } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { draftProblems } from "../draft-problems.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
-import { defineOperation, p } from "../operation.ts";
-import { readPost } from "../post-store.ts";
 import { Renderer } from "../render/ports.ts";
 import { draftTextAndCaptions } from "./draft.ts";
 

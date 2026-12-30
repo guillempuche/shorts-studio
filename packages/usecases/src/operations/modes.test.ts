@@ -1,14 +1,11 @@
 // Modes: a post keeps the mode it was created with, storyteller posts read in plain words, the next
 // step follows the mode, and no mode changes an approval, a cap or a confirmation.
 
-import type { Mode } from "@shorts-studio/domain/mode";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Context, Mode, Post } from "@shorts-studio/manifest";
+import { readPost, UP_TO_DATE } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { UP_TO_DATE } from "../manifest/freshness.ts";
-import { readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
 import { stepsOf } from "../test/post-status.ts";

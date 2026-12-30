@@ -3,7 +3,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { framesAvailable } from "@shorts-studio/domain/clip";
-import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import type {
 	Check,
 	ClipConversion,
@@ -12,6 +11,7 @@ import type {
 	PictureSize,
 } from "@shorts-studio/kernel";
 import { fail } from "@shorts-studio/kernel";
+import type { BeatClip } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { fakeVideoSeconds } from "./clip-maker.ts";
 

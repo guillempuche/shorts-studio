@@ -1,15 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HistoryLine } from "@shorts-studio/domain/attempts";
+import type { Context, HistoryLine } from "@shorts-studio/manifest";
+import { postDir } from "@shorts-studio/manifest";
+import { sharedHistory, testContext } from "@shorts-studio/manifest/test";
 import { Result } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { ledgerFile } from "../ledger.ts";
-import { postDir } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { sharedHistory } from "../test/history.ts";
 import { type FakeNotesFolder, fakeNotesFolder } from "../test/notes-folder.ts";
 import { seedPost } from "../test/posts.ts";
 import { noteExport } from "./note.ts";

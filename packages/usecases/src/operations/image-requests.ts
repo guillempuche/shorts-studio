@@ -9,19 +9,7 @@
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import type { ContinuityStepAside, Reference } from "@shorts-studio/domain/manifest/characters";
 import { imageAmount, picturesUsd } from "@shorts-studio/domain/models";
-import {
-	type Beat,
-	changesSinceApproval,
-	isScriptApproved,
-	mapBeats,
-	type Pending,
-	type Post,
-	type SavedMedia,
-	savedMediaOf,
-	withoutPending,
-} from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	alsoSaying,
@@ -38,10 +26,31 @@ import {
 	type ShortsError,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context, ContinuityStepAside, Reference, RunMode } from "@shorts-studio/manifest";
+import {
+	approvalBeforePaying,
+	approvedPictureBytes,
+	attemptFile,
+	attemptIdOf,
+	type Beat,
+	changesSinceApproval,
+	isScriptApproved,
+	mapBeats,
+	type Pending,
+	type Post,
+	postDir,
+	readPost,
+	recordAttempt,
+	type SavedMedia,
+	SavedRequests,
+	savedMediaOf,
+	seedOf,
+	traitsByName,
+	updatePost,
+	withoutPending,
+	withRequestSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Layer } from "effect";
-import { approvedPictureBytes, traitsByName } from "../characters.ts";
-import type { Context } from "../context.ts";
-import { attemptFile, attemptIdOf, recordAttempt } from "../history.ts";
 import { avoidRouteOf, imageTextOf, type SentWorld, styleOf } from "../image-look.ts";
 import {
 	imageFits,
@@ -52,14 +61,8 @@ import {
 } from "../images/freshness.ts";
 import type { ImageMaker, ImageMedia, ImageRequest } from "../images/ports.ts";
 import { release, releaseIfNothingBilled, reserve, settingsRefusal, settle } from "../ledger.ts";
-import { seedOf } from "../manifest/beat-seed.ts";
-import { SavedRequests } from "../manifest/saved-requests.ts";
-import { approvalBeforePaying } from "../manifest/user-decisions.ts";
 import { costOf, type NamedModel } from "../models.ts";
-import type { RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
-import { withRequestSlot } from "../slots.ts";
 import { beatsWithoutPrompt, nextOf } from "./post.ts";
 
 export type Maker = ImageMaker["Service"];

@@ -1,28 +1,33 @@
 // post review: the user approves a draft, or asks for fixes with notes on its beats and frames.
 // The review context owns the decision, from the terminal as from the review page.
 
+import { fail, parseBeatList, parseNumberedNotes } from "@shorts-studio/kernel";
 import {
+	confirmByUser,
 	Decision,
+	type DraftNote,
+	defineOperation,
 	type Mark,
 	markOf,
+	noteLine,
+	notesSignedFor,
+	OutboxField,
+	outboxWarningLines,
 	type Post,
+	p,
+	parseTimedNotes,
+	readPost,
+	refuseArchived,
+	requireUser,
 	Stage,
 	stageOf,
-	withWaitingNotes,
-} from "@shorts-studio/domain/post";
-import {
-	type DraftNote,
-	noteLine,
-	parseTimedNotes,
+	syncOutbox,
 	takeIn,
-} from "@shorts-studio/domain/review-notes";
-import { fail, parseBeatList, parseNumberedNotes } from "@shorts-studio/kernel";
+	updatePost,
+	viaOf,
+	withWaitingNotes,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
-import { defineOperation, p } from "../operation.ts";
-import { readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { notesSignedFor, viaOf } from "../review-page/decider.ts";
 import { draftNoteAt } from "../review-page/notes.ts";
 import { NextFields, nextOf, nextStep } from "./post.ts";
 

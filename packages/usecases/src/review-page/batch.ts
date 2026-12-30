@@ -2,10 +2,7 @@
 // one touch. Each item names the version of what it decides on, as the page showed it,
 // so a batch made on something that changed since is refused whole.
 
-import { Decision } from "@shorts-studio/domain/decision";
-import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
-import { WorldName } from "@shorts-studio/domain/manifest/world";
-import { Slug } from "@shorts-studio/domain/post";
+import { CarouselPlatform, Decision, Slug, WorldName } from "@shorts-studio/manifest";
 import { Schema } from "effect";
 
 const Text = Schema.String.check(Schema.isMaxLength(20_000));

@@ -7,8 +7,6 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_REFERENCE_BYTES } from "@shorts-studio/domain/characters";
 import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
-import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
-import type { WorldName } from "@shorts-studio/domain/manifest/world";
 import type { NextStep } from "@shorts-studio/kernel";
 import {
 	agentStep,
@@ -27,8 +25,21 @@ import {
 	withLock,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context, WorldName } from "@shorts-studio/manifest";
+import {
+	defineOperation,
+	IMAGE_SIZE,
+	knownWorld,
+	p,
+	type RunMode,
+	SEED_LIMIT,
+	type UsableWorld,
+	usableWorld,
+	withRequestSlot,
+	worldPicturesFolder,
+	worldsFolder,
+} from "@shorts-studio/manifest";
 import { Effect, Option, Schema } from "effect";
-import type { Context } from "../context.ts";
 import { imageTextOf, legacyImageText, sentWorldOf } from "../image-look.ts";
 import { ImageMaker } from "../images/ports.ts";
 import {
@@ -43,11 +54,7 @@ import {
 } from "../ledger.ts";
 import { chooseModel, type NamedModel } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
 import { sendUninterrupted, withSubmitDeadline } from "../paid-request.ts";
-import { withRequestSlot } from "../slots.ts";
-import { worldPicturesFolder, worldsFolder } from "../world-files.ts";
-import { knownWorld, type UsableWorld, usableWorld } from "../worlds.ts";
 import { requestCost } from "./image-requests.ts";
 import { NextFields, nextAfterDryRun, nextFields } from "./post.ts";
 
@@ -127,9 +134,6 @@ interface Planned {
 	readonly inputHash: string;
 	readonly action: "generate" | "resume" | "skip";
 }
-
-// 2^31 - 1, as for the beats' seeds (freshness.ts): seeds stay within a signed 32-bit integer.
-const SEED_LIMIT = 2_147_483_647;
 
 /**
  * A scene's seed: fixed, so sampling again draws the same image. `--reroll` moves it on by how

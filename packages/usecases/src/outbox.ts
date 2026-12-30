@@ -5,22 +5,19 @@
 
 import { join } from "node:path";
 import { carouselStatusOf } from "@shorts-studio/domain/carousel";
-import { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import {
 	OUTBOX_FOLDERS,
 	type OutboxContents,
 	type OutboxEntry,
 	outboxOf,
 } from "@shorts-studio/domain/outbox";
-import type { Post } from "@shorts-studio/domain/post";
 import type { ShortsError } from "@shorts-studio/kernel";
 import { busyPost, hashBytes, MCP_WAIT_MS, withLock } from "@shorts-studio/kernel";
+import type { Context, Post } from "@shorts-studio/manifest";
+import { CarouselPlatform, OutboxSync, postDir, readPost } from "@shorts-studio/manifest";
 import { Effect, Layer, Option, Result } from "effect";
 import { carouselInputHash } from "./carousel-checks.ts";
-import type { Context } from "./context.ts";
-import { OutboxSync } from "./manifest/outbox-sync.ts";
 import { outboxDirOf } from "./outbox-dir.ts";
-import { postDir, readPost } from "./post-store.ts";
 import { type MirroredFile, Outbox } from "./publishing/ports.ts";
 
 /** Platforms whose current slides the user approved, as `carouselStatusOf` sees them. */

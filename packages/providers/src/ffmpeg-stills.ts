@@ -3,7 +3,6 @@
 // One looping input per beat held about 130 MB each for the whole run; a still now costs about
 // 28 MB (docs/research/render-memory.md). The frames are the same as with one chain per beat.
 
-import { FRAME, framesOf } from "@shorts-studio/domain/manifest/numbers";
 import {
 	type ImageBeat,
 	isClipBeat,
@@ -13,6 +12,7 @@ import {
 	type Travel,
 } from "@shorts-studio/domain/render/numbers";
 import type { Motion } from "@shorts-studio/domain/story/numbers";
+import { FRAME, framesOf } from "@shorts-studio/manifest";
 
 /** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
 const UPSCALE = { width: 2496, height: 4448 } as const;

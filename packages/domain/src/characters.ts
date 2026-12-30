@@ -8,7 +8,7 @@
 // picture hashes, and a run sends exactly those, so a picture added later changes nothing until
 // the user approves again.
 
-import type { Reference } from "./manifest/characters.ts";
+import type { Reference } from "@shorts-studio/manifest";
 
 /** The most reference pictures a character keeps: a front view and a few angles. */
 export const MAX_PICTURES_PER_CHARACTER = 4;

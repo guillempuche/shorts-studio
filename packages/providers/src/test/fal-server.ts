@@ -22,8 +22,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { IMAGE_SIZE } from "@shorts-studio/domain/manifest/image-size";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
+import { FRAME, IMAGE_SIZE } from "@shorts-studio/manifest";
 import { answerIdentity, runStandalone, type Standalone } from "./standalone.ts";
 
 export interface FakeFal {

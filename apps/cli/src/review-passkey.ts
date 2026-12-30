@@ -5,10 +5,9 @@
 // goes straight to the browser, and is printed only when no browser opens.
 
 import { fail, runProcess, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { p, requireUser } from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
-import type { Context } from "@shorts-studio/usecases/context";
-import { requireUser } from "@shorts-studio/usecases/manifest/user-decisions";
-import { p } from "@shorts-studio/usecases/operation";
 import {
 	findPasskey,
 	type Passkey,

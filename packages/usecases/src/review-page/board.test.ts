@@ -1,9 +1,8 @@
 // The board on the review page: each beat's moment, motion, world, continuity and attempts, in
 // plain words on a storyteller post and in the CLI's own words, with model and cost, on others.
 
-import type { AttemptLine } from "@shorts-studio/domain/attempts";
-import type { Mode } from "@shorts-studio/domain/mode";
-import { mapBeats, type Post } from "@shorts-studio/domain/post";
+import type { AttemptLine, Mode } from "@shorts-studio/manifest";
+import { mapBeats, type Post } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import { beatClip } from "../test/clip-tools.ts";
 import { boardOf } from "./view.ts";

@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { COPY_FILE, postDir, readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { COPY_FILE, postDir, readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { copySet } from "./copy.ts";

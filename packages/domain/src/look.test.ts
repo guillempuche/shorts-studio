@@ -1,9 +1,7 @@
+import { DEFAULT_LOOK, fullHex, Look, resolveLook } from "@shorts-studio/manifest";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { assColour, cssColour } from "./look.ts";
-import { Look } from "./manifest/look.ts";
-import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
-import { fullHex, resolveLook } from "./manifest/resolved-look.ts";
 
 describe("resolveLook", () => {
 	it("should fill in every default when brand.json has no look", () => {

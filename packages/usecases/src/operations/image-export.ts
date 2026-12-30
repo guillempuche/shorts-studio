@@ -17,15 +17,6 @@ import {
 	nameKey,
 	nextRecord,
 } from "@shorts-studio/domain/images/midjourney";
-import type { Reference } from "@shorts-studio/domain/manifest/characters";
-import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import {
-	type Beat,
-	changesSinceApproval,
-	isScriptApproved,
-	type Post,
-	referencesIn,
-} from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	beatsOfPost,
@@ -38,18 +29,30 @@ import {
 	writeFileAtomic,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
+import type { Context, Reference } from "@shorts-studio/manifest";
+import {
+	type Beat,
+	changesSinceApproval,
+	defineOperation,
+	isScriptApproved,
+	type Post,
+	p,
+	pictureFile,
+	postDir,
+	readPost,
+	referencesIn,
+	refuseArchived,
+	traitsByName,
+	usableWorld,
+	worldNameOf,
+} from "@shorts-studio/manifest";
 import { Effect, Exit, Result, Schema } from "effect";
-import { pictureFile, traitsByName } from "../characters.ts";
-import type { Context } from "../context.ts";
 import {
 	type MidjourneyLine,
 	midjourneyLineOf,
 	type SentWorld,
 	sentWorldOf,
 } from "../image-look.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived } from "../post-store.ts";
-import { usableWorld } from "../worlds.ts";
 import { NextFields } from "./post.ts";
 
 /** The folder in a post an export writes into, and import reads its record from. */

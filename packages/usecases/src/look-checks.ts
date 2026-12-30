@@ -2,10 +2,9 @@
 // be drawn bold, the caption layout exists and suits the text renderer, and nothing in `fonts/` or
 // `layouts/` is silently left out.
 
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { type Check, typed } from "@shorts-studio/kernel";
+import { brandFileOf, type Context, resolveLook } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import { brandFileOf, type Context } from "./context.ts";
 import { addFontFix, type FontLibrary, familiesOf, fontLibrary, missingFamilies } from "./fonts.ts";
 import { captionLayoutOf, loadLayouts } from "./layouts.ts";
 import { ShippedFonts, type TextRenderer } from "./render/ports.ts";

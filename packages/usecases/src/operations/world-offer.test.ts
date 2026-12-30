@@ -3,17 +3,22 @@
 
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf, recordsBy } from "@shorts-studio/domain/attempts";
-import { mapBeats } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	mapBeats,
+	postDir,
+	readHistory,
+	readPost,
+	recordsBy,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { readPostView } from "../review-page/view.ts";
 import { seedCharacter } from "../test/characters.ts";
-import { testContext } from "../test/context.ts";
 import { fakeImageBytes, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
 import { seedPost } from "../test/posts.ts";

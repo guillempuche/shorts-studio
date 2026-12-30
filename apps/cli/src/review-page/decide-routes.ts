@@ -5,16 +5,20 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import { CharacterName } from "@shorts-studio/domain/manifest/characters";
-import { WorldName } from "@shorts-studio/domain/manifest/world";
-import { Slug } from "@shorts-studio/domain/post";
 import { fail, issueLine, type ShortsError } from "@shorts-studio/kernel";
-import { characterFolder, pictureFileName } from "@shorts-studio/usecases/characters";
-import type { Context } from "@shorts-studio/usecases/context";
-import { readHistory } from "@shorts-studio/usecases/history";
-import { pageDecisionsOn } from "@shorts-studio/usecases/manifest/user-decisions";
-import { postDir } from "@shorts-studio/usecases/post-store";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	CharacterName,
+	characterFolder,
+	pageDecisionsOn,
+	pictureFileName,
+	postDir,
+	readHistory,
+	Slug,
+	WorldName,
+	worldPicturesFolder,
+} from "@shorts-studio/manifest";
 import { applyBatch, recordOnComputer } from "@shorts-studio/usecases/review-page/apply";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { howToAsk, whyItCantAsk } from "@shorts-studio/usecases/review-page/owner-reasons";
@@ -34,7 +38,6 @@ import {
 	verifyRegistration,
 	verifySubmission,
 } from "@shorts-studio/usecases/review-page/signature";
-import { worldPicturesFolder } from "@shorts-studio/usecases/world-files";
 import { Deferred, Effect, Option, Ref, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { answer, routeParams, serveFromPost } from "./http.ts";

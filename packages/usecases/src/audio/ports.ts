@@ -2,8 +2,8 @@
 // service with one layer per provider (packages/providers).
 
 import type { Model } from "@shorts-studio/domain/models";
-import type { Transcript } from "@shorts-studio/domain/post";
 import type { ProviderInfo, ShortsError } from "@shorts-studio/kernel";
+import type { Transcript } from "@shorts-studio/manifest";
 import { Context, type Effect } from "effect";
 import type { OwnModels } from "../spending/ports.ts";
 

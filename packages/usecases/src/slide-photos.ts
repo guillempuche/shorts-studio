@@ -9,11 +9,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
-import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
-import type { Focus } from "@shorts-studio/domain/manifest/beat-media";
-import type { SlidePhoto } from "@shorts-studio/domain/manifest/carousel";
-import { frameOf, framesOf } from "@shorts-studio/domain/manifest/numbers";
-import type { Beat, Post } from "@shorts-studio/domain/post";
 import type { PictureSize } from "@shorts-studio/kernel";
 import {
 	ClipTools,
@@ -25,11 +20,17 @@ import {
 	RELATIVE_PATH,
 	type ShortsError,
 } from "@shorts-studio/kernel";
+import type { Beat, Context, Focus, Post, SlidePhoto } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	closedStruct,
+	frameOf,
+	framesOf,
+	type HistoryLine,
+	postDir,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import type { Context } from "./context.ts";
 import { headOf, imageFormatOf } from "./image-format.ts";
-import { closedStruct } from "./operation.ts";
-import { postDir } from "./post-store.ts";
 
 /** Where the agent wants a slide's picture from: exactly one of a beat, an attempt or a file. */
 export const SlideImage = closedStruct(

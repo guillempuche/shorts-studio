@@ -5,23 +5,27 @@
 
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-
-import { attemptsOf, currentIds, keptIds } from "@shorts-studio/domain/attempts";
-import type { Post } from "@shorts-studio/domain/post";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
-
+import type { Context, Post } from "@shorts-studio/manifest";
+import {
+	attemptsOf,
+	clipRequestHeld,
+	currentIds,
+	defineOperation,
+	keptIds,
+	OutboxField,
+	outboxWarningLines,
+	p,
+	postDir,
+	readHistory,
+	readPost,
+	refuseUnknownKeys,
+	SavedRequests,
+	syncOutbox,
+	updatePost,
+	withImagesLock,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-
-import type { Context } from "../context.ts";
-
-import { readHistory } from "../history.ts";
-
-import { clipRequestHeld } from "../manifest/clip-requests.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { SavedRequests } from "../manifest/saved-requests.ts";
-import { defineOperation, p } from "../operation.ts";
-
-import { postDir, readPost, refuseUnknownKeys, updatePost, withImagesLock } from "../post-store.ts";
 
 import { NextFields, nextOf } from "./post.ts";
 

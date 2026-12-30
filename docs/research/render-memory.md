@@ -1,6 +1,6 @@
 # How much memory a render takes
 
-What a draft's ffmpeg run holds at its peak, before and after the render-memory change, and what every job that holds a render slot takes, which sets the `render.slots` default (`packages/usecases/src/context.ts`). See [README.md](README.md) for the other notes. Measured on 2026-12-06 on a 10-core Mac with 32 GiB and ffmpeg-full 9.0.2, by [`scripts/measure-render.ts`](../../scripts/measure-render.ts), one run each. The peak is macOS's peak memory footprint (`/usr/bin/time -l`), which counts the memory macOS compresses; the resident size doesn't, and under pressure showed less than half of it.
+What a draft's ffmpeg run holds at its peak, before and after the render-memory change, and what every job that holds a render slot takes, which sets the `render.slots` default (`packages/manifest/src/application/context.ts`). See [README.md](README.md) for the other notes. Measured on 2026-12-06 on a 10-core Mac with 32 GiB and ffmpeg-full 9.0.2, by [`scripts/measure-render.ts`](../../scripts/measure-render.ts), one run each. The peak is macOS's peak memory footprint (`/usr/bin/time -l`), which counts the memory macOS compresses; the resident size doesn't, and under pressure showed less than half of it.
 
 ## Drafts
 

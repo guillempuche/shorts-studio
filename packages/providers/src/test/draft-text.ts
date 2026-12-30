@@ -3,9 +3,9 @@
 
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { type Layout, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import type { CaptionGroup } from "@shorts-studio/domain/story/caption-groups";
-import type { Context } from "@shorts-studio/usecases/context";
+import type { Context } from "@shorts-studio/manifest";
+import { resolveLook } from "@shorts-studio/manifest";
 import { loadTextFonts } from "@shorts-studio/usecases/fonts";
 import { type DraftText, ShippedFonts } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";

@@ -2,13 +2,17 @@
 // short and how many posts use it, so a person or an agent can tell which brand a post is for.
 
 import { join } from "node:path";
-import { DEFAULT_BRAND } from "@shorts-studio/domain/manifest/brand-name";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
+import {
+	type Brand,
+	type Context,
+	DEFAULT_BRAND,
+	defineOperation,
+	readPosts,
+	resolveLook,
+	SettingsIssue,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { Brands } from "../brand/ports.ts";
-import { type Brand, type Context, SettingsIssue } from "../context.ts";
-import { defineOperation } from "../operation.ts";
-import { readPosts } from "../post-store.ts";
 
 const BrandSummary = Schema.Struct({
 	/** `default` for the data folder's brand.json. */

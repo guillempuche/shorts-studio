@@ -22,8 +22,6 @@ import {
 	requireKey,
 	ShortsError,
 } from "@shorts-studio/kernel";
-import { type Duration, Effect, Redacted, Schedule, Schema, Stream } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
 	endedFix,
 	failureOf,
@@ -32,7 +30,9 @@ import {
 	type Reply,
 	reasonOf,
 	replyOf,
-} from "./env.ts";
+} from "@shorts-studio/manifest";
+import { type Duration, Effect, Redacted, Schedule, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { FAL_ERRORS, type FalSaid, rejectionFix } from "./fal-errors.ts";
 
 export const FAL_KEY: KeySpec = { env: "FAL_KEY", keychain: "fal-key" };

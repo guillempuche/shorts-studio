@@ -1,15 +1,13 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stageOf } from "@shorts-studio/domain/post";
-import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
+import type { Context } from "@shorts-studio/manifest";
+import { draftBeatsOf, postDir, readPost, stageOf, updatePost } from "@shorts-studio/manifest";
+import { NOW, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { addDraftNote } from "../review-page/notes.ts";
-import { NOW, testContext } from "../test/context.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { postArchive } from "./lifecycle.ts";

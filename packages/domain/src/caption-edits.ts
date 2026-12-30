@@ -7,9 +7,9 @@
 // A longer word never regroups its neighbours; its caption may go over the limits, and
 // `draft check` says so.
 
+import type { Word } from "@shorts-studio/manifest";
+import { type CaptionEdits, StoredCaptionText, type WordEdit } from "@shorts-studio/manifest";
 import { Schema } from "effect";
-import { type CaptionEdits, StoredCaptionText, type WordEdit } from "./manifest/caption-edits.ts";
-import type { Word } from "./post.ts";
 import { type CaptionGroup, textOf, timeGroups, wordGroups } from "./story/caption-groups.ts";
 import { CAPTION_LIMITS } from "./story/numbers.ts";
 

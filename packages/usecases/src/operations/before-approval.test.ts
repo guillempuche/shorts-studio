@@ -3,18 +3,16 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Beat, mapBeats, type Post } from "@shorts-studio/domain/post";
 import type { NextStep, ShortsError } from "@shorts-studio/kernel";
+import type { Context, LibraryVoice, RunMode } from "@shorts-studio/manifest";
+import { type Beat, mapBeats, type Post, postDir, updatePost } from "@shorts-studio/manifest";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Ports } from "../app-ports.ts";
-import type { Context, LibraryVoice } from "../context.ts";
 import { type Budget, ledgerFile } from "../ledger.ts";
-import type { RunMode } from "../operation.ts";
-import { postDir, updatePost } from "../post-store.ts";
 import { fakeMusicMaker, fakeVoiceMaker } from "../test/audio-makers.ts";
 import { seedCharacter } from "../test/characters.ts";
-import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import { fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, leaveRequestSaved } from "../test/images.ts";
 import {

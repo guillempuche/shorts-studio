@@ -1,19 +1,15 @@
 // What a post will cost, put together from the images', the voice's and the music's own planning.
-// The manifest declares the record and the service (manifest/post-price.ts); this is the app's
+// The manifest declares the record and the service (packages/manifest/src/application/post-price.ts); this is the app's
 // composition. It plans as the dry runs do before the approval (operations/before-approval.ts), so
 // its amounts are theirs.
 
-import type { Post } from "@shorts-studio/domain/post";
 import { agentNote, type KeySpec, type NextStep, type ShortsError } from "@shorts-studio/kernel";
+import type { AttemptHistory, Context, Post, PostStatusChecks } from "@shorts-studio/manifest";
+import { isScriptApproval, type PostPrice, PostPrices, type Priced } from "@shorts-studio/manifest";
 import { Effect, Layer, Struct } from "effect";
 import type { MusicMaker, Transcriber, VoiceMaker } from "./audio/ports.ts";
-import type { Context } from "./context.ts";
 import type { ImageMaker } from "./images/ports.ts";
 import { budgetFor } from "./ledger.ts";
-import type { AttemptHistory } from "./manifest/ports.ts";
-import { type PostPrice, PostPrices, type Priced } from "./manifest/post-price.ts";
-import type { PostStatusChecks } from "./manifest/post-status.ts";
-import { isScriptApproval } from "./manifest/user-decisions.ts";
 import { roundUsd } from "./money.ts";
 import { transcribeMinutePrice } from "./operations/audio.ts";
 import { musicMinutePrice, musicPrice } from "./operations/audio-music.ts";

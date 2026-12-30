@@ -5,11 +5,11 @@
 // it is never written over: it may be the user's own note. Every value is written as JSON, which
 // is valid YAML, so a URL or hook holding a line break, `#` or quotes can't add a key.
 
+import type { Platform, Post } from "@shorts-studio/manifest";
+import { METRICS } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
-import { METRICS } from "./manifest/stats.ts";
-import type { Platform, Post } from "./post.ts";
 import { type ReportRow, URL_PLATFORMS } from "./report.ts";
 import { METRIC_COLUMN } from "./stats.ts";
 

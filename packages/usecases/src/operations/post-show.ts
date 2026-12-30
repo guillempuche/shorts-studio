@@ -2,24 +2,9 @@
 // images, worlds, carousel, covers, copy and next steps). A read model of the whole app, so it sits
 // above the contexts it joins.
 
-import { AiParts, aiPartsOf, describeAiParts, hasAiParts } from "@shorts-studio/domain/ai-parts";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
 import { staleEdits } from "@shorts-studio/domain/caption-edits";
 import { CarouselStatuses, carouselStatusesOf } from "@shorts-studio/domain/carousel";
 import { captionOf, lengthOf, warningsOf } from "@shorts-studio/domain/copy";
-import type { Via } from "@shorts-studio/domain/decision";
-import { clipsFromOthers } from "@shorts-studio/domain/manifest/beat-clips";
-import { platformsOf } from "@shorts-studio/domain/manifest/platforms";
-import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
-import { beatCalled, beatWords } from "@shorts-studio/domain/plain-words";
-import {
-	currentReview,
-	isScriptApproved,
-	type Post,
-	Stage,
-	stageOf,
-} from "@shorts-studio/domain/post";
-import { noteLine } from "@shorts-studio/domain/review-notes";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
 import {
 	beatsNamed,
@@ -28,17 +13,42 @@ import {
 	UnknownKey,
 	unknownKeyLine,
 } from "@shorts-studio/kernel";
+import type { Via } from "@shorts-studio/manifest";
+import {
+	AiParts,
+	aiPartsOf,
+	attemptsOf,
+	beatCalled,
+	beatWords,
+	characterStates,
+	clipsFromOthers,
+	currentReview,
+	DEFAULT_MODE,
+	defineOperation,
+	describeAiParts,
+	freshnessOf,
+	hasAiParts,
+	isScriptApproved,
+	Mode,
+	modeOf,
+	noteLine,
+	type Post,
+	p,
+	platformsOf,
+	postDir,
+	readHistory,
+	readPost,
+	readPosts,
+	Stage,
+	stageOf,
+	unknownKeysOf,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { carouselInputHash } from "../carousel-checks.ts";
-import { characterStates } from "../characters.ts";
 import { CoverStates, coverStates } from "../covers.ts";
-import { readHistory } from "../history.ts";
 import { worldStates } from "../images/world-states.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
-import { freshnessOf } from "../manifest/freshness.ts";
-import { defineOperation, p } from "../operation.ts";
 import { statusOf } from "../post-status.ts";
-import { postDir, readPost, readPosts, unknownKeysOf } from "../post-store.ts";
 import { nextOfFresh, PricedNextFields, withPrice } from "./post.ts";
 
 /** One line per platform with copy: its cover hook and how long its caption is. */

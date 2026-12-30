@@ -18,8 +18,6 @@ import {
 	withJoin,
 	withWordEdit,
 } from "@shorts-studio/domain/caption-edits";
-import type { CaptionEdits } from "@shorts-studio/domain/manifest/caption-edits";
-import { currentReview, type Post, type Word } from "@shorts-studio/domain/post";
 import { captionLimitProblems, captionWhere } from "@shorts-studio/domain/story/caption-checks";
 import {
 	fail,
@@ -29,12 +27,20 @@ import {
 	schemaIssues,
 	typed,
 } from "@shorts-studio/kernel";
+import type { CaptionEdits, Context } from "@shorts-studio/manifest";
+import {
+	currentReview,
+	defineOperation,
+	type Post,
+	p,
+	readPost,
+	refuseArchived,
+	updatePost,
+	viaOf,
+	type Word,
+} from "@shorts-studio/manifest";
 import { Effect, Schema, Struct } from "effect";
-import type { Context } from "../context.ts";
-import { defineOperation, p } from "../operation.ts";
 import { readTranscriptWithHash } from "../post-captions.ts";
-import { readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /**

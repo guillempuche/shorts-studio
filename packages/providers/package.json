@@ -1,7 +1,7 @@
 {
   "name": "@shorts-studio/providers",
   "version": "0.0.0",
-  "description": "The outside services and tools behind the ports: FAL, Together, ffmpeg, yt-dlp and Node itself.",
+  "description": "The outside services and tools behind the ports: FAL, Together, ElevenLabs, Fish Audio, ffmpeg, yt-dlp, fonts and the outbox.",
   "type": "module",
   "exports": {
     "./*": "./src/*.ts"
@@ -10,6 +10,7 @@
     "@effect/platform-node-shared": "4.2.2",
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/kernel": "workspace:*",
+    "@shorts-studio/manifest": "workspace:*",
     "@shorts-studio/usecases": "workspace:*",
     "@takumi-rs/core": "2.22.1",
     "bidi-js": "1.1.0",

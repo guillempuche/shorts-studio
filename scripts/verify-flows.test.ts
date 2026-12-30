@@ -75,7 +75,7 @@ describe("flowsFor", () => {
 	it("should need the concurrency flow only for the locks and slots themselves", () => {
 		// GIVEN a change to the slots, and another to an operation that only uses them
 		// WHEN the flows are picked
-		const slots = ids(["packages/usecases/src/slots.ts"]);
+		const slots = ids(["packages/manifest/src/application/slots.ts"]);
 		const operation = ids(["packages/usecases/src/operations/draft.ts"]);
 
 		// THEN the slots need the concurrency flow, and the operation doesn't

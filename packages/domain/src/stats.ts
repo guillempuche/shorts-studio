@@ -1,8 +1,10 @@
-import { type COUNTS, type Metric, RATES, type Reading } from "./manifest/stats.ts"; // How a published post did on one platform, as the user read it in the platform's insights on a
+// How a published post did on one platform, as the user read it in the platform's insights on a
 // given day (`post stats`). Typed in by the user or an agent: shorts-studio calls no platform.
 //
 // A platform keeps one reading per day, so the same post can be read again a week later and the
 // report can say how old its numbers are.
+
+import { type COUNTS, type Metric, RATES, type Reading } from "@shorts-studio/manifest";
 
 export type Count = (typeof COUNTS)[number];
 export type Rate = (typeof RATES)[number];

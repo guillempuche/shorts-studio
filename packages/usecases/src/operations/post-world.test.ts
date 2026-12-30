@@ -1,11 +1,18 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
-import { isScriptApproved, type Post } from "@shorts-studio/domain/post";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	type Freshness,
+	isScriptApproved,
+	type Post,
+	readPost,
+	UP_TO_DATE,
+	usableWorld,
+	type WorldToFix,
+	worldFile,
+} from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { type Freshness, UP_TO_DATE, type WorldToFix } from "../manifest/freshness.ts";
-import { readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { stepsOf } from "../test/post-status.ts";
 import {
@@ -18,8 +25,6 @@ import {
 	withDraft,
 } from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
-import { worldFile } from "../world-files.ts";
-import { usableWorld } from "../worlds.ts";
 import { beatSet } from "./beat.ts";
 import { postCreate } from "./post.ts";
 import { postShow } from "./post-show.ts";

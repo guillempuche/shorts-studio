@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { type CaptionStyle, DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { readFontFace } from "@shorts-studio/domain/font-file";
 import { boxOf, type Layout, LINE_HEIGHT, SHIPPED_LAYOUTS } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { fail, hashBytes, hashOf } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { resolveLook } from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
-import type { Context } from "../context.ts";
 import { fontsFolder } from "../fonts.ts";
 import type {
 	BoxFit,

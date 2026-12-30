@@ -2,18 +2,6 @@
 // command that moves the post forward, and `nextSteps`, the same steps as data an agent can call.
 
 import { join } from "node:path";
-import { AI_LABEL_REMINDER, aiPartsOf, hasAiParts } from "@shorts-studio/domain/ai-parts";
-import type { WorldName } from "@shorts-studio/domain/manifest/world";
-import { DEFAULT_MODE, Mode, modeOf } from "@shorts-studio/domain/mode";
-import {
-	changesSinceApproval,
-	currentReview,
-	isScriptApproved,
-	type Post,
-	type Stage,
-	stageOf,
-} from "@shorts-studio/domain/post";
-import { noteLine } from "@shorts-studio/domain/review-notes";
 import {
 	agentNote,
 	agentStep,
@@ -28,23 +16,47 @@ import {
 	typed,
 	userStep,
 } from "@shorts-studio/kernel";
+import type { Context, PickEffects, WorldName } from "@shorts-studio/manifest";
+import {
+	AI_LABEL_REMINDER,
+	aiPartsOf,
+	changesSinceApproval,
+	createPost,
+	currentReview,
+	DATED,
+	DEFAULT_MODE,
+	dateNote,
+	defineOperation,
+	hasAiParts,
+	isScriptApproval,
+	isScriptApproved,
+	knownWorld,
+	Mode,
+	modeOf,
+	noteLine,
+	type Post,
+	PostPrice,
+	PostPrices,
+	type PostStatus,
+	type Priced,
+	p,
+	postDir,
+	postStatusOf,
+	type Stage,
+	scriptApprovalStep,
+	stageOf,
+	unknownKeysFix,
+	unknownKeysOf,
+	worldNames,
+	worldsFolder,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
 import { Brands } from "../brand/ports.ts";
-import type { Context } from "../context.ts";
 import type { Budget } from "../ledger.ts";
-import type { PickEffects } from "../manifest/freshness.ts";
-import { PostPrice, PostPrices, type Priced } from "../manifest/post-price.ts";
-import { type PostStatus, postStatusOf } from "../manifest/post-status.ts";
-import { isScriptApproval, scriptApprovalStep } from "../manifest/user-decisions.ts";
 import { usd } from "../money.ts";
 import { notesDirOf } from "../notes-dir.ts";
-import { defineOperation, p } from "../operation.ts";
 import { profileNamed, withProfile } from "../post-brand.ts";
-import { dateNote } from "../post-names.ts";
-import { createPost, DATED, postDir, unknownKeysFix, unknownKeysOf } from "../post-store.ts";
 import { fetchedBeforeWorlds, withWorldSteps } from "../posts/world-steps.ts";
-import { worldsFolder } from "../world-files.ts";
-import { knownWorld, worldNames } from "../worlds.ts";
 
 /** `next` and `nextSteps`, for every output that moves a post on. */
 export const NextFields = { next: Schema.String, nextSteps: Schema.Array(NextStep) };

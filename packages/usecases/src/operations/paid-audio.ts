@@ -1,15 +1,12 @@
 // What `audio voice` and `audio music` check before they pay, and after: the script is the one the
 // user approved, the run may spend, and what came back isn't silent.
 
-import type { Post } from "@shorts-studio/domain/post";
 import type { KeySpec } from "@shorts-studio/kernel";
 import { fail, MediaTools, requireKey, type ShortsError } from "@shorts-studio/kernel";
+import type { Context, Post, RunMode } from "@shorts-studio/manifest";
+import { approvalBeforePaying, updatePost } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
 import { settingsRefusal } from "../ledger.ts";
-import { approvalBeforePaying } from "../manifest/user-decisions.ts";
-import type { RunMode } from "../operation.ts";
-import { updatePost } from "../post-store.ts";
 import { isScriptTextApproved } from "./post.ts";
 import { SILENT_DB } from "./source.ts";
 

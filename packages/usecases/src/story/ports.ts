@@ -1,8 +1,8 @@
 // What story asks of the contexts above it. Images implements these and the app provides them, so
 // story never imports images.
 
+import type { Context as RunContext } from "@shorts-studio/manifest";
 import { Context, type Effect } from "effect";
-import type { Context as RunContext } from "../context.ts";
 
 /** A beat's new prompt, as beat set saves it. */
 export interface PromptPatch {

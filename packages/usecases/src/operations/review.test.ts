@@ -1,11 +1,11 @@
+import type { Context } from "@shorts-studio/manifest";
+import { readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { readPost } from "../post-store.ts";
 import { applyBatch } from "../review-page/apply.ts";
 import { scriptVersionOf } from "../review-page/inbox.ts";
-import { testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { signedBy } from "../test/signed.ts";

@@ -5,13 +5,6 @@
 // audio and every image prompt, so a change to any of them needs approving again.
 
 import { join } from "node:path";
-import type { ViaRecord } from "@shorts-studio/domain/decision";
-import {
-	approvalOf,
-	isScriptApproved,
-	namedCharacters,
-	type Post,
-} from "@shorts-studio/domain/post";
 import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import {
@@ -24,9 +17,24 @@ import {
 	type ShortsError,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
+import type { Context, ViaRecord } from "@shorts-studio/manifest";
+import {
+	approvalOf,
+	defineOperation,
+	isScriptApproved,
+	namedCharacters,
+	type Post,
+	p,
+	picturesOf,
+	postDir,
+	readPost,
+	refuseArchived,
+	requireUser,
+	updatePost,
+	viaOf,
+	worldsOfPost,
+} from "@shorts-studio/manifest";
 import { Effect, Result, Schema, Struct } from "effect";
-import { picturesOf } from "../characters.ts";
-import type { Context } from "../context.ts";
 import {
 	LengthWarningsField,
 	lengthWarningLines,
@@ -34,11 +42,6 @@ import {
 	shortenApprovedScript,
 	shortenScript,
 } from "../length-warnings.ts";
-import { requireUser } from "../manifest/user-decisions.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { viaOf } from "../review-page/decider.ts";
-import { worldsOfPost } from "../worlds.ts";
 import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 const SCRIPT_FILE = "script.md";

@@ -5,10 +5,9 @@
 // (libass), and SRT, the format CapCut desktop imports. Limits and placement come from
 // story/numbers.ts and render/numbers.ts; the evidence is in docs/research/captions.md.
 
+import type { Word } from "@shorts-studio/manifest";
+import { DEFAULT_LOOK, FRAME } from "@shorts-studio/manifest";
 import { assColour } from "./look.ts";
-import { DEFAULT_LOOK } from "./manifest/look-defaults.ts";
-import { FRAME } from "./manifest/numbers.ts";
-import type { Word } from "./post.ts";
 import { CAPTION_LAYOUT } from "./render/numbers.ts";
 import { type CaptionGroup, timeGroups, wordGroups } from "./story/caption-groups.ts";
 import { HOOK_LAYOUT } from "./story/numbers.ts";

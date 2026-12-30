@@ -58,10 +58,10 @@ const fontsFolder = join(root, "packages/providers/fonts");
 const fontFiles = readdirSync(fontsFolder).sort();
 /** Must match SHIPPED_FONTS_GLOBAL in packages/providers/src/shipped-fonts.ts. */
 const SHIPPED_FONTS_GLOBAL = "__shortsStudioShippedFonts";
-/** Must match BINARY_GLOBAL in packages/providers/src/node.ts: the binary is never a clone. */
+/** Must match BINARY_GLOBAL in packages/manifest/src/infra/node.ts: the binary is never a clone. */
 const BINARY_GLOBAL = "__shortsStudioBinary";
 
-/** Must match OWNER_PROMPT_GLOBAL in packages/providers/src/node.ts. */
+/** Must match OWNER_PROMPT_GLOBAL in packages/manifest/src/infra/node.ts. */
 const OWNER_PROMPT_GLOBAL = "__shortsStudioOwnerPrompt";
 
 const scratch = mkdtempSync(join(tmpdir(), "shorts-binary-"));

@@ -1,5 +1,5 @@
+import { FRAME } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
-import { FRAME } from "./manifest/numbers.ts";
 import { beatsOnRhythm } from "./rhythm.ts";
 
 /** Beat times every `period` seconds from `from`, leaving out those `missing`. */

@@ -1,19 +1,19 @@
 // The next steps while a world the post uses can't be read: its fix goes in front of the first step
 // that needs it. Which steps need a world is decided here alone, from the finished steps.
 
-import { modeOf } from "@shorts-studio/domain/mode";
+import { agentStep, beatsNamed, type NextStep } from "@shorts-studio/kernel";
+import type { Post, PostStatus, WorldToFix } from "@shorts-studio/manifest";
 import {
 	beatsInWords,
+	isScriptApproval,
 	lookFixWords,
+	modeOf,
 	otherLookWords,
 	sameLookWords,
-} from "@shorts-studio/domain/plain-words";
-import type { Post } from "@shorts-studio/domain/post";
-import { agentStep, beatsNamed, type NextStep } from "@shorts-studio/kernel";
-import type { WorldToFix } from "../manifest/freshness.ts";
-import type { PostStatus } from "../manifest/post-status.ts";
-import { isScriptApproval } from "../manifest/user-decisions.ts";
-import { worldFixNote, worldFixStep, worldRemakeStep } from "../worlds.ts";
+	worldFixNote,
+	worldFixStep,
+	worldRemakeStep,
+} from "@shorts-studio/manifest";
 
 /** The beats of an `image_generate` step: every beat of the post when it names none. */
 const beatsOfStep = (post: Post, { args }: NextStep): ReadonlyArray<number> => {

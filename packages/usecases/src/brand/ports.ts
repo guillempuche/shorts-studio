@@ -1,10 +1,9 @@
 // The ports the brand context needs: the outside services its operations call, each an Effect
 // service with one layer per provider (packages/providers).
 
-import type { BrandName } from "@shorts-studio/domain/manifest/brand-name";
 import type { ShortsError } from "@shorts-studio/kernel";
+import type { Brand, BrandName, SettingsIssue } from "@shorts-studio/manifest";
 import { Context, type Effect } from "effect";
-import type { Brand, SettingsIssue } from "../context.ts";
 
 /** A brand profile as read from `brands/<name>/brand.json`. */
 export interface BrandProfile {

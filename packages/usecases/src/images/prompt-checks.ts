@@ -2,8 +2,8 @@
 // and whether it reads a negative prompt.
 
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
+import type { Context } from "@shorts-studio/manifest";
 import { Effect, Layer } from "effect";
-import type { Context } from "../context.ts";
 import { avoidRouteOf } from "../image-look.ts";
 import { modelNameFor, modelsFor } from "../models.ts";
 import { PromptChecks, type PromptPatch } from "../story/ports.ts";

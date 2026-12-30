@@ -7,15 +7,15 @@
 // people count them on a phone; beats and words stay numbered from 0.
 
 import type { Problem } from "@shorts-studio/kernel";
-import { Schema } from "effect";
-import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import type {
 	Aspect,
 	Carousel,
 	CarouselPlatform,
 	CarouselReview,
 	SlideRole,
-} from "./manifest/carousel.ts";
+} from "@shorts-studio/manifest";
+import { Schema } from "effect";
+import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import { CAROUSEL_LENGTH, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./render/numbers.ts";
 
 export const CarouselStatus = Schema.Literals([

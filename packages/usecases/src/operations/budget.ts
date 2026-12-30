@@ -5,16 +5,22 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_BRAND } from "@shorts-studio/domain/manifest/brand-name";
 import { agentStep, daysNow, fail, type LocalDays } from "@shorts-studio/kernel";
+import {
+	CapsFrom,
+	type Context,
+	capSetBy,
+	DEFAULT_BRAND,
+	defineOperation,
+	knownWorld,
+	p,
+	readPost,
+	SettingsIssue,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import { CapsFrom, type Context, capSetBy, SettingsIssue } from "../context.ts";
 import { caps, type LedgerEntry, readLedger, spent } from "../ledger.ts";
 import { roundUsd, usd, usdOf } from "../money.ts";
-import { defineOperation, p } from "../operation.ts";
 import { recordedBrand } from "../post-brand.ts";
-import { readPost } from "../post-store.ts";
-import { knownWorld } from "../worlds.ts";
 
 const BrandSpend = Schema.Struct({
 	brand: Schema.String,

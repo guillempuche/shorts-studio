@@ -5,7 +5,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { audioAmount } from "@shorts-studio/domain/models";
-import { Transcript } from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	checkLanguage,
@@ -15,16 +14,25 @@ import {
 	requireKey,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	defineOperation,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	readTranscript,
+	refuseArchived,
+	TRANSCRIPT_FILE,
+	Transcript,
+	updatePost,
+	withRequestSlot,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { Transcriber } from "../audio/ports.ts";
-import type { Context } from "../context.ts";
 import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../ledger.ts";
-import { readTranscript } from "../manifest/transcript.ts";
 import { chooseModel, costOf } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, TRANSCRIPT_FILE, updatePost } from "../post-store.ts";
-import { withRequestSlot } from "../slots.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 /** A minute of transcription, for speech that isn't there yet. */

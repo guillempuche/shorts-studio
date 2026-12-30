@@ -6,10 +6,10 @@
 // schemas name only the fields this module sets: the tracks, their segments and the media they
 // play. Every other field passes through as CapCut wrote it.
 
+import { FRAME, frameOf } from "@shorts-studio/manifest";
 import { Schema } from "effect";
 import { CAPCUT_TEMPLATE } from "./capcut-template.generated.ts";
 import type { SrtCue } from "./captions.ts";
-import { FRAME, frameOf } from "./manifest/numbers.ts";
 
 /** Keeps the fields a schema doesn't name, as CapCut wrote them. */
 const REST = [Schema.Record(Schema.String, Schema.Unknown)] as const;

@@ -9,6 +9,7 @@
   "dependencies": {
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/kernel": "workspace:*",
+    "@shorts-studio/manifest": "workspace:*",
     "@shorts-studio/usecases": "workspace:*",
     "effect": "4.2.2"
   },

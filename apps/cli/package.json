@@ -25,6 +25,7 @@
     "@effect/platform-node-shared": "4.2.2",
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/kernel": "workspace:*",
+    "@shorts-studio/manifest": "workspace:*",
     "@shorts-studio/mcp": "workspace:*",
     "@shorts-studio/providers": "workspace:*",
     "@shorts-studio/usecases": "workspace:*",

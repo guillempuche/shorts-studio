@@ -1,6 +1,6 @@
+import { decodeWorld } from "@shorts-studio/manifest";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
-import { decodeWorld } from "./manifest/world-file.ts";
 import { repairWorldFile } from "./world-repair.ts";
 
 const repairText = (text: string) => repairWorldFile(new TextEncoder().encode(text));

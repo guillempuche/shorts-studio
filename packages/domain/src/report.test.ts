@@ -1,5 +1,5 @@
+import type { Post } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
-import type { Post } from "./post.ts";
 import {
 	metricOf,
 	type PostFacts,

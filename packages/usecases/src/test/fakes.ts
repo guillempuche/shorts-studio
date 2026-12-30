@@ -5,7 +5,6 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Model } from "@shorts-studio/domain/models";
-import type { Transcript } from "@shorts-studio/domain/post";
 import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
 import type { Check, KeySpec } from "@shorts-studio/kernel";
 import {
@@ -20,6 +19,9 @@ import {
 	RequestGone,
 	RhythmFinder,
 } from "@shorts-studio/kernel";
+import type { Transcript } from "@shorts-studio/manifest";
+import { AttemptHistory } from "@shorts-studio/manifest";
+import { sharedHistory } from "@shorts-studio/manifest/test";
 import { Effect, Latch, Layer } from "effect";
 import type { Ports } from "../app-ports.ts";
 import {
@@ -33,7 +35,6 @@ import { Brands } from "../brand/ports.ts";
 import { freshnessChecksLayer } from "../freshness-checks.ts";
 import { ImageMaker, type ImageRequest } from "../images/ports.ts";
 import { promptChecksLayer } from "../images/prompt-checks.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
 import { savedRequestsLayer } from "../operations/image-requests.ts";
 import { outboxSyncLayer } from "../outbox.ts";
 import { postPricesLayer } from "../post-price.ts";
@@ -56,7 +57,6 @@ import { fakeCapcutApp } from "./capcut-app.ts";
 import { fakeClipMaker } from "./clip-maker.ts";
 import { fakeClipTools } from "./clip-tools.ts";
 import { fakeFontDownloader, fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
-import { sharedHistory } from "./history.ts";
 import { sharedNotes } from "./notes-folder.ts";
 import { fakeNotifier } from "./notifier.ts";
 import { sharedOutbox } from "./outbox.ts";

@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { postDir } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
-import { postDir } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { run } from "../test/fakes.ts";
 import { approveAsIs, seedPost, withDraft } from "../test/posts.ts";
 import { readInbox } from "./inbox.ts";

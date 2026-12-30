@@ -1,5 +1,6 @@
-// Building next steps, for results and errors alike. Kept apart from `operations/post.ts`, which
-// imports `post-store.ts`, so the store, the inputs and the ledger can build steps too.
+// Building next steps, for results and errors alike. Kept apart from
+// packages/usecases/src/operations/post.ts, which imports the manifest's store, so the store, the
+// inputs and the ledger can build steps too.
 
 import type { NextStep } from "../domain/next-step.ts";
 import { commandPath, flagName } from "./command-names.ts";

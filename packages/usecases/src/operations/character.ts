@@ -13,8 +13,6 @@ import {
 	MAX_PICTURES_PER_CHARACTER,
 	REFERENCE_LONG_SIDE,
 } from "@shorts-studio/domain/characters";
-import { MAX_TRAITS_CHARS } from "@shorts-studio/domain/manifest/character-file";
-import { CharacterName } from "@shorts-studio/domain/manifest/characters";
 import {
 	ClipTools,
 	ensureDir,
@@ -27,19 +25,22 @@ import {
 	type ShortsError,
 	withLock,
 } from "@shorts-studio/kernel";
-import { Effect, Schema } from "effect";
 import {
+	CharacterName,
 	characterFolder,
 	charactersFolder,
+	defineOperation,
+	MAX_TRAITS_CHARS,
+	p,
 	pictureFileName,
 	picturesIn,
 	readCharacters,
 	removeTraits,
 	traitsOf,
 	writeTraits,
-} from "../characters.ts";
+} from "@shorts-studio/manifest";
+import { Effect, Schema } from "effect";
 import { headOf, imageFormatOf } from "../image-format.ts";
-import { defineOperation, p } from "../operation.ts";
 
 const isCharacterName = Schema.is(CharacterName);
 

@@ -3,11 +3,10 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Word } from "@shorts-studio/domain/post";
 import { hashBytes } from "@shorts-studio/kernel";
+import type { Context, Word } from "@shorts-studio/manifest";
+import { postDir, updatePost } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
-import { postDir, updatePost } from "../post-store.ts";
 import { type PostFields, seedUpToDate } from "./posts.ts";
 
 /** A steady speaker: words of 0.3 s with 0.05 s between them, so captions hold four. */

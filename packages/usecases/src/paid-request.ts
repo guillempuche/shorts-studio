@@ -3,8 +3,8 @@
 // send this way.
 
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
 import { Effect, Fiber } from "effect";
-import type { Context } from "./context.ts";
 
 /** How long sending one request may take. A Ctrl-C waits up to this for the answer to save. */
 export const SUBMIT_DEADLINE = "60 seconds";

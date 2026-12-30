@@ -9,8 +9,6 @@
 
 import { emPerAssSize } from "@shorts-studio/domain/font-file";
 import { type Box, LINE_HEIGHT, stackWidth, textRoom } from "@shorts-studio/domain/layouts";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
-import type { FontRole } from "@shorts-studio/domain/manifest/resolved-look";
 import { cellRect } from "@shorts-studio/domain/preview";
 import { LONG_WORD_SCALES, PREVIEW } from "@shorts-studio/domain/render/numbers";
 import { hasRightToLeft } from "@shorts-studio/domain/text-direction";
@@ -21,6 +19,8 @@ import {
 	textTimeline,
 } from "@shorts-studio/domain/text-timeline";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
+import type { FontRole } from "@shorts-studio/manifest";
+import { FRAME } from "@shorts-studio/manifest";
 import {
 	type BoxFit,
 	type DraftText,

@@ -1,10 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { postDir, readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { readLedger } from "../ledger.ts";
-import { postDir, readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { fakePng, runFailure } from "../test/fakes.ts";
 import { handEdit, seedUpToDate, withDraft } from "../test/posts.ts";
 import { imageGenerate } from "./image.ts";

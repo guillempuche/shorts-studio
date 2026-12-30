@@ -1,5 +1,4 @@
-// The pictures: the size images are made at, and the looks a world can give its draft
-// (grade, grain, glow, cut, motion speed). Evidence is in docs/research/.
+// How large a look's picture is when an agent gets it over MCP.
 
 /**
  * A look as an agent gets it over MCP: this many pixels at most on its long side, fewer when

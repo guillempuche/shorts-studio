@@ -3,13 +3,11 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Carousel } from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
+import type { Carousel, Context, Post } from "@shorts-studio/manifest";
+import { postDir, readPost } from "@shorts-studio/manifest";
 import { Effect, type Layer } from "effect";
 import type { Ports } from "../app-ports.ts";
-import type { Context } from "../context.ts";
 import { carouselSet } from "../operations/carousel.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { fakePorts, run } from "./fakes.ts";
 import { seedPost, withDraft } from "./posts.ts";
 

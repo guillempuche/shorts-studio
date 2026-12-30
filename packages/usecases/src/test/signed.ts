@@ -5,8 +5,8 @@
 import { join } from "node:path";
 import type { OwnerAnswer, OwnerPrompt } from "@shorts-studio/kernel";
 import { noOwnerPrompt } from "@shorts-studio/kernel/test";
+import type { Context } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import type { Context } from "../context.ts";
 import type { Batch } from "../review-page/batch.ts";
 import { reviewFolder, updatePasskeys } from "../review-page/passkeys.ts";
 import {

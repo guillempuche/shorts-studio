@@ -13,12 +13,17 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ClipTools, ErrorReport, reportOf } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import {
+	fullNames,
+	type Picture,
+	shortNameLine,
+	shortNamesIn,
+	toolInputSchema,
+} from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { afterDryRun, needsConfirmation, runModeOf } from "@shorts-studio/usecases/confirm";
-import type { Context } from "@shorts-studio/usecases/context";
-import { type Picture, toolInputSchema } from "@shorts-studio/usecases/operation";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
-import { fullNames, shortNameLine, shortNamesIn } from "@shorts-studio/usecases/post-names";
 import { Array as Arr, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { SERVED_SKILLS } from "./skills.generated.ts";

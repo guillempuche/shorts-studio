@@ -10,6 +10,7 @@ import {
 	takeLock,
 } from "@shorts-studio/kernel";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { DateTime, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import {
@@ -22,7 +23,6 @@ import {
 	settle,
 	spent,
 } from "./ledger.ts";
-import { BROKEN_CONFIG, testContext } from "./test/context.ts";
 
 /** A ledger line as commands write it, at `at`, for `usd`. */
 const line = (at: string, usd: number, extra: Record<string, unknown> = {}) =>

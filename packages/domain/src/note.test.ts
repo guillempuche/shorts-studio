@@ -1,8 +1,8 @@
+import type { Post } from "@shorts-studio/manifest";
 import { Result } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { describe, expect, it } from "vitest";
 import { isGenerated, noteOf, withoutSyncTime } from "./note.ts";
-import type { Post } from "./post.ts";
 import type { ReportRow } from "./report.ts";
 
 const post: Post = {

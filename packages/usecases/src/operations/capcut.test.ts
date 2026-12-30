@@ -1,15 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPCUT_TARGET, CapcutDraft } from "@shorts-studio/domain/capcut-draft";
-import type { BeatClip } from "@shorts-studio/domain/manifest/clip";
 import { isClipBeat } from "@shorts-studio/domain/render/numbers";
+import type { BeatClip, Context } from "@shorts-studio/manifest";
+import { postDir, updatePost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { postDir, updatePost } from "../post-store.ts";
 import { fakeCapcutApp } from "../test/capcut-app.ts";
 import { beatClip } from "../test/clip-tools.ts";
-import { testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont } from "../test/fonts.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";

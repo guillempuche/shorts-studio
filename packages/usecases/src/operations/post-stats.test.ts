@@ -1,8 +1,8 @@
+import type { Context } from "@shorts-studio/manifest";
+import { readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { DateTime, Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
-import { readPost } from "../post-store.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { handEdit, seedPost } from "../test/posts.ts";
 import { postPublish } from "./post-publish.ts";

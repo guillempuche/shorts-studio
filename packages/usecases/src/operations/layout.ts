@@ -11,13 +11,12 @@ import {
 	layoutShapeProblems,
 	sizesOf,
 } from "@shorts-studio/domain/layouts";
-import { resolveLook } from "@shorts-studio/domain/manifest/resolved-look";
 import { SLIDE_SIZES } from "@shorts-studio/domain/render/numbers";
 import { fail, failWithProblems, fileStep, Problem, problemLines } from "@shorts-studio/kernel";
+import { defineOperation, p, resolveLook } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { loadTextFonts } from "../fonts.ts";
 import { loadLayouts } from "../layouts.ts";
-import { defineOperation, p } from "../operation.ts";
 import { LayoutDrawer, type PictureJob } from "../render/ports.ts";
 
 /**

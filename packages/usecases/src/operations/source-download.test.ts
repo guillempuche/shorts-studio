@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { daysNow, fail } from "@shorts-studio/kernel";
+import type { Context } from "@shorts-studio/manifest";
+import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { readLedger, spent } from "../ledger.ts";
-import { BROKEN_CONFIG, testContext } from "../test/context.ts";
 import {
 	fakeDownloader,
 	fakeMediaTools,

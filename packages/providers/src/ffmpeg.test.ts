@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FRAME } from "@shorts-studio/domain/manifest/numbers";
 import { DEFAULT_MOTION } from "@shorts-studio/domain/story/numbers";
 import { MediaTools } from "@shorts-studio/kernel";
+import type { ProviderContext } from "@shorts-studio/manifest";
+import { FRAME } from "@shorts-studio/manifest";
+import { tempDir } from "@shorts-studio/manifest/test";
 import type { DraftText } from "@shorts-studio/usecases/render/ports";
-import { tempDir } from "@shorts-studio/usecases/test/context";
 import { draftTextWith, sharedShippedFonts } from "@shorts-studio/usecases/test/fonts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { ffmpegLayer, makeRenderer, peakOf } from "./ffmpeg.ts";
-import type { ProviderContext } from "./node.ts";
 import { makeTextLayers, type TakumiModule } from "./takumi.ts";
 import { captionBand } from "./takumi-layout.ts";
 import { providerContext, providerOf } from "./test/context.ts";

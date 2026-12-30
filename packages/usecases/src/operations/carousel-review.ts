@@ -4,23 +4,31 @@
 
 import { join } from "node:path";
 import { CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
-import { Decision } from "@shorts-studio/domain/decision";
+import { fail, fileHash, parseNumberedNotes, type ShortsError } from "@shorts-studio/kernel";
+import type { Context, SlideWaitingNote } from "@shorts-studio/manifest";
 import {
 	CarouselPlatform,
 	type CarouselRender,
+	confirmByUser,
+	Decision,
+	defineOperation,
+	notesSignedFor,
+	OutboxField,
+	outboxWarningLines,
+	type Post,
+	p,
+	postDir,
+	readPost,
+	refuseArchived,
+	requireUser,
 	type SlideNote,
-} from "@shorts-studio/domain/manifest/carousel";
-import { type Post, withWaitingNotes } from "@shorts-studio/domain/post";
-import type { SlideWaitingNote } from "@shorts-studio/domain/review-notes";
-import { fail, fileHash, parseNumberedNotes, type ShortsError } from "@shorts-studio/kernel";
+	syncOutbox,
+	updatePost,
+	viaOf,
+	withWaitingNotes,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { carouselInputHash, carouselOf } from "../carousel-checks.ts";
-import type { Context } from "../context.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { confirmByUser, requireUser } from "../manifest/user-decisions.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
-import { notesSignedFor, viaOf } from "../review-page/decider.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 /** The command the user runs, as the refusals name it. */

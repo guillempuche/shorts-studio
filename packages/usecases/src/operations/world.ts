@@ -4,15 +4,6 @@
 
 import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
-import { Glow, Grade, Grain } from "@shorts-studio/domain/manifest/looks";
-import { WorldName } from "@shorts-studio/domain/manifest/world";
-import {
-	DraftHints,
-	decodeWorld,
-	MAX_SCENES_PER_WORLD,
-	type World,
-} from "@shorts-studio/domain/manifest/world-file";
-import { Cut, MOTION_SPEED } from "@shorts-studio/domain/manifest/world-motion";
 import { promptWarnings } from "@shorts-studio/domain/prompt-checks";
 import { MAX_PICTURES_PER_WORLD } from "@shorts-studio/domain/world";
 import { repairWorldFile, type WorldRepair } from "@shorts-studio/domain/world-repair";
@@ -35,25 +26,39 @@ import {
 	withLock,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
-import { Effect, Equal, Result, Schema } from "effect";
-import { picturesIn } from "../characters.ts";
-import type { Context } from "../context.ts";
-import { avoidRouteOf } from "../image-look.ts";
-import { ImageMaker } from "../images/ports.ts";
-import { modelNameFor, modelsFor } from "../models.ts";
-import { defineOperation, p } from "../operation.ts";
-import { WORLD_EXAMPLE_NAMES, WORLD_EXAMPLES, type WorldExample } from "../world-examples.ts";
-import { brokenWorldFile, worldFile, worldPicturesFolder, worldsFolder } from "../world-files.ts";
+import type { Context } from "@shorts-studio/manifest";
 import {
 	brokenWorld,
+	brokenWorldFile,
+	Cut,
+	DraftHints,
+	decodeWorld,
+	defineOperation,
+	Glow,
+	Grade,
+	Grain,
+	MAX_SCENES_PER_WORLD,
+	MOTION_SPEED,
+	p,
+	picturesIn,
 	readWorld,
 	readWorlds,
+	type World,
 	type WorldEntry,
+	WorldName,
+	worldFile,
 	worldFixStep,
 	worldFromBytes,
 	worldNames,
+	worldPicturesFolder,
 	worldRemakeStep,
-} from "../worlds.ts";
+	worldsFolder,
+} from "@shorts-studio/manifest";
+import { Effect, Equal, Result, Schema } from "effect";
+import { avoidRouteOf } from "../image-look.ts";
+import { ImageMaker } from "../images/ports.ts";
+import { modelNameFor, modelsFor } from "../models.ts";
+import { WORLD_EXAMPLE_NAMES, WORLD_EXAMPLES, type WorldExample } from "../world-examples.ts";
 import { keepPictures, picturesAsked } from "./character.ts";
 import { NextFields, nextFields } from "./post.ts";
 

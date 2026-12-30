@@ -1,12 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Context } from "@shorts-studio/manifest";
+import { postDir, readPost } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import type { Context } from "../context.ts";
 import { NO_HINTS } from "../draft-hints.ts";
-import { postDir, readPost } from "../post-store.ts";
 import { draftInputHash } from "../render/freshness.ts";
-import { testContext } from "../test/context.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { seedUpToDate, withDraft } from "../test/posts.ts";
 import { seedWithTranscript, steadyWords, writeTranscript } from "../test/transcript.ts";

@@ -19,15 +19,6 @@ import {
 	carouselStatusOf,
 	currentCarouselReview,
 } from "@shorts-studio/domain/carousel";
-import type { Focus } from "@shorts-studio/domain/manifest/beat-media";
-import {
-	Aspect,
-	type Carousel,
-	CarouselPlatform,
-	type CarouselRender,
-	type SlidePhoto,
-} from "@shorts-studio/domain/manifest/carousel";
-import type { Post } from "@shorts-studio/domain/post";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
@@ -41,6 +32,25 @@ import {
 	Problem,
 	problemLines,
 } from "@shorts-studio/kernel";
+import type { Context, Focus, Post } from "@shorts-studio/manifest";
+import {
+	Aspect,
+	type Carousel,
+	CarouselPlatform,
+	type CarouselRender,
+	defineOperation,
+	type InRenderSlot,
+	OutboxField,
+	outboxWarningLines,
+	p,
+	postDir,
+	readPost,
+	refuseArchived,
+	type SlidePhoto,
+	syncOutbox,
+	updatePost,
+	withRender,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import {
 	aspectFor,
@@ -51,13 +61,8 @@ import {
 	textOf,
 } from "../carousel-checks.ts";
 import { cutWordSteps, slideFixSteps } from "../carousel-steps.ts";
-import type { Context } from "../context.ts";
-import { OutboxField, outboxWarningLines, syncOutbox } from "../manifest/outbox-sync.ts";
-import { defineOperation, p } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { LayoutDrawer } from "../render/ports.ts";
 import { outgrownNote } from "../render/wide-words.ts";
-import { type InRenderSlot, withRender } from "../slots.ts";
 import { NextFields, nextFields, nextOf } from "./post.ts";
 
 /** `slide-03.png`: slides numbered from 1, two digits so they sort as they're swiped. */

@@ -1,7 +1,7 @@
-import type { Carousel } from "@shorts-studio/domain/manifest/carousel";
+import type { Carousel } from "@shorts-studio/manifest";
+import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { carouselLook } from "./carousel-checks.ts";
-import { testContext } from "./test/context.ts";
 import { fakePorts, run } from "./test/fakes.ts";
 import { fakeLayoutDrawer } from "./test/fonts.ts";
 

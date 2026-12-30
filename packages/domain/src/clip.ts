@@ -6,9 +6,8 @@
 // enough for a 1080×1920 crop, starting at the clip's start. Everything after that counts frames
 // of the working copy.
 
-import type { ClipSound } from "./manifest/beat-media.ts";
-import type { BeatClip } from "./manifest/clip.ts";
-import { FRAME, frameOf, framesOf } from "./manifest/numbers.ts";
+import type { BeatClip, ClipSound } from "@shorts-studio/manifest";
+import { FRAME, frameOf, framesOf } from "@shorts-studio/manifest";
 
 import { CLIP } from "./render/numbers.ts";
 

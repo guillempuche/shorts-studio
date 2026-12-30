@@ -8,8 +8,6 @@
 
 import { renameSync, rmSync } from "node:fs";
 import { join, posix } from "node:path";
-import { modeOf } from "@shorts-studio/domain/mode";
-import { Kind, Origin, type Post } from "@shorts-studio/domain/post";
 import {
 	agentStep,
 	cliOf,
@@ -26,14 +24,25 @@ import {
 	typed,
 	userStep,
 } from "@shorts-studio/kernel";
+import {
+	defineOperation,
+	Kind,
+	modeOf,
+	Origin,
+	type Post,
+	p,
+	postDir,
+	type RunMode,
+	readPost,
+	refuseArchived,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
-import { defineOperation, p, type RunMode } from "../operation.ts";
-import { postDir, readPost, refuseArchived, updatePost } from "../post-store.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 const AUDIO_FILE = posix.join("audio", "audio.m4a");

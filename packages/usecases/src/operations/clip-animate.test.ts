@@ -1,17 +1,22 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type Beat, markOf, type Post } from "@shorts-studio/domain/post";
+import type { Context, RunMode } from "@shorts-studio/manifest";
+import {
+	AttemptHistory,
+	type Beat,
+	markOf,
+	type Post,
+	postDir,
+	readHistory,
+	readPost,
+	updatePost,
+} from "@shorts-studio/manifest";
+import { NOW, testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import type { Context } from "../context.ts";
-import { readHistory } from "../history.ts";
 import { readLedger } from "../ledger.ts";
-import { AttemptHistory } from "../manifest/ports.ts";
-import type { RunMode } from "../operation.ts";
-import { postDir, readPost, updatePost } from "../post-store.ts";
 import { fakeClipMaker } from "../test/clip-maker.ts";
 import { beatClip, fakeClipTools } from "../test/clip-tools.ts";
-import { NOW, testContext } from "../test/context.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { type PostFields, seedUpToDate, withDraft } from "../test/posts.ts";
 import { attemptPick } from "./attempt.ts";
