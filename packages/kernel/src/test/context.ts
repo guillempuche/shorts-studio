@@ -4,9 +4,9 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DateTime, Redacted } from "effect";
+import { DateTime, Effect, Redacted } from "effect";
 import { onTestFinished } from "vitest";
-import type { Paths, RunContext } from "../application/run-context.ts";
+import type { OwnerPrompt, Paths, RunContext } from "../application/run-context.ts";
 
 /** The time every test context reads: 2026-11-04, 09:00 UTC. */
 export const NOW = new Date("2026-11-04T09:00:00Z");
@@ -26,6 +26,15 @@ export const foldersIn = (root: string): Paths => ({
 	cache: join(root, "cache"),
 	downloads: join(root, "downloads"),
 });
+
+/** A computer that can't ask its owner, as a test's always is unless it brings its own answer. */
+export const noOwnerPrompt: OwnerPrompt = {
+	asksAs: "osascript",
+	available: Effect.succeed({ available: false, reason: "not-a-mac" }),
+	ask: () => Effect.succeed({ answer: "unavailable", reason: "not-a-mac" }),
+	open: Effect.succeed(undefined),
+	closeOpen: Effect.succeed(false),
+};
 
 /**
  * A RunContext in a temporary folder, or in `paths` when given. No API key is set unless
@@ -53,6 +62,7 @@ export const testRunContext = (
 		interactive: true,
 		agentShell: undefined,
 		confirmDecision: async () => "yes",
+		ownerPrompt: noOwnerPrompt,
 		log: () => {},
 		...rest,
 	};

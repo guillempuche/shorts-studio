@@ -3,10 +3,11 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
 import type { Context } from "@shorts-studio/usecases/context";
-import { postDir } from "@shorts-studio/usecases/post-store";
+import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakePorts } from "@shorts-studio/usecases/test/fakes";
 import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
+import { macThatSays } from "@shorts-studio/usecases/test/signed";
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import { pagePostMemo, reviewServe, servePage } from "./review-serve.ts";
@@ -64,6 +65,48 @@ describe("review serve's server", () => {
 		await Effect.runPromise(Fiber.interrupt(server));
 		expect(Date.now() - before).toBeLessThan(2_000);
 		await events.body?.cancel().catch(() => {});
+	});
+
+	it.each([
+		["the tab closes", "tab"],
+		["the server stops", "server"],
+	])("should close the Mac's prompt and record nothing when %s", async (_, closes) => {
+		// GIVEN a page whose user pressed the button, and a Mac nobody has answered yet
+		const opened = Deferred.makeUnsafe<void>();
+		const closed = Deferred.makeUnsafe<void>();
+		const mac = macThatSays(
+			Effect.onInterrupt(Effect.never, () => Deferred.succeed(closed, undefined)),
+			Deferred.succeed(opened, undefined),
+		);
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedDraft(ctx);
+		const { address, server } = await start(ctx);
+		const tab = new AbortController();
+		const post = (path: string, body: unknown) =>
+			fetch(`${address}${path}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Origin: new URL(address).origin },
+				body: JSON.stringify(body),
+				signal: tab.signal,
+			});
+		const { nonce } = (await (await post("api/challenge", {})).json()) as { nonce: string };
+		const items = [
+			{ kind: "review-draft", post: SLUG, version: "d1", decision: "approve", notes: [] },
+		];
+		const asked = post("api/confirm", { nonce, batch: JSON.stringify({ items }) }).catch(
+			() => undefined,
+		);
+		await Effect.runPromise(Deferred.await(opened));
+
+		// WHEN it closes
+		if (closes === "tab") tab.abort();
+		else await Effect.runPromise(Fiber.interrupt(server));
+
+		// THEN the prompt closes, and the draft is still to review
+		await Effect.runPromise(Deferred.await(closed));
+		await asked;
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).review).toBeUndefined();
+		await Effect.runPromise(Fiber.interrupt(server));
 	});
 
 	it("should refuse a port another program holds, naming how to get a free one", async () => {

@@ -1,8 +1,8 @@
-// Confirming a batch with the user's passkey, as signed-review's page did: a one-time nonce from
-// the server, the passkey's signature over that nonce and the batch's exact text, then the
-// submission. The server checks all of it and records nothing otherwise.
+// Confirming a batch: a one-time nonce from the server, then either the passkey's signature over
+// that nonce and the batch's exact text, or the batch alone for the Mac to ask its owner about. The
+// server checks all of it and records nothing otherwise.
 
-import { send } from "./api.ts";
+import { PAGE_CLOSED, send } from "./api.ts";
 import { type BatchItem, bytesOf, textOf } from "./model.ts";
 
 /** A batch ready to sign: its text, the nonce it goes with, and the challenge the passkey signs. */
@@ -31,8 +31,27 @@ export interface Receipt {
 	readonly recorded: ReadonlyArray<{ readonly post: string; readonly what: string }>;
 }
 
-/** The passkey prompt was cancelled or timed out: nothing was sent. */
+/** The user stopped it before it was confirmed: a passkey prompt cancelled, or the dialog closed. */
 export class Cancelled extends Error {}
+
+/**
+ * Sends `items` for the Mac to confirm, and waits for its owner's answer. Aborting `signal` closes
+ * the Mac's prompt.
+ */
+export const askTheMac = async (
+	items: ReadonlyArray<BatchItem>,
+	signal: AbortSignal,
+): Promise<Receipt> => {
+	const { nonce } = await send<{ nonce: string }>("api/challenge", {}, signal).catch(() => {
+		if (signal.aborted) throw new Cancelled();
+		throw new Error(PAGE_CLOSED);
+	});
+	return send<Receipt>("api/confirm", { nonce, batch: JSON.stringify({ items }) }, signal).catch(
+		(error: unknown) => {
+			throw signal.aborted ? new Cancelled() : error;
+		},
+	);
+};
 
 /** Signs `batch` with one of `passkeys` and submits it; the server's refusal is the error. */
 export const signAndSubmit = async (

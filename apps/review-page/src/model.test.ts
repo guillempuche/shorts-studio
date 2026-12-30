@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
+	askWords,
+	type BatchItem,
 	batchOf,
 	bytesOf,
+	type Choice,
 	type Choices,
 	cardsOf,
+	choiceOn,
 	commandOf,
+	endingOf,
 	entryKey,
 	fallbackReason,
+	foreignWords,
+	hasEdits,
+	heard,
 	type InboxEntry,
 	isDecided,
 	keptChoices,
 	noteMoment,
 	type PostView,
+	saysItAll,
+	storedChoices,
 	summaryLine,
 	textOf,
+	withoutRecorded,
 } from "./model.ts";
 import golden from "./test/signed-review-batch.json" with { type: "json" };
 
@@ -58,17 +69,28 @@ const LOOK = {
 	],
 } satisfies InboxEntry;
 
+/** `choices` as the user made them on `entries` as they are. */
+const madeOn = (entries: ReadonlyArray<InboxEntry>, choices: Choices): Choices =>
+	Object.fromEntries(
+		entries.flatMap((entry) => {
+			const choice = choices[entryKey(entry)];
+			return choice === undefined ? [] : [[entryKey(entry), choiceOn(entry, undefined, choice)]];
+		}),
+	);
+
 describe("a look to pick", () => {
 	it("should sign the picked look with the looks the page showed, and say it plainly", () => {
 		// GIVEN dream picked among the offered looks
 		const choices: Choices = { [entryKey(LOOK)]: { look: "dream" } };
 
 		// WHEN the batch is built
-		const { items } = batchOf([LOOK], choices);
+		const { items } = batchOf([LOOK], madeOn([LOOK], choices));
 
 		// THEN it picks dream on the version shown, with its summary and the terminal's command
 		expect(items).toEqual([{ kind: "look-pick", post: "demo", version: "l1", world: "dream" }]);
-		expect(items.map(summaryLine)).toEqual(["demo: pick the look of dream for the opening"]);
+		expect(items.map((item) => summaryLine(item, item.post))).toEqual([
+			"demo: pick the look of dream for the opening",
+		]);
 		expect(items.map(commandOf)).toEqual(["shorts-studio world pick --post demo --name dream"]);
 		expect(isDecided(LOOK, choices[entryKey(LOOK)])).toBe(true);
 	});
@@ -89,12 +111,12 @@ describe("the review page's batch", () => {
 		const choices = golden.choices as Choices;
 
 		// WHEN this page builds its batch
-		const { items, problems } = batchOf(entries, choices);
+		const { items, problems } = batchOf(entries, madeOn(entries, choices));
 
 		// THEN the text the passkey signs is the same, byte for byte, and so are the summary and commands
 		expect(problems).toEqual([]);
 		expect(JSON.stringify({ items })).toBe(golden.text);
-		expect(items.map(summaryLine)).toEqual(golden.summary);
+		expect(items.map((item) => summaryLine(item, item.post))).toEqual(golden.summary);
 		expect(items.map(commandOf)).toEqual(golden.commands);
 	});
 
@@ -106,7 +128,7 @@ describe("the review page's batch", () => {
 		};
 
 		// WHEN the batch is built
-		const { items, problems } = batchOf([SCRIPT, DRAFT], choices);
+		const { items, problems } = batchOf([SCRIPT, DRAFT], madeOn([SCRIPT, DRAFT], choices));
 
 		// THEN it holds the prompt edit, the approval and the review, taking in only the notes kept
 		expect(problems).toEqual([]);
@@ -131,7 +153,7 @@ describe("the review page's batch", () => {
 		};
 
 		// WHEN the batch is built
-		const { items } = batchOf([SCRIPT], choices);
+		const { items } = batchOf([SCRIPT], madeOn([SCRIPT], choices));
 
 		// THEN nothing is recorded: an empty prompt can't replace one
 		expect(items).toEqual([]);
@@ -144,7 +166,7 @@ describe("the review page's batch", () => {
 		};
 
 		// WHEN the batch is built
-		const { problems } = batchOf([ATTEMPTS], choices);
+		const { problems } = batchOf([ATTEMPTS], madeOn([ATTEMPTS], choices));
 
 		// THEN it's named for the user to fix
 		expect(problems).toEqual(["demo: beat 2 can show one picked attempt, not 2"]);
@@ -194,7 +216,7 @@ describe("the review page's fallback commands", () => {
 			'shorts-studio post review --post demo --decision fix --note "say \\"hi\\""',
 		);
 		expect(commandOf(pick)).toBe("shorts-studio attempt pick --post demo --attempt bbbbbbbbbbbb");
-		expect(summaryLine(pick)).toBe("demo: pick attempt bbbbbbbbbbbb");
+		expect(summaryLine(pick, "The door")).toBe("The door: pick attempt bbbbbbbbbbbb");
 	});
 
 	it("should say why the page can't sign, from where it was opened to the browser", () => {
@@ -202,11 +224,11 @@ describe("the review page's fallback commands", () => {
 		const address = { port: "4321", path: "/tok/" };
 		const ready = {
 			atLocalhost: true,
-			canDecide: true,
 			pageDecisions: true,
-			passkeys: ["k"],
+			confirmWith: "passkey",
 			browserHasPasskeys: true,
-		};
+		} as const;
+		const nothing = { atLocalhost: true, pageDecisions: true, browserHasPasskeys: true };
 
 		// THEN each missing piece is named, and nothing is when everything's there
 		expect(fallbackReason({ ...ready, atLocalhost: false }, address)).toBe(
@@ -215,27 +237,193 @@ describe("the review page's fallback commands", () => {
 		expect(fallbackReason({ ...ready, pageDecisions: false }, address)).toContain(
 			"review.pageDecisions",
 		);
-		expect(fallbackReason({ ...ready, passkeys: [] }, address)).toContain("review passkey add");
+		expect(fallbackReason({ ...nothing, why: "only a Mac can ask." }, address)).toBe(
+			"No passkey is enrolled, and only a Mac can ask. A passkey works too: run shorts-studio review passkey add in your own terminal, once.",
+		);
 		expect(fallbackReason({ ...ready, browserHasPasskeys: false }, address)).toBe(
 			"This browser can't use passkeys.",
 		);
 		expect(fallbackReason(ready, address)).toBeUndefined();
 	});
+
+	it("should confirm with the Mac at any address, in a browser without passkeys", () => {
+		// GIVEN a Mac that asks its owner, and the page at 127.0.0.1
+		const confirming = {
+			pageDecisions: true,
+			confirmWith: "computer",
+			atLocalhost: false,
+			browserHasPasskeys: false,
+		} as const;
+
+		// THEN nothing is missing
+		expect(fallbackReason(confirming, { port: "4321", path: "/tok/" })).toBeUndefined();
+	});
 });
 
 describe("the review page's kept choices", () => {
-	it("should keep the choices on entries still waiting, though their version changed", () => {
+	it("should drop a decision once its entry changed, keeping the text the user typed", () => {
+		// GIVEN a draft approved with a note, and a script approved with a rewritten prompt
+		const choices = madeOn([SCRIPT, DRAFT], {
+			[entryKey(SCRIPT)]: { decision: "approve", prompts: { 0: "a green door" } },
+			[entryKey(DRAFT)]: { decision: "approve", note: "love it" },
+		});
+
+		// WHEN both come back changed, also as a reload would read them
+		const now = [
+			{ ...SCRIPT, version: "v2" },
+			{ ...DRAFT, version: "d2" },
+		];
+		const kept = keptChoices(storedChoices(JSON.stringify(choices)), now);
+
+		// THEN neither is decided, nothing would be sent, and the typed text is there, marked so
+		expect(now.map((entry) => isDecided(entry, kept[entryKey(entry)]))).toEqual([false, false]);
+		expect(batchOf(now, kept).items).toEqual([]);
+		expect(kept[entryKey(SCRIPT)]).toMatchObject({ changed: true, prompts: { 0: "a green door" } });
+		expect(kept[entryKey(DRAFT)]).toMatchObject({ changed: true, note: "love it" });
+	});
+
+	it("should send what the user chose again after a change, on the version they saw", () => {
+		// GIVEN a rewritten prompt kept from an older script
+		const now = { ...SCRIPT, version: "v2" };
+		const kept = keptChoices(
+			madeOn([SCRIPT], { [entryKey(SCRIPT)]: { prompts: { 0: "a green door" } } }),
+			[now],
+		);
+
+		// WHEN the user ticks Approve on the new one
+		const chosen = choiceOn(now, kept[entryKey(now)], { decision: "approve" });
+
+		// THEN both go with the new version, and the page no longer says it changed
+		expect(chosen.changed).toBeUndefined();
+		expect(batchOf([now], { [entryKey(now)]: chosen }).items).toEqual([
+			{ kind: "edit-prompt", post: "demo", version: "v2", beat: 0, prompt: "a green door" },
+			{ kind: "approve-script", post: "demo", version: "v2" },
+		]);
+	});
+
+	it("should send nothing chosen on another version, before the page has dropped it", () => {
+		// GIVEN an approval made on the script before it changed
+		const choices = madeOn([SCRIPT], { [entryKey(SCRIPT)]: { decision: "approve" } });
+
+		// WHEN the batch is built with the changed script
+		const { items } = batchOf([{ ...SCRIPT, version: "v2" }], choices);
+
+		// THEN the approval isn't in it
+		expect(items).toEqual([]);
+	});
+
+	it("should keep choices as they are while nothing changes, and drop those whose entry left", () => {
 		// GIVEN a choice on the draft and one on a carousel that's gone
 		const choices: Choices = {
-			"draft demo": { decision: "approve" },
-			"carousel demo tiktok": { decision: "fix" },
+			...madeOn([DRAFT], { [entryKey(DRAFT)]: { decision: "approve" } }),
+			"carousel demo tiktok": { version: "c1", decision: "fix" as const },
 		};
 
-		// WHEN the posts come back with a new draft version and no carousel
-		const kept = keptChoices(choices, [{ ...DRAFT, version: "d2" }]);
+		// WHEN the posts are read again
+		const kept = keptChoices(choices, [DRAFT]);
 
-		// THEN only the draft's choice stays
-		expect(kept).toEqual({ "draft demo": { decision: "approve" } });
+		// THEN only the draft's choice stays, as it was
+		expect(kept).toEqual({ [entryKey(DRAFT)]: choices[entryKey(DRAFT)] });
+	});
+
+	it("should leave the choices that weren't in the recorded batch", () => {
+		// GIVEN a script approved, and a note typed on a draft with no decision yet
+		const choices = madeOn([SCRIPT, DRAFT], {
+			[entryKey(SCRIPT)]: { decision: "approve" },
+			[entryKey(DRAFT)]: { note: "the end is slow" },
+		});
+
+		// WHEN the batch is recorded
+		const left = withoutRecorded(choices, batchOf([SCRIPT, DRAFT], choices).keys);
+
+		// THEN the note is still there
+		expect(Object.keys(left)).toEqual([entryKey(DRAFT)]);
+	});
+});
+
+describe("the review page's edits", () => {
+	it("should be none once the user typed the text back, so the agent's old text is never theirs", () => {
+		// GIVEN a hook and a prompt typed and typed back, on a script the agent then rewrites
+		const typed = choiceOn(SCRIPT, undefined, { hook: "x", prompts: { 0: "a red do" } });
+		const back = choiceOn(SCRIPT, typed, {
+			hook: "",
+			prompts: { 0: "a red door" },
+			text: SCRIPT.text,
+		});
+		const now = { ...SCRIPT, version: "v2", text: "Another script" };
+		const kept = keptChoices({ [entryKey(SCRIPT)]: back }, [now]);
+
+		// WHEN the user approves the new one
+		const chosen = choiceOn(now, kept[entryKey(now)], { decision: "approve" });
+
+		// THEN only the approval is sent
+		expect(hasEdits(typed)).toBe(true);
+		expect(hasEdits(back)).toBe(false);
+		expect(batchOf([now], { [entryKey(now)]: chosen }).items.map((item) => item.kind)).toEqual([
+			"approve-script",
+		]);
+	});
+});
+
+describe("the warning about a prompt the page didn't start", () => {
+	const mine = { id: "1", words: "record your approval" };
+	const another = { id: "2", words: "record your approval" };
+
+	it("should leave out the page's own prompt, and no other, though it says the same", () => {
+		// GIVEN a press with no prompt open before it, and the prompt the page then hears of
+		const press = heard({ before: undefined }, mine);
+
+		// THEN that one is its own, and the next one isn't, also while the page still waits
+		expect(foreignWords(press, mine)).toBeUndefined();
+		expect(foreignWords(heard(press, another), another)).toBe("record your approval");
+		expect(foreignWords(press, undefined)).toBeUndefined();
+	});
+
+	it("should name a prompt that was open before the user pressed, or with no press at all", () => {
+		// GIVEN a press while another program's prompt was open
+		const press = heard({ before: another.id }, another);
+
+		// THEN it's still a warning
+		expect(foreignWords(press, another)).toBe("record your approval");
+		expect(foreignWords(undefined, another)).toBe("record your approval");
+	});
+});
+
+describe("the button that makes the Mac ask", () => {
+	const approve: BatchItem = { kind: "approve-script", post: "demo", version: "v1" };
+	const review = (decision: "approve" | "fix", notes: ReadonlyArray<string>): BatchItem => ({
+		kind: "review-draft",
+		post: "demo",
+		version: "d1",
+		decision,
+		notes: [...notes],
+	});
+
+	it("should ask at once for one choice, and list several or waiting notes first", () => {
+		// THEN one choice needs no summary; several, or one that takes in notes, do
+		expect(saysItAll([approve])).toBe(true);
+		expect(saysItAll([review("approve", [])])).toBe(true);
+		expect(saysItAll([approve, review("approve", [])])).toBe(false);
+		expect(saysItAll([review("approve", ["n1"])])).toBe(false);
+		expect(saysItAll([])).toBe(false);
+	});
+
+	it("should say Approve only when everything in it is an approval", () => {
+		// THEN a request for fixes is never called an approval
+		expect(askWords([approve, review("approve", [])])).toBe("Approve with Touch ID or password");
+		expect(askWords([review("fix", [])])).toBe("Confirm with Touch ID or password");
+		expect(askWords([approve, review("fix", [])])).toBe("Confirm with Touch ID or password");
+	});
+
+	it("should say Save when nothing in it decides, so an edit isn't taken for an approval", () => {
+		// GIVEN an edit of the script and one of the hook
+		const text: BatchItem = { kind: "edit-script", post: "demo", version: "v1", text: "New." };
+		const hook: BatchItem = { kind: "edit-hook", post: "demo", version: "v1", hook: "New hook" };
+
+		// THEN edits are saved, and one with its approval is confirmed
+		expect(askWords([text])).toBe("Save edit with Touch ID or password");
+		expect(askWords([text, hook])).toBe("Save edits with Touch ID or password");
+		expect(askWords([text, approve])).toBe("Confirm with Touch ID or password");
 	});
 });
 
@@ -253,6 +441,116 @@ const postWith = (slug: string, entries: ReadonlyArray<InboxEntry>): PostView =>
 	slides: [],
 	covers: [],
 	notes: { draft: [], slides: [] },
+});
+
+describe("how a recorded confirmation ends", () => {
+	const DONE = {
+		title: "Recorded. Go back to your chat and say it's done.",
+		lines: [],
+		stays: false,
+	};
+	const THEN_CHAT = "When you've finished here, go back to your chat and say it's done.";
+	const nameOf = (slug: string) => (slug === "demo" ? "The door" : slug);
+	const slides = (platform: "tiktok" | "instagram") =>
+		({
+			kind: "carousel",
+			post: "demo",
+			platform,
+			version: "r1",
+			titles: [],
+			notes: [],
+		}) satisfies InboxEntry;
+	/** What the page says once the user made `choice` on `entry`, and `after` still waits. */
+	const ending = (entry: InboxEntry, choice: Choice, after: ReadonlyArray<PostView> | undefined) =>
+		endingOf(batchOf([entry], madeOn([entry], { [entryKey(entry)]: choice })).items, after, nameOf);
+
+	it("should send the user back to the chat once nothing waits for them", () => {
+		// GIVEN each decision that leaves nothing on the page
+		const nothing = [postWith("demo", [])];
+
+		// THEN each ends the same way, and the message may close by itself
+		expect(ending(SCRIPT, { decision: "approve" }, nothing)).toEqual(DONE);
+		expect(ending(SCRIPT, { text: "New.", decision: "approve" }, nothing)).toEqual(DONE);
+		expect(ending(DRAFT, { decision: "approve" }, nothing)).toEqual(DONE);
+		expect(ending(DRAFT, { decision: "fix" }, nothing)).toEqual(DONE);
+		expect(ending(slides("tiktok"), { decision: "reject" }, nothing)).toEqual(DONE);
+	});
+
+	it("should say an edit approved nothing, and stay until dismissed", () => {
+		// GIVEN edits of the script, the hook and a prompt, with no approval
+		const after = [postWith("demo", [SCRIPT])];
+		const lines = ["Still to decide on The door: Script to approve.", THEN_CHAT];
+		const one = { title: "Your edit is saved, but not approved yet", lines, stays: true };
+
+		// THEN one or several say so, and what's left to do
+		expect(ending(SCRIPT, { text: "New." }, after)).toEqual(one);
+		expect(ending(SCRIPT, { hook: "New hook" }, after)).toEqual(one);
+		expect(ending(SCRIPT, { prompts: { 1: "a green field" } }, after)).toEqual(one);
+		expect(ending(SCRIPT, { text: "New.", hook: "New hook" }, after)).toEqual({
+			...one,
+			title: "Your edits are saved, but not approved yet",
+		});
+	});
+
+	it("should name what still waits on the post after another decision on it", () => {
+		// GIVEN a look picked before the script is approved, one platform's slides approved, and one of
+		// a beat's two images rejected
+		const left = (entry: InboxEntry, choice: Choice, after: InboxEntry) =>
+			ending(entry, choice, [postWith("demo", [after])]);
+		const more = (line: string) => ({
+			title: "Recorded, with more to decide",
+			lines: [`Still to decide on The door: ${line}.`, THEN_CHAT],
+			stays: true,
+		});
+
+		// THEN each names the decision left
+		expect(left(LOOK, { look: "dream" }, SCRIPT)).toEqual(more("Script to approve"));
+		expect(left(slides("tiktok"), { decision: "approve" }, slides("instagram"))).toEqual(
+			more("Instagram slides to review"),
+		);
+		expect(left(ATTEMPTS, { verdicts: { bbbbbbbbbbbb: "reject" } }, ATTEMPTS)).toEqual(
+			more("Beat 2's images to judge"),
+		);
+	});
+
+	it("should count a beat as settled once the user picked its image", () => {
+		// GIVEN one of two images picked: the beat shows it now, and the other is still listed
+		const after = {
+			...ATTEMPTS,
+			version: "bbbbbbbbbbbb",
+			current: { id: "bbbbbbbbbbbb", at: "t", model: "m" },
+			candidates: [{ id: "cccccccccccc", at: "t", model: "m" }],
+		};
+
+		// THEN nothing more is asked of the user
+		expect(
+			ending(ATTEMPTS, { verdicts: { bbbbbbbbbbbb: "pick" } }, [postWith("demo", [after])]),
+		).toEqual(DONE);
+	});
+
+	it("should say how many other posts wait, without calling this one unfinished", () => {
+		// GIVEN a script approved while one, then two other posts wait
+		const approve = { decision: "approve" } as const;
+		const others = [postWith("a", [SCRIPT]), postWith("b", [DRAFT])];
+
+		// THEN the message counts them, and may close by itself
+		expect(ending(SCRIPT, approve, others.slice(0, 1))).toEqual({
+			title: "Recorded",
+			lines: ["1 post waits for you here too.", THEN_CHAT],
+			stays: false,
+		});
+		expect(ending(SCRIPT, approve, others).lines[0]).toBe("2 posts wait for you here too.");
+	});
+
+	it("should still say an edit isn't an approval when the posts can't be read again", () => {
+		// THEN an edit says so, and a decision ends as usual
+		expect(ending(SCRIPT, { text: "New." }, undefined)).toEqual({
+			title: "Your edit is saved, but not approved yet",
+			lines: [THEN_CHAT],
+			stays: true,
+		});
+		expect(ending(SCRIPT, { decision: "approve" }, undefined)).toEqual(DONE);
+	});
 });
 
 describe("the review page's cards", () => {

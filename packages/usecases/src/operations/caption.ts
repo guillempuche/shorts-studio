@@ -43,7 +43,7 @@ import { NextFields, nextOf } from "./post.ts";
  * The user may still edit an approved draft's captions on the review page, signed: that edit
  * reopens the draft's review (`reopenedBy`).
  */
-const refuseDecided = (ctx: Context, post: Post, command: string) =>
+const refuseDecided = (post: Post, command: string, onPage: boolean) =>
 	Effect.gen(function* () {
 		yield* refuseArchived(post, command);
 		const decided =
@@ -51,7 +51,7 @@ const refuseDecided = (ctx: Context, post: Post, command: string) =>
 				? "is published"
 				: post.final !== undefined
 					? "has its final video"
-					: currentReview(post)?.decision === "approve" && viaOf(ctx).via !== "page"
+					: currentReview(post)?.decision === "approve" && !onPage
 						? "has a draft the user approved"
 						: undefined;
 		if (decided === undefined) return;
@@ -72,6 +72,22 @@ const reopenedBy = (ctx: Context, post: Post): Post =>
 const shown = (caption: EditedCaption) => ({ where: captionWhere(caption), text: caption.text });
 const ShownCaption = Schema.Struct({ where: Schema.String, text: Schema.String });
 
+/** The post's transcript and its hash, or why there are no caption words to edit. */
+const spokenWords = (ctx: Context, post: Post) => {
+	if (post.audio?.kind === "speech" && post.transcript !== undefined)
+		return readTranscriptWithHash(ctx, post.slug);
+	const music = post.audio?.kind === "music";
+	return Effect.fail(
+		fail(
+			"usage",
+			`${post.slug} has no transcript words to edit${music ? ": it's music" : ""}.`,
+			music
+				? "Music has no captions."
+				: `Transcribe it first: audio transcribe --post ${post.slug} --dry-run`,
+		),
+	);
+};
+
 /**
  * Reads the post's transcript under its lock and applies `change` to its edits, starting a new set
  * when the old one was made on another transcript. Saves the result, or no field when it's empty.
@@ -91,17 +107,8 @@ const editCaptions = <A>(
 		let outcome: { readonly result: A; readonly dropped: number } | undefined;
 		const written = yield* updatePost(ctx, slug, command, (current) =>
 			Effect.gen(function* () {
-				yield* refuseDecided(ctx, current, command);
-				if (current.audio?.kind !== "speech" || current.transcript === undefined) {
-					return yield* fail(
-						"usage",
-						`${slug} has no transcript words to edit${current.audio?.kind === "music" ? ": it's music" : ""}.`,
-						current.audio?.kind === "music"
-							? "Music has no captions."
-							: `Transcribe it first: audio transcribe --post ${slug} --dry-run`,
-					);
-				}
-				const { transcript, hash } = yield* readTranscriptWithHash(ctx, slug);
+				yield* refuseDecided(current, command, viaOf(ctx).via === "page");
+				const { transcript, hash } = yield* spokenWords(ctx, current);
 				const dropped = staleEdits(current.captionEdits, hash);
 				const before = dropped === 0 ? (current.captionEdits ?? NO_EDITS(hash)) : NO_EDITS(hash);
 				const { edits, result } = yield* change(transcript.words, before);
@@ -150,6 +157,23 @@ const droppedNote = (dropped: number): ReadonlyArray<string> =>
 				`Dropped ${dropped} caption ${dropped === 1 ? "edit" : "edits"} made on an earlier transcript.`,
 			];
 
+/** Fails unless exactly one of the new spelling and `drop` is given. */
+const refuseTextAndDrop = (input: {
+	readonly post: string;
+	readonly word: number;
+	readonly text?: string | undefined;
+	readonly drop: boolean;
+}) =>
+	(input.text === undefined) === input.drop
+		? Effect.void
+		: Effect.fail(
+				fail(
+					"usage",
+					"caption fix takes either --text or --drop.",
+					`caption fix --post ${input.post} --word ${input.word} --text "<the word>", or --drop`,
+				),
+			);
+
 export const captionFix = defineOperation({
 	name: "caption_fix",
 	description:
@@ -173,14 +197,7 @@ export const captionFix = defineOperation({
 	perPost: ["word", "text", "drop"],
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("caption_fix")(function* (input, ctx) {
-		const bothOrNeither = (input.text === undefined) === !input.drop;
-		if (bothOrNeither) {
-			return yield* fail(
-				"usage",
-				"caption fix takes either --text or --drop.",
-				`caption fix --post ${input.post} --word ${input.word} --text "<the word>", or --drop`,
-			);
-		}
+		yield* refuseTextAndDrop(input);
 		if (input.text !== undefined) yield* checkText(input.text);
 		yield* readPost(ctx, input.post);
 		const change = input.text === undefined ? ({ drop: true } as const) : { text: input.text };
@@ -212,6 +229,24 @@ export const captionFix = defineOperation({
 			`Next: ${o.next}`,
 		].join("\n"),
 });
+
+/** Fails when `caption fix` from the review page would refuse this edit of `post` as it is now. */
+export const checkCaptionEdit = (
+	ctx: Context,
+	post: Post,
+	edit: {
+		readonly word: number;
+		readonly text?: string | undefined;
+		readonly drop?: boolean | undefined;
+	},
+) =>
+	Effect.gen(function* () {
+		yield* refuseTextAndDrop({ post: post.slug, ...edit, drop: edit.drop === true });
+		if (edit.text !== undefined) yield* checkText(edit.text);
+		yield* refuseDecided(post, "caption fix", true);
+		const { transcript } = yield* spokenWords(ctx, post);
+		yield* checkWord(edit.word, transcript.words.length, "--word");
+	});
 
 /** The captions around word `word`'s break: the one ending with it and the one after. */
 const aroundBreak = (captions: ReadonlyArray<EditedCaption>, word: number) => {

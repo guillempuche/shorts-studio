@@ -170,7 +170,7 @@ export const Config = Schema.Struct({
 		Schema.Struct({
 			pageDecisions: setting(
 				Schema.Boolean,
-				"Let the review page record decisions and edits, each batch signed with a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal.",
+				"Let the review page record decisions and edits, each batch confirmed with Touch ID, the Mac's password or a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal.",
 			),
 		}),
 		"The review page that review serve opens.",
@@ -330,7 +330,7 @@ export interface Context extends RunContext {
 	/** The `SHORTS_BRAND_*` variables set: they change brand.json, never a brand profile. */
 	readonly brandVariables: ReadonlyArray<string>;
 	/**
-	 * Set only on the review page's own runs of a decision, once a passkey signed it: who decides
+	 * Set only on the review page's own runs of a decision, once the user confirmed it: who decides
 	 * in place of the terminal (review-page/decider.ts). Never set on the CLI or over MCP.
 	 */
 	readonly decider?: PageDecider;

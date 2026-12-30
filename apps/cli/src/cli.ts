@@ -817,7 +817,7 @@ const NOUNS: Record<string, string> = {
 		"Slides people swipe through, from the post's own pictures: write, check and render them per platform, and the user's review",
 	slide: "Change one slide of a post's carousel",
 	review:
-		"The review page: serve it for the user, wait for their decisions, and enrol the passkey that signs them",
+		"The review page: serve it for the user, wait for their decisions, and enrol a passkey to confirm them",
 	copy: "Each platform's caption, hashtags and cover hook, ready to paste",
 	cover: "Each platform's cover: the hook over a picture without captions",
 	note: "A note per post for your notes app, in the folder notes.dir names",

@@ -20,6 +20,7 @@ import {
 	entryKey,
 	type InboxEntry,
 	type PostView,
+	waitingWords,
 } from "./model.ts";
 
 /** Where a post stands, in the user's words: the agent's next step is the agent's. */
@@ -39,22 +40,6 @@ const STAGE_WORDS: Readonly<Record<PostView["stage"], string>> = {
 
 export const stageWords = (post: PostView) => STAGE_WORDS[post.stage] ?? post.stage;
 
-/** What an entry asks of the user, as the card's list of what waits says it. */
-export const waitingWords = (entry: InboxEntry): string => {
-	switch (entry.kind) {
-		case "look":
-			return "A look to pick for the opening";
-		case "script":
-			return "Script to approve";
-		case "attempts":
-			return `Beat ${entry.beat}'s images to judge`;
-		case "draft":
-			return "Draft to review";
-		case "carousel":
-			return `${entry.platform === "tiktok" ? "TikTok" : "Instagram"} slides to review`;
-	}
-};
-
 export const titleOf = (post: { readonly slug: string; readonly title?: string }) =>
 	post.title ?? post.slug;
 
@@ -68,11 +53,23 @@ interface Props {
 	readonly onPlay: () => void;
 	/** The post changed in a way the page caused (a note saved) or noticed: read it again. */
 	readonly reload: () => void;
+	/** Whether to give the terminal's commands: not where the Mac confirms, which needs none. */
+	readonly terminal: boolean;
 	/** When the posts were last read: pictures drawn again under the same name are fetched again. */
 	readonly readAt: number;
 }
 
-export function Card({ post, choices, choose, heading, draftRef, onPlay, reload, readAt }: Props) {
+export function Card({
+	post,
+	choices,
+	choose,
+	heading,
+	draftRef,
+	onPlay,
+	reload,
+	terminal,
+	readAt,
+}: Props) {
 	const draft = useRef<DraftHandle | null>(null);
 	const [frame, setFrame] = useState<number | undefined>(undefined);
 	const script = post.entries.find((entry) => entry.kind === "script");
@@ -145,7 +142,7 @@ export function Card({ post, choices, choose, heading, draftRef, onPlay, reload,
 
 			<Made post={post} readAt={readAt} />
 
-			{post.decide.length > 0 && (
+			{terminal && post.decide.length > 0 && (
 				<details className="terminal">
 					<summary>Prefer the terminal?</summary>
 					{post.decide.map((command) => (

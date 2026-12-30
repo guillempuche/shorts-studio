@@ -230,29 +230,36 @@ You are responsible for following each platform's terms when you download and re
 
 ## Reviewing on the page
 
-Your decisions (approving a script, reviewing a draft, picking attempts, reviewing slides) are yours alone. You make them in your own terminal, or on the review page, where each batch of choices is confirmed with your passkey: Touch ID, Windows Hello, your PIN or a security key. The agent can open the page for you, but it can't decide there.
+Your decisions (approving a script, reviewing a draft, picking attempts, reviewing slides) are yours alone. You make them in your own terminal, or on the review page, where you confirm your choices with Touch ID, your Mac's password or a passkey. The agent can open the page for you, but it can't decide there.
 
-**Once per machine and browser,** enrol a passkey in your own terminal, one the agent doesn't type in:
+**Each day,** the agent runs `review serve --day today` (or you do; `--post <slug>` and `--in-stage <stage>` pick posts too) and sends you the address it prints: `http://localhost:<port>/<token>/`. Open it in a browser on this machine, or in the Claude app's browser pane.
+
+**On a Mac there's nothing to set up.** Read the script, tick **Approve**, press **Approve with Touch ID or password**, and touch the sensor. macOS shows a small window that says what you're about to record, such as "shorts-studio is trying to record your approval of the script of “Bakery”". With several choices, the page lists them first and the Mac asks once for all of them. Then go back to your chat and say it's done. If you only edited the script, its hook or a prompt, tick **Approve** too: saving an edit doesn't approve it.
+
+- **If you didn't just press the page's button, press Cancel.** A program on your Mac can make that window appear, but only you can answer it. An open review page warns you when something else asks.
+- Only your Mac's own window asks for the password. Never type it on the page or in a chat.
+- With shorts-studio from Nix or from source, the window says "osascript" instead of "shorts-studio".
+- `shorts-studio doctor` says whether the page can ask, and why not. It can't over SSH, or when your account has no login password. `SHORTS_NO_OWNER_PROMPT=1` turns it off.
+
+**With a passkey instead** (Windows, Linux, or if you prefer one), enrol it once per machine and browser, in your own terminal, one the agent doesn't type in:
 
 ```bash
 shorts-studio review passkey add
 ```
 
-Your browser opens the enrolment page. Create the passkey there; then your terminal asks you, in the same dialog your decisions use, to keep it. `review passkey list` shows the passkeys enrolled, and `review passkey remove --id <id>` drops one.
+Your browser opens a page. Create the passkey there; then your terminal asks you, in the same dialog your decisions use, to keep it. From then on only a passkey confirms, also on a Mac, and the page must be open at `localhost` in a browser that has it. Some password managers can't save passkeys for `localhost`: the page then says what to do. `review passkey list` shows the passkeys enrolled, and `review passkey remove --id <id>` drops one.
 
-**Each day,** the agent runs `review serve --day today` (or you do; `--post <slug>` and `--in-stage <stage>` pick posts too) and sends you the address it prints: `http://localhost:<port>/<token>/`. Open it in a browser on this machine, at `localhost`, where passkeys work; the Claude app's browser pane can show the page, but your passkey needs a browser that has it.
+The page shows each post as one card, the posts waiting on you first: what waits, the draft playing beside a board of its beats, and your decisions at the end. Each beat on the board has its picture, its words, **Play from here**, and its image prompt while the script waits or a note box once there's a draft; a note is saved as soon as you press Enter, on that beat. Pause the draft and press <kbd>N</kbd> to jump to the note box of the beat on screen (a switch at the top turns the key off). Beats' image attempts sit side by side, and each slide has a note box too. Posts with nothing waiting fold to one line; open one to see it. Choose, edit a prompt, the script or the hook, then confirm. A message says what was recorded, or why nothing was: it stays until you dismiss it when something is left for you to do, and closes by itself when not. Nothing is recorded without your touch or password.
 
-The page shows each post as one card, the posts waiting on you first: what waits, the draft playing beside a board of its beats, and your decisions at the end. Each beat on the board has its picture, its words, **Play from here**, and its image prompt while the script waits or a note box once there's a draft; a note is saved as soon as you press Enter, on that beat. Pause the draft and press <kbd>N</kbd> to jump to the note box of the beat on screen (a switch at the top turns the key off). Beats' image attempts sit side by side, and each slide has a note box too. Posts with nothing waiting fold to one line; open one to see it. Choose, edit a prompt, the script or the hook, then press **Review and confirm**. A dialog lists every choice; **Confirm with your passkey** records them all with one touch, and a message that stays until you dismiss it says what the server recorded, or why nothing was. Nothing is recorded without that touch.
-
-When the page can't sign (no passkey enrolled, a browser without passkeys, the page opened at `127.0.0.1`), it gives the terminal commands that record the same choices. While the page is served, a desktop notification tells you when new decisions wait. To keep the page to notes, set `{ "review": { "pageDecisions": false } }` in `config.json`.
+When nothing can confirm on the page (no passkey on a computer that can't ask, or a passkey this browser or address can't use), it gives the terminal commands that record the same choices. While the page is served, a desktop notification tells you when new decisions wait. To keep the page to notes, set `{ "review": { "pageDecisions": false } }` in `config.json`.
 
 The agent hears of your choices through `review wait` (over MCP, `review_wait`), so it can carry on as soon as you confirm.
 
-What this guards against: an agent using shorts-studio's commands, MCP tools or the page, or driving a browser without your fingerprint or PIN, can't record a decision. An agent that controls your own browser could change what the page lists before you touch your passkey; the receipt and `post show` (each decision says whether it came from the terminal or the page) show what was recorded.
+What this guards against: an agent using shorts-studio's commands, MCP tools or the page, or driving a browser without your fingerprint, PIN or password, can't record a decision. An agent that controls your own browser could change what the page lists before you touch your passkey, though not what your Mac's window says; the receipt and `post show` (each decision says whether it came from the terminal or the page) show what was recorded.
 
-Beside the draft, the page shows what `draft check` finds, and each card has the terminal commands under **Prefer the terminal?**.
+Beside the draft, the page shows what `draft check` finds, and each card has the terminal commands under **Prefer the terminal?**, except where your Mac confirms.
 
-When the agent renders again, the page loads the new draft at the moment you'd paused on, and a choice made on the old draft is refused until you look again; your choices stay filled in. With `--day` or `--in-stage`, posts that reach the selection later show up too.
+When the agent renders again, the page loads the new draft at the moment you'd paused on, and a choice made on the old one is taken back, so you look before you choose again; text you typed stays. With `--day` or `--in-stage`, posts that reach the selection later show up too.
 
 To note a moment, pause and press <kbd>N</kbd>. The note records the frame, the beat on screen and the draft it was taken on. Notes on slides go under each slide. Every note waits in `post.json` for your review:
 

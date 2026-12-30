@@ -389,7 +389,7 @@
       "properties": {
         "pageDecisions": {
           "type": "boolean",
-          "description": "Let the review page record decisions and edits, each batch signed with a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal."
+          "description": "Let the review page record decisions and edits, each batch confirmed with Touch ID, the Mac's password or a passkey enrolled by review passkey add. On by default; false leaves the page to notes, and decisions to the terminal."
         }
       },
       "additionalProperties": true,

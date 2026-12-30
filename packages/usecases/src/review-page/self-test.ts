@@ -5,6 +5,8 @@
 import { server } from "@passwordless-id/webauthn";
 import type { Check } from "@shorts-studio/kernel";
 import { Effect } from "effect";
+import type { Context } from "../context.ts";
+import { howToAsk, whyItCantAsk } from "./owner-reasons.ts";
 import { RP_ID } from "./signature.ts";
 
 const VECTOR = {
@@ -47,3 +49,23 @@ export const passkeyCheck: Effect.Effect<Check> = Effect.tryPromise(() =>
 		}),
 	}),
 );
+
+/**
+ * `doctor`'s row on a Mac: whether the review page can ask for Touch ID or the password, and under
+ * which name. It starts the program that would ask, which shows nothing.
+ */
+export const ownerPromptCheck = (ctx: Context): Effect.Effect<ReadonlyArray<Check>> =>
+	Effect.map(ctx.ownerPrompt.available, (check) => {
+		const name = "Touch ID";
+		const as = `(it asks as ${ctx.ownerPrompt.asksAs})`;
+		if (check.available) {
+			const detail = `the review page can ask for it or the Mac's password ${as}`;
+			return [{ name, status: "ok", detail }];
+		}
+		if (check.reason === "not-a-mac") return [];
+		const fix = howToAsk(check.reason);
+		const detail = `${whyItCantAsk(check.reason)} ${as}`;
+		return [
+			fix === undefined ? { name, status: "ok", detail } : { name, status: "warn", detail, fix },
+		];
+	});

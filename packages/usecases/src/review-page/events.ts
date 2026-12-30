@@ -1,5 +1,5 @@
 // The review page's submissions, one line each in the data folder's `review/events.jsonl`: which
-// posts a signed batch changed, and when. `review wait` reads it to learn that the user decided;
+// posts a confirmed batch changed, and when. `review wait` reads it to learn that the user decided;
 // what they decided it reads from the posts themselves, since anything can write this file.
 
 import { existsSync } from "node:fs";
@@ -14,6 +14,7 @@ export const ReviewEvent = Schema.Struct({
 	seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 	at: Schema.String,
 	batch: Schema.String,
+	/** The passkey's id, or `computer`. */
 	passkey: Schema.String,
 	posts: Schema.Array(Schema.String),
 });

@@ -10,6 +10,9 @@ concurrency:
 # Least privilege: CI only reads the repository and never writes to it.
 permissions:
   contents: read
+env:
+  # No run may make the macOS runner ask for Touch ID: nobody is there to answer.
+  SHORTS_NO_OWNER_PROMPT: "1"
 jobs:
   # Everything that comes out the same on every OS, once: formatting, boundaries, types, skills,
   # links and leaked credentials, which can hide in a doc as easily as in code.

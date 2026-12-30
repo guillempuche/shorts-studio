@@ -1,8 +1,9 @@
 // `review serve`: the review page, on this machine. An agent may start it, from its shell or over
-// MCP, and hand the user its address: the page records a decision only with the user's passkey.
-// It listens on 127.0.0.1 only, behind a token only this process knows, and is opened at
-// `localhost`, where passkeys live. One page serves a process: over MCP it outlives the call that
-// started it, a later call adds its posts to it, and it closes with the server.
+// MCP, and hand the user its address: the page records a decision only once the user confirmed it,
+// with a passkey or on the Mac itself. It listens on 127.0.0.1 only, behind a token only this
+// process knows, and is opened at `localhost`, where passkeys work. One page serves a process: over
+// MCP it outlives the call that started it, a later call adds its posts to it, and it closes with
+// the server.
 
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -65,6 +66,8 @@ export const servePage = (options: {
 	readonly ports: Layer.Layer<Ports>;
 	readonly selected: Effect.Effect<ReadonlyArray<string>, ShortsError>;
 	readonly port: number;
+	/** False for the page that only enrols a passkey: there, the Mac never confirms. */
+	readonly computerConfirms?: boolean;
 	readonly started: (page: ServedPage) => Effect.Effect<void>;
 }) =>
 	Effect.gen(function* () {
@@ -75,7 +78,15 @@ export const servePage = (options: {
 		const nonces = yield* makeNonces(options.ctx);
 		yield* options.started({ address: `http://${RP_ID}:${port}/${token}/`, port, enrolment });
 		const page = reviewPageLayer(
-			{ ctx: options.ctx, token, port, selected: options.selected, nonces, enrolment },
+			{
+				ctx: options.ctx,
+				token,
+				port,
+				selected: options.selected,
+				nonces,
+				enrolment,
+				computerConfirms: options.computerConfirms ?? true,
+			},
 			options.ports,
 		);
 		return yield* Layer.launch(
@@ -123,6 +134,7 @@ export const startPage = (
 	ports: Layer.Layer<Ports>,
 	selected: Effect.Effect<ReadonlyArray<string>, ShortsError>,
 	port: number,
+	options: { readonly computerConfirms?: boolean } = {},
 ) =>
 	Effect.gen(function* () {
 		const listening = yield* Deferred.make<ServedPage, ShortsError>();
@@ -132,6 +144,7 @@ export const startPage = (
 				ports,
 				selected,
 				port,
+				...options,
 				started: (page) => Deferred.succeed(listening, page).pipe(Effect.asVoid),
 			}).pipe(Effect.catch((error) => Deferred.fail(listening, error))),
 			pageScope,
@@ -196,8 +209,8 @@ const startedLines = (o: {
 	[
 		`Review page: ${o.address}`,
 		`Showing ${o.showing}: ${o.waiting} ${o.waiting === 1 ? "decision waits" : "decisions wait"} for you.`,
-		"Open it in a browser on this machine, at localhost, where your passkey works. Ctrl-C stops it.",
-		"Deciding there needs your passkey (shorts-studio review passkey add, once); without one, the page shows the terminal commands.",
+		"Open it in a browser on this machine. Ctrl-C stops it.",
+		"You confirm your decisions there with Touch ID or your Mac's password, or with a passkey if you enrolled one. Where neither works, the page shows the terminal commands.",
 	].join("\n");
 
 /** `review serve`, for both the CLI and MCP: the page's address and how many decisions wait. */
@@ -206,7 +219,7 @@ export const reviewServe = (ports: Layer.Layer<Ports>) =>
 		defineOperation({
 			name: "review_serve",
 			description:
-				"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit, confirming each batch with their passkey. Nothing is recorded without that passkey. An agent may start it; over MCP it keeps running with the server, and calling again adds posts.",
+				"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit. They confirm it themselves with Touch ID or their Mac's password, or a passkey; nothing is recorded without that, so never press its buttons for them. An agent may start it; over MCP it keeps running with the server, and calling again adds posts.",
 			params: {
 				post: p.optional(p.string("Post slugs to show, comma-separated")),
 				day: p.optional(p.string("Show the posts of this day as they come: today or YYYY-MM-DD")),

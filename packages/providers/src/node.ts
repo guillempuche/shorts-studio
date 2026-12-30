@@ -16,6 +16,8 @@ import {
 	isDebianLike,
 	issueLine,
 	listed,
+	makeOwnerPrompt,
+	OWNER_PROMPT_OFF,
 	pathExtOf,
 	powershellPath,
 	readCredential,
@@ -366,8 +368,8 @@ const envOverrides = <S extends Schema.Codec<unknown, unknown>>(
 
 /**
  * `SHORTS_` variables that aren't settings: the folders, a provider's address
- * (`SHORTS_FAL_URL`), the installer's, the dev sandbox's (`scripts/dev-sandbox.sh`), and the
- * update check's (apps/cli/src/update-notice.ts).
+ * (`SHORTS_FAL_URL`), the installer's, the dev sandbox's (`scripts/dev-sandbox.sh`), the update
+ * check's (apps/cli/src/update-notice.ts), and the one that turns the Mac's prompt off.
  */
 const NOT_SETTINGS = new Set([
 	"SHORTS_DATA_DIR",
@@ -380,6 +382,7 @@ const NOT_SETTINGS = new Set([
 	"SHORTS_SANDBOX_DIR",
 	"SHORTS_NO_UPDATE_CHECK",
 	"SHORTS_UPDATE_CHECK_CHILD",
+	OWNER_PROMPT_OFF,
 ]);
 const URL_VARIABLE = /^SHORTS_([A-Z0-9]+(?:_[A-Z0-9]+)*)_URL$/;
 
@@ -627,6 +630,17 @@ export const isCompiledBinary = (): boolean =>
 	(globalThis as Record<string, unknown>)[BINARY_GLOBAL] === true;
 
 /**
+ * Set by scripts/build-binary.ts inside the macOS binary: where its own program that asks the
+ * Mac's owner is (packages/kernel/native/owner-prompt.swift).
+ */
+const OWNER_PROMPT_GLOBAL = "__shortsStudioOwnerPrompt";
+
+const ownerPromptProgram = (): string | undefined => {
+	const file = (globalThis as Record<string, unknown>)[OWNER_PROMPT_GLOBAL];
+	return typeof file === "string" ? file : undefined;
+};
+
+/**
  * Whether this code runs from a clone of the repository: its root, three folders above this
  * file, holds the flake and the CLI's entry. The Nix package copies no flake.nix, and the binary
  * says so itself, so neither counts.
@@ -731,6 +745,13 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 			env,
 			run: (file, args) => runProcess(file, args),
 			ask: terminalAnswer,
+		}),
+		ownerPrompt: makeOwnerPrompt({
+			platform: process.platform,
+			env,
+			run: runProcess,
+			program: ownerPromptProgram(),
+			processStartedAt: (pid) => processStartedAt(pid),
 		}),
 		log: (line) => process.stderr.write(`${line}\n`),
 	};

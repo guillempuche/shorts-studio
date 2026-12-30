@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { isScriptApproved, stageOf } from "@shorts-studio/domain/post";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
 import { takeLock } from "@shorts-studio/kernel";
-import { Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Context } from "../context.ts";
 import { AttemptHistory } from "../manifest/ports.ts";
@@ -11,17 +11,19 @@ import { postReview } from "../operations/post-review.ts";
 import { postShow } from "../operations/post-show.ts";
 import { scriptApprove } from "../operations/script.ts";
 import { postDir, readPost, updatePost } from "../post-store.ts";
+import { fakeBrands } from "../test/brands.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { testContext } from "../test/context.ts";
-import { run, runFailure } from "../test/fakes.ts";
+import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, readyForImages, seedPost, withDraft } from "../test/posts.ts";
-import { enrolledKey, signedBy } from "../test/signed.ts";
+import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/signed.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
-import { applyBatch } from "./apply.ts";
+import { applyBatch, recordOnComputer } from "./apply.ts";
+import type { BatchItem } from "./batch.ts";
 import { mintPageDecider } from "./decider.ts";
 import { readEvents } from "./events.ts";
-import { scriptVersionOf } from "./inbox.ts";
-import type { SignedBatch } from "./signature.ts";
+import { readInbox, scriptVersionOf } from "./inbox.ts";
+import { COMPUTER, makeNonces, type SignedBatch } from "./signature.ts";
 
 const SLUG = "2026-12-11-page";
 const OTHER = "2026-12-11-other";
@@ -574,4 +576,530 @@ describe("a batch that can't be recorded whole", () => {
 		expect(error.code).toBe("usage");
 		expect(error.message).toContain("two attempts");
 	});
+});
+
+describe("recordOnComputer", () => {
+	/** What the page sends once the user presses the button: the batch under a fresh nonce. */
+	const pressed = async (ctx: Context, items: ReadonlyArray<BatchItem>) => {
+		const nonces = await Effect.runPromise(makeNonces(ctx));
+		const nonce = await Effect.runPromise(nonces.issue);
+		const request = { nonce, batch: JSON.stringify({ items }) };
+		return recordOnComputer(ctx, nonces, request, [SLUG, OTHER]);
+	};
+	const approval = async (ctx: Context, slug = SLUG) =>
+		({
+			kind: "approve-script",
+			post: slug,
+			version: await Effect.runPromise(scriptVersionOf(ctx, await postOf(ctx, slug))),
+		}) as const;
+
+	it("should record what the Mac's owner said yes to, as confirmed by the computer", async () => {
+		// GIVEN a Mac with no passkey, and a script waiting
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+
+		// WHEN the user ticks it, presses the button and touches the sensor
+		const applied = await run(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN it was asked once, in words that name the approval, and is recorded so
+		expect(mac.asked).toEqual([`record your approval of the script of “${SLUG}”`]);
+		expect(applied.recorded).toEqual([{ post: SLUG, what: "script approved" }]);
+		expect((await postOf(ctx)).script).toMatchObject({
+			approvedVia: "page",
+			approvedPasskey: COMPUTER,
+			approvedBatch: applied.batch,
+		});
+		expect(await Effect.runPromise(readEvents(ctx))).toMatchObject([{ passkey: COMPUTER }]);
+	});
+
+	it.each([
+		[{ answer: "no" }, "needs-approval", "Your choices are still here"],
+		[{ answer: "clash" }, "conflict", "press the button again in ten seconds"],
+		[{ answer: "wait", seconds: 42 }, "conflict", "42 seconds. Your choices are still here"],
+		[
+			{ answer: "unavailable", reason: "no-password" },
+			"needs-approval",
+			"Set one in System Settings",
+		],
+	] as const)("should record nothing after %j, and ask nothing else", async (answer, code, why) => {
+		// GIVEN a Mac that answers so, and a terminal where a typed yes would be given
+		const mac = macThatSays(answer);
+		let typed = 0;
+		const ctx = testContext({
+			ownerPrompt: mac.ownerPrompt,
+			confirmDecision: async () => {
+				typed += 1;
+				return "yes";
+			},
+		});
+		await scriptWaiting(ctx);
+
+		// WHEN the batch is sent
+		const error = await runFailure(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN nothing is recorded, the reason is said, and no other question stood in for it
+		expect(error.code).toBe(code);
+		expect(error.message).toContain(why);
+		expect(typed).toBe(0);
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+		expect(await Effect.runPromise(readEvents(ctx))).toEqual([]);
+	});
+
+	it("should not ask once a passkey is confirmed, or when the passkeys can't be read", async () => {
+		// GIVEN one Mac with a confirmed passkey, and one whose passkeys file is damaged
+		const mac = macThatSays({ answer: "yes" });
+		const withKey = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(withKey);
+		await enrolledKey(withKey);
+		const damaged = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(damaged);
+		mkdirSync(dirname(passkeysFileOf(damaged)), { recursive: true });
+		writeFileSync(passkeysFileOf(damaged), "{");
+
+		// WHEN each is sent an unsigned batch
+		const enrolled = await runFailure(await pressed(withKey, [await approval(withKey)]));
+		const unread = await runFailure(await pressed(damaged, [await approval(damaged)]));
+
+		// THEN neither asked, and nothing is recorded
+		expect(enrolled.message).toContain("a passkey is enrolled here");
+		expect(unread.code).not.toBe("needs-approval");
+		expect(mac.asked).toEqual([]);
+		expect(isScriptApproved(await postOf(withKey))).toBe(false);
+		expect(isScriptApproved(await postOf(damaged))).toBe(false);
+	});
+
+	it("should ask when a passkey was enrolled but never confirmed", async () => {
+		// GIVEN such a passkey
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		await enrolledKey(ctx, false);
+
+		// WHEN the batch is sent
+		await run(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN the Mac's yes counts
+		expect(isScriptApproved(await postOf(ctx))).toBe(true);
+	});
+
+	it("should record nothing when a passkey is confirmed, or the script changes, while it asks", async () => {
+		// GIVEN two Macs asking, where meanwhile one gets a passkey and the other another script
+		const enrols: Context = testContext({
+			ownerPrompt: macThatSays(
+				{ answer: "yes" },
+				Effect.suspend(() => Effect.promise(() => enrolledKey(enrols))),
+			).ownerPrompt,
+		});
+		const changes: Context = testContext({
+			ownerPrompt: macThatSays(
+				{ answer: "yes" },
+				Effect.suspend(() =>
+					updatePost(changes, SLUG, "test", (post) =>
+						Effect.succeed({ ...post, script: { file: "script.md", hash: "another" } }),
+					).pipe(Effect.orDie),
+				),
+			).ownerPrompt,
+		});
+		await scriptWaiting(enrols);
+		await scriptWaiting(changes);
+
+		// WHEN their owners say yes
+		const enrolled = await runFailure(await pressed(enrols, [await approval(enrols)]));
+		const changed = await runFailure(await pressed(changes, [await approval(changes)]));
+
+		// THEN neither yes counts
+		expect(enrolled.message).toContain("a passkey is enrolled here");
+		expect(changed.code).toBe("stale");
+		expect(isScriptApproved(await postOf(enrols))).toBe(false);
+		expect(isScriptApproved(await postOf(changes))).toBe(false);
+	});
+
+	it.each<[string, Partial<Post>]>([
+		[
+			"another audio",
+			{
+				audio: {
+					file: "audio/new.m4a",
+					hash: "new",
+					origin: "mine",
+					kind: "speech",
+					durationSec: 4,
+					source: "new.m4a",
+				},
+			},
+		],
+		[
+			"a beat that continues",
+			{
+				beats: {
+					inputHash: "b",
+					items: [
+						{ index: 0, start: 0, end: 2, text: "one", prompt: "a red door" },
+						{ index: 1, start: 2, end: 4, text: "two", prompt: "a blue sky", continues: true },
+					],
+				},
+			},
+		],
+		["another look for every beat", { world: "dream" as never }],
+	])("should record nothing when the post gets %s while the Mac asks", async (_, change) => {
+		// GIVEN a Mac asking about a script, whose post an agent changes meanwhile
+		const ctx: Context = testContext({
+			ownerPrompt: macThatSays(
+				{ answer: "yes" },
+				Effect.suspend(() =>
+					updatePost(ctx, SLUG, "test", (post) => Effect.succeed({ ...post, ...change })).pipe(
+						Effect.orDie,
+					),
+				),
+			).ownerPrompt,
+		});
+		await scriptWaiting(ctx);
+
+		// WHEN its owner says yes
+		const error = await runFailure(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN the approval, which would have covered what the user never saw, isn't recorded
+		expect(error.code).toBe("stale");
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it("should say what to do next in the message itself, naming the post by its title", async () => {
+		// GIVEN a titled post whose script changed since the page showed it
+		const ctx = testContext({ ownerPrompt: macThatSays({ answer: "no" }).ownerPrompt });
+		await scriptWaiting(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({ ...post, brief: { ...post.brief, title: "Bakery" } }),
+			),
+		);
+
+		// WHEN an outdated approval is sent, and then one the owner cancels
+		const stale = await runFailure(
+			await pressed(ctx, [{ kind: "approve-script", post: SLUG, version: "older" }]),
+		);
+		const cancelled = await runFailure(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN each message, all the page shows of it, says it whole
+		expect(stale.message).toBe(
+			"Nothing was recorded: “Bakery”: its script, prompts, audio, pictures or voices changed since the page showed it. The page shows the new version: look at it, choose again, then confirm.",
+		);
+		expect(cancelled.message).toContain("the password was wrong");
+		expect(cancelled.message).toContain("Your choices are still here: press the button again");
+	});
+
+	it("should refuse an outdated batch before asking, closing any prompt already open", async () => {
+		// GIVEN a page that showed an older script
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+
+		// WHEN its approval is sent
+		const error = await runFailure(
+			await pressed(ctx, [{ kind: "approve-script", post: SLUG, version: "older" }]),
+		);
+
+		// THEN the Mac isn't asked, and a prompt another program opened is closed with it
+		expect(error.code).toBe("stale");
+		expect(mac.asked).toEqual([]);
+		expect(mac.closed()).toBe(1);
+	});
+
+	it("should refuse what a command would refuse before asking, closing any prompt already open", async () => {
+		// GIVEN a script waiting, and batches its commands or the page can't take
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const approve = await approval(ctx);
+		const at = { post: SLUG, version: approve.version };
+		const refused: ReadonlyArray<ReadonlyArray<BatchItem>> = [
+			[approve, approve],
+			[{ ...approve, post: "2026-12-11-elsewhere" }],
+			[{ kind: "edit-hook", ...at, hook: "far too many words for a hook on the screen" }],
+			[{ kind: "edit-prompt", ...at, beat: 9, prompt: "a door" }],
+			[{ kind: "edit-prompt", ...at, beat: 0, prompt: "   " }],
+			[{ kind: "edit-script", ...at, text: "   " }],
+		];
+
+		// WHEN each is sent
+		const errors = [];
+		for (const items of refused) errors.push(await runFailure(await pressed(ctx, items)));
+
+		// THEN all are refused with no prompt, and none another program opened is left for the user
+		expect(errors.map((error) => error.code)).toEqual(refused.map(() => "usage"));
+		expect(mac.asked).toEqual([]);
+		expect(mac.closed()).toBe(refused.length);
+	});
+
+	it("should close another program's prompt when its requests used up the user's nonce", async () => {
+		// GIVEN the user's press, whose nonce was dropped for the many another program asked for
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const nonces = await Effect.runPromise(makeNonces(ctx));
+		const nonce = await Effect.runPromise(nonces.issue);
+		for (let n = 0; n < 40; n++) await Effect.runPromise(nonces.issue);
+
+		// WHEN it arrives
+		const request = { nonce, batch: JSON.stringify({ items: [await approval(ctx)] }) };
+		const error = await runFailure(recordOnComputer(ctx, nonces, request, [SLUG]));
+
+		// THEN it's refused, and the prompt open with the words the user expects closes
+		expect(error.message).toContain("expired");
+		expect(mac.asked).toEqual([]);
+		expect(mac.closed()).toBe(1);
+	});
+
+	it("should say the slug when a post that isn't on the page has the same name", async () => {
+		// GIVEN a script waiting, and its fork with the same title, on no page
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		await scriptWaiting(ctx, "2026-12-11-fork");
+		for (const slug of [SLUG, "2026-12-11-fork"]) {
+			await Effect.runPromise(
+				updatePost(ctx, slug, "test", (post) =>
+					Effect.succeed({ ...post, brief: { ...post.brief, title: "Bakery" } }),
+				),
+			);
+		}
+
+		// WHEN the first is approved
+		await run(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN the prompt says which one
+		expect(mac.asked).toEqual([`record your approval of the script of “Bakery” (${SLUG})`]);
+	});
+
+	it("should check a pick against the prompt its batch gives the beat", async () => {
+		// GIVEN a picture made from beat 1's earlier prompt, and one made from the prompt it has now
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const made = (id: string, prompt: string) => ({
+			type: "attempt" as const,
+			id,
+			at: "2026-12-11T09:00:00Z",
+			job: "image" as const,
+			beat: 1,
+			source: "imported" as const,
+			provider: "test",
+			model: "test",
+			file: `images/${id}.png`,
+			hash: id,
+			inputHash: id,
+			prompt,
+		});
+		const lines = [made("00000000000a", "a grey sky"), made("00000000000b", "a blue sky")];
+		await run(AttemptHistory.use((history) => history.append(postDir(ctx, SLUG), lines)));
+		mkdirSync(join(postDir(ctx, SLUG), "images"), { recursive: true });
+		for (const line of lines) writeFileSync(join(postDir(ctx, SLUG), line.file), line.id);
+		const { version } = await approval(ctx);
+		const backToGrey = { kind: "edit-prompt", post: SLUG, version, beat: 1, prompt: "a grey sky" };
+		const pick = (attempt: string) =>
+			({ kind: "judge-attempt", post: SLUG, version: "none", attempt, verdict: "pick" }) as const;
+
+		// WHEN the earlier prompt comes back with a pick of each
+		const other = await runFailure(
+			await pressed(ctx, [backToGrey as BatchItem, pick("00000000000b")]),
+		);
+		const askedForOther = mac.asked.length;
+		const applied = await run(await pressed(ctx, [backToGrey as BatchItem, pick("00000000000a")]));
+
+		// THEN the one from another prompt is refused before the Mac asks, and the other recorded
+		expect(other.code).toBe("conflict");
+		expect(askedForOther).toBe(0);
+		expect(applied.recorded).toHaveLength(2);
+		expect((await postOf(ctx)).beats?.items[1]?.image?.attempt).toBe("00000000000a");
+	});
+
+	it("should take one press once", async () => {
+		// GIVEN a batch sent twice under one nonce, as a double click would
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const send = await pressed(ctx, [await approval(ctx)]);
+		await run(send);
+
+		// WHEN the second arrives
+		const error = await runFailure(send);
+
+		// THEN it's refused, the Mac was asked once, and the prompt the first opened is left alone
+		expect(error.message).toContain("already used");
+		expect(mac.asked).toHaveLength(1);
+		expect(mac.closed()).toBe(0);
+	});
+
+	it("should save a prompt edited before the approval, and refuse one after it", async () => {
+		// GIVEN a script waiting, on a Mac with no passkey
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const edit = async (prompt: string): Promise<BatchItem> => ({
+			kind: "edit-prompt",
+			post: SLUG,
+			version: (await approval(ctx)).version,
+			beat: 0,
+			prompt,
+		});
+
+		// WHEN a prompt is edited and approved at once, then edited again
+		await run(await pressed(ctx, [await edit("a green door"), await approval(ctx)]));
+		const again = await runFailure(await pressed(ctx, [await edit("a blue door")]));
+
+		// THEN the first is saved and approved, and the second refused before the Mac asks
+		const post = await postOf(ctx);
+		expect(post.beats?.items[0]?.prompt).toBe("a green door");
+		expect(isScriptApproved(post)).toBe(true);
+		expect(again.message).toContain("approved already");
+		expect(mac.asked).toEqual([
+			`record your change to an image prompt and your approval of the script of “${SLUG}”`,
+		]);
+	});
+
+	it("should record nothing when it's stopped while the Mac asks", async () => {
+		// GIVEN a prompt nobody has answered yet
+		const opened = Deferred.makeUnsafe<void>();
+		const mac = macThatSays(Effect.never, Deferred.succeed(opened, undefined));
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const send = await pressed(ctx, [await approval(ctx)]);
+
+		// WHEN the tab closes
+		await run(
+			Effect.gen(function* () {
+				const sending = yield* Effect.forkChild(send);
+				yield* Deferred.await(opened);
+				yield* Fiber.interrupt(sending);
+			}),
+		);
+
+		// THEN nothing is recorded
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it("should record nothing when it's stopped in the very moment of the yes", async () => {
+		// GIVEN a request whose tab closes in the very moment its owner says yes
+		let sending: Fiber.Fiber<unknown, unknown> | undefined;
+		const mac = macThatSays(
+			Effect.sync(() => {
+				sending?.interruptUnsafe();
+				return { answer: "yes" } as const;
+			}).pipe(Effect.uninterruptible),
+		);
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		const send = await pressed(ctx, [await approval(ctx)]);
+
+		// WHEN it ends
+		await run(
+			Effect.gen(function* () {
+				sending = yield* Effect.forkChild(send);
+				yield* Fiber.await(sending);
+			}),
+		);
+
+		// THEN neither the approval nor its event is there
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+		expect(await Effect.runPromise(readEvents(ctx))).toEqual([]);
+	});
+});
+
+describe("a post with a brand of its own", () => {
+	const voiceCalled = (voiceId: string) => ({
+		narrator: {
+			provider: "elevenlabs",
+			voiceId,
+			languages: ["en"] as const,
+		},
+	});
+	/** Brand north's narrator is another voice than brand.json's. */
+	const north = fakePorts({
+		brands: fakeBrands({ north: { brand: { voices: voiceCalled("v-north") } } }),
+	});
+	const spoken = {
+		file: "script.md",
+		hash: "s",
+		spoken: { characters: 10, voices: ["narrator"] },
+	};
+
+	/** A post whose saved script waits for approval. */
+	const seedSpoken = async (ctx: Context, slug: string, brand?: string) => {
+		await seedPost(ctx, slug, { ...(brand === undefined ? {} : { brand }), script: spoken });
+		writeFileSync(join(postDir(ctx, slug), "script.md"), "[voice: narrator]\nHello.\n");
+	};
+
+	/** The approval of `slug`'s script, at the version the page lists. */
+	const approvalShown = async (ctx: Context, slug: string, ports = north) => {
+		const inbox = await run(readInbox(ctx, [slug]), ports);
+		const entry = inbox.entries.find((shown) => shown.kind === "script");
+		return { kind: "approve-script", post: slug, version: entry?.version ?? "" } as const;
+	};
+
+	it("should approve each post's voices as its own brand has them", async () => {
+		// GIVEN two scripts naming one voice: one post is north's, the other uses brand.json
+		const ctx = testContext({ brand: { voices: voiceCalled("v-default") } });
+		await seedSpoken(ctx, SLUG, "north");
+		await seedSpoken(ctx, OTHER);
+
+		// WHEN the page approves both as it lists them
+		const signed = await signedBy(ctx, {
+			items: [await approvalShown(ctx, SLUG), await approvalShown(ctx, OTHER)],
+		});
+		await run(applyBatch(ctx, signed, [SLUG, OTHER]), north);
+
+		// THEN each approval holds its own brand's voice, the one its voice-over is made with
+		expect((await postOf(ctx)).script?.approvedVoices).toEqual({ narrator: "elevenlabs:v-north" });
+		expect((await postOf(ctx, OTHER)).script?.approvedVoices).toEqual({
+			narrator: "elevenlabs:v-default",
+		});
+	});
+
+	it("should refuse an approval when the brand's voice changed since the page showed it", async () => {
+		// GIVEN north's script as the page listed it, and another narrator in north since
+		const ctx = testContext();
+		await seedSpoken(ctx, SLUG, "north");
+		const signed = await signedBy(ctx, { items: [await approvalShown(ctx, SLUG)] });
+		const changed = fakePorts({
+			brands: fakeBrands({ north: { brand: { voices: voiceCalled("v-new") } } }),
+		});
+
+		// WHEN the approval arrives
+		const error = await runFailure(applyBatch(ctx, signed, [SLUG]), changed);
+
+		// THEN it's refused as out of date, and nothing is recorded
+		expect(error.code).toBe("stale");
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it.each(["approve-script", "review-draft"] as const)(
+		"should list the post but refuse %s before the Mac asks, when its brand is gone",
+		async (kind) => {
+			// GIVEN a post of a brand whose file was removed, and a Mac that would say yes
+			const mac = macThatSays({ answer: "yes" });
+			const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+			if (kind === "approve-script") await seedSpoken(ctx, SLUG, "north");
+			else await seedPost(ctx, SLUG, { ...withDraft(), brand: "north" });
+			const gone = fakePorts();
+			const inbox = await run(readInbox(ctx, [SLUG]), gone);
+			const version = (await postOf(ctx)).draft?.hash ?? "";
+			const item: BatchItem =
+				kind === "approve-script"
+					? await approvalShown(ctx, SLUG, gone)
+					: { kind, post: SLUG, version, decision: "approve", notes: [] };
+
+			// WHEN the user presses the button
+			const nonces = await Effect.runPromise(makeNonces(ctx));
+			const nonce = await Effect.runPromise(nonces.issue);
+			const request = { nonce, batch: JSON.stringify({ items: [item] }) };
+			const error = await runFailure(recordOnComputer(ctx, nonces, request, [SLUG]), gone);
+
+			// THEN the page still showed the post, and the refusal names the missing brand
+			expect(inbox.entries).toHaveLength(1);
+			expect(error.code).toBe("not-found");
+			expect(error.message).toContain("north");
+			// AND the Mac never asked
+			expect(mac.asked).toEqual([]);
+		},
+	);
 });

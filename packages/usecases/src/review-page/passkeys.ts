@@ -2,7 +2,7 @@
 // folder. It holds public keys and ids only, never anything that can sign. A passkey counts once
 // the user confirmed it in the terminal that enrolled it.
 
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import {
 	ensureDir,
@@ -52,10 +52,23 @@ const passkeysFile = (ctx: Context): string => join(reviewFolder(ctx), "passkeys
 const FIX =
 	"Remove the passkeys file's broken entry, or the file, then enrol again: shorts-studio review passkey add";
 
+/**
+ * Whether the passkeys file is there. Only the system's own "not found" says it isn't: a folder that
+ * can't be read must not pass for no passkey, which would let the Mac's prompt confirm instead.
+ */
+const passkeysFileExists = (ctx: Context): boolean => {
+	try {
+		lstatSync(passkeysFile(ctx));
+		return true;
+	} catch (error) {
+		return !(error instanceof Error && "code" in error && error.code === "ENOENT");
+	}
+};
+
 /** The enrolled passkeys, confirmed or not; none when the file isn't there yet. */
 export const readPasskeys = (ctx: Context): Effect.Effect<ReadonlyArray<Passkey>, ShortsError> =>
 	Effect.suspend(() =>
-		existsSync(passkeysFile(ctx))
+		passkeysFileExists(ctx)
 			? Effect.map(readJsonFile(passkeysFile(ctx), PasskeysFile, FIX), (file) => file.passkeys)
 			: Effect.succeed([]),
 	);

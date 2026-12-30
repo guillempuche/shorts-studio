@@ -1,24 +1,32 @@
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftBeatsOf } from "@shorts-studio/domain/review-notes";
+import { fail } from "@shorts-studio/kernel";
+import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import type { Context } from "@shorts-studio/usecases/context";
+import { captionFix } from "@shorts-studio/usecases/operations/caption";
 import { worldOffer } from "@shorts-studio/usecases/operations/world-offer";
 import { postDir, readPost, updatePost } from "@shorts-studio/usecases/post-store";
 import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
 import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
 import type { PostView } from "@shorts-studio/usecases/review-page/view";
-import type { FakeAuthenticator } from "@shorts-studio/usecases/test/authenticator";
+import {
+	type FakeAuthenticator,
+	fakeAuthenticator,
+} from "@shorts-studio/usecases/test/authenticator";
+import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { testContext } from "@shorts-studio/usecases/test/context";
 import { fakePorts, run } from "@shorts-studio/usecases/test/fakes";
 import { handEdit, seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
-import { enrolledKey } from "@shorts-studio/usecases/test/signed";
+import { enrolledKey, macThatSays } from "@shorts-studio/usecases/test/signed";
+import { seedWithTranscript, steadyWords } from "@shorts-studio/usecases/test/transcript";
 import { seedWorld } from "@shorts-studio/usecases/test/worlds";
-import { Effect, Ref } from "effect";
+import { Deferred, Effect, Ref } from "effect";
 import { HttpRouter } from "effect/http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Enrolment } from "./decide-routes.ts";
-import { reviewPageLayer } from "./routes.ts";
+import { type ReviewPage, reviewPageLayer } from "./routes.ts";
 
 const SLUG = "2026-12-06-page";
 const TOKEN = "tok3n-for-tests-only";
@@ -44,7 +52,7 @@ const seedDraft = async (ctx: Context) => {
 };
 
 /** The page's handler over `ctx`, showing only SLUG. */
-const pageFor = (ctx: Context) => {
+const pageFor = (ctx: Context, overrides: Partial<ReviewPage> = {}, ports = fakePorts()) => {
 	const app = reviewPageLayer(
 		{
 			ctx,
@@ -54,8 +62,10 @@ const pageFor = (ctx: Context) => {
 			every: "10 millis",
 			nonces: Effect.runSync(makeNonces(ctx)),
 			enrolment: Ref.makeUnsafe<Enrolment | undefined>(undefined),
+			computerConfirms: true,
+			...overrides,
 		},
-		fakePorts(),
+		ports,
 	);
 	const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
 	disposers.push(dispose);
@@ -165,6 +175,24 @@ describe("the review page's posts and files", () => {
 		// THEN it gets that post as the list shows it, and nothing for the other
 		expect(((await one.json()) as PostView).slug).toBe(SLUG);
 		expect(other.status).toBe(404);
+	});
+
+	it("should check a draft with its post's own brand, not the page's", async () => {
+		// GIVEN a caption that fits brand.json's text size but not brand big's, on a post of big
+		const ctx = testContext();
+		const ports = fakePorts({
+			brands: fakeBrands({ big: { brand: { look: { textSize: 160 } } } }),
+		});
+		await seedWithTranscript(ctx, SLUG, { ...withDraft(), brand: "big" }, steadyWords(12));
+		const longWord = { post: SLUG, word: 5, text: "w".repeat(16), drop: false };
+		await run(captionFix.run(longWord, ctx, { dryRun: false, confirmed: true }), ports);
+
+		// WHEN the page asks for the draft's checks
+		const response = await pageFor(ctx, {}, ports)(page(`/api/posts/${SLUG}/checks`));
+
+		// THEN it names the caption past its box, as `draft check` does
+		const { problems } = (await response.json()) as { problems: ReadonlyArray<unknown> };
+		expect(problems).toEqual([expect.objectContaining({ unit: "px" })]);
 	});
 
 	it("should serve a beat's current picture under its hash, for the browser to keep", async () => {
@@ -443,7 +471,7 @@ describe("the review page's events", () => {
 
 		// THEN an event names the post and its draft
 		let text = "";
-		while (!text.includes("data:")) text += decoder.decode((await reader.read()).value);
+		while (!text.includes("data: [")) text += decoder.decode((await reader.read()).value);
 		await reader.cancel();
 		expect(response.headers.get("content-type")).toBe("text/event-stream");
 		expect(text).toContain(`data: [{"slug":"${SLUG}","parts":["post","draft"]}]`);
@@ -507,7 +535,7 @@ describe("the review page's decisions", () => {
 			["draft", SLUG],
 		]);
 		expect(entries[1]?.version).toBe("d1");
-		expect(answer).toMatchObject({ canDecide: false, pageDecisions: true, passkeys: [] });
+		expect(answer).toMatchObject({ pageDecisions: true, passkeys: [] });
 	});
 
 	it("should no longer answer the inbox's own address: the posts carry it", async () => {
@@ -666,6 +694,162 @@ describe("the review page's decisions", () => {
 		expect(response.status).toBe(403);
 	});
 
+	/** The approval of SLUG's script as the page shows it. */
+	const approvalOf = async (ctx: Context) => ({
+		kind: "approve-script",
+		post: SLUG,
+		version: await Effect.runPromise(
+			scriptVersionOf(ctx, await Effect.runPromise(readPost(ctx, SLUG))),
+		),
+	});
+
+	/** What the page sends for the Mac to confirm: a nonce from the server and the batch. */
+	const unsigned = async (ask: ReturnType<typeof pageFor>, items: ReadonlyArray<unknown>) => {
+		const { nonce } = (await (await ask(page("/api/challenge"), fromPage({}))).json()) as {
+			nonce: string;
+		};
+		return { nonce, batch: JSON.stringify({ items }) };
+	};
+
+	it("should record an approval the Mac's owner confirmed, at localhost or 127.0.0.1", async () => {
+		// GIVEN a Mac with no passkey
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedWaiting(ctx);
+		const ask = pageFor(ctx);
+
+		// WHEN the page at 127.0.0.1 says how it confirms, then sends the approval
+		const state = await (await ask(page("/api/posts"))).json();
+		const sent = await ask(
+			page("/api/confirm"),
+			postJson(await unsigned(ask, [await approvalOf(ctx)])),
+		);
+
+		// THEN the Mac asked, and the approval is recorded
+		expect(state).toMatchObject({ confirmWith: "computer", passkeys: [] });
+		expect(mac.asked).toHaveLength(1);
+		expect(sent.status).toBe(200);
+		expect((await Effect.runPromise(readPost(ctx, SLUG))).script?.approvedVia).toBe("page");
+	});
+
+	it("should never make the Mac ask with a passkey, page decisions off, or on the passkey page", async () => {
+		// GIVEN Macs whose owner would say yes, in each of those cases
+		const mac = macThatSays({ answer: "yes" });
+		const withKey = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedWaiting(withKey);
+		await enrolledKey(withKey);
+		const plain = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedWaiting(plain);
+		const off = { ...plain, config: { review: { pageDecisions: false } } };
+		const enrolling = pageFor(plain, { computerConfirms: false });
+
+		// WHEN each is sent an unsigned approval
+		const items = [await approvalOf(plain)];
+		const keyed = pageFor(withKey);
+		const answers = [
+			await keyed(page("/api/confirm"), fromPage(await unsigned(keyed, items))),
+			await pageFor(off)(
+				page("/api/confirm"),
+				fromPage({ nonce: "n", batch: JSON.stringify({ items }) }),
+			),
+			await enrolling(page("/api/confirm"), fromPage(await unsigned(enrolling, items))),
+		];
+
+		// THEN each is refused without a prompt, and the page says a passkey confirms where one does
+		expect(answers.map((response) => response.status)).toEqual([403, 403, 403]);
+		expect(mac.asked).toEqual([]);
+		expect(await (await keyed(page("/api/posts"))).json()).toMatchObject({
+			confirmWith: "passkey",
+		});
+	});
+
+	it("should close another program's prompt when the page can't tell which posts it serves", async () => {
+		// GIVEN a page whose posts can't be listed
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedWaiting(ctx);
+		const ask = pageFor(ctx, {
+			selected: Effect.fail(fail("failed", "The posts folder can't be read.", "Check it.")),
+		});
+
+		// WHEN the user presses the button
+		const sent = await ask(
+			page("/api/confirm"),
+			postJson(await unsigned(ask, [await approvalOf(ctx)])),
+		);
+
+		// THEN it's refused, and no prompt is left open for them to answer as theirs
+		expect(sent.ok).toBe(false);
+		expect(mac.asked).toEqual([]);
+		expect(mac.closed()).toBe(1);
+	});
+
+	it("should refuse a request to ask from another site before the Mac asks", async () => {
+		// GIVEN a Mac whose owner would say yes
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await seedWaiting(ctx);
+		const ask = pageFor(ctx);
+		const body = await unsigned(ask, [await approvalOf(ctx)]);
+
+		// WHEN another site sends it, and a request without the token
+		const foreign = await ask(
+			page("/api/confirm"),
+			postJson(body, { origin: "https://evil.example" }),
+		);
+		const bare = await ask("/api/confirm", postJson(body));
+
+		// THEN neither gets as far as the prompt
+		expect([foreign.status, bare.status]).toEqual([403, 404]);
+		expect(mac.asked).toEqual([]);
+	});
+
+	it("should say why when neither a passkey nor the computer can confirm", async () => {
+		// GIVEN a computer that isn't a Mac
+		const ctx = testContext();
+		await seedWaiting(ctx);
+
+		// WHEN the page reads its posts
+		const state = (await (await pageFor(ctx)(page("/api/posts"))).json()) as Record<
+			string,
+			unknown
+		>;
+
+		// THEN it learns that nothing confirms here, and why
+		expect(state["confirmWith"]).toBeUndefined();
+		expect(state["why"]).toContain("only a Mac");
+	});
+
+	it("should tell every open page while a prompt is open, and when it's gone", async () => {
+		// GIVEN a page listening, and no prompt open
+		let open: { id: string; words: string } | undefined;
+		const ctx = testContext({
+			ownerPrompt: { ...noOwnerPrompt, open: Effect.sync(() => open) },
+		});
+		await seedDraft(ctx);
+		const response = await pageFor(ctx)(page("/api/events"));
+		const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+		const decoder = new TextDecoder();
+		const heard = async (event: string) => {
+			let text = "";
+			while (!text.includes(event)) text += decoder.decode((await reader.read()).value);
+		};
+		await heard("event: asking\ndata: null\n\n");
+
+		// WHEN another server's prompt opens, then closes
+		const words = "record your approval of the script of “X”";
+		open = { id: "1", words };
+		await heard(`event: asking\ndata: ${JSON.stringify({ id: "1", words })}\n\n`);
+		// AND another with the same words opens within one look, then closes
+		open = { id: "2", words };
+		await heard(`event: asking\ndata: ${JSON.stringify({ id: "2", words })}\n\n`);
+		open = undefined;
+
+		// THEN the page hears of each
+		await heard("event: asking\ndata: null\n\n");
+		await reader.cancel();
+	});
+
 	it("should enrol nothing without a live code", async () => {
 		// GIVEN no enrolment waiting
 		const ctx = testContext();
@@ -677,5 +861,79 @@ describe("the review page's decisions", () => {
 		// THEN it's refused, and no passkey is enrolled
 		expect(response.status).toBe(403);
 		expect(await Effect.runPromise(readPasskeys(ctx))).toEqual([]);
+	});
+
+	/** A page `review passkey add` opened, with its code. */
+	const enrolling = async (expires = Date.now() + 1e12) => {
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		const kept = Deferred.makeUnsafe<boolean>();
+		const enrolment: Enrolment = {
+			code: "the-code",
+			challenge: "enrol-challenge",
+			expires,
+			used: false,
+			done: Deferred.makeUnsafe(),
+			kept,
+		};
+		const ask = pageFor(ctx, {
+			enrolment: Ref.makeUnsafe<Enrolment | undefined>(enrolment),
+			computerConfirms: false,
+		});
+		const post = (path: string, body: unknown) => ask(page(path), fromPage(body));
+		const created = () => ({
+			code: "the-code",
+			registration: fakeAuthenticator().register("enrol-challenge", pageOrigin(PORT)),
+		});
+		return { ctx, kept, enrolment, post, created };
+	};
+
+	it("should take one passkey per code, and tell a second page to cancel", async () => {
+		// GIVEN the passkey page, which hears that the Mac already confirms without a passkey
+		const { ctx, enrolment, post, created } = await enrolling();
+		const start = await (await post("/api/enrol/start", { code: "the-code" })).json();
+
+		// WHEN a passkey is sent with its code, then another one
+		const first = await post("/api/enrol", created());
+		const second = await post("/api/enrol", created());
+
+		// THEN the first waits for the terminal's question, enrolled by nothing here
+		expect(start).toMatchObject({ worksWithout: true });
+		expect(first.status).toBe(200);
+		expect((await Effect.runPromise(Deferred.await(enrolment.done))).confirmed).toBe(false);
+		expect(await Effect.runPromise(readPasskeys(ctx))).toEqual([]);
+		// AND the second is told that the question isn't about its passkey
+		expect(second.status).toBe(409);
+		expect(((await second.json()) as { message: string }).message).toBe(
+			"The question that opened is about another passkey, not yours: press Cancel there.",
+		);
+	});
+
+	it.each([
+		[true, "kept"],
+		[false, "not-kept"],
+	])("should tell the passkey page how it ended: kept %s", async (yes, outcome) => {
+		// GIVEN a passkey sent, whose 5 minutes went by while the terminal asked
+		const { kept, post } = await enrolling(0);
+		const asked = post("/api/enrol/outcome", { code: "the-code" });
+
+		// WHEN the user answers the terminal's question
+		await Effect.runPromise(Deferred.succeed(kept, yes));
+
+		// THEN the page hears it
+		expect(await (await asked).json()).toEqual({ outcome });
+	});
+
+	it("should tell another code nothing about how it ended", async () => {
+		// GIVEN a passkey that was kept
+		const { kept, post } = await enrolling();
+		await Effect.runPromise(Deferred.succeed(kept, true));
+
+		// WHEN a request asks with another code
+		const response = await post("/api/enrol/outcome", { code: "another" });
+
+		// THEN it's refused
+		expect(response.status).toBe(403);
+		expect(await response.text()).not.toContain("kept");
 	});
 });

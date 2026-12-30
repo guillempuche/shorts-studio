@@ -1,7 +1,8 @@
-// `review passkey add|list|remove`: the passkeys that sign decisions on the review page. Enrolling
-// is the one step an agent can never take for the user: it needs their own terminal, and the new
-// passkey counts only once they confirm it in the same dialog their decisions use. The address
-// with the one-time code goes straight to the browser, and is printed only when no browser opens.
+// `review passkey add|list|remove`: the passkeys that sign decisions on the review page, where the
+// computer can't ask its owner itself, or for someone who prefers one. Enrolling is the one step an
+// agent can never take for the user: it needs their own terminal, and the new passkey counts only
+// once they confirm it in the same dialog their decisions use. The address with the one-time code
+// goes straight to the browser, and is printed only when no browser opens.
 
 import { fail, runProcess, type ShortsError } from "@shorts-studio/kernel";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
@@ -16,9 +17,10 @@ import {
 	updatePasskeys,
 } from "@shorts-studio/usecases/review-page/passkeys";
 import { randomToken, SIGN_WINDOW_MS } from "@shorts-studio/usecases/review-page/signature";
-import { Console, Deferred, Duration, Effect, type Layer, Ref } from "effect";
+import { Console, Deferred, Duration, Effect, Exit, type Layer, Ref } from "effect";
 import { Command } from "effect/cli";
 import { textError } from "./cli.ts";
+import { type Enrolment, worksWithoutPasskey } from "./review-page/decide-routes.ts";
 import { startPage } from "./review-serve.ts";
 
 /** The program that opens an address in the default browser, by system. */
@@ -51,25 +53,44 @@ const add = (ctx: Context, ports: Layer.Layer<Ports>) =>
 		yield* requireUser(ctx, command, "enrols the passkey that confirms your decisions", {
 			ask: false,
 		});
-		const page = yield* startPage(ctx, ports, Effect.succeed([]), 0);
+		if (yield* worksWithoutPasskey(ctx)) {
+			yield* Console.log(
+				"You don't need a passkey here: the review page already asks for Touch ID or your Mac's password. Once you keep one, only the passkey confirms your decisions there. To stop, press Ctrl-C.",
+			);
+		}
+		const page = yield* startPage(ctx, ports, Effect.succeed([]), 0, { computerConfirms: false });
 		const code = randomToken();
 		const done = yield* Deferred.make<Passkey, ShortsError>();
+		const kept = yield* Deferred.make<boolean>();
 		yield* Ref.set(page.enrolment, {
 			code,
 			challenge: randomToken(),
 			expires: ctx.now().getTime() + SIGN_WINDOW_MS,
+			used: false,
 			done,
+			kept,
 		});
 		const url = `${page.address}enrol#code=${code}`;
 		if (yield* openBrowser(url)) {
 			yield* Console.log(
-				"Your browser opened the enrolment page: create the passkey there. It waits 5 minutes.",
+				`Your browser opened the page. 1. Create the passkey there, within 5 minutes. 2. ${KEEP_STEP}`,
 			);
 		} else {
 			yield* Console.log(
-				`Open this address in your browser, within 5 minutes, and create the passkey there:\n${url}`,
+				`1. Open this address in your browser, within 5 minutes, and create the passkey there:\n${url}\n2. ${KEEP_STEP}`,
 			);
 		}
+		yield* keepAsked(ctx, command, done).pipe(
+			// The page waits to say how it ended, whatever ended it.
+			Effect.onExit((exit) => Deferred.succeed(kept, Exit.isSuccess(exit))),
+		);
+	});
+
+const KEEP_STEP = "Come back here, or to the window that opens, and say whether to keep it.";
+
+/** Waits for the passkey made in the browser, asks the user whether to keep it, and enrols it. */
+const keepAsked = (ctx: Context, command: string, done: Enrolment["done"]) =>
+	Effect.gen(function* () {
 		const made = yield* Deferred.await(done).pipe(
 			Effect.timeoutOrElse({
 				duration: Duration.millis(SIGN_WINDOW_MS),

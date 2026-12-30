@@ -8,7 +8,7 @@
 // offered, beside its image: no run judges or picks it. The history records which looks each run
 // showed, some drawn long before, so that a pick takes what the user saw.
 //
-// Picking one is the user's decision, in their terminal or on the review page with a passkey.
+// Picking one is the user's decision, in their terminal or on the review page.
 // It sets the post's world and makes the offer the opening's image, which the next run keeps
 // while its prompt and pictures still fit the approved beat.
 
@@ -504,13 +504,7 @@ export const worldPick = defineOperation({
 							[userStep(command, "the user's decision, once they've seen the new look")],
 						);
 					}
-					if (current.beats?.items.find((beat) => beat.index === 0)?.pending !== undefined) {
-						return yield* fail(
-							"conflict",
-							`${input.post}'s opening has a request paid for and not fetched yet, so no look was picked.`,
-							`Run ${fetchSavedFix(ctx, current, current.beats?.items.slice(0, 1) ?? []).cli} first, then pick again.`,
-						);
-					}
+					yield* refusePaidOpening(ctx, current);
 					const at = ctx.now().toISOString();
 					// The opening's next image starts from the offer's seed.
 					const next = makeCurrent(inWorldOf(current, input.name), 0, attempt, at, (beat) =>
@@ -556,6 +550,26 @@ export const worldPick = defineOperation({
 			`Next: ${o.next}`,
 		].join("\n"),
 });
+
+/** Fails while `post`'s opening has an image paid for and not fetched: a pick would lose it. */
+const refusePaidOpening = (ctx: Context, post: Post) =>
+	post.beats?.items.find((beat) => beat.index === 0)?.pending === undefined
+		? Effect.void
+		: Effect.fail(
+				fail(
+					"conflict",
+					`${post.slug}'s opening has a request paid for and not fetched yet, so no look was picked.`,
+					`Run ${fetchSavedFix(ctx, post, post.beats?.items.slice(0, 1) ?? []).cli} first, then pick again.`,
+				),
+			);
+
+/** Fails when `world pick` would refuse the look of `world` on `post` as it is now. */
+export const checkLookPick = (
+	ctx: Context,
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+	world: string,
+) => Effect.andThen(lookToPick(ctx, post, lines, world), refusePaidOpening(ctx, post));
 
 /**
  * The look `world offer` last showed in `world` for `post`'s opening. Refused when there's none,

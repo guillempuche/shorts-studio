@@ -8,7 +8,8 @@ export const Decision = Schema.Literals(["approve", "fix", "reject"]);
 export type Decision = typeof Decision.Type;
 
 /**
- * Where a decision came from: the user's own terminal, or the review page, signed with a passkey.
+ * Where a decision came from: the user's own terminal, or the review page, confirmed with a passkey
+ * or by the Mac itself.
  * Named `via` because `source` already says whether an attempt was generated or imported.
  */
 export const Via = Schema.Literals(["terminal", "page"]);
@@ -20,9 +21,9 @@ export type Via = typeof Via.Type;
  */
 export const ViaFields = {
 	via: Schema.optionalKey(Via),
-	/** The enrolled passkey that signed it, for a decision from the page. */
+	/** The enrolled passkey that signed it, or `computer`, for a decision from the page. */
 	passkey: Schema.optionalKey(Schema.String),
-	/** The signed batch it came in, for a decision from the page. */
+	/** The confirmed batch it came in, for a decision from the page. */
 	batch: Schema.optionalKey(Schema.String),
 };
 

@@ -45,11 +45,17 @@ export interface RunResult {
 export const runProcess = (
 	file: string,
 	args: ReadonlyArray<string>,
-	options: { readonly signal?: AbortSignal; readonly cwd?: string } = {},
+	options: {
+		readonly signal?: AbortSignal;
+		readonly cwd?: string;
+		/** The program's whole environment; this process's own without it. */
+		readonly env?: NodeJS.ProcessEnv;
+	} = {},
 ): Promise<RunResult> =>
 	new Promise((resolve, reject) => {
 		const proc = spawn(file, [...args], {
 			cwd: options.cwd,
+			env: options.env,
 			stdio: ["ignore", "pipe", "pipe"],
 		});
 		const release = stopWhenAborted(proc, options.signal);

@@ -19,6 +19,7 @@ export * from "./domain/problems.ts";
 export * from "./domain/unknown-keys.ts";
 export * from "./infra/confirm-decision.ts";
 export * from "./infra/credential-manager.ts";
+export * from "./infra/owner-prompt.ts";
 export * from "./infra/piped.ts";
 export * from "./infra/process.ts";
 export * from "./infra/tool-fixes.ts";
