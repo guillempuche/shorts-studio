@@ -8,7 +8,7 @@ import { clipMakerContract } from "@shorts-studio/usecases/test/clip-maker.contr
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { FAL_VIDEO_MODELS, falVideoLayer } from "./fal-video.ts";
-import { closedUrl, providerContext, providerOf } from "./test/context.ts";
+import { closedUrl, providerContext, providerOf, runWithoutPauses } from "./test/context.ts";
 import { type FakeFalOptions, startFakeFal } from "./test/fal-server.ts";
 
 /** FAL's clip provider talking to `url`, with FAL_KEY set unless `secrets` says otherwise. */
@@ -84,7 +84,7 @@ describe("FAL clip submit", () => {
 			const { image } = still();
 
 			// WHEN a 5-second clip is submitted with that model
-			await Effect.runPromise(
+			await runWithoutPauses(
 				fal.submit(FAL_VIDEO_MODELS[name], { image, prompt: "slow push in", seconds: 5 }),
 			);
 
@@ -106,7 +106,7 @@ describe("FAL clip submit", () => {
 		};
 
 		// WHEN a 5-second clip is submitted with it
-		await Effect.runPromise(
+		await runWithoutPauses(
 			fal.submit(greedy, { image: still().image, prompt: "slow push in", seconds: 5 }),
 		);
 
@@ -124,12 +124,12 @@ describe("FAL clip collect", () => {
 		const video = new Uint8Array(200_000).fill(7);
 		const { fal } = await withFakeFal({ pollsBeforeDone: 1, video: () => video });
 		const { image, output } = still();
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(FAL_VIDEO_MODELS["kling-v3-standard"], { image, prompt: "drift", seconds: 5 }),
 		);
 
 		// WHEN it's collected
-		await Effect.runPromise(collect(fal, request, output));
+		await runWithoutPauses(collect(fal, request, output));
 
 		// THEN the file holds the video's bytes
 		expect(new Uint8Array(readFileSync(output))).toEqual(video);
@@ -139,12 +139,12 @@ describe("FAL clip collect", () => {
 		// GIVEN a finished clip request, and a folder that isn't there
 		const { fal } = await withFakeFal();
 		const { image } = still();
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(FAL_VIDEO_MODELS["kling-v3-standard"], { image, prompt: "drift", seconds: 5 }),
 		);
 
 		// WHEN it's collected into that folder
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(collect(fal, request, join(tmpdir(), "no-such-folder-here", "clip.mp4"))),
 		);
 

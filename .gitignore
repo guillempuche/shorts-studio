@@ -1,6 +1,7 @@
 # Dependencies and tooling
 node_modules/
 .turbo/
+.vitest/
 .direnv/
 coverage/
 

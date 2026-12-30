@@ -4,23 +4,10 @@
 // quote their paths.
 
 import { execFileSync } from "node:child_process";
-import {
-	chmodSync,
-	cpSync,
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll } from "vitest";
-
-const made: Array<string> = [];
-afterAll(() => {
-	for (const folder of made) rmSync(folder, { recursive: true, force: true });
-});
+import { beforeAll } from "vitest";
 
 /** The environment without GIT_* or SHORTS_* variables, with git's config and identity pinned. */
 export const cleanEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
@@ -41,13 +28,10 @@ export const cleanEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
 export const git = (cwd: string, ...args: Array<string>): string =>
 	execFileSync("git", args, { cwd, env: cleanEnv(), encoding: "utf8" }).trim();
 
-/** A new empty folder under the system's temporary folder, removed after the file's tests. */
-export const tempFolder = (): string => {
+/** A new empty folder, removed with the whole run's temporary folder (vitest.temp-folder.ts). */
+export const tempFolder = (): string =>
 	// realpath: macOS's temporary folder is a symbolic link, and git reports resolved paths.
-	const folder = realpathSync(mkdtempSync(join(tmpdir(), "shorts scripts-")));
-	made.push(folder);
-	return folder;
-};
+	realpathSync(mkdtempSync(join(tmpdir(), "shorts scripts-")));
 
 /** Writes each file under `root`, making its folders; paths ending in `bin/…` are executable. */
 export const writeFiles = (root: string, files: Readonly<Record<string, string>>): void => {

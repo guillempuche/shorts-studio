@@ -6,11 +6,6 @@
   "exports": {
     "./*": "./src/*.ts"
   },
-  "scripts": {
-    "check-types": "tsc --noEmit",
-    "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
-  },
   "dependencies": {
     "@effect/platform-node-shared": "4.2.2",
     "@shorts-studio/domain": "workspace:*",
@@ -23,7 +18,6 @@
   "devDependencies": {
     "@shorts-studio/tsconfig": "workspace:*",
     "@types/node": "^26.5.0",
-    "typescript": "~6.0.3",
     "vitest": "^5.0.0"
   },
   "private": true

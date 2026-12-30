@@ -6,9 +6,9 @@
   },
   "scripts": {
     "cli": "bin/shorts-studio",
-    "check": "biome check . && syncpack lint && node scripts/check-headers.ts && node scripts/check-boundaries.ts && node scripts/check-changelog.ts",
+    "check": "node scripts/parallel.ts \"biome check .\" \"syncpack lint\" \"node scripts/check-headers.ts\" \"node scripts/check-boundaries.ts\" \"node scripts/check-changelog.ts\"",
     "check-links": "node scripts/check-links.ts",
-    "check-types": "turbo run check-types && tsc --noEmit",
+    "check-types": "node scripts/parallel.ts \"tsc --noEmit\" \"tsc --noEmit --project apps/review-page\"",
     "lint": "syncpack format && syncpack fix && biome check --write --no-errors-on-unmatched --max-diagnostics=none .",
     "lint-secrets": "secretlint \"**/*\"",
     "page": "node apps/review-page/build.ts",
@@ -17,9 +17,8 @@
     "schemas": "node scripts/schemas.ts && biome format --write schemas",
     "skills:sync": "node scripts/skills-sync.ts",
     "verify:flows": "node scripts/verify-flows.ts",
-    "test": "turbo run test test:scripts",
-    "test:scripts": "vitest run --config scripts/vitest.config.ts",
-    "test:integration": "turbo run test:integration"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.11",
@@ -31,8 +30,7 @@
     "release-it": "21.2.0",
     "secretlint": "^13.0.5",
     "syncpack": "^15.3.3",
-    "turbo": "^2.11.10",
-    "typescript": "~6.0.3",
+    "typescript": "~7.1.2",
     "vitest": "^5.0.0"
   },
   "private": true,

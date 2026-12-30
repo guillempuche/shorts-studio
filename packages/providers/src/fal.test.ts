@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { ProviderEnv } from "./env.ts";
 import { FAL_MODELS, falLayer } from "./fal.ts";
 import { makeFalQueue } from "./fal-queue.ts";
-import { closedUrl, providerContext, providerOf } from "./test/context.ts";
+import { closedUrl, providerContext, providerOf, runWithoutPauses } from "./test/context.ts";
 import { type FakeFalOptions, type FalOutcome, startFakeFal } from "./test/fal-server.ts";
 
 /** FAL's provider talking to `url`, with FAL_KEY set unless `secrets` says otherwise. */
@@ -106,7 +106,7 @@ describe("FAL submit", () => {
 		const pictures = [Uint8Array.of(0xff, 0xd8, 1), Uint8Array.of(0xff, 0xd8, 2)];
 
 		// WHEN an image is submitted with them
-		await Effect.runPromise(
+		await runWithoutPauses(
 			fal.submit(flux31, { prompt: "the woman in image 1", seed: 7, pictures }),
 		);
 
@@ -128,8 +128,8 @@ describe("FAL submit", () => {
 		const picture = Uint8Array.of(0xff, 0xd8, 1);
 
 		// WHEN the default model makes an image without pictures, then one with the picture
-		await Effect.runPromise(fal.submit(model, { prompt: "a red door", seed: 7, pictures: [] }));
-		await Effect.runPromise(fal.submit(model, { prompt: "image 1", seed: 7, pictures: [picture] }));
+		await runWithoutPauses(fal.submit(model, { prompt: "a red door", seed: 7, pictures: [] }));
+		await runWithoutPauses(fal.submit(model, { prompt: "image 1", seed: 7, pictures: [picture] }));
 
 		// THEN it is nano-banana-3: text alone goes to google/nano-banana-3, pictures to its edit
 		// endpoint, both asking for a 9:16 image at 2K
@@ -165,7 +165,7 @@ describe("FAL submit", () => {
 		// GIVEN a request sent with one picture to the fake FAL
 		const { fake, fal } = await withFakeFal();
 		const picture = Uint8Array.of(0xff, 0xd8, 0xff);
-		await Effect.runPromise(
+		await runWithoutPauses(
 			fal.submit(FAL_MODELS["flux-3.1"], { prompt: "p", seed: 1, pictures: [picture] }),
 		);
 
@@ -187,7 +187,7 @@ describe("FAL submit", () => {
 		const { fake, fal } = await withFakeFal();
 
 		// WHEN an image is submitted without pictures
-		await Effect.runPromise(
+		await runWithoutPauses(
 			fal.submit(FAL_MODELS["flux-3.1"], { prompt: "a red door", seed: 7, pictures: [] }),
 		);
 
@@ -205,7 +205,7 @@ describe("FAL submit", () => {
 		};
 
 		// WHEN an image is submitted with one picture
-		await Effect.runPromise(
+		await runWithoutPauses(
 			fal.submit(meddling, { prompt: "p", seed: 1, pictures: [Uint8Array.of(0xff, 0xd8)] }),
 		);
 
@@ -218,7 +218,7 @@ describe("FAL submit", () => {
 		const { fake, fal } = await withFakeFal();
 
 		// WHEN a flux-schnell image is submitted
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 		);
 
@@ -252,7 +252,7 @@ describe("FAL submit", () => {
 		const fal = await falAt(await closedUrl());
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
 		);
 
@@ -271,7 +271,7 @@ describe("FAL submit", () => {
 		const fal = await falAt(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
 		);
 
@@ -285,7 +285,7 @@ describe("FAL submit", () => {
 		const { fake, fal } = await withFakeFal({}, {});
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
 		);
 
@@ -311,7 +311,7 @@ describe("FAL submit", () => {
 		};
 
 		// WHEN an image is submitted with it
-		await Effect.runPromise(fal.submit(added, { prompt: "a red door", seed: 7, pictures: [] }));
+		await runWithoutPauses(fal.submit(added, { prompt: "a red door", seed: 7, pictures: [] }));
 
 		// THEN FAL received it on that model's endpoint, with its options and no other model's
 		expect(fake.submits[0]?.endpoint).toBe("fal-ai/flux-pro/v1.1");
@@ -326,8 +326,8 @@ describe("FAL submit", () => {
 
 		// WHEN an image is submitted with what to avoid, with that model and then with flux-schnell
 		const ask = { prompt: "a red door", negativePrompt: "text, logos", seed: 7, pictures: [] };
-		await Effect.runPromise(fal.submit(negative, ask));
-		await Effect.runPromise(fal.submit(schnell, ask));
+		await runWithoutPauses(fal.submit(negative, ask));
+		await runWithoutPauses(fal.submit(schnell, ask));
 
 		// THEN the first request carries it in that field, and flux-schnell's carries none
 		expect(fake.submits[0]?.extra["negative_prompt"]).toBe("text, logos");
@@ -351,7 +351,7 @@ describe("FAL submit", () => {
 		};
 
 		// WHEN an image is submitted with it
-		await Effect.runPromise(fal.submit(greedy, { prompt: "a red door", seed: 7, pictures: [] }));
+		await runWithoutPauses(fal.submit(greedy, { prompt: "a red door", seed: 7, pictures: [] }));
 
 		// THEN FAL was asked for the one image, size, seed and prompt the estimate was made for
 		expect(fake.submits[0]).toMatchObject({
@@ -378,7 +378,7 @@ describe("FAL's fixes", () => {
 			const { fal } = await withFakeFal({ submitStatus: status });
 
 			// WHEN an image is submitted
-			const error = await Effect.runPromise(
+			const error = await runWithoutPauses(
 				Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
 			);
 
@@ -393,7 +393,7 @@ describe("FAL's fixes", () => {
 		const fal = await falAt(await closedUrl());
 
 		// WHEN an image is submitted
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] })),
 		);
 
@@ -414,7 +414,7 @@ describe("FAL's outcomes", () => {
 		const { fal } = await endingAs("ended");
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+		const error = await runWithoutPauses(Effect.flip(submitAndCollect(fal)));
 
 		// THEN it ended without being billed, naming FAL's own reason
 		expect(error.reason._tag).toBe("RequestEnded");
@@ -427,7 +427,7 @@ describe("FAL's outcomes", () => {
 		const { fal } = await endingAs("rejected");
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal, "a secret prompt")));
+		const error = await runWithoutPauses(Effect.flip(submitAndCollect(fal, "a secret prompt")));
 
 		// THEN it's gone and may have been billed
 		expect(error.reason._tag).toBe("RequestGone");
@@ -448,7 +448,7 @@ describe("FAL's outcomes", () => {
 		const { fal } = await endingAs(outcome);
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+		const error = await runWithoutPauses(Effect.flip(submitAndCollect(fal)));
 
 		// THEN it's gone, and may have been billed
 		expect(error.reason._tag).toBe("RequestGone");
@@ -461,7 +461,7 @@ describe("FAL's outcomes", () => {
 		const { fal } = await endingAs("hiccup");
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+		const error = await runWithoutPauses(Effect.flip(submitAndCollect(fal)));
 
 		// THEN it stays resumable and counted, to be checked on again soon
 		expect(error.reason._tag).toBe("ProviderFailed");
@@ -474,7 +474,7 @@ describe("FAL's outcomes", () => {
 		const { fal } = await endingAs("failed-hiccup");
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(submitAndCollect(fal)));
+		const error = await runWithoutPauses(Effect.flip(submitAndCollect(fal)));
 
 		// THEN it isn't freed: only the model's own answer says FAL billed nothing
 		expect(error.reason._tag).toBe("ProviderFailed");
@@ -486,13 +486,13 @@ describe("FAL's outcomes", () => {
 		async (outcome) => {
 			// GIVEN a request whose result points at media that answers 404, or 403 without a key sent
 			const { fal } = await endingAs(outcome);
-			const request = await Effect.runPromise(
+			const request = await runWithoutPauses(
 				fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 			);
-			const media = await Effect.runPromise(fal.result(request));
+			const media = await runWithoutPauses(fal.result(request));
 
 			// WHEN its image is downloaded
-			const error = await Effect.runPromise(Effect.flip(fal.download(media)));
+			const error = await runWithoutPauses(Effect.flip(fal.download(media)));
 
 			// THEN it's gone, and may have been billed
 			expect(error.reason._tag).toBe("RequestGone");
@@ -503,13 +503,13 @@ describe("FAL's outcomes", () => {
 	it("should keep media that fails to download for now, without naming the key it never sends", async () => {
 		// GIVEN a request whose media answers 503
 		const { fal } = await endingAs("media-busy");
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 		);
-		const media = await Effect.runPromise(fal.result(request));
+		const media = await runWithoutPauses(fal.result(request));
 
 		// WHEN its image is downloaded
-		const error = await Effect.runPromise(Effect.flip(fal.download(media)));
+		const error = await runWithoutPauses(Effect.flip(fal.download(media)));
 
 		// THEN it stays resumable and counted, and the fix points at the connection, not FAL_KEY
 		expect(error.reason._tag).toBe("ProviderFailed");
@@ -532,7 +532,7 @@ describe("FAL's outcomes", () => {
 		);
 
 		// WHEN its result is waited for
-		const error = await Effect.runPromise(
+		const error = await runWithoutPauses(
 			Effect.flip(
 				Effect.gen(function* () {
 					const fal = yield* queue;
@@ -560,12 +560,12 @@ describe("FAL collect", () => {
 		// GIVEN a request FAL finishes after one more check
 		const image = new Uint8Array([1, 2, 3, 4]);
 		const { fal } = await withFakeFal({ pollsBeforeDone: 1, image: () => image });
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(collect(fal, request));
+		const collected = await runWithoutPauses(collect(fal, request));
 
 		// THEN the image's bytes come back, not flagged
 		expect(collected).toEqual({ bytes: image, flagged: false });
@@ -575,12 +575,12 @@ describe("FAL collect", () => {
 		// GIVEN a request whose image FAL flags, returning it black
 		const black = new Uint8Array([0, 0, 0]);
 		const { fal } = await withFakeFal({ nsfw: () => [true], image: () => black });
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(collect(fal, request));
+		const collected = await runWithoutPauses(collect(fal, request));
 
 		// THEN the image still comes back, since it's paid for, flagged
 		expect(collected).toEqual({ bytes: black, flagged: true });
@@ -596,12 +596,12 @@ describe("FAL collect", () => {
 		// GIVEN a request whose result's has_nsfw_concepts isn't a list starting with true, as a
 		// model added in config.json may answer
 		const { fal } = await withFakeFal({ nsfw: () => nsfw });
-		const request = await Effect.runPromise(
+		const request = await runWithoutPauses(
 			fal.submit(schnell, { prompt: "a red door", seed: 7, pictures: [] }),
 		);
 
 		// WHEN its image is collected
-		const collected = await Effect.runPromise(collect(fal, request));
+		const collected = await runWithoutPauses(collect(fal, request));
 
 		// THEN it comes back, not flagged, rather than failing after it was paid for
 		expect(collected.flagged).toBe(false);
@@ -615,7 +615,7 @@ describe("FAL collect", () => {
 		const request = { requestId: "req-9", statusUrl: `${fake.url}/nope`, responseUrl: fake.url };
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
+		const error = await runWithoutPauses(Effect.flip(collect(fal, request)));
 
 		// THEN it is a provider failure but not a refusal: FAL took the job on, so it may have
 		// billed it, and the reservation must stay counted
@@ -636,7 +636,7 @@ describe("FAL collect", () => {
 		};
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
+		const error = await runWithoutPauses(Effect.flip(collect(fal, request)));
 
 		// THEN it fails as a usage error naming the address
 		expect(error.code).toBe("usage");
@@ -655,7 +655,7 @@ describe("FAL collect", () => {
 		};
 
 		// WHEN its image is collected
-		const error = await Effect.runPromise(Effect.flip(collect(fal, request)));
+		const error = await runWithoutPauses(Effect.flip(collect(fal, request)));
 
 		// THEN it says FAL_KEY isn't set
 		expect(error.code).toBe("missing-key");

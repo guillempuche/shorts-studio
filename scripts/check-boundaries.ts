@@ -10,7 +10,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript";
+import { isStringLiteralLikeNode } from "typescript/ast/is";
+import { API } from "typescript/sync";
 
 export interface ContextsFile {
 	/** Each context, and the contexts it may import directly; what those may import, it may too. */
@@ -109,9 +110,13 @@ const resolveImport = (
 	return SOURCE.test(path) ? path : `${path}.ts`;
 };
 
-/** Every import in `text`, static or dynamic, re-exports included. */
-const importsIn = (text: string): Array<string> =>
-	ts.preProcessFile(text, true, true).importedFiles.map((imported) => imported.fileName);
+/** Every import in `file`, static, dynamic or type-only, re-exports included. */
+const importsIn = (typescript: API, root: string, file: string): Array<string> => {
+	using parsed = typescript.createSourceFile(file, readFileSync(join(root, file), "utf8"));
+	return parsed.sourceFile.imports
+		.filter(isStringLiteralLikeNode)
+		.map((specifier) => specifier.text);
+};
 
 /** Each import from one context into another, across the workspace's sources. */
 export const crossingsIn = (
@@ -121,6 +126,8 @@ export const crossingsIn = (
 	const files = sourceFiles(root);
 	const checkedFiles = new Set(files);
 	const packages = workspacePackages(root);
+	// TypeScript 7 parses in a process of its own, stopped when this returns.
+	using typescript = new API();
 
 	const unmapped: Array<string> = [];
 	const crossings: Array<Crossing> = [];
@@ -130,7 +137,7 @@ export const crossingsIn = (
 			unmapped.push(file);
 			continue;
 		}
-		for (const specifier of importsIn(readFileSync(join(root, file), "utf8"))) {
+		for (const specifier of importsIn(typescript, root, file)) {
 			const target = resolveImport(file, specifier, packages);
 			// Test helpers and files outside the sources aren't part of any context.
 			if (target === undefined || !checkedFiles.has(target)) continue;
