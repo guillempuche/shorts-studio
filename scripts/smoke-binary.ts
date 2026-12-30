@@ -55,6 +55,8 @@ const env: NodeJS.ProcessEnv = {
 	SHORTS_CACHE_DIR: cache,
 	// Off for every check but the update check's own, which turns it on.
 	SHORTS_NO_UPDATE_CHECK: "1",
+	// No check may make this Mac ask its owner; the one of that program itself turns it back on.
+	SHORTS_NO_OWNER_PROMPT: "1",
 	SHORTS_FAL_URL: "http://127.0.0.1:1",
 	SHORTS_TOGETHER_URL: "http://127.0.0.1:1",
 };
@@ -219,6 +221,23 @@ check(
 	field(passkeyRow, ["status"]) === "ok",
 	shown,
 );
+
+// The macOS binary carries its own program that asks for Touch ID. doctor starts it in its check
+// mode, which shows nothing: a runner with no login password still proves that it runs.
+if (process.platform === "darwin") {
+	const asked = run(["config", "show", "--json"], { SHORTS_NO_OWNER_PROMPT: "" });
+	const row = ((field(jsonOf(asked), ["result", "checks"]) ?? []) as Array<{ name?: string }>).find(
+		(each) => each.name === "Touch ID",
+	);
+	const text = JSON.stringify(row) ?? "";
+	const fromSource = binary === resolve(import.meta.dirname, "../bin/shorts-studio");
+	check(
+		`doctor starts the program that asks for Touch ID (${text})`,
+		text.includes(`asks as ${fromSource ? "osascript" : "shorts-studio"}`) &&
+			!text.includes("doesn't run"),
+		asked,
+	);
+}
 
 // Bun can't load Takumi's native file the way Node does, so the binary embeds it
 // (scripts/build-binary.ts). Drawing text through it, with no ffmpeg needed, proves it loads.

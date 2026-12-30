@@ -73,7 +73,8 @@ export const isUserDecision = (command: string): boolean =>
 
 /**
  * Whether the review page can take `command` instead: it's one of the page's decisions, the page
- * may record them, and a passkey is enrolled to sign them.
+ * may record them, and a passkey is enrolled to sign them. A Mac can confirm there without one, but
+ * this can't tell from here whether it can ask.
  */
 const pageRouteOpen = (
 	ctx: Context,
@@ -98,7 +99,8 @@ export const requireUser = Effect.fnUntraced(function* (
 	{ ask = true }: { readonly ask?: boolean } = {},
 ) {
 	const theirs = [userStep(command, "the user's decision, in their own terminal")];
-	// The review page runs a decision only once a passkey signed it, for this command and post.
+	// The review page runs a decision only once a passkey signed it, or the Mac's owner said yes, for
+	// this command and post.
 	const page = pageDeciderFor(ctx, command);
 	if (page !== undefined) {
 		if (page !== false) return;
@@ -143,7 +145,8 @@ export const confirmByUser = Effect.fnUntraced(function* (
 	what = "records the user's decision",
 	shown: ReadonlyArray<string> = [],
 ) {
-	// On the page, the passkey's touch was the confirmation, over a summary that listed the notes.
+	// On the page, the passkey or the Mac's own window was the confirmation, over a summary that
+	// listed the notes.
 	if (pageDeciderFor(ctx, command)) return;
 	const notes = shown.length === 0 ? "" : `\n\nIt takes in:\n${shown.join("\n")}`;
 	const answer = yield* Effect.promise(() =>

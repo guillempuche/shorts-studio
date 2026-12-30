@@ -247,7 +247,7 @@ const withMidjourneyLines = Effect.fnUntraced(function* (
 	});
 });
 
-/** `post` as the page shows it, its next step judged by the post's own brand. */
+/** `post` as the page shows it, judged by the post's own brand. */
 export const postViewOf = (pageCtx: Context, post: Post) =>
 	Effect.gen(function* () {
 		const ctx = yield* contextForBrand(pageCtx, post.brand, true);
@@ -261,8 +261,7 @@ export const postViewOf = (pageCtx: Context, post: Post) =>
 			...(post.brief?.title === undefined ? {} : { title: post.brief.title }),
 			stage: stageOf(post),
 			archived,
-			// The page's own context, as `apply.ts` checks versions with: a brand's voices would change them.
-			entries: yield* entriesOf(pageCtx, post),
+			entries: yield* entriesOf(ctx, post),
 			board: yield* withMidjourneyLines(ctx, post, boardOf(post, beats, lines)),
 			next: (yield* nextOf(ctx, post)).next,
 			decide: archived ? [] : decisionsOf(post, slides),

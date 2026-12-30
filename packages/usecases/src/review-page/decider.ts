@@ -1,5 +1,5 @@
-// Who records a decision that doesn't come from the user's terminal: the review page, once it has
-// verified a passkey's signature over the batch. A page decider is made only by `mintPageDecider`,
+// Who records a decision that doesn't come from the user's terminal: the review page, once the user
+// confirmed the batch, with a passkey or the Mac's prompt (signature.ts). A page decider is made only by `mintPageDecider`,
 // which the page's apply calls after that check, and each one is kept in a WeakSet: an object that
 // merely looks like one is refused at run time, whatever the types say.
 

@@ -357,6 +357,22 @@ export const fromOtherMachine = (holder: LockHolder, machine: string | undefined
 	holder.machine !== machine &&
 	holder.host !== hostname();
 
+/** Taken longer than `maxAgeMs` ago, or that far ahead of a clock since set back. */
+const olderThan = (holder: LockHolder, maxAgeMs: number): boolean =>
+	Math.abs(Date.now() - Date.parse(holder.since)) > maxAgeMs;
+
+/**
+ * Who holds `lockFile` now, or undefined when no one does, or its process is gone. No holder keeps
+ * it for longer than `maxAgeMs`: past that, another program has its process number. For a lock in
+ * this machine's own folders, and only to say who: taking it is `takeLock`'s.
+ */
+export const liveHolder = (lockFile: string, maxAgeMs: number): LockHolder | undefined => {
+	const holder = decodeHolder(readLockText(lockFile) ?? "");
+	return holder !== undefined && isAlive(holder.pid) && !olderThan(holder, maxAgeMs)
+		? holder
+		: undefined;
+};
+
 /**
  * What a lock taken on another machine means. A post's or the ledger's lock may sit in a synced
  * folder, so it stays busy until the wait runs out; a slot lives in this machine's cache, so
@@ -365,6 +381,8 @@ export const fromOtherMachine = (holder: LockHolder, machine: string | undefined
 export type OtherHost = "busy" | "stale";
 
 export interface TakeLockOptions {
+	/** No holder keeps the lock longer: past that, another program has its process number. */
+	readonly maxAgeMs?: number;
 	/** When a holder's process started, if already known; see `takeLock`. */
 	readonly startOf?: (holder: LockHolder) => Date | undefined;
 	readonly otherHost?: OtherHost;
@@ -389,8 +407,8 @@ export class LockBusy extends Data.TaggedError("LockBusy")<{
 
 /**
  * One try at a lock file that only one process can hold. A lock whose process is gone, whose
- * process started after it (`startOf`, when known), or that a crash left empty or damaged, is
- * removed and taken over.
+ * process started after it (`startOf`, when known), that is older than any holder keeps it
+ * (`maxAgeMs`), or that a crash left empty or damaged, is removed and taken over.
  *
  * Two processes can both find the same lock stale and both take it over. That needs a crash
  * first and two commands in the same instant, so it's accepted; releasing removes only a lock
@@ -399,7 +417,7 @@ export class LockBusy extends Data.TaggedError("LockBusy")<{
 const tryLock = (
 	lockFile: string,
 	command: string,
-	{ startOf = () => undefined, otherHost = "busy", machine, post }: TakeLockOptions,
+	{ startOf = () => undefined, otherHost = "busy", machine, post, maxAgeMs }: TakeLockOptions,
 ): Result.Result<Lock, LockBusy> => {
 	for (;;) {
 		try {
@@ -442,7 +460,10 @@ const tryLock = (
 				? unreadableTooLong(lockFile)
 				: fromOtherMachine(holder, machine)
 					? otherHost === "stale"
-					: !isAlive(holder.pid) || fromBeforeBoot(holder) || pidReused(holder, startOf(holder));
+					: !isAlive(holder.pid) ||
+						fromBeforeBoot(holder) ||
+						pidReused(holder, startOf(holder)) ||
+						(maxAgeMs !== undefined && olderThan(holder, maxAgeMs));
 		if (!stale) return Result.fail(new LockBusy({ holder }));
 		// Only the lock judged stale is removed: another command waiting for it may have taken it
 		// over meanwhile, and its new lock must stay.

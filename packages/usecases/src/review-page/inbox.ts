@@ -15,7 +15,13 @@ import {
 } from "@shorts-studio/domain/attempts";
 import type { CarouselPlatform } from "@shorts-studio/domain/manifest/carousel";
 import { worldNameOf } from "@shorts-studio/domain/manifest/world";
-import { type Beat, isScriptApproved, type Post, stageOf } from "@shorts-studio/domain/post";
+import {
+	approvalOf,
+	type Beat,
+	isScriptApproved,
+	type Post,
+	stageOf,
+} from "@shorts-studio/domain/post";
 import type { DraftNote, SlideWaitingNote } from "@shorts-studio/domain/review-notes";
 import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import { Effect } from "effect";
@@ -23,6 +29,7 @@ import { picturesOf } from "../characters.ts";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { approvedVoicesOf } from "../operations/script.ts";
+import { contextForBrand } from "../post-brand.ts";
 import { postDir, readPost } from "../post-store.ts";
 import { worldsOfPost } from "../worlds.ts";
 import { slidesOf } from "./slides.ts";
@@ -125,16 +132,16 @@ export interface Inbox {
 }
 
 /**
- * The version of everything the script's approval covers: the script, its hook, each beat's
- * prompt, world and characters, the characters' and worlds' pictures, and the voices. A change to
- * any of them, by an edit or a picture added since, makes a choice on the old one stale.
+ * The version of everything the script's approval covers: what `approvalOf` records of the post,
+ * so the two can't drift apart, with the hook, the characters' and worlds' pictures and the voices.
+ * A change to any of them, by an edit, another audio or a picture added since, makes a choice on
+ * the old one stale. `ctx` is the post's own (`contextForBrand`), since the voices are its brand's.
  */
 export const scriptVersionOf = (ctx: Context, post: Post): Effect.Effect<string> =>
 	Effect.map(Effect.result(picturesToShow(ctx, post)), (pictures) =>
 		hashOf(
-			post.script?.hash,
+			approvalOf(post),
 			post.script?.hook,
-			(post.beats?.items ?? []).map((b) => [b.prompt, b.world, b.characters]),
 			pictures._tag === "Success" ? pictures.success : pictures.failure.message,
 			approvedVoicesOf(ctx, post.script?.spoken?.voices ?? []),
 		).slice(0, 16),
@@ -265,7 +272,10 @@ const scriptEntryOf = Effect.fn("inbox.script")(function* (ctx: Context, post: P
 	} satisfies ScriptEntry;
 });
 
-/** Everything `post` waits on the user for, in the order the day goes: script, attempts, draft, slides. */
+/**
+ * Everything `post` waits on the user for, in the order the day goes: script, attempts, draft,
+ * slides. `ctx` is the post's own (`contextForBrand`).
+ */
 export const entriesOf = Effect.fn("inbox.entriesOf")(function* (ctx: Context, post: Post) {
 	if (post.archivedAt !== undefined) return [];
 	const lines = yield* readHistory(ctx, post.slug);
@@ -308,7 +318,11 @@ export const readInbox = (ctx: Context, slugs: ReadonlyArray<string>) =>
 	Effect.map(
 		Effect.forEach(slugs, (slug) =>
 			readPost(ctx, slug).pipe(
-				Effect.flatMap((post) => entriesOf(ctx, post)),
+				Effect.flatMap((post) =>
+					Effect.flatMap(contextForBrand(ctx, post.brand, true), (postCtx) =>
+						entriesOf(postCtx, post),
+					),
+				),
 				Effect.result,
 				Effect.map((result) => ({ slug, result })),
 			),

@@ -1,4 +1,4 @@
-// Records a batch from the review page, once its signature was verified (signature.ts). Every
+// Records a batch from the review page, once the user confirmed it (signature.ts). Every
 // item runs the same operation its terminal command runs, with a page decider that stands in for
 // the terminal and records where the decision came from. Holding every post the batch touches,
 // it first checks each item against what the page showed and against the item's own checks; only
@@ -6,33 +6,53 @@
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { attemptsOf } from "@shorts-studio/domain/attempts";
-import type { PageEdit, PageEditKind, Post } from "@shorts-studio/domain/post";
+import { attemptsOf, type HistoryLine } from "@shorts-studio/domain/attempts";
+import {
+	isScriptApproved,
+	type PageEdit,
+	type PageEditKind,
+	type Post,
+} from "@shorts-studio/domain/post";
 import { fail, readText, type ShortsError, writeFileAtomic } from "@shorts-studio/kernel";
 import { Effect } from "effect";
 import type { Context } from "../context.ts";
 import { readHistory } from "../history.ts";
 import { syncOutbox } from "../manifest/outbox-sync.ts";
-import { attemptPick, attemptReject } from "../operations/attempt.ts";
+import { attemptPick, attemptReject, checkImagePick } from "../operations/attempt.ts";
 import { beatSet } from "../operations/beat.ts";
-import { captionFix } from "../operations/caption.ts";
-import { carouselReview } from "../operations/carousel-review.ts";
+import { captionFix, checkCaptionEdit } from "../operations/caption.ts";
+import { carouselReview, checkCarouselReview } from "../operations/carousel-review.ts";
 import { postReview } from "../operations/post-review.ts";
-import { scriptApprove, scriptSet } from "../operations/script.ts";
-import { worldPick } from "../operations/world-offer.ts";
+import {
+	checkScriptEdit,
+	scriptApprove,
+	scriptApprovedNow,
+	scriptSet,
+} from "../operations/script.ts";
+import { checkLookPick, worldPick } from "../operations/world-offer.ts";
+import { contextForBrand } from "../post-brand.ts";
 import {
 	POST_LOCK_FILES,
 	postDir,
 	readPost,
+	readPosts,
 	refuseArchived,
 	updatePost,
 	withPostFileLock,
 } from "../post-store.ts";
-import { type BatchItem, inApplyOrder } from "./batch.ts";
+import { type Batch, type BatchItem, inApplyOrder } from "./batch.ts";
 import { mintPageDecider } from "./decider.ts";
 import { appendEvent } from "./events.ts";
 import { beatImageVersionOf, lookVersionOf, scriptVersionOf } from "./inbox.ts";
-import { isVerified, type SignedBatch } from "./signature.ts";
+import { namesOf, promptWords } from "./prompt-words.ts";
+import {
+	COMPUTER,
+	confirmOnComputer,
+	isVerified,
+	type Nonces,
+	type SignedBatch,
+	type Unsigned,
+} from "./signature.ts";
 
 /** One item as recorded, for the receipt the page shows. */
 export interface Recorded {
@@ -126,7 +146,7 @@ const changedSince = (
 				? "it has no script"
 				: item.version === scriptVersion
 					? undefined
-					: "its script, prompts, pictures or voices changed";
+					: "its script, prompts, audio, pictures or voices changed";
 		case "review-draft":
 		case "edit-caption":
 			return item.version === post.draft?.hash ? undefined : "its draft was rendered again";
@@ -155,7 +175,7 @@ const changedSince = (
 
 /** A beat shows one picked attempt: two picks on one beat in a batch is a choice to make again. */
 const refuseTwoPicks = (
-	slug: string,
+	name: string,
 	items: ReadonlyArray<BatchItem>,
 	history: ReadonlyArray<ReturnType<typeof attemptsOf>[number]>,
 ) => {
@@ -167,12 +187,12 @@ const refuseTwoPicks = (
 	const twice = picked.find((beat, i) => beat !== undefined && picked.indexOf(beat) !== i);
 	return twice === undefined
 		? Effect.void
-		: usage(`it picks two attempts for ${slug}'s beat ${twice}.`);
+		: usage(`it picks two attempts for beat ${twice} of ${name}.`);
 };
 
 /** A look picked for the opening sets its image: another pick on the opening in the same batch is a choice to make again. */
 const refusePickBesideLook = (
-	slug: string,
+	name: string,
 	items: ReadonlyArray<BatchItem>,
 	history: ReadonlyArray<ReturnType<typeof attemptsOf>[number]>,
 ) =>
@@ -183,7 +203,7 @@ const refusePickBesideLook = (
 			item.verdict === "pick" &&
 			history.find((a) => a.id === item.attempt)?.beat === 0,
 	)
-		? usage(`it picks ${slug}'s look and another image for its opening at once.`)
+		? usage(`it picks the look of ${name} and another image for its opening at once.`)
 		: Effect.void;
 
 /**
@@ -214,42 +234,119 @@ const restore = (
 		{ discard: true },
 	).pipe(Effect.ignore);
 
-/** Each item checked under the batch's locks, before anything runs; every change found is named. */
-const checkAll = (ctx: Context, items: ReadonlyArray<BatchItem>, slugs: ReadonlyArray<string>) =>
+/** `post` with the prompts `items` give its beats: how the batch's decisions, which run last, find it. */
+const withPromptEdits = (post: Post, items: ReadonlyArray<BatchItem>): Post => {
+	const prompts = new Map(
+		items.flatMap((item) =>
+			item.kind === "edit-prompt" ? [[item.beat, item.prompt.trim()] as const] : [],
+		),
+	);
+	if (post.beats === undefined || prompts.size === 0) return post;
+	const beats = post.beats.items.map((beat) => {
+		const prompt = prompts.get(beat.index);
+		return prompt === undefined ? beat : { ...beat, prompt };
+	});
+	return { ...post, beats: { ...post.beats, items: beats } };
+};
+
+/** What the command behind `item` would refuse: about `post` for an edit, `edited` for a pick. */
+const checkCommand = (
+	ctx: Context,
+	item: BatchItem,
+	{ post, edited, name }: { readonly post: Post; readonly edited: Post; readonly name: string },
+	lines: ReadonlyArray<HistoryLine>,
+	byComputer: boolean,
+) => {
+	const known = new Set((post.beats?.items ?? []).map((b) => b.index));
+	const beatThere = (beat: number) =>
+		known.has(beat) ? Effect.void : usage(`${name} has no beat ${beat}.`);
+	switch (item.kind) {
+		case "approve-script":
+			// Its characters' and worlds' pictures must be there to approve.
+			return post.script === undefined
+				? Effect.void
+				: Effect.asVoid(scriptApprovedNow(ctx, post, post.script));
+		case "edit-script":
+			return checkScriptEdit({ text: item.text });
+		case "edit-hook":
+			return checkScriptEdit({ hook: item.hook });
+		case "edit-prompt":
+			// An edited prompt counts as approved only with a passkey's signature over its words. The
+			// Mac's prompt can't show them, so there it would take the script's approval back unsaid.
+			if (byComputer && isScriptApproved(post))
+				return usage(
+					`the script of ${name} is approved already, so its image prompts can't be changed here.`,
+				);
+			return item.prompt.trim() === ""
+				? usage(`the prompt for beat ${item.beat} of ${name} is empty.`)
+				: beatThere(item.beat);
+		case "edit-caption":
+			return checkCaptionEdit(ctx, post, item);
+		case "review-draft":
+			return Effect.forEach(item.beatNotes ?? [], ({ beat }) => beatThere(beat), { discard: true });
+		case "review-carousel":
+			return checkCarouselReview(ctx, post, {
+				platform: item.platform,
+				render: item.version,
+				slides: (item.slideNotes ?? []).map(({ slide }) => slide),
+			});
+		case "judge-attempt":
+			return item.verdict === "pick"
+				? checkImagePick(ctx, edited, item.attempt, lines)
+				: Effect.void;
+		case "look-pick":
+			return checkLookPick(ctx, edited, lines, item.world);
+	}
+};
+
+/**
+ * Each item checked before anything runs: first against what the page showed, naming every change
+ * found, then against what its command refuses. `locked` when the batch's locks are held; without
+ * them it's a first look, taken again under them. Gives each post's own context, its brand's, to
+ * record with: what was checked is then what's recorded.
+ */
+const checkAll = (
+	ctx: Context,
+	items: ReadonlyArray<BatchItem>,
+	slugs: ReadonlyArray<string>,
+	{ locked, byComputer }: { readonly locked: boolean; readonly byComputer: boolean },
+) =>
 	Effect.gen(function* () {
 		const changes: Array<string> = [];
-		for (const slug of slugs) {
-			const post = yield* readPost(ctx, slug);
+		const checks: Array<ReturnType<typeof checkCommand>> = [];
+		const contexts = new Map<string, Context>();
+		const posts = yield* Effect.forEach(slugs, (slug) => readPost(ctx, slug));
+		const names = namesOf(posts.map(({ slug, brief }) => ({ slug, title: brief?.title })));
+		for (const post of posts) {
+			const { slug } = post;
+			const name = names.get(slug) ?? slug;
 			yield* refuseArchived(post, "the review page");
-			const lines = yield* readHistory(ctx, slug, { locked: true });
+			// Recording isn't only showing: a brand that's gone refuses the batch.
+			const postCtx = yield* contextForBrand(ctx, post.brand, false);
+			contexts.set(slug, postCtx);
+			const lines = yield* readHistory(ctx, slug, { locked });
 			const history = attemptsOf(lines);
 			const lookVersion = lookVersionOf(post, lines);
-			const beats = new Set((post.beats?.items ?? []).map((b) => b.index));
-			const scriptVersion = yield* scriptVersionOf(ctx, post);
+			const scriptVersion = yield* scriptVersionOf(postCtx, post);
 			const mine = items.filter((it) => it.post === slug);
-			yield* refuseTwoPicks(slug, mine, history);
-			yield* refusePickBesideLook(slug, mine, history);
+			const edited = withPromptEdits(post, mine);
+			yield* refuseTwoPicks(name, mine, history);
+			yield* refusePickBesideLook(name, mine, history);
 			for (const item of mine) {
 				const changed = changedSince(item, post, history, scriptVersion, lookVersion);
-				if (changed !== undefined) changes.push(`${slug}: ${changed}`);
-				const unknownBeats =
-					item.kind === "edit-prompt"
-						? [item.beat]
-						: item.kind === "review-draft"
-							? (item.beatNotes ?? []).map((n) => n.beat)
-							: [];
-				for (const beat of unknownBeats.filter((b) => !beats.has(b))) {
-					return yield* usage(`${slug} has no beat ${beat}.`);
-				}
+				if (changed !== undefined) changes.push(`${name}: ${changed}`);
+				checks.push(checkCommand(postCtx, item, { post, edited, name }, lines, byComputer));
 			}
 		}
 		if (changes.length > 0) {
 			return yield* fail(
 				"stale",
-				`Nothing was recorded: ${changes.join("; ")} since the page showed it.`,
-				"The page shows the new version with your choices kept: look again, then confirm.",
+				`Nothing was recorded: ${changes.join("; ")} since the page showed it. The page shows the new version: look at it, choose again, then confirm.`,
+				"Look at the new version on the page, choose again, then confirm.",
 			);
 		}
+		yield* Effect.all(checks, { discard: true });
+		return contexts;
 	});
 
 /** Runs `use` holding each post's images lock, then its post lock, in slug order: as `attempt pick` takes them. */
@@ -288,7 +385,10 @@ const notePageEdit = (
 		return Effect.succeed({ ...post, pageEdits: [...(post.pageEdits ?? []), edit] });
 	});
 
-/** A prompt edited on the page stays approved: the approval records the user's own words. */
+/**
+ * A prompt edited on the page and signed with a passkey stays approved: the approval records the
+ * user's own words.
+ */
 const keepPromptApproved = (ctx: Context, slug: string, beat: number, prompt: string) =>
 	updatePost(ctx, slug, "review page", (post) => {
 		const approved = post.script?.approvedPrompts;
@@ -300,7 +400,10 @@ const keepPromptApproved = (ctx: Context, slug: string, beat: number, prompt: st
 		});
 	});
 
-/** Runs one item as its terminal command would, with a decider for it alone; what it recorded. */
+/**
+ * Runs one item as its terminal command would, in its post's own context (`ctx`) and with a decider
+ * for it alone; what it recorded.
+ */
 const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 	Effect.gen(function* () {
 		const signedNotes = new Set(
@@ -402,7 +505,8 @@ const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 					decided,
 					RUN,
 				);
-				yield* keepPromptApproved(ctx, post, item.beat, item.prompt);
+				if (signed.passkey !== COMPUTER)
+					yield* keepPromptApproved(ctx, post, item.beat, item.prompt);
 				yield* notePageEdit(ctx, signed, post, "prompt", item.beat);
 				return `beat ${item.beat}'s prompt edited`;
 			case "edit-caption":
@@ -416,8 +520,49 @@ const applyItem = (ctx: Context, signed: SignedBatch, item: BatchItem) =>
 		}
 	});
 
+/** The posts `items` touch, unless one isn't on the page or two items contradict each other. */
+const postsOf = (items: ReadonlyArray<BatchItem>, served: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		// Sorted, so every batch takes the posts' locks in the same order.
+		const slugs = [...new Set(items.map((item) => item.post))].sort();
+		const notServed = slugs.filter((slug) => !served.includes(slug));
+		if (notServed.length > 0)
+			return yield* usage(`${notServed.join(", ")} isn't on this review page.`);
+		yield* refuseContradictions(items);
+		return slugs;
+	});
+
+/** Everything that can be checked about `batch` before the Mac asks, and the words it asks with. */
+const wordsFor = (ctx: Context, batch: Batch, served: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const slugs = yield* postsOf(batch.items, served);
+		yield* checkAll(ctx, batch.items, slugs, { locked: false, byComputer: true });
+		// Every post there is, on this page or not, so a name two of them share is told apart. One that
+		// can't be read isn't in the batch, which was just read whole.
+		const { posts } = yield* readPosts(ctx);
+		return promptWords(
+			batch.items,
+			posts.map(({ slug, post }) => ({ slug, title: post.brief?.title })),
+		);
+	});
+
 /**
- * Records `signed`, a batch whose signature was verified, with its line in `review/events.jsonl`
+ * Asks the Mac's owner about the batch `request` carries, then records it. A closed tab or a
+ * stopping server closes the prompt and records nothing; once the owner said yes, both wait.
+ */
+export const recordOnComputer = (
+	ctx: Context,
+	nonces: Nonces,
+	request: Unsigned,
+	served: ReadonlyArray<string>,
+) =>
+	confirmOnComputer(ctx, nonces, request, (batch) => wordsFor(ctx, batch, served)).pipe(
+		Effect.flatMap((signed) => applyBatch(ctx, signed, served)),
+		Effect.uninterruptible,
+	);
+
+/**
+ * Records `signed`, a batch the user confirmed, with its line in `review/events.jsonl`
  * for `review wait`: whole, or nothing when any item changed since the page showed it or fails its
  * own checks. Outboxes are brought in step once the posts are let go.
  */
@@ -429,22 +574,20 @@ export const applyBatch = Effect.fn("review.applyBatch")(function* (
 	if (!isVerified(signed)) {
 		return yield* fail(
 			"needs-approval",
-			"Nothing was recorded: the batch wasn't signed.",
-			"Confirm it on the review page with your passkey.",
+			"Nothing was recorded: the batch wasn't confirmed.",
+			"Confirm it on the review page.",
 		);
 	}
 
 	const items = signed.batch.items;
-	// Sorted, so every batch takes the posts' locks in the same order.
-	const slugs = [...new Set(items.map((item) => item.post))].sort();
-	const notServed = slugs.filter((slug) => !served.includes(slug));
-	if (notServed.length > 0)
-		return yield* usage(`${notServed.join(", ")} isn't on this review page.`);
-	yield* refuseContradictions(items);
+	const slugs = yield* postsOf(items, served);
 
 	const { recorded, event } = yield* holdingPosts(ctx, slugs, (held) =>
 		Effect.gen(function* () {
-			yield* checkAll(held, items, slugs);
+			const contexts = yield* checkAll(held, items, slugs, {
+				locked: true,
+				byComputer: signed.passkey === COMPUTER,
+			});
 			// From the first write to the event, a stopping program or a closed tab waits: the batch is
 			// recorded whole. An item can still fail its own command's checks once others ran, and so can
 			// the event: then everything is put back.
@@ -454,7 +597,11 @@ export const applyBatch = Effect.fn("review.applyBatch")(function* (
 					return yield* Effect.gen(function* () {
 						const done: Array<Recorded> = [];
 						for (const item of inApplyOrder(items)) {
-							done.push({ post: item.post, what: yield* applyItem(held, signed, item) });
+							const postCtx = contexts.get(item.post);
+							// `slugs` comes from the items, so every post has a context. Falling back to the page's
+							// would record another brand's voices.
+							if (postCtx === undefined) return yield* Effect.die(`${item.post} wasn't checked`);
+							done.push({ post: item.post, what: yield* applyItem(postCtx, signed, item) });
 						}
 						const written = yield* appendEvent(ctx, {
 							batch: signed.id,

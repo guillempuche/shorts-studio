@@ -12,6 +12,7 @@ import {
 	isUnread,
 	listen,
 	NoAnswer,
+	PAGE_CLOSED,
 	type PostsAnswer,
 	type UnreadPost,
 } from "./api.ts";
@@ -20,36 +21,43 @@ import { Card, stageWords, titleOf } from "./Card.tsx";
 import { ConfirmBar } from "./ConfirmBar.tsx";
 import type { DraftHandle } from "./Draft.tsx";
 import {
+	type Asking,
 	batchOf,
 	beatAt,
 	type Choice,
 	type Choices,
 	cardsOf,
+	choiceOn,
 	choicesKey,
+	endingOf,
 	entryKey,
 	fallbackReason,
 	type InboxEntry,
 	isDecided,
 	keptChoices,
+	type PageBatch,
 	type PostView,
 	storedChoices,
+	withoutRecorded,
 } from "./model.ts";
 import { NO_POSTS, type PostsState, readsOf, withAll, withOne, without } from "./posts.ts";
 import type { Receipt } from "./sign.ts";
 
 type ChoicesAction =
-	| { readonly type: "choose"; readonly key: string; readonly change: Partial<Choice> }
+	| { readonly type: "choose"; readonly entry: InboxEntry; readonly change: Partial<Choice> }
 	| { readonly type: "keep"; readonly entries: ReadonlyArray<InboxEntry> }
-	| { readonly type: "clear" };
+	| { readonly type: "recorded"; readonly keys: ReadonlyArray<string> };
 
 const choicesReducer = (choices: Choices, action: ChoicesAction): Choices => {
 	switch (action.type) {
-		case "choose":
-			return { ...choices, [action.key]: { ...choices[action.key], ...action.change } };
+		case "choose": {
+			const key = entryKey(action.entry);
+			return { ...choices, [key]: choiceOn(action.entry, choices[key], action.change) };
+		}
 		case "keep":
 			return keptChoices(choices, action.entries);
-		case "clear":
-			return {};
+		case "recorded":
+			return withoutRecorded(choices, action.keys);
 	}
 };
 
@@ -65,6 +73,9 @@ const storage = <A,>(use: () => A): A | null => {
 	}
 };
 
+/** How long the page tries to reach its server again before it says it's gone. */
+const GONE_AFTER_MS = 5_000;
+
 /** Whether a key press is typing, which N must never interrupt. */
 const isTyping = (target: EventTarget | null) =>
 	target instanceof HTMLInputElement ||
@@ -72,13 +83,27 @@ const isTyping = (target: EventTarget | null) =>
 	target instanceof HTMLSelectElement ||
 	(target instanceof HTMLElement && target.isContentEditable);
 
+/** Why nothing was recorded, for a message whose title already says that nothing was. */
+const reasonOf = (error: unknown): string => {
+	const message = error instanceof Error ? error.message : String(error);
+	const reason = message.replace(/^Nothing was recorded: /u, "");
+	return reason.charAt(0).toUpperCase() + reason.slice(1);
+};
+
+/**
+ * How long "Recorded" stays: twice Base UI's default, to read its lines. The time stops while the
+ * pointer or the focus is on it, or another app is in front.
+ */
+const RECORDED_SHOWN_MS = 10_000;
+
 export function App() {
 	const toasts = Toast.useToastManager();
-	// Whether the page can sign here, from the last read of every post.
-	const [signing, setSigning] = useState<Omit<PostsAnswer, "posts"> | undefined>(undefined);
+	// How decisions are confirmed here, from the last read of every post.
+	const [confirming, setConfirming] = useState<Omit<PostsAnswer, "posts"> | undefined>(undefined);
 	const [read, setRead] = useState<PostsState>(NO_POSTS);
 	const [connection, setConnection] = useState("");
-	// Choices not yet signed survive a reload of the page; those whose entry left are dropped.
+	const [asking, setAsking] = useState<Asking | undefined>(undefined);
+	// Choices not yet confirmed survive a reload of the page; those whose entry left are dropped.
 	const [choices, dispatch] = useReducer(choicesReducer, undefined, () =>
 		storedChoices(storage(() => sessionStorage.getItem(choicesKey(location.pathname)))),
 	);
@@ -99,17 +124,19 @@ export function App() {
 		);
 	}, []);
 
-	/** Every post, read now: when the page connects, and after the user confirmed a batch. */
+	/** Every post, read now, or undefined when they can't be: on connecting, and after a batch. */
 	const load = useCallback(async () => {
 		const readNumber = ++reads.current;
 		try {
 			const answer = await getJson<PostsAnswer>("api/posts");
 			const { posts, ...rest } = answer;
-			setSigning(rest);
+			setConfirming(rest);
 			setRead((state) => withAll(state, posts, readNumber, Date.now()));
 			setConnection("");
+			return posts;
 		} catch (error) {
 			failed(error);
+			return undefined;
 		}
 	}, [failed]);
 
@@ -128,30 +155,46 @@ export function App() {
 		[failed],
 	);
 
-	useEffect(
-		() =>
-			listen({
-				connected: () => void load(),
-				changed: (data) => {
-					const named = readsOf(data);
-					if (named === undefined) return void load();
-					setRead((state) => named.gone.reduce(without, state));
-					for (const slug of named.changed) void loadOne(slug);
-				},
-				lost: () => setConnection("Reconnecting… (is review serve still running?)"),
-			}),
-		[load, loadOne],
-	);
+	useEffect(() => {
+		let goneTimer: ReturnType<typeof setTimeout> | undefined;
+		const stop = listen({
+			connected: () => {
+				clearTimeout(goneTimer);
+				goneTimer = undefined;
+				void load();
+			},
+			changed: (data) => {
+				const named = readsOf(data);
+				if (named === undefined) return void load();
+				setRead((state) => named.gone.reduce(without, state));
+				for (const slug of named.changed) void loadOne(slug);
+			},
+			asking: setAsking,
+			// The browser keeps trying, and each failure comes here: only the first starts the clock.
+			lost: () => {
+				if (goneTimer !== undefined) return;
+				setConnection("Reconnecting…");
+				goneTimer = setTimeout(() => {
+					setConnection(PAGE_CLOSED);
+					setAsking(undefined);
+				}, GONE_AFTER_MS);
+			},
+		});
+		return () => {
+			clearTimeout(goneTimer);
+			stop();
+		};
+	}, [load, loadOne]);
 
 	// The choices follow the posts: one on an entry no longer waiting goes. Not before the first
 	// read, which would drop every choice a reload brought back.
 	useEffect(() => {
-		if (signing === undefined) return;
+		if (confirming === undefined) return;
 		dispatch({
 			type: "keep",
 			entries: read.posts.flatMap((post) => (isUnread(post) ? [] : post.entries)),
 		});
-	}, [read.posts, signing]);
+	}, [read.posts, confirming]);
 
 	useEffect(() => {
 		storage(() => sessionStorage.setItem(choicesKey(location.pathname), JSON.stringify(choices)));
@@ -167,15 +210,13 @@ export function App() {
 	const decided = entries.filter((entry) => isDecided(entry, choices[entryKey(entry)])).length;
 	const cards = cardsOf(posts);
 
-	const cannotSign =
-		signing === undefined
+	const cannotConfirm =
+		confirming === undefined
 			? "The page is still reading the posts."
 			: fallbackReason(
 					{
+						...confirming,
 						atLocalhost: location.hostname === "localhost",
-						canDecide: signing.canDecide,
-						pageDecisions: signing.pageDecisions,
-						passkeys: signing.passkeys,
 						browserHasPasskeys: "PublicKeyCredential" in window,
 					},
 					{ port: location.port, path: location.pathname },
@@ -233,32 +274,46 @@ export function App() {
 	}, [noteKey, posts]);
 
 	const choose = (entry: InboxEntry, change: Partial<Choice>) =>
-		dispatch({ type: "choose", key: entryKey(entry), change });
+		dispatch({ type: "choose", entry, change });
 
-	const recorded = (receipt: Receipt) => {
-		dispatch({ type: "clear" });
-		toasts.add({
-			title: "Recorded. The agent hears of it.",
-			description: receipt.recorded.map((r) => `${r.post}: ${r.what}`).join("\n"),
-			timeout: 0,
+	const nameOf = (slug: string) => titleOf(posts.find((post) => post.slug === slug) ?? { slug });
+
+	/** Says how the last confirmation ended, in place of what the one before it said. */
+	const report = (outcome: Parameters<typeof toasts.add>[0]) => {
+		for (const toast of toasts.toasts) toasts.close(toast.id);
+		toasts.add(outcome);
+	};
+
+	const recorded = async (receipt: Receipt, { items, keys }: PageBatch) => {
+		dispatch({ type: "recorded", keys });
+		const now = await load();
+		const { title, lines, stays } = endingOf(
+			items,
+			now?.filter((post): post is PostView => !isUnread(post)),
+			nameOf,
+		);
+		report({
+			title,
+			description: [...receipt.recorded.map((r) => `${nameOf(r.post)}: ${r.what}`), ...lines].join(
+				"\n",
+			),
 			priority: "low",
+			timeout: stays ? 0 : RECORDED_SHOWN_MS,
 		});
-		void load();
 	};
 
 	const refused = (error: unknown) => {
-		// The choices stay, on the new versions, for the user to look again. A server that stops
-		// finishes the batch it is recording, though its answer may not get here.
+		// Choices on posts that didn't change stay, and so does what the user typed. A server that
+		// stops finishes the batch it is recording, though its answer may not get here.
 		const unsure = error instanceof NoAnswer;
-		toasts.add({
+		report({
 			title: unsure ? "Your choices may be recorded or not" : "Nothing was recorded",
 			description: unsure
 				? `${error.message} Ask for it again in your chat: it shows what's still to decide.`
-				: error instanceof Error
-					? error.message
-					: String(error),
-			timeout: 0,
+				: reasonOf(error),
 			priority: "high",
+			// Stays until dismissed: there's something to do about it, and the user may be away.
+			timeout: 0,
 		});
 		void load();
 	};
@@ -275,6 +330,7 @@ export function App() {
 			lastPlayed.current = post.slug;
 		},
 		reload: () => void loadOne(post.slug),
+		terminal: confirming?.confirmWith !== "computer",
 		readAt: read.readAt[post.slug] ?? 0,
 	});
 
@@ -291,9 +347,11 @@ export function App() {
 			</header>
 			<main className="page">
 				<p className="banner">
-					{cannotSign === undefined
-						? "Make your choices, then confirm them all at once with your passkey."
-						: `${cannotSign} Until then, the page gives you the terminal commands for your choices.`}
+					{cannotConfirm !== undefined
+						? `${cannotConfirm} Until then, the page gives you the terminal commands for your choices.`
+						: confirming?.confirmWith === "computer"
+							? "Read it, tick Approve, then use Touch ID or your Mac's password. Only your Mac's own window asks for the password: never type it on this page or in your chat."
+							: "Make your choices, then confirm them all at once with your passkey."}
 				</p>
 				<label className="switch">
 					<input
@@ -303,8 +361,8 @@ export function App() {
 					/>
 					Pause a draft, then press <kbd>N</kbd> to note the beat on screen
 				</label>
-				{signing === undefined && connection === "" && <p className="muted">Loading…</p>}
-				{signing !== undefined && posts.length === 0 && unread.length === 0 && (
+				{confirming === undefined && connection === "" && <p className="muted">Loading…</p>}
+				{confirming !== undefined && posts.length === 0 && unread.length === 0 && (
 					<p>No posts match yet. This page shows them as they come.</p>
 				)}
 				{entries.length === 0 && posts.length > 0 && <p>Nothing is waiting for you.</p>}
@@ -342,14 +400,17 @@ export function App() {
 				)}
 			</main>
 			<ConfirmBar
-				items={batch.items}
-				problems={batch.problems}
+				batch={batch}
+				nameOf={nameOf}
 				waiting={entries.length}
 				decided={decided}
-				cannotSign={cannotSign}
-				passkeys={signing?.passkeys ?? []}
-				onRecorded={recorded}
+				cannotConfirm={cannotConfirm}
+				byComputer={confirming?.confirmWith === "computer"}
+				passkeys={confirming?.passkeys ?? []}
+				asking={asking}
+				onRecorded={(receipt, recordedBatch) => void recorded(receipt, recordedBatch)}
 				onRefused={refused}
+				onStopped={() => void load()}
 			/>
 			<p className="visually-hidden" role="status">
 				{announcement}

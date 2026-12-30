@@ -42,7 +42,7 @@ import { withProfile } from "../post-brand.ts";
 import { readPosts, unknownKeysOf } from "../post-store.ts";
 import { FontDownloader, Renderer, type TextRenderer } from "../render/ports.ts";
 import { Notifier } from "../review/ports.ts";
-import { passkeyCheck } from "../review-page/self-test.ts";
+import { ownerPromptCheck, passkeyCheck } from "../review-page/self-test.ts";
 import { newerRelease, readUpdateState, updateFile } from "../update-check.ts";
 import { worldNames } from "../worlds.ts";
 import { worldProblems } from "./world.ts";
@@ -548,6 +548,7 @@ const runChecks = Effect.fn("runChecks")(function* (ctx: Context) {
 		...(yield* profileChecks(ctx, text, lookRows)),
 		...(yield* worldsCheck(ctx)),
 		yield* passkeyCheck,
+		...(yield* ownerPromptCheck(ctx)),
 		...modelRows.map(withCode("failed")),
 		...uniqueToolRows.map(withCode("missing-tool")),
 		...keyRows,

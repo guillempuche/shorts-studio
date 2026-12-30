@@ -1,5 +1,5 @@
-// What the review page sends to record: one batch of decisions and edits, signed together with
-// one passkey touch. Each item names the version of what it decides on, as the page showed it,
+// What the review page sends to record: one batch of decisions and edits, confirmed together with
+// one touch. Each item names the version of what it decides on, as the page showed it,
 // so a batch made on something that changed since is refused whole.
 
 import { Decision } from "@shorts-studio/domain/decision";
@@ -106,7 +106,7 @@ export const Batch = Schema.Struct({
 });
 export type Batch = typeof Batch.Type;
 
-/** The batch as the page sends it: JSON text, which is what the passkey signed. */
+/** The batch as the page sends it: JSON text, which is what a passkey signs. */
 export const BatchText = Schema.fromJsonString(Batch);
 
 /** Input from the page is decoded whole and strictly: every problem named, no key unknown. */

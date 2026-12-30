@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoAnswer, send } from "./api.ts";
+import { askTheMac, Cancelled } from "./sign.ts";
 
 describe("send", () => {
 	afterEach(() => {
@@ -31,5 +32,63 @@ describe("send", () => {
 		// WHEN something is sent
 		// THEN the page can't tell whether it was recorded
 		await expect(send("api/submit", {})).rejects.toBeInstanceOf(NoAnswer);
+	});
+});
+
+describe("askTheMac", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const ITEMS = [{ kind: "approve-script", post: "demo", version: "v1" }] as const;
+
+	it("should send the batch under a fresh nonce, with nothing signed", async () => {
+		// GIVEN a server that gives a nonce and records what the Mac's owner confirms
+		const sent: Array<readonly [string, unknown]> = [];
+		vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+			sent.push([path, JSON.parse(String(init.body))]);
+			return Response.json(path === "api/challenge" ? { nonce: "n1" } : { recorded: [] });
+		});
+
+		// WHEN the page asks
+		const receipt = await askTheMac(ITEMS, new AbortController().signal);
+
+		// THEN it's the batch and its nonce
+		expect(receipt).toEqual({ recorded: [] });
+		expect(sent).toEqual([
+			["api/challenge", {}],
+			["api/confirm", { nonce: "n1", batch: JSON.stringify({ items: ITEMS }) }],
+		]);
+	});
+
+	it("should say the page closed, and not that it may be recorded, when nothing was sent", async () => {
+		// GIVEN a server that's gone
+		vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+
+		// WHEN the page asks
+		const error = await askTheMac(ITEMS, new AbortController().signal).catch((e: unknown) => e);
+
+		// THEN the user learns where to get it again
+		expect(error).not.toBeInstanceOf(NoAnswer);
+		expect(error).toMatchObject({ message: expect.stringContaining("Ask for it again") });
+	});
+
+	it("should count as cancelled when the user closes the dialog while the Mac asks", async () => {
+		// GIVEN a Mac nobody has answered yet
+		const abort = new AbortController();
+		vi.stubGlobal("fetch", (path: string, init: RequestInit) =>
+			path === "api/challenge"
+				? Promise.resolve(Response.json({ nonce: "n1" }))
+				: new Promise((_, reject) => {
+						init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+						abort.abort();
+					}),
+		);
+
+		// WHEN the dialog closes
+		const asked = askTheMac(ITEMS, abort.signal);
+
+		// THEN it isn't reported as a refusal or a lost answer
+		await expect(asked).rejects.toBeInstanceOf(Cancelled);
 	});
 });

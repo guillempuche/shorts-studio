@@ -128,6 +128,8 @@ if [ "$shorts_sandbox_on" = 1 ]; then
 		SHORTS_OUTBOX_DIR="$shorts_sandbox_dir/outbox" SHORTS_DOWNLOADS_DIR="$shorts_sandbox_dir/downloads"
 	# Branch code never asks GitHub for releases; only the installed binary does anyway.
 	export SHORTS_NO_UPDATE_CHECK=1
+	# Nor makes the Mac ask its owner for Touch ID: a prompt that branch code opened isn't one to answer.
+	export SHORTS_NO_OWNER_PROMPT=1
 	mkdir -p "$SHORTS_DATA_DIR" "$SHORTS_POSTS_DIR" "$SHORTS_CACHE_DIR" "$SHORTS_NOTES_DIR" \
 		"$SHORTS_OUTBOX_DIR" "$SHORTS_DOWNLOADS_DIR" || return 2
 

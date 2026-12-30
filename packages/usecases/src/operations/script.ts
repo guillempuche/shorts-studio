@@ -75,6 +75,14 @@ const scriptText = Effect.fn("scriptText")(function* (input: {
 	return text;
 });
 
+/** Fails when `script set` would refuse this text or hook, for a check before anything is saved. */
+export const checkScriptEdit = (input: { readonly text?: string; readonly hook?: string }) =>
+	Effect.gen(function* () {
+		if (input.text !== undefined)
+			yield* readSpoken(yield* scriptText({ text: input.text, file: undefined }));
+		yield* checkHook(input.hook);
+	});
+
 /** The hook to save: undefined to keep the one there, "" to remove it, else 3 to 7 words. */
 const checkHook = (hook: string | undefined): Effect.Effect<string | undefined, ShortsError> => {
 	if (hook === undefined || hook.trim() === "") return Effect.succeed(hook?.trim());
@@ -85,7 +93,7 @@ const checkHook = (hook: string | undefined): Effect.Effect<string | undefined, 
 		: Effect.fail(
 				fail(
 					"usage",
-					`The hook has ${words} word${words === 1 ? "" : "s"}.`,
+					`The hook has ${words} word${words === 1 ? "" : "s"}; it takes ${minWords} to ${maxWords}.`,
 					`Use ${minWords} to ${maxWords} words, so it reads in its first seconds; --hook "" removes it.`,
 				),
 			);

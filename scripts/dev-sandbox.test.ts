@@ -31,6 +31,7 @@ console.log(JSON.stringify({
 	outbox: env.SHORTS_OUTBOX_DIR ?? null,
 	downloads: env.SHORTS_DOWNLOADS_DIR ?? null,
 	noUpdateCheck: env.SHORTS_NO_UPDATE_CHECK ?? null,
+	noOwnerPrompt: env.SHORTS_NO_OWNER_PROMPT ?? null,
 	user: env.USER ?? null,
 	urls: Object.fromEntries(Object.entries(env).filter(([name]) => /^SHORTS_.*_URL$/.test(name))),
 	keys: { alpha: env.ALPHA_KEY ?? null, beta: env.BETA_API_KEY ?? null, tests: env.TEST_ONLY_KEY ?? null },
@@ -179,6 +180,8 @@ describe("bin/shorts-studio in a worktree", () => {
 		expect(run.seen().args).toEqual(["post", "list", "--json"]);
 		// AND branch code never asks GitHub for releases
 		expect(run.seen().noUpdateCheck).toBe("1");
+		// AND it never makes the Mac ask for a real approval
+		expect(run.seen().noOwnerPrompt).toBe("1");
 	});
 
 	it("should replace the folders the user's environment sets", () => {

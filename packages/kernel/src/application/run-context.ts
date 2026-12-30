@@ -2,7 +2,7 @@
 // runs in and the locks it holds. The kernel's plumbing takes this; the full Context (context.ts)
 // adds the settings files every context reads.
 
-import { type DateTime, type Redacted, Schema } from "effect";
+import { type DateTime, type Effect, type Redacted, Schema } from "effect";
 
 export interface Paths {
 	/** brand.json, config.json and the spend ledger. */
@@ -55,6 +55,50 @@ export interface KeySpec {
 /** The person's answer when asked to confirm a decision. */
 export type Decision = "yes" | "no";
 
+/** Why this computer can't ask its owner. */
+export type NoOwnerPrompt =
+	| "not-a-mac"
+	| "over-ssh"
+	| "switched-off"
+	/** The account has no login password. */
+	| "no-password"
+	/** macOS says it can't ask here: no screen, or a sandbox around this program. */
+	| "cannot-ask"
+	/** The program that asks doesn't run, or prints something else than its own lines. */
+	| "broken";
+
+export type OwnerCheck =
+	| { readonly available: true }
+	| { readonly available: false; readonly reason: NoOwnerPrompt };
+
+/** What came of asking the computer's owner. Only `yes` is one. */
+export type OwnerAnswer =
+	/** Touch ID, an Apple Watch or the password, in time. */
+	| { readonly answer: "yes" }
+	/** Cancelled, a wrong password, no answer in time, or anything unexpected. */
+	| { readonly answer: "no" }
+	/** Another request came while a prompt was open: both are refused. */
+	| { readonly answer: "clash" }
+	/** Too many prompts in a row without a yes. */
+	| { readonly answer: "wait"; readonly seconds: number }
+	| { readonly answer: "unavailable"; readonly reason: NoOwnerPrompt };
+
+/**
+ * The computer's own check that its owner is there, in a window no program can answer. Unlike
+ * `confirmDecision` it never falls back to another question.
+ */
+export interface OwnerPrompt {
+	/** The name macOS gives for who asks: the program's own. */
+	readonly asksAs: "shorts-studio" | "osascript";
+	readonly available: Effect.Effect<OwnerCheck>;
+	/** Asks, saying `words` (macOS: `"shorts-studio" is trying to <words>`). Interrupted, it closes. */
+	readonly ask: (words: string) => Effect.Effect<OwnerAnswer>;
+	/** The prompt open now for this person, whichever server asked. */
+	readonly open: Effect.Effect<{ readonly id: string; readonly words: string } | undefined>;
+	/** Closes that prompt as a clash; whether there was one. */
+	readonly closeOpen: Effect.Effect<boolean>;
+}
+
 /** What every run carries for the kernel's plumbing: folders, clock, log, keys, terminal and locks. */
 export interface RunContext {
 	readonly paths: Paths;
@@ -105,6 +149,8 @@ export interface RunContext {
 		question: string,
 		options?: { readonly alone?: boolean },
 	) => Promise<Decision>;
+	/** Asks the computer's owner, for a decision on the review page with no passkey enrolled. */
+	readonly ownerPrompt: OwnerPrompt;
 	/**
 	 * Lock files this run already holds, so taking one again passes through: the page's apply
 	 * holds a batch's posts while it runs their decisions, which lock them again.

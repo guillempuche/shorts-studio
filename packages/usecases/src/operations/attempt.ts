@@ -172,6 +172,17 @@ const checkPickable = (
 	return Effect.void;
 };
 
+/** Fails when `attempt pick` would refuse the image attempt `id` on `post` as it is now. */
+export const checkImagePick = (
+	ctx: Context,
+	post: Post,
+	id: string,
+	lines: ReadonlyArray<HistoryLine>,
+): Effect.Effect<void, ShortsError> =>
+	Effect.flatMap(findAttempt(lines, post.slug, id), (attempt) =>
+		checkPickable(ctx, post, attempt, lines),
+	);
+
 /**
  * The world a picked image puts its beat in: the one it was made in. An imported image, or one
  * made before prompts were recorded, leaves the beat in the world it's in now.

@@ -1,7 +1,7 @@
 // The review page's routes, all under its token: the page itself, the posts as it shows them (one
 // card each), a stream of changes, the files it plays and shows, and the notes it saves. Deciding
-// has routes of its own (decide-routes.ts), and records nothing without the user's passkey
-// signature.
+// has routes of its own (decide-routes.ts), and records nothing the user didn't confirm, with a
+// passkey or on the Mac itself.
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { fail, issueLine, reportOf, type ShortsError } from "@shorts-studio/kern
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import type { Context } from "@shorts-studio/usecases/context";
 import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
+import { withPostBrand } from "@shorts-studio/usecases/post-brand";
 import { postDir, readPost } from "@shorts-studio/usecases/post-store";
 import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
@@ -22,7 +23,7 @@ import { type ServedFile, servedFileOf } from "@shorts-studio/usecases/review-pa
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { addDraftNote, addSlideNote } from "@shorts-studio/usecases/review-page/notes";
 import { readPostView } from "@shorts-studio/usecases/review-page/view";
-import { Cache, type Duration, Effect, Layer, Ref, Schema, Stream } from "effect";
+import { Cache, type Duration, Effect, Layer, Ref, Schedule, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type DecidingPage, decidingRoutes, decidingState } from "./decide-routes.ts";
 import { ENROL_HTML, ENROL_JS } from "./enrol-page.ts";
@@ -96,14 +97,15 @@ const postsOnPage = (page: ReviewPage) =>
 
 /**
  * `draft check`'s findings on a post's draft, run once per draft: the agent's new render is when
- * they change. A note changes nothing they look at.
+ * they change. A note changes nothing they look at. Checked with the post's own brand, whose fonts
+ * and sizes decide what fits.
  */
 const makeChecks = (ctx: Context) =>
 	Cache.make({
 		capacity: 64,
 		// Keyed `<slug> <draft hash>`, so a new render is a new entry.
 		lookup: (slugAndHash: string) =>
-			draftCheck
+			withPostBrand(draftCheck)
 				.run({ post: slugAndHash.split(" ")[0] ?? "" }, ctx, { dryRun: false, confirmed: true })
 				.pipe(
 					Effect.match({
@@ -127,6 +129,20 @@ const stampOf = (path: string): string | undefined => {
 		return undefined;
 	}
 };
+
+/**
+ * The Mac's prompt as every open page hears of it, whichever server asked: its id and words while
+ * it's open, null once it isn't. The id tells it from another with the same words. Named, so a page
+ * that knows only changes to posts leaves it out.
+ */
+const promptEvents = (page: ReviewPage) =>
+	Stream.fromEffectSchedule(
+		page.ctx.ownerPrompt.open,
+		Schedule.spaced(page.every ?? "1 second"),
+	).pipe(
+		Stream.changesWith((before, now) => before?.id === now?.id),
+		Stream.map((open) => `event: asking\ndata: ${JSON.stringify(open ?? null)}\n\n`),
+	);
 
 /** The routes of `page`, under its token. */
 const routesOf = (page: ReviewPage) =>
@@ -252,6 +268,7 @@ const routesOf = (page: ReviewPage) =>
 					HttpServerResponse.stream(
 						watchChanges(page.ctx, page.selected, page.every).pipe(
 							Stream.map((changes) => `data: ${JSON.stringify(changes)}\n\n`),
+							Stream.merge(promptEvents(page)),
 							// A comment now and then keeps the connection open through idle minutes.
 							Stream.merge(Stream.tick("15 seconds").pipe(Stream.map(() => ": still here\n\n"))),
 							Stream.encodeText,

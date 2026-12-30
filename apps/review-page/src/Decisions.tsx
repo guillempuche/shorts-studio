@@ -1,7 +1,7 @@
 // What waits on the user, one block per entry, each where it belongs in the card: the script and
 // its hook with their approval, a beat's attempts side by side, the draft's review under the
 // draft and its board, a carousel's slides with a note box each. A choice here records nothing
-// yet: it joins the batch the user confirms with their passkey.
+// yet: it joins the batch the user confirms.
 
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
@@ -10,7 +10,7 @@ import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { usd } from "@shorts-studio/usecases/money";
 import { useId, useState } from "react";
 import { saveSlideNote } from "./api.ts";
-import { type Choice, clock, type InboxEntry, type Verdict } from "./model.ts";
+import { type Choice, clock, hasEdits, type InboxEntry, type Verdict } from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
 type Entry<Kind extends InboxEntry["kind"]> = Extract<InboxEntry, { kind: Kind }>;
@@ -55,6 +55,41 @@ function DecisionGroup<Value extends string>({
 					</label>
 				))}
 			</RadioGroup>
+		</div>
+	);
+}
+
+/** Says that what the user chose on is gone, and what is left of their choice. */
+function Changed({
+	choice,
+	choose,
+}: {
+	readonly choice: Choice;
+	readonly choose: (change: Partial<Choice>) => void;
+}) {
+	const edits = hasEdits(choice);
+	return (
+		// Always there, so a screen reader hears the words when they come.
+		<div role="status">
+			{choice.changed === true && (
+				<p className="problem">
+					This changed since you chose, so your choice was taken back. Look at it, then choose
+					again.{edits && " The boxes still have your own text."}
+				</p>
+			)}
+			{choice.changed === true && edits && (
+				<button
+					type="button"
+					className="quiet"
+					onClick={(event) => {
+						// This button goes with the notice: the focus moves to the text it brought back.
+						event.currentTarget.closest(".block")?.querySelector("textarea")?.focus();
+						choose({ text: undefined, hook: undefined, prompts: undefined });
+					}}
+				>
+					Show the new text instead of mine
+				</button>
+			)}
 		</div>
 	);
 }
@@ -104,6 +139,7 @@ export function ScriptDecision({ entry, choice, choose }: Props<"script">) {
 					))}
 				</div>
 			)}
+			<Changed choice={choice} choose={choose} />
 			<DecisionGroup
 				legend="The script, its prompts and pictures"
 				options={[["approve", "Approve"]]}
@@ -137,6 +173,7 @@ export function LookDecision({ entry, choice, choose }: Props<"look">) {
 					</figure>
 				))}
 			</div>
+			<Changed choice={choice} choose={choose} />
 			<DecisionGroup
 				legend="The look the whole video is drawn in"
 				options={entry.offers.map((offer) => [offer.world, offer.world] as const)}
@@ -162,6 +199,7 @@ export function AttemptsDecision({ entry, choice, choose }: Props<"attempts">) {
 	return (
 		<div className="block">
 			<h3>Beat {entry.beat}'s images</h3>
+			<Changed choice={choice} choose={choose} />
 			<div className="attempts">
 				{entry.current !== undefined && (
 					<figure className="attempt">
@@ -231,6 +269,7 @@ export function DraftDecision({ entry, choice, choose }: Props<"draft">) {
 					))}
 				</fieldset>
 			)}
+			<Changed choice={choice} choose={choose} />
 			<DecisionGroup
 				legend="The draft"
 				options={REVIEW}
@@ -269,6 +308,7 @@ export function CarouselDecision({
 					/>
 				))}
 			</ol>
+			<Changed choice={choice} choose={choose} />
 			<DecisionGroup
 				legend={`The ${platform} carousel`}
 				options={REVIEW}

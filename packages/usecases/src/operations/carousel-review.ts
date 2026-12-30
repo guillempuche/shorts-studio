@@ -107,6 +107,26 @@ const slideNotesOf = (
 	);
 };
 
+/** Fails when `carousel review` would refuse this review of `post` as it is now. */
+export const checkCarouselReview = (
+	ctx: Context,
+	post: Post,
+	review: {
+		readonly platform: CarouselPlatform;
+		readonly render: string;
+		/** The slides the review has a note on, numbered from 1. */
+		readonly slides: ReadonlyArray<number>;
+	},
+) =>
+	Effect.gen(function* () {
+		const render = yield* renderToReview(post, review.platform, review.render);
+		yield* refuseChangedFiles(ctx, post, render);
+		yield* slideNotesOf(
+			post,
+			review.slides.map((number) => ({ number, note: "" })),
+		);
+	});
+
 /** The page's notes waiting on `platform`'s slides. */
 const waitingOn = (post: Post, platform: CarouselPlatform): ReadonlyArray<SlideWaitingNote> =>
 	(post.waitingNotes?.slides ?? []).filter((note) => note.platform === platform);

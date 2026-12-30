@@ -253,12 +253,13 @@ export const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,9
 export const PageEditKind = Schema.Literals(["script", "hook", "prompt", "captions"]);
 export type PageEditKind = typeof PageEditKind.Type;
 
-/** An edit the user made on the review page, signed with a passkey: its record in post.json. */
+/** An edit the user made and confirmed on the review page: its record in post.json. */
 export const PageEdit = Schema.Struct({
 	at: Schema.String,
 	what: PageEditKind,
 	/** The beat whose prompt changed. */
 	beat: Schema.optionalKey(Schema.Int),
+	/** The passkey that signed it, or `computer`. */
 	passkey: Schema.String,
 	batch: Schema.String,
 });
@@ -460,7 +461,7 @@ export const Post = Schema.Struct({
 	),
 	/** Beats the user chose in review to turn into AI video (`post review --animate`). */
 	marks: Schema.optionalKey(Schema.Array(Mark)),
-	/** Edits the user made on the review page, each signed with a passkey, oldest first. */
+	/** Edits the user made and confirmed on the review page, oldest first. */
 	pageEdits: Schema.optionalKey(Schema.Array(PageEdit)),
 	/** The finished video, after polishing (usually in CapCut). */
 	final: Schema.optionalKey(
