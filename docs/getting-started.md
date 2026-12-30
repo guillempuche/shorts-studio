@@ -220,7 +220,7 @@ Your review is still a command in your own terminal: from the phone, open an SSH
 { "download": { "cookiesFromBrowser": "chrome" } }
 ```
 
-Want a video like one you saw? Send your agent the link and say what you liked: the look, the music, the pace or the words. It makes something new, and nothing is downloaded. To use that very sound, add it in the app when you post, or save the video and tell the agent where the file is.
+Want a video like one you saw? Send your agent the link and say what you liked: the look, the music, the pace or the words. It makes something new, and nothing is downloaded. To use that very sound, add it in the app when you post, or save the video and tell the agent where the file is. A video over someone else's sound comes with a warning, since an app may mute it.
 
 In a terminal, for one reel or TikTok, `source download --url <url> --post <slug>` downloads it and makes it the post's audio, in place of `source import`. It counts as someone else's audio (`--origin others`) unless you say `--origin mine` or `ai`. A link to several videos brings the first.
 

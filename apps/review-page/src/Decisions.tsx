@@ -246,6 +246,7 @@ export function DraftDecision({ entry, choice, choose }: Props<"draft">) {
 	return (
 		<div className="block">
 			<h3>Draft to review</h3>
+			{entry.soundWarning !== undefined && <p className="problem">{entry.soundWarning}</p>}
 			{entry.notes.length > 0 && (
 				<fieldset className="taken-in">
 					<legend className="label">Notes the review takes in</legend>

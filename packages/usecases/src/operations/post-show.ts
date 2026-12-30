@@ -26,6 +26,7 @@ import {
 	DEFAULT_MODE,
 	defineOperation,
 	describeAiParts,
+	draftSoundWarning,
 	freshnessOf,
 	hasAiParts,
 	isScriptApproved,
@@ -39,7 +40,9 @@ import {
 	readHistory,
 	readPost,
 	readPosts,
+	SoundWarningField,
 	Stage,
+	soundWarningLines,
 	stageOf,
 	unknownKeysOf,
 } from "@shorts-studio/manifest";
@@ -313,7 +316,7 @@ export const plainBeatLines = (post: Post): ReadonlyArray<string> =>
 export const postShow = defineOperation({
 	name: "post_show",
 	description:
-		"Show a post's post.json, its stage and the next command to run, and warn (lengthWarnings) when it runs past a platform's limit.",
+		"Show a post's post.json, its stage and the next command to run, and warn when it runs past a platform's limit (lengthWarnings) or plays someone else's sound (soundWarning).",
 	params: { post: p.string("Post slug") },
 	output: Schema.Struct({
 		slug: Schema.String,
@@ -334,6 +337,7 @@ export const postShow = defineOperation({
 		/** Where the copy goes over a platform's limits (`copy set` saved it all the same). */
 		copyWarnings: Schema.optionalKey(Schema.Array(Schema.String)),
 		...LengthWarningsField,
+		...SoundWarningField,
 		/** Caption edits made on an earlier transcript: they aren't applied to the new words. */
 		staleCaptionEdits: Schema.optionalKey(Schema.Int),
 		/** Each carousel platform's status, its files on this machine checked too. */
@@ -379,6 +383,7 @@ export const postShow = defineOperation({
 			...(hasAiParts(aiParts) ? { aiParts } : {}),
 			...(warnings.length > 0 ? { copyWarnings: warnings } : {}),
 			...postLengthWarnings(post),
+			...draftSoundWarning(post),
 			...(stale > 0 ? { staleCaptionEdits: stale } : {}),
 			...(unknownKeys.length === 0 ? {} : { unknownKeys }),
 			...(post.brand === undefined ? {} : { brand: post.brand }),
@@ -437,6 +442,7 @@ export const postShow = defineOperation({
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			...lengthWarningLines(o.lengthWarnings, "  warning: "),
+			...soundWarningLines(o.soundWarning, "  warning: "),
 			...(o.unknownKeys ?? []).map((key) => `  warning: ${unknownKeyLine(key)}`),
 			...carouselLines(post, o.carousel),
 			...coverLines(o.covers),

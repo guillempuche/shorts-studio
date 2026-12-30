@@ -722,3 +722,82 @@ describe("draft render, against the platforms' limits", () => {
 		expect(draftRender.render?.(result)).toContain("Warning: YouTube");
 	});
 });
+
+describe("draft render, over someone else's sound", () => {
+	/** A post ready to render over audio with this origin. */
+	const readyOver = async (ctx: Context, origin: "mine" | "others") => {
+		const { draft: _, audio, ...rest } = withDraft();
+		if (audio === undefined) throw new Error("withDraft has audio");
+		await seedUpToDate(ctx, SLUG, { ...rest, audio: { ...audio, origin } });
+	};
+	const draftOf = (ctx: Context) =>
+		JSON.parse(readFileSync(join(postDir(ctx, SLUG), "post.json"), "utf8")).draft;
+	const relabel = (ctx: Context, origin: "mine" | "others") =>
+		Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					post.audio === undefined ? post : { ...post, audio: { ...post.audio, origin } },
+				),
+			),
+		);
+
+	it("should record whose sound it plays, and warn in its data and its text", async () => {
+		// GIVEN a post over a saved reel's sound
+		const ctx = testContext();
+		await readyOver(ctx, "others");
+
+		// WHEN its draft is rendered
+		const result = await run(render(ctx), fakePorts({ renderer: fakeRenderer() }));
+
+		// THEN the draft keeps the sound's hash and origin, and the result warns
+		expect(draftOf(ctx).sound).toEqual({ hash: "a", origin: "others" });
+		expect(result.soundWarning).toContain("someone else's sound");
+		expect(draftRender.render?.(result)).toContain("Warning: This video plays someone else");
+	});
+
+	it("should record the sound it rendered, even when other audio comes in during the render", async () => {
+		// GIVEN a render over a saved reel's sound that waits, and the user's own audio imported meanwhile
+		const ctx = testContext();
+		await readyOver(ctx, "others");
+		let finish = () => {};
+		const renderer = fakeRenderer({ until: new Promise<void>((done) => (finish = done)) });
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => renderer.renders.length === 1);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					post.audio === undefined
+						? post
+						: { ...post, audio: { ...post.audio, hash: "own", origin: "mine" as const } },
+				),
+			),
+		);
+
+		// WHEN the render finishes
+		finish();
+		const result = await rendering;
+
+		// THEN the draft records the reel's sound, and the result still warns
+		expect(draftOf(ctx).sound).toEqual({ hash: "a", origin: "others" });
+		expect(result.soundWarning).toContain("someone else's sound");
+	});
+
+	it("should follow the user's correction of whose sound it is, with no new render", async () => {
+		// GIVEN a draft rendered over sound said to be someone else's
+		const ctx = testContext();
+		await readyOver(ctx, "others");
+		const renderer = fakeRenderer();
+		await run(render(ctx), fakePorts({ renderer }));
+
+		// WHEN the user says it's theirs, and the draft is asked for again
+		await relabel(ctx, "mine");
+		const mine = await run(render(ctx), fakePorts({ renderer }));
+		await relabel(ctx, "others");
+		const others = await run(render(ctx), fakePorts({ renderer }));
+
+		// THEN nothing renders again, and the warning goes, then comes back when they take it back
+		expect(renderer.renders).toHaveLength(1);
+		expect([mine.skipped, mine.soundWarning]).toEqual([true, undefined]);
+		expect([others.skipped, others.soundWarning !== undefined]).toEqual([true, true]);
+	});
+});

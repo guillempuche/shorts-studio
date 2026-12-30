@@ -31,6 +31,24 @@ describe("readInbox", () => {
 		expect(inbox.problems).toEqual([]);
 	});
 
+	it("should say when a waiting draft plays someone else's sound, and keep its version", async () => {
+		// GIVEN two drafts to review: one over a saved reel's sound, one over the user's own
+		const ctx = testContext();
+		const { audio, ...rest } = withDraft("d1");
+		if (audio === undefined) throw new Error("withDraft has audio");
+		const reel = { ...rest, audio: { ...audio, origin: "others" as const } };
+		await seedPost(ctx, `${DAY}-reel`, reel);
+		await seedPost(ctx, `${DAY}-own`, withDraft("d1"));
+
+		// WHEN the page reads its inbox
+		const inbox = await run(readInbox(ctx, [`${DAY}-reel`, `${DAY}-own`]));
+
+		// THEN only the first warns, and its version is still its draft's hash
+		const drafts = inbox.entries.filter((entry) => entry.kind === "draft");
+		expect(drafts.map((entry) => entry.soundWarning !== undefined)).toEqual([true, false]);
+		expect(drafts.map((entry) => entry.version)).toEqual(["d1", "d1"]);
+	});
+
 	it("should name a post it can't read rather than leave it out", async () => {
 		// WHEN the inbox is read for a post that doesn't exist
 		const inbox = await run(readInbox(testContext(), ["2026-12-11-missing"]));

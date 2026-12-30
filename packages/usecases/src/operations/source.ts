@@ -25,6 +25,7 @@ import {
 	userStep,
 } from "@shorts-studio/kernel";
 import {
+	audioSoundWarning,
 	defineOperation,
 	Kind,
 	modeOf,
@@ -35,6 +36,8 @@ import {
 	type RunMode,
 	readPost,
 	refuseArchived,
+	SoundWarningField,
+	soundWarningLines,
 	updatePost,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
@@ -129,7 +132,7 @@ const linkSteps = (
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns (lengthWarnings), without failing, when it runs past a platform's limit. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
+		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns, without failing, when it runs past a platform's limit (lengthWarnings) and when it's someone else's sound (soundWarning): tell the user. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -143,6 +146,7 @@ export const sourceImport = defineOperation({
 		file: Schema.String,
 		durationSec: Schema.Finite,
 		...LengthWarningsField,
+		...SoundWarningField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -232,6 +236,7 @@ export const sourceImport = defineOperation({
 			file: target,
 			durationSec,
 			...audioLengthWarnings(post),
+			...audioSoundWarning(post),
 			...(yield* nextOf(ctx, post)),
 		};
 	}),
@@ -239,6 +244,7 @@ export const sourceImport = defineOperation({
 		[
 			`Imported ${o.durationSec.toFixed(1)} s of audio to ${o.file}`,
 			...lengthWarningLines(o.lengthWarnings),
+			...soundWarningLines(o.soundWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

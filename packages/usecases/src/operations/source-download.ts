@@ -40,12 +40,15 @@ import {
 	type RunMode,
 	readPost,
 	refuseArchived,
+	SoundWarningField,
+	soundWarningLines,
 	Transcript,
 	withRequestSlot,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { Downloader, Transcriber } from "../audio/ports.ts";
 import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../ledger.ts";
+import { LengthWarningsField, lengthWarningLines } from "../length-warnings.ts";
 import { chooseModel, costOf } from "../models.ts";
 import { roundUsd, usd } from "../money.ts";
 import { nextAfterDryRun } from "./post.ts";
@@ -103,6 +106,9 @@ export const sourceDownload = defineOperation({
 		downloaded: Schema.Int,
 		failed: Schema.Boolean,
 		dir: Schema.String,
+		/** Both the import's, when a URL was downloaded into a post. */
+		...LengthWarningsField,
+		...SoundWarningField,
 		next: Schema.String,
 		/** The imported post's steps, when a URL was downloaded into a post. */
 		nextSteps: Schema.optionalKey(Schema.Array(NextStep)),
@@ -189,7 +195,7 @@ export const sourceDownload = defineOperation({
 					`${downloadFix} Your own yt-dlp settings can cause it too, such as a filter or another output folder.`,
 				);
 			}
-			const imported = yield* sourceImport.run(
+			const { next, nextSteps, lengthWarnings, soundWarning } = yield* sourceImport.run(
 				{
 					post: input.post,
 					file: join(dir, file),
@@ -203,8 +209,10 @@ export const sourceDownload = defineOperation({
 				downloaded: 1,
 				failed: false,
 				dir,
-				next: imported.next,
-				nextSteps: imported.nextSteps,
+				...(lengthWarnings === undefined ? {} : { lengthWarnings }),
+				...(soundWarning === undefined ? {} : { soundWarning }),
+				next,
+				nextSteps,
 			};
 		}
 
@@ -215,7 +223,12 @@ export const sourceDownload = defineOperation({
 		);
 	}),
 	render: (o) =>
-		`${o.failed ? "Some downloads failed. " : ""}Downloaded ${o.downloaded} new into ${o.dir}\nNext: ${o.next}`,
+		[
+			`${o.failed ? "Some downloads failed. " : ""}Downloaded ${o.downloaded} new into ${o.dir}`,
+			...lengthWarningLines(o.lengthWarnings),
+			...soundWarningLines(o.soundWarning),
+			`Next: ${o.next}`,
+		].join("\n"),
 });
 
 export const sourceTranscribe = defineOperation({

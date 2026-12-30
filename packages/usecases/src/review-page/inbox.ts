@@ -15,6 +15,7 @@ import {
 	approvalOf,
 	attemptsOf,
 	type Beat,
+	draftSoundWarning,
 	type HistoryLine,
 	isLook,
 	isScriptApproved,
@@ -68,6 +69,8 @@ export interface DraftEntry {
 	readonly post: string;
 	readonly version: string;
 	readonly notes: ReadonlyArray<DraftNote>;
+	/** The draft plays someone else's sound: what may happen and what the user can do. */
+	readonly soundWarning?: string;
 }
 
 /** One image attempt, as the page shows it beside the others. */
@@ -291,6 +294,7 @@ export const entriesOf = Effect.fn("inbox.entriesOf")(function* (ctx: Context, p
 						post: post.slug,
 						version: post.draft.hash,
 						notes: post.waitingNotes?.draft ?? [],
+						...draftSoundWarning(post),
 					},
 				]
 			: [];

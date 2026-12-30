@@ -26,6 +26,7 @@ import {
 	currentReview,
 	defineOperation,
 	draftBeatsOf,
+	draftSoundWarning,
 	type Freshness,
 	freshnessOf,
 	type InRenderSlot,
@@ -38,6 +39,8 @@ import {
 	readPost,
 	refuseArchived,
 	resolveLook,
+	SoundWarningField,
+	soundWarningLines,
 	syncOutbox,
 	updatePost,
 	withRender,
@@ -257,6 +260,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 				skipped: true,
 				...(lookChanged ? { lookChanged } : {}),
 				...postLengthWarnings(post),
+				...draftSoundWarning(post),
 				...problemFields(post.slug, found, yield* nextOf(ctx, post)),
 			};
 		}
@@ -273,6 +277,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		);
 	}
 	const drawnLook = yield* lookOfText(text);
+	const sound = { hash: post.audio.hash, origin: post.audio.origin };
 	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
 
 	const tmp = "draft.rendering.mp4";
@@ -311,6 +316,8 @@ const runDraftRender = Effect.fnUntraced(function* (
 				// The beats this run rendered, not `current`'s: they may have been cut again meanwhile.
 				beats: draftBeatsOf(beats),
 				...(hasHints(hints) ? { hinted: true as const } : {}),
+				// Like the beats, the audio this run rendered, not `current`'s.
+				sound,
 			},
 		}),
 	);
@@ -320,6 +327,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 		skipped: false,
 		...(missingLetters.length > 0 ? { missingLetters } : {}),
 		...postLengthWarnings(updated),
+		...draftSoundWarning(updated),
 		...problemFields(input.post, found, yield* nextOf(ctx, updated)),
 	};
 });
@@ -327,7 +335,7 @@ const runDraftRender = Effect.fnUntraced(function* (
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
-		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Lists what draft check finds (problems), such as a link too wide for its captions, until the user reviews the draft, and renders anyway. Warns (lengthWarnings) when the post runs past a platform's limit.",
+		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Lists what draft check finds (problems), such as a link too wide for its captions, until the user reviews the draft, and renders anyway. Warns when the post runs past a platform's limit (lengthWarnings) and when it plays someone else's sound (soundWarning): tell the user.",
 	params: {
 		post: p.string("Post slug"),
 		force: p.boolean("Render again even if the draft is up to date"),
@@ -348,6 +356,7 @@ export const draftRender = defineOperation({
 		/** Checks that couldn't run here, and why. */
 		notChecked: Schema.optionalKey(Schema.Array(Schema.String)),
 		...LengthWarningsField,
+		...SoundWarningField,
 		...OutboxField,
 		...NextFields,
 	}),
@@ -381,6 +390,7 @@ export const draftRender = defineOperation({
 		const notChecked = (o.notChecked ?? []).map((why) => `\nNot checked: ${why}`).join("");
 		const warnings = [
 			...lengthWarningLines(o.lengthWarnings),
+			...soundWarningLines(o.soundWarning),
 			...outboxWarningLines(o.outboxWarning),
 		].map((line) => `\n${line}`);
 		return `${head}: ${o.file} (${o.durationSec.toFixed(1)} s)${missing}${problems}${notChecked}${warnings.join("")}\nNext: ${o.next}`;

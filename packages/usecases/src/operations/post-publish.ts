@@ -31,6 +31,7 @@ import {
 	postDir,
 	readPost,
 	refuseArchived,
+	soundOfFinal,
 	syncOutbox,
 	updatePost,
 } from "@shorts-studio/manifest";
@@ -124,10 +125,17 @@ export const postFinalize = defineOperation({
 			return yield* updatePost(ctx, input.post, "post finalize", (current) => {
 				const changed = changedMeanwhile(current, "post finalize", finalizable);
 				if (changed !== undefined) return Effect.fail(changed);
+				const sound = soundOfFinal(current, hash);
 				return fileStep(() => renameSync(staged, target), writable).pipe(
 					Effect.as({
 						...current,
-						final: { file, hash, at: ctx.now().toISOString(), durationSec },
+						final: {
+							file,
+							hash,
+							at: ctx.now().toISOString(),
+							durationSec,
+							...(sound === undefined ? {} : { sound }),
+						},
 					}),
 				);
 			});

@@ -818,6 +818,87 @@ describe("post archive", () => {
 	});
 });
 
+describe("a draft over someone else's sound", () => {
+	const overReel = () => {
+		const { audio, draft, ...rest } = withDraft();
+		if (audio === undefined || draft === undefined) throw new Error("withDraft has both");
+		return {
+			...rest,
+			mode: "storyteller" as const,
+			audio: { ...audio, origin: "others" as const },
+			draft: { ...draft, sound: { hash: audio.hash, origin: "others" as const } },
+		};
+	};
+	const show = (ctx: Context) => run(postShow.run({ post: SLUG }, ctx, MODE));
+	const publish = (ctx: Context, platform: "instagram" | "tiktok" | "youtube") =>
+		run(
+			postPublish.run(
+				{ post: SLUG, platform, url: `https://example.com/${platform}`, aiLabel: "off" },
+				ctx,
+				MODE,
+			),
+		);
+
+	it.each([
+		["approve", true],
+		["fix", false],
+		["reject", false],
+	] as const)("should be said before the terminal asks, on %s: %s", async (decision, said) => {
+		// GIVEN a user at the terminal, who declines
+		const logged: Array<string> = [];
+		let saidBefore: boolean | undefined;
+		const ctx = testContext({
+			log: (line) => logged.push(line),
+			confirmDecision: async () => {
+				saidBefore = logged.some((line) => line.includes("someone else's sound"));
+				return "no";
+			},
+		});
+		await seedPost(ctx, SLUG, overReel());
+
+		// WHEN they review the draft
+		await runFailure(review(ctx, decision));
+
+		// THEN the warning was there before the question, only where it can still change their mind
+		expect(saidBefore).toBe(said);
+	});
+
+	it("should be said once in every answer, from the draft to the last platform", async () => {
+		// GIVEN a storyteller's draft over a saved reel's sound
+		const ctx = testContext();
+		await seedUpToDate(ctx, SLUG, overReel());
+		const draftFile = join(postDir(ctx, SLUG), "draft.mp4");
+		// The hash the draft's file really has, so finalizing it is finalizing the draft.
+		const hash = createHash("sha256").update(readFileSync(draftFile)).digest("hex");
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					post.draft === undefined ? post : { ...post, draft: { ...post.draft, hash } },
+				),
+			),
+		);
+		const timesSaid = async () => {
+			const { manifest: _, next: __, ...shown } = await show(ctx);
+			return JSON.stringify(shown).split("someone else's sound").length - 1;
+		};
+		const said = [await timesSaid()];
+
+		// WHEN it's approved, finalized as it is, and published on each platform in turn
+		await run(review(ctx, "approve"));
+		said.push(await timesSaid());
+		await run(postFinalize.run({ post: SLUG, file: draftFile }, ctx, MODE));
+		said.push(await timesSaid());
+		for (const platform of ["tiktok", "instagram", "youtube"] as const) {
+			await publish(ctx, platform);
+			said.push(await timesSaid());
+		}
+
+		// THEN each answer says it once, until nothing is left to post
+		expect((await postOf(ctx)).final?.sound).toEqual({ hash: "a", origin: "others" });
+		expect(said).toEqual([1, 1, 1, 1, 1, 0]);
+	});
+});
+
 describe("refusals on a draft, with the next steps", () => {
 	it("should give the user's review as the step when the draft waits for it", async () => {
 		// GIVEN a draft the user hasn't reviewed
