@@ -65,6 +65,10 @@ const checkCollection = (name: string): Effect.Effect<string, ShortsError> =>
 const downloadFix =
 	"Common causes: not logged in to the platform in the browser named in download.cookiesFromBrowser, a private or deleted post, a photo post with no audio, a rate limit (wait, then run it again), or an old yt-dlp (doctor says how to update it).";
 
+/** A download that brought nothing, as `what` says, with what yt-dlp printed about it. */
+const downloadFailed = (what: string, errors: string): ShortsError =>
+	fail("provider", `${what}:\n${errors || "yt-dlp printed no error."}`, downloadFix);
+
 // No downloaded.txt yet means nothing downloaded yet.
 const countDownloaded = (dir: string): Effect.Effect<number, ShortsError> =>
 	readText(join(dir, "downloaded.txt"), "Run the download again.").pipe(
@@ -128,11 +132,7 @@ export const sourceDownload = defineOperation({
 			const downloaded = (yield* countDownloaded(dir)) - downloadedBefore;
 			// Nothing came down: that's a failure, like a single URL's, not a result to read.
 			if (!result.ok && downloaded === 0) {
-				return yield* fail(
-					"provider",
-					`Nothing new could be downloaded into ${dir}:\n${result.errors || "yt-dlp printed no error."}`,
-					downloadFix,
-				);
+				return yield* downloadFailed(`Nothing new could be downloaded into ${dir}`, result.errors);
 			}
 			return {
 				downloaded,
@@ -170,8 +170,16 @@ export const sourceDownload = defineOperation({
 				() => readdirSync(dir),
 				`Check that ${dir} is readable, then run it again.`,
 			)).find((name) => name.endsWith(".mp3"));
-			if (!result.ok || file === undefined) {
-				return yield* fail("provider", `Couldn't download ${input.url}.`, downloadFix);
+			if (!result.ok) {
+				return yield* downloadFailed(`Couldn't download ${input.url}`, result.errors);
+			}
+			// yt-dlp succeeded, so what it printed is warnings at most, not the reason.
+			if (file === undefined) {
+				return yield* fail(
+					"provider",
+					`yt-dlp finished, but ${input.url} left no audio.`,
+					`${downloadFix} Your own yt-dlp settings can cause it too, such as a filter or another output folder.`,
+				);
 			}
 			const imported = yield* sourceImport.run(
 				{

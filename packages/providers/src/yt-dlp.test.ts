@@ -59,6 +59,52 @@ describe("yt-dlp errors", () => {
 		);
 	});
 
+	it.each([
+		[
+			"a signed media link",
+			"ERROR: HTTPSConnectionPool(host='cdn.example', port=443): Max retries exceeded with url: /v.mp4?sig=MADEUP&exp=1 (Caused by timeout)",
+			"ERROR: HTTPSConnectionPool(host='cdn.example', port=443): Max retries exceeded with url: /v.mp4?… (Caused by timeout)",
+		],
+		[
+			"a quoted link",
+			"ERROR: Invalid URL 'https://cdn.example/v.mp4?sig=MADEUP': no host",
+			"ERROR: Invalid URL 'https://cdn.example/v.mp4?…': no host",
+		],
+		[
+			"a signature with quotes and brackets in it",
+			"ERROR: Max retries exceeded with url: /v.mp4?sig=a(b)MADEUP&t='MADEUP' (Caused by timeout)",
+			"ERROR: Max retries exceeded with url: /v.mp4?…' (Caused by timeout)",
+		],
+		[
+			"a password with an @",
+			"ERROR: Cannot connect to proxy http://ana:MADE@UP@proxy.example:8080",
+			"ERROR: Cannot connect to proxy http://…@proxy.example:8080",
+		],
+		[
+			"a proxy's login",
+			"ERROR: Cannot connect to proxy http://ana:MADEUP@proxy.example:8080",
+			"ERROR: Cannot connect to proxy http://…@proxy.example:8080",
+		],
+		[
+			"a login in the last lines, when none says ERROR",
+			"yt-dlp: error: invalid proxy socks5://ana:MADEUP@proxy.example",
+			"yt-dlp: error: invalid proxy socks5://…@proxy.example",
+		],
+	])("should hide %s and keep the reason", (_, stderr, shown) => {
+		// GIVEN an error line that holds a made-up secret in a link
+		// THEN the link's secret part is gone, and the rest stays
+		expect(errorLines(stderr)).toBe(shown);
+	});
+
+	it("should keep a cookie folder, a profile's link and a question whole", () => {
+		// GIVEN errors with nothing to hide: the user's own folder, a profile, and a plain question
+		const stderr =
+			"ERROR: could not find firefox cookies database in '/Users/ana/Firefox'\nERROR: Unsupported URL: https://video.example/@ana\nERROR: Is the post private? Log in first";
+
+		// THEN they stay whole, since the user needs them to fix it
+		expect(errorLines(stderr)).toBe(stderr);
+	});
+
 	it("should fall back to the last five lines when none says ERROR", async () => {
 		// GIVEN a yt-dlp that fails with seven lines on stderr, none saying ERROR
 		const stderr = ["1", "2", "3", "4", "5", "6", "no such browser: firefx"].join("\n");

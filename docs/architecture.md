@@ -306,7 +306,7 @@ The cover is recorded in `post.json`'s `covers.<platform>` (`packages/domain/src
 
 ### Saved collections
 
-`source download --url <url> --post <slug>` runs the user's own yt-dlp on one link and imports what it brings as the post's audio, `--origin others` by default. A link to several videos brings the first. It's CLI only, and an agent may run it for a link the user gave.
+`source download --url <url> --post <slug>` runs the user's own yt-dlp on one link and imports what it brings as the post's audio, `--origin others` by default. A link to several videos brings the first. When it fails, the error (`provider`) carries yt-dlp's error lines, with the secret parts of links hidden: a login, and what follows the `?`. It's CLI only, and an agent may run it for a link the user gave.
 
 `source download --collection`, which only the user runs, uses yt-dlp on the URLs in `<posts>/saved/<name>/urls.txt`. It keeps a download archive and pauses between downloads. It refuses a urls.txt with no URL before running yt-dlp, and fails with `provider`, with yt-dlp's error lines, when nothing new came down. `source transcribe --collection` writes transcripts with word times next to the audio. Its result lists each failed file with its error's code and fix (`failures`), and after a dry run or failed files it gives `next` and `nextSteps`.
 
