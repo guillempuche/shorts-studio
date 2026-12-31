@@ -1,9 +1,9 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { commandPath, type ErrorCode, fail } from "@shorts-studio/kernel";
+import { commandPath, type ErrorCode, fail, hashBytes } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
-import { defineOperation, p, postDir, readPost } from "@shorts-studio/manifest";
+import { defineOperation, p, postDir, readPost, updatePost } from "@shorts-studio/manifest";
 import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
@@ -1896,6 +1896,178 @@ describe("values that belong to one post", () => {
 		expect(asked[0]).toContain("--decision approve");
 		// AND the note for every post is refused
 		expect(noted.exitCode).toBe(2);
+	});
+});
+
+describe("deciding on several posts at once", () => {
+	const A = "2026-11-04-a";
+	const B = "2026-11-04-b";
+	const C = "2026-11-04-c";
+	/** `post review --decision approve` on `posts`, in that order. */
+	const approve = (ctx: Context, ...posts: ReadonlyArray<string>) =>
+		runCli(ctx, ["post", "review", "--post", posts.join(","), "--decision", "approve", "--json"]);
+	/** Each post's slug, and the code it failed with, if it did. */
+	const outcomesOf = (out: string) =>
+		(JSON.parse(out) as { results: Array<{ post: string; error?: { code: string } }> }).results.map(
+			({ post, error }) => [post, error?.code],
+		);
+	const reviewOf = async (ctx: Context, slug: string) =>
+		(await Effect.runPromise(readPost(ctx, slug))).review;
+	/** A context that keeps the log and every question, answering each with `answer`. */
+	const asked = (answer: (question: string) => Promise<"yes" | "no">) => {
+		const questions: Array<string> = [];
+		const lines: Array<string> = [];
+		const ctx = testContext({
+			log: (line) => lines.push(line),
+			confirmDecision: (question) => {
+				questions.push(question);
+				return answer(question);
+			},
+		});
+		return { ctx, questions, lines };
+	};
+	/** A draft with a note waiting from the review page, which is asked about on its own. */
+	const withNote = (text: string) => ({
+		...withDraft(),
+		waitingNotes: { draft: [{ id: text, at: "x", frame: 0, draftHash: "d1", text }] },
+	});
+
+	it("should record nothing on a draft rendered again while the one question was open", async () => {
+		// GIVEN three drafts, the last rendered again while the user is asked about all of them
+		const { ctx, questions } = asked(async () => {
+			await Effect.runPromise(
+				updatePost(ctx, C, "test", (post) =>
+					Effect.succeed({
+						...post,
+						draft: { ...(post.draft as NonNullable<typeof post.draft>), hash: "d2" },
+					}),
+				),
+			);
+			return "yes";
+		});
+		for (const slug of [A, B, C]) await seedPost(ctx, slug, withDraft("d1"));
+
+		// WHEN they approve the three
+		const run = await approve(ctx, A, B, C);
+
+		// THEN only the two drafts they were asked about are approved
+		expect(outcomesOf(run.out)).toEqual([
+			[A, undefined],
+			[B, undefined],
+			[C, "stale"],
+		]);
+		expect(run.exitCode).toBe(1);
+		expect(await reviewOf(ctx, B)).toMatchObject({ decision: "approve", draftHash: "d1" });
+		expect(await reviewOf(ctx, C)).toBeUndefined();
+		expect(questions).toHaveLength(1);
+	});
+
+	it("should say every post's warning before the question", async () => {
+		// GIVEN two drafts, the last over someone else's sound
+		let saidBefore = false;
+		const { ctx, lines } = asked(async () => {
+			saidBefore = lines.some((line) => line.startsWith(B) && line.includes("someone else's"));
+			return "yes";
+		});
+		const video = Buffer.alloc(8 * 1024 * 1024);
+		const fields = withDraft(hashBytes(video));
+		await seedPost(ctx, A, fields);
+		await seedPost(ctx, B, {
+			...fields,
+			audio: { ...(fields.audio as NonNullable<typeof fields.audio>), origin: "others" },
+		});
+		// AND its video takes longer to read than the first's, which has none, so asking without
+		// waiting would come first
+		writeFileSync(join(postDir(ctx, B), "draft.mp4"), video);
+
+		// WHEN both are approved
+		await approve(ctx, A, B);
+
+		// THEN the user had read it when they were asked
+		expect(saidBefore).toBe(true);
+	});
+
+	it("should still ask about the others when one can't be reviewed", async () => {
+		// GIVEN a post with no draft before one that has it
+		const { ctx, questions } = asked(async () => "yes");
+		await seedPost(ctx, A);
+		await seedPost(ctx, B, withDraft());
+
+		// WHEN both are approved
+		const run = await approve(ctx, A, B);
+
+		// THEN the user is asked once, and the draft there is gets approved
+		expect(outcomesOf(run.out)).toEqual([
+			[A, "not-found"],
+			[B, undefined],
+		]);
+		expect(questions).toHaveLength(1);
+	});
+
+	it("should ask once and record nothing when the user declines", async () => {
+		// GIVEN two drafts, and a user who says no
+		const { ctx, questions } = asked(async () => "no");
+		await seedPost(ctx, A, withDraft());
+		await seedPost(ctx, B, withDraft());
+
+		// WHEN both are approved
+		const run = await approve(ctx, A, B);
+
+		// THEN neither is recorded, after one question
+		expect(run.exitCode).toBe(3);
+		expect(questions).toHaveLength(1);
+		expect(await reviewOf(ctx, A)).toBeUndefined();
+		expect(await reviewOf(ctx, B)).toBeUndefined();
+	});
+
+	it("should ask about posts with notes one at a time, in the order given", async () => {
+		// GIVEN two posts with a note each, around one without
+		let open = 0;
+		let most = 0;
+		const { ctx, questions } = asked(async () => {
+			most = Math.max(most, ++open);
+			await new Promise((resolve) => setImmediate(resolve));
+			open--;
+			return "yes";
+		});
+		await seedPost(ctx, A, withNote("too dark"));
+		await seedPost(ctx, B, withDraft());
+		await seedPost(ctx, C, withNote("cut sooner"));
+
+		// WHEN the three are approved, the last one first
+		const run = await approve(ctx, C, B, A);
+
+		// THEN each note is asked about on its own, never two questions at once
+		expect(run.exitCode).toBe(0);
+		expect(questions).toHaveLength(3);
+		expect(questions[0]).toContain("cut sooner");
+		expect(questions[1]).toContain("each of these 3 posts");
+		expect(questions[2]).toContain("too dark");
+		expect(most).toBe(1);
+	});
+
+	it("should ask nothing more after Ctrl-C at a question", async () => {
+		// GIVEN two posts with a note each, and the first question left open
+		const answer = Promise.withResolvers<"yes">();
+		const { ctx, questions } = asked(() => answer.promise);
+		await seedPost(ctx, A, withNote("too dark"));
+		await seedPost(ctx, B, withNote("cut sooner"));
+
+		// WHEN the user presses Ctrl-C there, and the answer comes in after
+		const run = await interruptCli(
+			ctx,
+			["post", "review", "--post", `${A},${B}`, "--decision", "approve"],
+			fakePorts(),
+			() => questions.length === 1,
+		);
+		answer.resolve("yes");
+		await new Promise((resolve) => setImmediate(resolve));
+
+		// THEN the second is never asked about, and neither is recorded
+		expect(run.exitCode).toBe(130);
+		expect(questions).toHaveLength(1);
+		expect(await reviewOf(ctx, A)).toBeUndefined();
+		expect(await reviewOf(ctx, B)).toBeUndefined();
 	});
 });
 

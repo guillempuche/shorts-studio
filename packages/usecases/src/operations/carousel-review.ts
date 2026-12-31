@@ -4,7 +4,15 @@
 
 import { join } from "node:path";
 import { CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
-import { fail, fileHash, parseNumberedNotes, type ShortsError } from "@shorts-studio/kernel";
+import {
+	agentStep,
+	fail,
+	fileHash,
+	parseNumberedNotes,
+	type ShortsError,
+	typed,
+	userStep,
+} from "@shorts-studio/kernel";
 import type { Context, SlideWaitingNote } from "@shorts-studio/manifest";
 import {
 	CarouselPlatform,
@@ -36,15 +44,44 @@ const reviewCommand = (input: {
 	readonly post: string;
 	readonly platform: CarouselPlatform;
 	readonly render: string;
-	readonly decision: Decision;
+	readonly decision: Decision | "<decision>";
 }) =>
 	`carousel review --post ${input.post} --platform ${input.platform} --render ${input.render} --decision ${input.decision}`;
+
+/** What to do when `render`'s pictures aren't the slides any more: render them, then decide on those. */
+const renderThenReview = (
+	post: Post,
+	platform: CarouselPlatform,
+	render: CarouselRender,
+	notesLost: string,
+) => {
+	const renderAgain = agentStep("carousel_render", {
+		post: post.slug,
+		platform,
+		...(render.aspect === undefined ? {} : { aspect: render.aspect }),
+	});
+	const reviewAgain = reviewCommand({
+		post: post.slug,
+		platform,
+		render: "<render>",
+		decision: "<decision>",
+	});
+	return {
+		fix: `Render the slides again (${renderAgain.cli}), look at them, then review the new render${notesLost}: ${typed(reviewAgain)}`,
+		steps: [
+			renderAgain,
+			userStep(reviewAgain, "the user's decision, once they've seen the slides"),
+		],
+	};
+};
 
 /** The platform's render the user looked at, or why there's none to review. */
 const renderToReview = (
 	post: Post,
 	platform: CarouselPlatform,
 	seen: string,
+	/** What a refusal adds about the notes typed with the command. */
+	notesLost = "",
 ): Effect.Effect<CarouselRender, ShortsError> =>
 	Effect.gen(function* () {
 		const carousel = yield* carouselOf(post);
@@ -57,34 +94,51 @@ const renderToReview = (
 			);
 		}
 		if (render.id !== seen) {
+			const command = reviewCommand({
+				post: post.slug,
+				platform,
+				render: render.id,
+				decision: "<decision>",
+			});
 			return yield* fail(
 				"stale",
 				`${post.slug}'s ${platform} slides were rendered again (render ${render.id}) since render ${seen}, so nothing was recorded.`,
-				`Look at carousel/${platform}/ again, then review render ${render.id}.`,
+				`Look at carousel/${platform}/ again, then review render ${render.id}${notesLost}: ${typed(command)}`,
+				[userStep(command, "the user's decision, once they've seen the new slides")],
 			);
 		}
 		if (render.inputHash !== carouselInputHash(carousel.slides, render)) {
+			const { fix, steps } = renderThenReview(post, platform, render, notesLost);
 			return yield* fail(
 				"stale",
 				`${post.slug}'s slides changed since render ${render.id}, so its pictures aren't the carousel any more; nothing was recorded.`,
-				`Ask the agent to render them again (carousel render --post ${post.slug} --platform ${platform}), then review the new render.`,
+				fix,
+				steps,
 			);
 		}
 		return render;
 	});
 
 /** Fails unless every picture on disk is the one the render recorded: what the user saw. */
-const refuseChangedFiles = (ctx: Context, post: Post, render: CarouselRender) =>
+const refuseChangedFiles = (
+	ctx: Context,
+	post: Post,
+	platform: CarouselPlatform,
+	render: CarouselRender,
+	notesLost = "",
+) =>
 	Effect.gen(function* () {
 		for (const slide of render.slides) {
 			const hash = yield* fileHash(join(postDir(ctx, post.slug), slide.file)).pipe(
 				Effect.orElseSucceed(() => "gone"),
 			);
 			if (hash !== slide.hash) {
+				const { fix, steps } = renderThenReview(post, platform, render, notesLost);
 				return yield* fail(
 					"stale",
 					`${slide.file} isn't the picture render ${render.id} drew, so nothing was recorded.`,
-					`Render the slides again (carousel render --post ${post.slug} --platform …), look at them, then review the new render.`,
+					fix,
+					steps,
 				);
 			}
 		}
@@ -128,7 +182,7 @@ export const checkCarouselReview = (
 ) =>
 	Effect.gen(function* () {
 		const render = yield* renderToReview(post, review.platform, review.render);
-		yield* refuseChangedFiles(ctx, post, render);
+		yield* refuseChangedFiles(ctx, post, review.platform, render);
 		yield* slideNotesOf(
 			post,
 			review.slides.map((number) => ({ number, note: "" })),
@@ -200,6 +254,8 @@ export const carouselReview = defineOperation({
 			"slide",
 			'"3:too long;5:wrong photo"',
 		);
+		const notesLost =
+			input.note === undefined && notes.length === 0 ? "" : " (the notes you typed weren't kept)";
 		const before = yield* readPost(ctx, input.post);
 		yield* refuseArchived(before, "carousel review");
 		// Every page note the review takes in is listed before anything is recorded.
@@ -210,15 +266,24 @@ export const carouselReview = defineOperation({
 		yield* refuseChangedFiles(
 			ctx,
 			before,
-			yield* renderToReview(before, input.platform, input.render),
+			input.platform,
+			yield* renderToReview(before, input.platform, input.render, notesLost),
+			notesLost,
 		);
 		// Asked once the input is checked and the notes listed: they're what the user confirms.
 		yield* confirmByUser(ctx, reviewCommand(input), undefined, shown.length === 0 ? [] : noteLines);
 		const post = yield* updatePost(ctx, input.post, "carousel review", (current) =>
 			Effect.gen(function* () {
 				yield* refuseArchived(current, "carousel review");
-				// Checked again under the lock: a render may have finished since the first read.
-				yield* renderToReview(current, input.platform, input.render);
+				// Checked again under the lock: while the user was asked, a render may have finished, or
+				// put its pictures in place without being recorded yet.
+				yield* refuseChangedFiles(
+					ctx,
+					current,
+					input.platform,
+					yield* renderToReview(current, input.platform, input.render, notesLost),
+					notesLost,
+				);
 				const taken = waitingOn(current, input.platform).filter((note) => shownIds.has(note.id));
 				const slideNotes = [
 					...(yield* slideNotesOf(current, notes)),

@@ -18,12 +18,13 @@ const WAIT = { post: undefined, day: undefined, since: undefined, timeout: undef
 
 /** The user asks for fixes on beats 0 and 1 of SLUG's draft, on the page. */
 const fixOnPage = async (ctx: Context) => {
+	const { draft } = await Effect.runPromise(readPost(ctx, SLUG));
 	const signed = await signedBy(ctx, {
 		items: [
 			{
 				kind: "review-draft",
 				post: SLUG,
-				version: "d1",
+				version: draft?.hash ?? "",
 				decision: "fix",
 				beatNotes: [
 					{ beat: 0, note: "too dark" },

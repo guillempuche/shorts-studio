@@ -30,7 +30,6 @@ const ready = async (ctx: Context) => {
 /** A post with a draft rendered from its parts as they are, reviewed with `decision` if given. */
 const renderedDraft = async (ctx: Context, decision?: "approve" | "fix") => {
 	await seedUpToDate(ctx, SLUG, withDraft());
-	touchDraft(ctx);
 	if (decision !== undefined) {
 		await run(
 			postReview.run(
@@ -49,11 +48,6 @@ const renderedDraft = async (ctx: Context, decision?: "approve" | "fix") => {
 	}
 	const renderer = fakeRenderer();
 	return { renderer, ports: fakePorts({ renderer }) };
-};
-
-const touchDraft = (ctx: Context) => {
-	mkdirSync(postDir(ctx, SLUG), { recursive: true });
-	writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), "draft");
 };
 
 /** Changes beat `index` as `change` says, after its image was made. */
@@ -709,7 +703,6 @@ describe("draft render, against the platforms' limits", () => {
 		// GIVEN an up-to-date draft over 200 s of audio
 		const ctx = testContext();
 		await seedUpToDate(ctx, SLUG, lastingAudio(withDraft(), 200));
-		touchDraft(ctx);
 		const renderer = fakeRenderer();
 
 		// WHEN its draft is rendered

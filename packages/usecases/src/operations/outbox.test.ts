@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { carouselInputHash } from "../carousel-checks.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { type FakeOutbox, fakeOutbox } from "../test/outbox.ts";
-import { seedUpToDate, withDraft } from "../test/posts.ts";
+import { placeDraft, seedUpToDate, withDraft } from "../test/posts.ts";
 import { carouselRemove } from "./carousel.ts";
 import { copySet } from "./copy.ts";
 import { draftRender } from "./draft.ts";
@@ -38,7 +38,7 @@ const withOutbox = (): {
 /** A post whose draft is rendered from its parts as they are, its file holding `content`. */
 const renderedDraft = async (ctx: Context, content = "draft v1") => {
 	await seedUpToDate(ctx, SLUG, withDraft());
-	writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), content);
+	await placeDraft(ctx, SLUG, content);
 };
 
 const review = (ctx: Context, decision: "approve" | "fix" | "reject") =>

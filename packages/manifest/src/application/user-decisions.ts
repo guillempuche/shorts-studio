@@ -209,3 +209,24 @@ export const confirmByUser = Effect.fnUntraced(function* (
 		[userStep(command, "the user's decision, in their own terminal")],
 	);
 });
+
+/**
+ * The refusal when what the user was asked about changed before their answer could be recorded:
+ * what `changed` and how to `look` at it now, each the start of a sentence this finishes, and the
+ * `command` that asks them again.
+ */
+export const changedWhileAsked = ({
+	changed,
+	look,
+	command,
+}: {
+	readonly changed: string;
+	readonly look: string;
+	readonly command: string;
+}) =>
+	fail(
+		"stale",
+		`${changed} while you were asked, so nothing was recorded.`,
+		`${look}, then decide again: ${typed(command)}`,
+		[userStep(command, "the user's decision, once they've seen what changed")],
+	);
