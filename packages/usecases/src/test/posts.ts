@@ -2,7 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { hashOf } from "@shorts-studio/kernel";
+import { hashBytes, hashOf } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
 import { approvalOf, mapBeats, type Post, postDir, updatePost } from "@shorts-studio/manifest";
 import { type PostFields, seedPost } from "@shorts-studio/manifest/test";
@@ -118,17 +118,45 @@ export const withDraft = (draftHash = "d1"): PostFields =>
 export const lastingAudio = (fields: PostFields, durationSec: number): PostFields =>
 	fields.audio === undefined ? fields : { ...fields, audio: { ...fields.audio, durationSec } };
 
-/** Writes an empty `file` in the post's folder, so it counts as there. */
-const placeFile = (ctx: Context, slug: string, file: string) => {
+/** `ctx` whose user says yes, once `change` has run while the question was open. */
+export const whileAsked = (ctx: Context, change: () => Promise<unknown>): Context => ({
+	...ctx,
+	confirmDecision: async () => {
+		await change();
+		return "yes";
+	},
+});
+
+/** Writes `file` in the post's folder, empty unless `content` is given, so it counts as there. */
+const placeFile = (ctx: Context, slug: string, file: string, content = "") => {
 	const path = join(postDir(ctx, slug), file);
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, "");
+	writeFileSync(path, content);
 };
+
+/** `post` with its draft's file holding `content`, under its real hash. A review of the draft keeps counting. */
+const withDraftFile = (ctx: Context, post: Post, content: string): Post => {
+	const { draft, review } = post;
+	if (draft === undefined) return post;
+	placeFile(ctx, post.slug, draft.file, content);
+	const hash = hashBytes(Buffer.from(content));
+	return {
+		...post,
+		draft: { ...draft, hash },
+		...(review?.draftHash === draft.hash ? { review: { ...review, draftHash: hash } } : {}),
+	};
+};
+
+/** Gives the post's draft a file holding `content`, recorded under its hash as `draft render` does. */
+export const placeDraft = (ctx: Context, slug: string, content: string): Promise<Post> =>
+	Effect.runPromise(
+		updatePost(ctx, slug, "test", (post) => Effect.succeed(withDraftFile(ctx, post, content))),
+	);
 
 /**
  * Creates a post with these fields whose every output counts as up to date: each records what it
  * was made from, as the commands that make them would, and each image's, clip's and the draft's
- * file is there. A review in `fields` keeps counting: the draft's hash stays.
+ * file is there, the draft's under its real hash. A review in `fields` keeps counting.
  */
 export const seedUpToDate = async (
 	ctx: Context,
@@ -160,10 +188,13 @@ export const seedUpToDate = async (
 			);
 
 			const sourceHash = planInputHash(withImages);
-			const planned =
+			const planned = withDraftFile(
+				ctx,
 				withImages.beats === undefined || sourceHash === undefined
 					? withImages
-					: { ...withImages, beats: { ...withImages.beats, sourceHash } };
+					: { ...withImages, beats: { ...withImages.beats, sourceHash } },
+				"",
+			);
 
 			for (const beat of planned.beats?.items ?? []) {
 				if (beat.image !== undefined) placeFile(ctx, slug, beat.image.file);
@@ -172,7 +203,6 @@ export const seedUpToDate = async (
 
 			const draft = planned.draft;
 			if (draft === undefined) return Effect.succeed(planned);
-			placeFile(ctx, slug, draft.file);
 			return Effect.gen(function* () {
 				const hints = Result.getOrElse(yield* knownHintsOf(ctx, planned), () => NO_HINTS);
 				const inputHash = draftInputHash(planned, renderer.videoVersion, hints);

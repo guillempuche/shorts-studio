@@ -2,14 +2,21 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
-import type { Context } from "@shorts-studio/manifest";
-import { draftBeatsOf, postDir, readPost, stageOf, updatePost } from "@shorts-studio/manifest";
+import type { Context, Post } from "@shorts-studio/manifest";
+import {
+	draftBeatsOf,
+	mapBeats,
+	postDir,
+	readPost,
+	stageOf,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { NOW, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { addDraftNote } from "../review-page/notes.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
-import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
+import { placeDraft, seedPost, seedUpToDate, whileAsked, withDraft } from "../test/posts.ts";
 import { postArchive } from "./lifecycle.ts";
 import { postFinalize, postPublish } from "./post-publish.ts";
 import { postReview } from "./post-review.ts";
@@ -298,6 +305,229 @@ describe("post review, with notes from the review page", () => {
 		// THEN it's a usage error and nothing is recorded
 		expect(error.code).toBe("usage");
 		expect((await postOf(ctx)).review).toBeUndefined();
+	});
+});
+
+describe("post review, when the post changes while the terminal asks", () => {
+	/** Changes the post as another command would. */
+	const change = (ctx: Context, to: (post: Post) => Post) =>
+		Effect.runPromise(updatePost(ctx, SLUG, "test", (post) => Effect.succeed(to(post))));
+	const renderAgain = (post: Post): Post => ({
+		...post,
+		draft: { ...(post.draft as NonNullable<Post["draft"]>), hash: "d2" },
+	});
+	/** Beat `index` starts half a second later. */
+	const cutAgain = (index: number) => (post: Post) =>
+		mapBeats(post, (beat) => (beat.index === index ? { ...beat, start: beat.start + 0.5 } : beat));
+
+	it.each(["approve", "fix", "reject"] as const)(
+		"should record nothing on %s when the draft was rendered again",
+		async (decision) => {
+			// GIVEN a draft that is rendered again while the user is asked
+			const ctx = testContext();
+			await seedPost(ctx, SLUG, withDraft("d1"));
+			const asking = whileAsked(ctx, () => change(ctx, renderAgain));
+
+			// WHEN they decide and say yes
+			const error = await runFailure(review(asking, decision));
+
+			// THEN nothing is recorded on the draft they haven't seen
+			expect(error.code).toBe("stale");
+			expect((await postOf(ctx)).review).toBeUndefined();
+			// AND it says why, and what to do before deciding again
+			expect(error.message).toContain("rendered again while you were asked");
+			expect(error.fix).toContain("Watch the new draft");
+			expect(error.nextSteps).toEqual([
+				expect.objectContaining({
+					by: "user",
+					cli: `shorts-studio post review --post ${SLUG} --decision <decision>`,
+				}),
+			]);
+		},
+	);
+
+	/** The steps out of a video that isn't recorded: the agent's render, then the user's decision. */
+	const RENDER_THEN_DECIDE = [
+		expect.objectContaining({
+			by: "agent",
+			tool: "draft_render",
+			args: { post: SLUG, force: true },
+		}),
+		expect.objectContaining({
+			by: "user",
+			cli: `shorts-studio post review --post ${SLUG} --decision <decision>`,
+		}),
+	];
+
+	it("should record nothing when a new draft is in place but not recorded yet", async () => {
+		// GIVEN a render that has put its video in place, and is still to record it, while the user is asked
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await placeDraft(ctx, SLUG, "the video they saw");
+		const asking = whileAsked(ctx, async () =>
+			writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), "a new video"),
+		);
+
+		// WHEN they approve and say yes
+		const error = await runFailure(review(asking, "approve"));
+
+		// THEN the video now on disk isn't approved as the one they saw
+		expect(error.code).toBe("stale");
+		expect(error.nextSteps).toEqual(RENDER_THEN_DECIDE);
+		expect((await postOf(ctx)).review).toBeUndefined();
+	});
+
+	it("should refuse a video that was never recorded without asking the user", async () => {
+		// GIVEN a render stopped after it put its video in place, before it recorded it
+		let asked = 0;
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await placeDraft(ctx, SLUG, "the video before");
+		writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), "a new video");
+		const asking = whileAsked(ctx, async () => {
+			asked++;
+		});
+
+		// WHEN the user reviews it, with a note
+		const error = await runFailure(review(asking, "fix", { beatNotes: "1:too dark" }));
+
+		// THEN it isn't taken for the draft recorded before, and nobody is asked
+		expect(error.code).toBe("stale");
+		expect(asked).toBe(0);
+		expect((await postOf(ctx)).review).toBeUndefined();
+		// AND the way out is a forced render, since a plain one could be skipped as up to date
+		expect(error.fix).toContain("Wait for the render to finish");
+		expect(error.fix).toContain("the notes and beats you typed weren't kept");
+		expect(error.nextSteps).toEqual(RENDER_THEN_DECIDE);
+	});
+
+	it("should record the decision on the very video that was recorded", async () => {
+		// GIVEN a draft whose file is the one recorded
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		const { draft } = await placeDraft(ctx, SLUG, "the video they saw");
+
+		// WHEN they approve it
+		await run(review(ctx, "approve"));
+
+		// THEN the approval names it
+		expect((await postOf(ctx)).review).toMatchObject({
+			decision: "approve",
+			draftHash: draft?.hash,
+		});
+	});
+
+	it("should record the decision when only a note and the copy came in", async () => {
+		// GIVEN a page note and new copy that arrive while the user is asked
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft("d1"));
+		const asking = whileAsked(ctx, async () => {
+			await Effect.runPromise(
+				addDraftNote(ctx, SLUG, { seconds: 1, text: "too dark", draftHash: "d1" }),
+			);
+			await change(ctx, (post) => ({ ...post, copy: { tiktok: { description: "A walk" } } }));
+		});
+
+		// WHEN they approve and say yes
+		const result = await run(review(asking, "approve"));
+
+		// THEN the draft is approved, and the note still waits
+		const post = await postOf(ctx);
+		expect(post.review).toMatchObject({ decision: "approve", draftHash: "d1" });
+		expect(post.copy?.tiktok?.description).toBe("A walk");
+		expect(result.notesLeft).toBe(1);
+	});
+
+	it.each([
+		["animate", { animate: "1" }],
+		["beat notes", { beatNotes: "1:too dark" }],
+		["both", { animate: "1", beatNotes: "1:too dark;1:cut sooner" }],
+	])("should record nothing when a beat named by %s was cut again", async (_, extra) => {
+		// GIVEN beat 1, cut again while the user is asked
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft("d1"));
+		const asking = whileAsked(ctx, () => change(ctx, cutAgain(1)));
+
+		// WHEN they ask for a fix on beat 1 and say yes
+		const error = await runFailure(review(asking, "fix", extra));
+
+		// THEN neither the review nor a mark is recorded
+		expect(error.code).toBe("stale");
+		expect(error.message).toContain(`Beat 1 of ${SLUG} was cut again while you were asked`);
+		// AND it says the note and beats typed have to be typed again
+		expect(error.fix).toContain("the notes and beats you typed weren't kept");
+		const post = await postOf(ctx);
+		expect(post.review).toBeUndefined();
+		expect(post.marks).toBeUndefined();
+	});
+
+	it("should record nothing when a marked beat is gone", async () => {
+		// GIVEN beat 1, taken out while the user is asked
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft("d1"));
+		const asking = whileAsked(ctx, () =>
+			change(ctx, (post) => {
+				const beats = post.beats as NonNullable<Post["beats"]>;
+				return {
+					...post,
+					beats: { ...beats, items: beats.items.filter((beat) => beat.index !== 1) },
+				};
+			}),
+		);
+
+		// WHEN they mark it and say yes
+		const error = await runFailure(review(asking, "fix", { animate: "1" }));
+
+		// THEN the review isn't recorded without its mark
+		expect(error.code).toBe("stale");
+		expect((await postOf(ctx)).review).toBeUndefined();
+	});
+
+	it("should record the decision when only a beat it doesn't name was cut again", async () => {
+		// GIVEN beat 0, cut again while the user is asked about beat 1
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft("d1"));
+		const asking = whileAsked(ctx, () => change(ctx, cutAgain(0)));
+
+		// WHEN they mark beat 1 and say yes
+		await run(review(asking, "fix", { animate: "1" }));
+
+		// THEN beat 1 is marked
+		expect((await postOf(ctx)).marks?.map((mark) => mark.beat)).toEqual([1]);
+	});
+
+	it("should record nothing on a post archived meanwhile", async () => {
+		// GIVEN a post archived while the user is asked
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft("d1"));
+		const asking = whileAsked(ctx, () => run(postArchive.run({ post: SLUG }, ctx, MODE)));
+
+		// WHEN they approve its draft and say yes
+		const error = await runFailure(review(asking, "approve"));
+
+		// THEN it's refused as any change to an archived post is
+		expect(error.code).toBe("conflict");
+		expect((await postOf(ctx)).review).toBeUndefined();
+	});
+
+	it.each([
+		["a post with no draft", {}, {}, "not-found"],
+		["a beat the post doesn't have", withDraft(), { beatNotes: "7:too dark" }, "usage"],
+	])("should refuse %s without asking the user", async (_, fields, extra, code) => {
+		// GIVEN such a post, and a person who'd be asked
+		let asked = 0;
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, fields);
+		const asking = whileAsked(ctx, async () => {
+			asked++;
+		});
+
+		// WHEN it's reviewed
+		const error = await runFailure(review(asking, "fix", extra));
+
+		// THEN it fails before the question
+		expect(error.code).toBe(code);
+		expect(asked).toBe(0);
 	});
 });
 

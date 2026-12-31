@@ -934,7 +934,7 @@ describe("world pick", () => {
 		const error = await runFailure(pick(asking, "daylight"), ports);
 
 		// THEN it's refused, saying why, and nothing was picked
-		expect(error.code).toBe("conflict");
+		expect(error.code).toBe("stale");
 		expect(error.message).toContain("while you were asked");
 		expect((await Effect.runPromise(readPost(ctx, SLUG))).lookPicked).toBeUndefined();
 	});

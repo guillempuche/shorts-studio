@@ -16,6 +16,8 @@ import {
 	AttemptHistory,
 	type AttemptLine,
 	attemptsOf,
+	beatsCutAgain,
+	changedWhileAsked,
 	clipRequestHeld,
 	confirmByUser,
 	defineOperation,
@@ -224,7 +226,8 @@ export const attemptPick = defineOperation({
 		const command = `attempt pick --post ${input.post} --attempt ${input.attempt}`;
 		yield* requireUser(ctx, command, undefined, { ask: false });
 		// Read first outside the lock: a post that isn't there has no folder to lock.
-		yield* refuseArchived(yield* readPost(ctx, input.post), "attempt pick");
+		const before = yield* readPost(ctx, input.post);
+		yield* refuseArchived(before, "attempt pick");
 		const chosen = yield* findAttempt(
 			yield* readHistory(ctx, input.post),
 			input.post,
@@ -264,9 +267,19 @@ export const attemptPick = defineOperation({
 					const lines = yield* readHistory(ctx, input.post, { locked: true });
 					const attempt = yield* findAttempt(lines, input.post, input.attempt);
 					yield* checkPickable(ctx, current, attempt, lines);
-					// An older attempt that passed the check above was made from the beat's prompt: the
+					const beatNow = current.beats?.items.find((b) => b.index === attempt.beat);
+					// A picture imported without a prompt passes the check above whatever its beat says now,
+					// and would land on another passage.
+					if (beatNow !== undefined && beatsCutAgain(before, current, [beatNow.index]).length > 0) {
+						return yield* changedWhileAsked({
+							changed: `Beat ${beatNow.index} of ${input.post} was cut again`,
+							look: `See the beats as they are now with post show --post ${input.post}`,
+							command,
+						});
+					}
+					// An older attempt that passed `checkPickable` was made from the beat's prompt: the
 					// image records it, so image generate keeps the pick.
-					const prompt = current.beats?.items.find((b) => b.index === attempt.beat)?.prompt;
+					const prompt = beatNow?.prompt;
 					const withPrompt =
 						attempt.prompt === undefined && attempt.source === "generated" && prompt !== undefined
 							? { ...attempt, prompt }
@@ -335,16 +348,18 @@ export const attemptReject = defineOperation({
 	run: Effect.fn("attempt_reject")(function* (input, ctx) {
 		const command = `attempt reject --post ${input.post} --attempt ${input.attempt}`;
 		yield* requireUser(ctx, command, undefined, { ask: false });
-		const post = yield* readPost(ctx, input.post);
-		yield* refuseArchived(post, "attempt reject");
+		yield* refuseArchived(yield* readPost(ctx, input.post), "attempt reject");
 		// Found first outside the lock, so a mistyped id fails before the user is asked.
 		yield* findAttempt(yield* readHistory(ctx, input.post), input.post, input.attempt);
 		yield* confirmByUser(ctx, command);
-		const attempt = yield* withPostLock(
+		const { post, attempt } = yield* withPostLock(
 			ctx,
 			input.post,
 			"attempt reject",
 			Effect.gen(function* () {
+				// Read again, so the result says what the post shows now, not what it did before the question.
+				const current = yield* readPost(ctx, input.post);
+				yield* refuseArchived(current, "attempt reject");
 				const lines = yield* readHistory(ctx, input.post, { locked: true });
 				const found = yield* findAttempt(lines, input.post, input.attempt);
 				yield* AttemptHistory.use((history) =>
@@ -352,7 +367,7 @@ export const attemptReject = defineOperation({
 						verdictLine(ctx, found, "rejected", input.reason),
 					]),
 				);
-				return found;
+				return { post: current, attempt: found };
 			}),
 		);
 		const beat = post.beats?.items.find((b) => b.index === attempt.beat);

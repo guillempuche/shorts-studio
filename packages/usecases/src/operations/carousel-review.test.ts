@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { addSlideNote } from "../review-page/notes.ts";
 import { carouselNow, seedWithImages, setSlides, slideInputs } from "../test/carousel.ts";
 import { run, runFailure } from "../test/fakes.ts";
-import { withDraft } from "../test/posts.ts";
+import { whileAsked, withDraft } from "../test/posts.ts";
 import { slideSet } from "./carousel.ts";
 import { carouselRender } from "./carousel-render.ts";
 import { carouselReview } from "./carousel-review.ts";
@@ -133,6 +133,73 @@ describe("carousel review", () => {
 		expect((await carouselNow(ctx, SLUG))?.tiktok?.review).toBeUndefined();
 	});
 
+	it("should record nothing when the slides were rendered again while the user was asked", async () => {
+		// GIVEN slides the agent changes and renders again while the user is asked
+		const ctx = testContext();
+		const seen = await renderedTiktok(ctx);
+		let now = "";
+		const asking = whileAsked(ctx, async () => {
+			await setSlides(ctx, SLUG, slideInputs(5, { title: "Light before coffee" }));
+			const again = await run(
+				carouselRender.run(
+					{ post: SLUG, platform: "tiktok", aspect: undefined, force: false },
+					ctx,
+					MODE,
+				),
+			);
+			now = again.render;
+		});
+
+		// WHEN they ask for a fix on the render they saw, with a note, and say yes
+		const error = (await runFailure(
+			review(asking, seen, "fix", { note: "too long" }),
+		)) as ShortsError;
+
+		// THEN nothing is recorded, and the user's next step names the new render
+		expect(error.code).toBe("stale");
+		expect(error.nextSteps).toEqual([
+			expect.objectContaining({
+				by: "user",
+				cli: `shorts-studio carousel review --post ${SLUG} --platform tiktok --render ${now} --decision <decision>`,
+			}),
+		]);
+		// AND it says the note has to be typed again
+		expect(error.fix).toContain("the notes you typed weren't kept");
+		expect((await carouselNow(ctx, SLUG))?.tiktok?.review).toBeUndefined();
+	});
+
+	it("should record nothing when a slide's picture changed while the user was asked", async () => {
+		// GIVEN slide 2's picture written over while the user is asked
+		const ctx = testContext();
+		const render = await renderedTiktok(ctx);
+		const asking = whileAsked(ctx, async () =>
+			writeFileSync(join(postDir(ctx, SLUG), "carousel", "tiktok", "slide-02.png"), "edited"),
+		);
+
+		// WHEN they ask for a fix on slide 3 and say yes
+		const error = (await runFailure(
+			review(asking, render, "fix", { slideNotes: "3:too long" }),
+		)) as ShortsError;
+
+		// THEN nothing is recorded, and it names the picture and says the note wasn't kept
+		expect(error.code).toBe("stale");
+		expect(error.fix).toContain("the notes you typed weren't kept");
+		expect(error.message).toContain("slide-02.png");
+		expect((await carouselNow(ctx, SLUG))?.tiktok?.review).toBeUndefined();
+		// AND the agent renders them again before the user decides
+		expect(error.nextSteps).toEqual([
+			expect.objectContaining({
+				by: "agent",
+				tool: "carousel_render",
+				args: { post: SLUG, platform: "tiktok" },
+			}),
+			expect.objectContaining({
+				by: "user",
+				cli: `shorts-studio carousel review --post ${SLUG} --platform tiktok --render <render> --decision <decision>`,
+			}),
+		]);
+	});
+
 	it("should refuse a render whose slides changed since it was drawn", async () => {
 		// GIVEN slides rendered, then slide 2 changed without rendering again
 		const ctx = testContext();
@@ -146,6 +213,19 @@ describe("carousel review", () => {
 
 		// THEN its pictures aren't the carousel any more
 		expect(error.code).toBe("stale");
+		// AND the agent renders them again before the user decides, who had typed no notes to lose
+		expect(error.nextSteps).toEqual([
+			expect.objectContaining({
+				by: "agent",
+				tool: "carousel_render",
+				args: { post: SLUG, platform: "tiktok" },
+			}),
+			expect.objectContaining({
+				by: "user",
+				cli: `shorts-studio carousel review --post ${SLUG} --platform tiktok --render <render> --decision <decision>`,
+			}),
+		]);
+		expect(error.fix).not.toContain("weren't kept");
 	});
 
 	it("should give the agent slide 3's note, and keep it while the agent fixes other slides", async () => {

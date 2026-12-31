@@ -630,15 +630,20 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 			);
 		}
 		batch.posts = posts;
-		const batchCtx =
-			op.surface === "cli-only" ? askOnce(ctx, againFor(op, input, shared)(posts), posts) : ctx;
+		const decisions =
+			op.surface === "cli-only"
+				? askOnce(ctx, againFor(op, input, shared)(posts), posts.length)
+				: undefined;
 		let plannedUsd = 0;
 		let unconfirmed = 0;
 		const results = yield* Effect.forEach(
 			posts,
 			(post, i) => {
 				// Every log line says which post it's about, since posts may run at once.
-				const postCtx: Context = { ...batchCtx, log: (line) => ctx.log(`${post}: ${line}`) };
+				const postCtx: Context = {
+					...(decisions?.contextOf(i) ?? ctx),
+					log: (line) => ctx.log(`${post}: ${line}`),
+				};
 				return op.run({ ...input, post }, postCtx, { ...mode, plannedUsd }).pipe(
 					Effect.tap((planned) =>
 						Effect.sync(() => {
@@ -658,12 +663,14 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 					Effect.result,
 					Effect.tap((outcome) => {
 						batch.outcomes[i] = outcome;
+						decisions?.finished(i);
 						return shared.json ? Effect.void : printInOrder(batch, render);
 					}),
 					Effect.map((outcome) => ({ post, outcome })),
 				);
 			},
-			{ concurrency },
+			// Decisions all start at once, since their one question waits for every post.
+			{ concurrency: decisions === undefined ? concurrency : "unbounded" },
 		);
 		const failures = results.flatMap(({ post, outcome }) =>
 			Result.isFailure(outcome) ? [{ post, code: outcome.failure.code }] : [],
@@ -731,19 +738,41 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 
 /**
  * The user's decision on several posts asks the person once, with the command naming them all and
- * its flags, rather than once a post: their one answer stands for every post of the run.
+ * its flags, rather than once a post: their one answer stands for every post of the run. It asks
+ * only when every post is at its question or has failed, so an operation that reads before it asks
+ * can tell that its post changed meanwhile. Then the posts go one at a time, in order.
  */
-const askOnce = (ctx: Context, command: string, posts: ReadonlyArray<string>): Context => {
+const askOnce = (ctx: Context, command: string, postCount: number) => {
 	let answer: ReturnType<Context["confirmDecision"]> | undefined;
+	const turns = Array.from({ length: postCount }, () => ({
+		/** The post is at its question, or ended without one. */
+		ready: Promise.withResolvers<void>(),
+		ended: Promise.withResolvers<void>(),
+	}));
 	return {
-		...ctx,
-		// A post whose question shows its own notes is asked on its own: the batch's answer didn't see them.
-		confirmDecision: (question, options) => {
-			if (options?.alone) return ctx.confirmDecision(question, options);
-			answer ??= ctx.confirmDecision(
-				`${command}\n\nThis records your decision on each of these ${posts.length} posts. Confirm only if you ran it yourself.`,
-			);
-			return answer;
+		/** What the `i`th post runs in. */
+		contextOf: (i: number): Context => ({
+			...ctx,
+			confirmDecision: async (question, options) => {
+				turns[i]?.ready.resolve();
+				await Promise.all(turns.map((turn) => turn.ready.promise));
+				await Promise.all(turns.slice(0, i).map((turn) => turn.ended.promise));
+				// A post whose question shows its own notes is asked on its own: the batch's answer
+				// didn't see them.
+				if (options?.alone) return ctx.confirmDecision(question, options);
+				answer ??= ctx.confirmDecision(
+					`${command}\n\nThis records your decision on each of these ${postCount} posts. Confirm only if you ran it yourself.`,
+				);
+				return answer;
+			},
+		}),
+		/**
+		 * The `i`th post has its outcome. Never called for one that Ctrl-C stopped: the next would
+		 * then ask its question.
+		 */
+		finished: (i: number): void => {
+			turns[i]?.ready.resolve();
+			turns[i]?.ended.resolve();
 		},
 	};
 };

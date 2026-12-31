@@ -22,7 +22,14 @@ import { scriptApprove } from "../operations/script.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { approveAsIs, readyForImages, seedPost, seedWithScript, withDraft } from "../test/posts.ts";
+import {
+	approveAsIs,
+	placeDraft,
+	readyForImages,
+	seedPost,
+	seedWithScript,
+	withDraft,
+} from "../test/posts.ts";
 import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/signed.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
@@ -341,7 +348,7 @@ describe("decisions from the page, as the rest of shorts-studio sees them", () =
 	it("should let a signed caption edit reopen an approved draft, while an agent's edit is refused", async () => {
 		// GIVEN a draft the user approved, with its transcript
 		const ctx = testContext();
-		await seedWithTranscript(ctx, SLUG, withDraft("d1"), steadyWords(6));
+		const { draft } = await seedWithTranscript(ctx, SLUG, withDraft(), steadyWords(6));
 		await run(
 			postReview.run(
 				{
@@ -366,7 +373,9 @@ describe("decisions from the page, as the rest of shorts-studio sees them", () =
 			),
 		);
 		const signed = await signedBy(ctx, {
-			items: [{ kind: "edit-caption", post: SLUG, version: "d1", word: 1, text: "Fixed" }],
+			items: [
+				{ kind: "edit-caption", post: SLUG, version: draft?.hash ?? "", word: 1, text: "Fixed" },
+			],
 		});
 		await apply(ctx, signed);
 
@@ -376,6 +385,55 @@ describe("decisions from the page, as the rest of shorts-studio sees them", () =
 		expect(post.captionEdits).toBeDefined();
 		expect(post.review).toBeUndefined();
 		expect(post.pageEdits).toMatchObject([{ what: "captions", passkey: signed.passkey }]);
+	});
+});
+
+describe("a draft reviewed on the page", () => {
+	/** SLUG's draft with its video in place, and a batch that approves OTHER's script and that draft. */
+	const bothApproved = async (ctx: Context) => {
+		await scriptWaiting(ctx, OTHER);
+		await seedPost(ctx, SLUG, withDraft());
+		const { draft } = await placeDraft(ctx, SLUG, "the video they saw");
+		const hash = draft?.hash ?? "";
+		const version = await Effect.runPromise(scriptVersionOf(ctx, await postOf(ctx, OTHER)));
+		const signed = await signedBy(ctx, {
+			items: [
+				{ kind: "approve-script", post: OTHER, version },
+				{ kind: "review-draft", post: SLUG, version: hash, decision: "approve", notes: [] },
+			],
+		});
+		return { hash, signed };
+	};
+
+	it("should approve the video the page showed", async () => {
+		// GIVEN a draft whose video is the one recorded
+		const ctx = testContext();
+		const { hash, signed } = await bothApproved(ctx);
+
+		// WHEN the batch arrives
+		await apply(ctx, signed);
+
+		// THEN the approval names that video
+		expect((await postOf(ctx)).review).toMatchObject({
+			decision: "approve",
+			draftHash: hash,
+			via: "page",
+		});
+	});
+
+	it("should record nothing of the batch while a render's video is in place but not recorded", async () => {
+		// GIVEN a render that has replaced the video since the page showed it, and is still to record it
+		const ctx = testContext();
+		const { signed } = await bothApproved(ctx);
+		writeFileSync(join(postDir(ctx, SLUG), "draft.mp4"), "a new video");
+
+		// WHEN the batch arrives
+		const error = await runFailure(applyBatch(ctx, signed, [SLUG, OTHER]));
+
+		// THEN neither the draft nor the other post's script is approved
+		expect(error.code).toBe("stale");
+		expect((await postOf(ctx)).review).toBeUndefined();
+		expect(isScriptApproved(await postOf(ctx, OTHER))).toBe(false);
 	});
 });
 

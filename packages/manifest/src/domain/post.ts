@@ -691,15 +691,34 @@ export const markOf = (beat: Beat, at: string): Mark => ({
 	at,
 });
 
+/** Whether two marks, or a mark and a beat's own, are on the same frames. */
+export const sameFrames = (
+	a: Pick<Mark, "firstFrame" | "lastFrame">,
+	b: Pick<Mark, "firstFrame" | "lastFrame">,
+): boolean => a.firstFrame === b.firstFrame && a.lastFrame === b.lastFrame;
+
+/** Those of `beats` that are on other frames in `now` than they were in `before`, or gone from it. */
+export const beatsCutAgain = (
+	before: Post,
+	now: Post,
+	beats: ReadonlyArray<number>,
+): ReadonlyArray<number> =>
+	beats.filter((index) => {
+		const was = before.beats?.items.find((beat) => beat.index === index);
+		const is = now.beats?.items.find((beat) => beat.index === index);
+		if (was === undefined || is === undefined) return was !== is;
+		return !sameFrames(markOf(was, ""), markOf(is, ""));
+	});
+
 /**
  * Whether the user marked `beat` for AI video: a mark with its first and last frame, or an older
  * review's beat number while that review still counts.
  */
 export const isMarked = (post: Post, beat: Beat): boolean => {
 	// Only the frames are compared, so the mark's time doesn't matter.
-	const { firstFrame, lastFrame } = markOf(beat, "");
+	const cut = markOf(beat, "");
 	return (
-		(post.marks ?? []).some((m) => m.firstFrame === firstFrame && m.lastFrame === lastFrame) ||
+		(post.marks ?? []).some((mark) => sameFrames(mark, cut)) ||
 		(currentReview(post)?.animate ?? []).includes(beat.index)
 	);
 };

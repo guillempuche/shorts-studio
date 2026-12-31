@@ -20,6 +20,7 @@ import type { Beat, Context, Post, WorldName, WorldReference } from "@shorts-stu
 import {
 	AttemptHistory,
 	attemptsOf,
+	changedWhileAsked,
 	confirmByUser,
 	defineOperation,
 	type HistoryLine,
@@ -506,12 +507,11 @@ export const worldPick = defineOperation({
 					const lines = yield* readHistory(ctx, input.post, { locked: true });
 					const attempt = yield* lookToPick(ctx, current, lines, input.name);
 					if (attempt.id !== look.id) {
-						return yield* fail(
-							"conflict",
-							`Another look of ${input.name} was offered while you were asked, so none was picked.`,
-							`Look at the new one, then pick again: ${typed(command)}`,
-							[userStep(command, "the user's decision, once they've seen the new look")],
-						);
+						return yield* changedWhileAsked({
+							changed: `Another look of ${input.name} was offered`,
+							look: "Look at the new one",
+							command,
+						});
 					}
 					yield* refusePaidOpening(ctx, current);
 					const at = ctx.now().toISOString();

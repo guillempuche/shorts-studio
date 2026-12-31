@@ -1,14 +1,14 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fail } from "@shorts-studio/kernel";
-import type { AttemptLine, Context } from "@shorts-studio/manifest";
-import { postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import type { AttemptLine, Context, Post } from "@shorts-studio/manifest";
+import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
 import { historyOf, sharedHistory, testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/images.ts";
-import { approveAsIs, readyForImages, seedPost } from "../test/posts.ts";
+import { approveAsIs, readyForImages, seedPost, whileAsked } from "../test/posts.ts";
 import { attemptPick, attemptReject, attemptReport } from "./attempt.ts";
 import { postArchive } from "./lifecycle.ts";
 import { postHistory } from "./post-history.ts";
@@ -162,7 +162,110 @@ describe("attempt pick", () => {
 	});
 });
 
+describe("attempt pick, when the post changes while the terminal asks", () => {
+	it("should refuse a picture of the user's own whose beat was cut again", async () => {
+		// GIVEN an imported picture of beat 0 with no prompt, and beat 0 cut again while they're asked
+		const { ctx, made, tried } = await triedOnce();
+		const { prompt: _, ...unprompted } = tried;
+		const own: AttemptLine = { ...unprompted, id: "aaaaaaaaaaaa", source: "imported" };
+		sharedHistory.lines.get(postDir(ctx, SLUG))?.push(own);
+		const asking = whileAsked(ctx, () =>
+			Effect.runPromise(
+				updatePost(ctx, SLUG, "test", (post) =>
+					Effect.succeed(mapBeats(post, (b) => (b.index === 0 ? { ...b, end: 1 } : b))),
+				),
+			),
+		);
+
+		// WHEN they pick it and say yes
+		const error = await runFailure(pick(asking, own.id));
+
+		// THEN nothing is picked, and it says why
+		expect(error.code).toBe("stale");
+		expect(error.message).toContain("cut again while you were asked");
+		expect((await beat0(ctx))?.image?.attempt).toBe(made.id);
+		expect(historyOf(postDir(ctx, SLUG)).at(-1)?.type).toBe("attempt");
+	});
+
+	it.each([
+		[
+			"is gone",
+			(post: Post): Post => {
+				const beats = post.beats as NonNullable<Post["beats"]>;
+				return { ...post, beats: { ...beats, items: beats.items.filter((b) => b.index !== 0) } };
+			},
+			"no longer has",
+		],
+		[
+			"was cut again with a new prompt",
+			(post: Post) =>
+				mapBeats(post, (b) => (b.index === 0 ? { ...b, end: 1, prompt: "a green door" } : b)),
+			"was made from the prompt",
+		],
+	])("should say why the attempt can't be picked any more when its beat %s", async (_, to, why) => {
+		// GIVEN a try for beat 0, whose beat changes while the user is asked
+		const { ctx, tried } = await triedOnce();
+		const asking = whileAsked(ctx, () =>
+			Effect.runPromise(updatePost(ctx, SLUG, "test", (post) => Effect.succeed(to(post)))),
+		);
+
+		// WHEN they pick it and say yes
+		const error = await runFailure(pick(asking, tried.id));
+
+		// THEN it says why, instead of asking for the same pick again, which would be refused too
+		expect(error.code).toBe("conflict");
+		expect(error.message).toContain(why);
+		expect(error.fix).not.toContain("attempt pick");
+		expect(historyOf(postDir(ctx, SLUG)).at(-1)?.type).toBe("attempt");
+	});
+
+	it("should pick the attempt when the beat got another image, keeping that one in the history", async () => {
+		// GIVEN a try, and another image made for the beat while the user is asked
+		const { ctx, tried, ports } = await triedOnce();
+		const asking = whileAsked(ctx, () =>
+			run(generateImages(ctx, SLUG, { beat: "0", reroll: true }), ports),
+		);
+
+		// WHEN they pick the try and say yes
+		await run(pick(asking, tried.id), ports);
+
+		// THEN the beat shows the try, and the new image is still there to pick
+		expect((await beat0(ctx))?.image?.attempt).toBe(tried.id);
+		expect(attempts(ctx)).toHaveLength(3);
+		expect(existsSync(join(postDir(ctx, SLUG), attempts(ctx)[2]?.file ?? ""))).toBe(true);
+	});
+});
+
 describe("attempt reject", () => {
+	it("should say whether the beat shows the attempt as it is after the question", async () => {
+		// GIVEN a try that becomes beat 0's image while the user is asked
+		const { ctx, tried } = await triedOnce();
+		const asking = whileAsked(ctx, () => run(pick(ctx, tried.id)));
+
+		// WHEN they reject it and say yes
+		const result = await run(
+			attemptReject.run({ post: SLUG, attempt: tried.id, reason: undefined }, asking, MODE),
+		);
+
+		// THEN the answer says it's the beat's image now
+		expect(result.current).toBe(true);
+	});
+
+	it("should record nothing on a post archived while the user is asked", async () => {
+		// GIVEN a try, and the post archived meanwhile
+		const { ctx, tried } = await triedOnce();
+		const asking = whileAsked(ctx, () => run(postArchive.run({ post: SLUG }, ctx, MODE)));
+
+		// WHEN they reject the try and say yes
+		const error = await runFailure(
+			attemptReject.run({ post: SLUG, attempt: tried.id, reason: undefined }, asking, MODE),
+		);
+
+		// THEN it's refused, and the history holds no verdict
+		expect(error.code).toBe("conflict");
+		expect(historyOf(postDir(ctx, SLUG)).some((line) => line.type === "verdict")).toBe(false);
+	});
+
 	it("should record the user's reason and leave the image as it is", async () => {
 		// GIVEN beat 0's image and a try beside it
 		const { ctx, made } = await triedOnce();
