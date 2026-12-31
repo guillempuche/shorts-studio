@@ -26,7 +26,7 @@ That makes every change reach further than it should, and nothing stops it from 
   - The page stops importing `usecases`.
 - **`pnpm check` enforces the boundaries:** no cycles between packages, no dependency on a package above, and no import of another context's internals.
 - **When every context has moved, `packages/domain`, `packages/usecases` and `packages/providers` are removed.** `app` composes the contexts, and `apps/cli`, `apps/mcp` and `apps/review-page` keep only their transport.
-- No command, MCP tool, file format, exit code or output changes, except the review page's handling of a reply it can't decode.
+- No command, MCP tool, file format, exit code or output changes, except the review page's handling of a reply it can't decode, and, in a worktree only, commands that stop with exit 2 when the sandbox can't be sure it blocks every paid service.
 
 Out of scope:
 - Changing any behaviour or output beyond that.
@@ -44,6 +44,7 @@ Out of scope:
 ### Modified Capabilities
 
 - `review-decisions`: the review page and `review serve` speak one typed contract, and the page refuses, with a reload message, any reply that doesn't match it.
+- `dev-worktrees`: the worktree sandbox finds paid services and keys in every package, not only `packages/providers`, and refuses to run a command when it can't be sure it found them all.
 
 ## Impact
 
@@ -54,4 +55,4 @@ Out of scope:
   - The page bundle grows by about 58 KB gzipped for `HttpApiClient` and Schema.
 - **Docs:** `docs/architecture.md`, `AGENTS.md`'s table and how-to-work rules, `CONTRIBUTING.md`, and skills that name source paths all change.
 - **Open work:** every open branch that touches `packages/` conflicts with each step. The open changes `fal-safety-flag` and `renderer-text-layers` have unfinished tasks and should land before Phase 0 if possible.
-- **Unchanged:** spending, the user's decisions, keys and the worktree sandbox keep their behaviour. Phase 0 moves `Via` and the decider without changing what they check.
+- **Unchanged:** spending, the user's decisions and keys keep their behaviour. Phase 0 moves `Via` and the decider without changing what they check.

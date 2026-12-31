@@ -51,6 +51,7 @@ answers() {
 # All the fakes start before any is waited for, since each Node start takes a while and a busy
 # machine would otherwise pay for it four times over.
 started=''
+status=0
 for id in fal together elevenlabs fish-audio; do
 	file="$dir/fakes/$id.url"
 	# A fake already running for this run is kept: a second one would only compete for its file.
@@ -59,13 +60,25 @@ for id in fal together elevenlabs fish-audio; do
 		continue
 	fi
 	rm -f "$file"
-	nohup node --disable-warning=ExperimentalWarning "$repo/packages/providers/src/test/$id-server.ts" \
+	# Each fake lives beside its provider's tests, in whichever package that is; the first one wins.
+	server=''
+	for found in "$repo"/packages/*/src/test/"$id-server.ts"; do
+		if [ -f "$found" ]; then
+			server=$found
+			break
+		fi
+	done
+	if [ -z "$server" ]; then
+		echo "fake-services.sh: there's no $id fake (packages/*/src/test/$id-server.ts); $id stays on the dead port." >&2
+		status=1
+		continue
+	fi
+	nohup node --disable-warning=ExperimentalWarning "$server" \
 		--url-file "$file" >"$dir/fakes/$id.log" 2>&1 &
 	echo "$!" >>"$dir/fakes.pid"
 	started="$started $id:$!"
 done
 
-status=0
 for entry in $started; do
 	id=${entry%%:*}
 	pid=${entry#*:}

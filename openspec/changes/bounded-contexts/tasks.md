@@ -78,12 +78,12 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 ## 10. Phase 1: story, audio, images and media
 
 - [ ] 10.1 Create `packages/story`. Verified by `pnpm test`, and by `beat plan`, `script set` and `caption fix` walked in the sandbox.
-- [ ] 10.2 Before any provider moves, make the sandbox find paid services and keys in every package. `scripts/dev-sandbox.sh` reads only `packages/providers/src/*.ts`, and the test that guards it counts in that same folder. So once a provider moves out, a worktree would reach the real service with the real key and spend the user's money, while the test still passes.
+- [x] 10.2 Before any provider moves, make the sandbox find paid services and keys in every package. `scripts/dev-sandbox.sh` reads only `packages/providers/src/*.ts`, and the test that guards it counts in that same folder. So once a provider moves out, a worktree would reach the real service with the real key and spend the user's money, while the test still passes.
   - The script and its test read each package's whole `src`, folders inside it included, without test files; `fake-services.sh` finds each provider's fake server wherever it is.
   - Verified by a test with a paid service declared in another package's `src/infra`, whose address and key the sandbox replaces, and by `doctor` in a worktree showing every paid provider at the dead port.
-- [ ] 10.3 Create `packages/media` (ffmpeg media tools, process helpers, the FAL queue), `infra` only. Verified by the providers' contract tests and the integration tests (`pnpm test:integration`) that need ffmpeg.
-- [ ] 10.4 Create `packages/audio`. Verified by `pnpm test`, and `source import` plus `audio transcribe` against the fakes walked in the sandbox.
-- [ ] 10.5 Create `packages/images`. Verified by `pnpm test`, and `image generate` against the fakes walked in the sandbox.
+- [ ] 10.3 Create `packages/media` (ffmpeg media tools, process helpers, the FAL queue), `infra` only. Add its `infra` folder to the `provider` flow in `scripts/verify-flows.ts`, not only to `cli`: that file's test passes with either. Verified by the providers' contract tests and the integration tests (`pnpm test:integration`) that need ffmpeg.
+- [ ] 10.4 Create `packages/audio`. Add its `infra` folder to the `provider` flow in `scripts/verify-flows.ts`, not only to `cli`: that file's test passes with either. Verified by `pnpm test`, and `source import` plus `audio transcribe` against the fakes walked in the sandbox.
+- [ ] 10.5 Create `packages/images`. Add its `infra` folder to the `provider` flow in `scripts/verify-flows.ts`, not only to `cli`: that file's test passes with either. Verified by `pnpm test`, and `image generate` against the fakes walked in the sandbox.
 
 ## 11. Phase 1: render and publishing
 
