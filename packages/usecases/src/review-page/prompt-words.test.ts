@@ -65,6 +65,27 @@ describe("promptWords", () => {
 		expect(said).toBe(words);
 	});
 
+	it("should call it approving again when the script was approved before", () => {
+		// GIVEN two posts whose scripts were approved, and one whose script wasn't
+		const items = ["a", "b", "c"].map(
+			(post) => ({ kind: "approve-script", post, version: "v" }) as const,
+		);
+		const posts = [
+			{ slug: "a", approved: true },
+			{ slug: "b", approved: true },
+			{ slug: "c", approved: false },
+		];
+
+		// WHEN the words are made for one, and for all
+		const one = promptWords(items.slice(0, 1), posts.slice(0, 1));
+		const all = promptWords(items, posts);
+
+		// THEN only those approved before are said to be approved again
+		expect(one).toBe("record your approval of the script again for “a”");
+		expect(all).toContain("the script again");
+		expect(all).toMatch(/your approval of the script of “c”/u);
+	});
+
 	it("should have words for every kind of item a batch can hold", () => {
 		// GIVEN the kinds the batch's schema takes
 		const kinds = BatchItem.members.map((member) => member.fields.kind.schema.literal);

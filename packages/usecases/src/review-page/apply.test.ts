@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { takeLock } from "@shorts-studio/kernel";
-import type { Context } from "@shorts-studio/manifest";
+import type { AttemptLine, Context } from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
 	isScriptApproved,
@@ -22,13 +22,14 @@ import { scriptApprove } from "../operations/script.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { approveAsIs, readyForImages, seedPost, withDraft } from "../test/posts.ts";
+import { approveAsIs, readyForImages, seedPost, seedWithScript, withDraft } from "../test/posts.ts";
 import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/signed.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
+import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { applyBatch, recordOnComputer } from "./apply.ts";
 import type { BatchItem } from "./batch.ts";
 import { readEvents } from "./events.ts";
-import { readInbox, scriptVersionOf } from "./inbox.ts";
+import { beatImageVersionOf, readInbox, scriptVersionOf } from "./inbox.ts";
 import { COMPUTER, makeNonces, type SignedBatch } from "./signature.ts";
 
 const SLUG = "2026-12-11-page";
@@ -37,8 +38,7 @@ const MODE = { dryRun: false, confirmed: true } as const;
 
 /** A post with a script and two prompted beats, waiting for the user's approval. */
 const scriptWaiting = (ctx: Context, slug = SLUG) =>
-	seedPost(ctx, slug, {
-		script: { file: "script.md", hash: "s" },
+	seedWithScript(ctx, slug, {
 		beats: {
 			inputHash: "b",
 			items: [
@@ -794,6 +794,133 @@ describe("recordOnComputer", () => {
 		expect(cancelled.message).toContain("Your choices are still here: press the button again");
 	});
 
+	it("should approve a script again after a picture changed, by what the post says", async () => {
+		// GIVEN an approved post whose draft waits, then a new picture in its world
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		seedWorld(ctx, "daylight", { style: "soft daylight" });
+		await seedWithScript(ctx, SLUG, { ...withDraft(), world: "daylight" });
+		await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
+		const shown = await approval(ctx);
+		const [added] = seedWorldPictures(ctx, "daylight", "window");
+
+		// WHEN the user ticks it, once before the picture came and once after
+		const early = await runFailure(await pressed(ctx, [shown]));
+		await run(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN the first is refused unasked, and the second says it's again, and takes the picture in
+		expect(early.code).toBe("stale");
+		expect(mac.asked).toEqual([`record your approval of the script again for “${SLUG}”`]);
+		const post = await postOf(ctx);
+		expect(post.script?.approvedWorldPictures).toEqual({ daylight: [added] });
+		// AND the draft still waits for its own review
+		expect(stageOf(post)).toBe("draft");
+	});
+
+	it.each([
+		["the approval, then the pick", false],
+		["the pick, then the approval", true],
+	])(
+		"should refuse a pick the approval beside it would put out of date, sent as %s",
+		async (_, pickFirst) => {
+			// GIVEN beat 1's other image, made with its world's one picture, and a second picture since
+			const mac = macThatSays({ answer: "yes" });
+			const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+			seedWorld(ctx, "daylight", { style: "soft daylight" });
+			const [first] = seedWorldPictures(ctx, "daylight", "window");
+			await seedWithScript(ctx, SLUG, { ...withDraft(), world: "daylight" });
+			await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
+			const attempt = (id: string, fields: Partial<AttemptLine>): AttemptLine => ({
+				type: "attempt",
+				id,
+				at: "2026-12-11T09:00:00Z",
+				job: "image",
+				beat: 1,
+				source: "generated",
+				provider: "test",
+				model: "test",
+				file: `images/${id}.png`,
+				hash: id,
+				inputHash: id,
+				prompt: "a sky",
+				...fields,
+			});
+			const lines = [
+				attempt("00000000000a", {
+					world: "daylight",
+					references: [{ world: "daylight", hash: first as string }],
+				}),
+				// The user's own picture, which no reference picture goes into.
+				attempt("00000000000b", { source: "imported" }),
+			];
+			await run(AttemptHistory.use((history) => history.append(postDir(ctx, SLUG), lines)));
+			mkdirSync(join(postDir(ctx, SLUG), "images"), { recursive: true });
+			for (const line of lines) writeFileSync(join(postDir(ctx, SLUG), line.file), line.id);
+			seedWorldPictures(ctx, "daylight", "door");
+			const both = async (id: string) => {
+				const pick = {
+					kind: "judge-attempt",
+					post: SLUG,
+					version: beatImageVersionOf((await postOf(ctx)).beats?.items[1]),
+					attempt: id,
+					verdict: "pick",
+				} as const;
+				return pickFirst ? [pick, await approval(ctx)] : [await approval(ctx), pick];
+			};
+
+			// WHEN each is picked in the batch that approves the script again
+			const refused = await runFailure(await pressed(ctx, await both("00000000000a")));
+			const askedForRefused = mac.asked.length;
+			const applied = await run(await pressed(ctx, await both("00000000000b")));
+
+			// THEN the first is refused before the Mac asks, saying to do one of the two
+			expect(refused.message).toContain("Do one of the two");
+			expect(askedForRefused).toBe(0);
+			// AND the second, which the new picture doesn't touch, is recorded with the approval
+			expect(applied.recorded).toHaveLength(2);
+		},
+	);
+
+	it.each([
+		["was edited", (file: string) => writeFileSync(file, "Another story.\n")],
+		["is gone", (file: string) => rmSync(file)],
+	])("should refuse to approve a script whose file %s since it was saved", async (_, change) => {
+		// GIVEN a saved script, then its file changed by hand, which leaves the version as it was
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		change(join(postDir(ctx, SLUG), "script.md"));
+
+		// WHEN the user approves it on the page
+		const error = await runFailure(await pressed(ctx, [await approval(ctx)]));
+
+		// THEN it's refused before the Mac asks, since the saved text isn't the one shown
+		expect(error.message).toContain("script.md");
+		expect(mac.asked).toEqual([]);
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it("should save and approve the text the user edits on the page, whatever its file says", async () => {
+		// GIVEN a script whose file was edited by hand since it was saved
+		const mac = macThatSays({ answer: "yes" });
+		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+		await scriptWaiting(ctx);
+		writeFileSync(join(postDir(ctx, SLUG), "script.md"), "Another story.\n");
+		const shown = await approval(ctx);
+
+		// WHEN the user edits that text on the page and approves it at once
+		await run(
+			await pressed(ctx, [
+				{ kind: "edit-script", post: SLUG, version: shown.version, text: "My story." },
+				shown,
+			]),
+		);
+
+		// THEN their text is the one saved and approved
+		expect(readFileSync(join(postDir(ctx, SLUG), "script.md"), "utf8")).toContain("My story.");
+		expect(isScriptApproved(await postOf(ctx))).toBe(true);
+	});
+
 	it("should refuse an outdated batch before asking, closing any prompt already open", async () => {
 		// GIVEN a page that showed an older script
 		const mac = macThatSays({ answer: "yes" });
@@ -1023,17 +1150,16 @@ describe("a post with a brand of its own", () => {
 	const north = fakePorts({
 		brands: fakeBrands({ north: { brand: { voices: voiceCalled("v-north") } } }),
 	});
-	const spoken = {
-		file: "script.md",
-		hash: "s",
-		spoken: { characters: 10, voices: ["narrator"] },
-	};
+	const spoken = { file: "", hash: "", spoken: { characters: 10, voices: ["narrator"] } };
 
 	/** A post whose saved script waits for approval. */
-	const seedSpoken = async (ctx: Context, slug: string, brand?: string) => {
-		await seedPost(ctx, slug, { ...(brand === undefined ? {} : { brand }), script: spoken });
-		writeFileSync(join(postDir(ctx, slug), "script.md"), "[voice: narrator]\nHello.\n");
-	};
+	const seedSpoken = (ctx: Context, slug: string, brand?: string) =>
+		seedWithScript(
+			ctx,
+			slug,
+			{ ...(brand === undefined ? {} : { brand }), script: spoken },
+			"[voice: narrator]\nHello.\n",
+		);
 
 	/** The approval of `slug`'s script, at the version the page lists. */
 	const approvalShown = async (ctx: Context, slug: string, ports = north) => {

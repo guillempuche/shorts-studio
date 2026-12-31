@@ -23,7 +23,7 @@ import {
 	referencesFor,
 } from "@shorts-studio/domain/continuity";
 import { agentStep, beatsNamed, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
-import type { Context } from "@shorts-studio/manifest";
+import type { Context, PasskeyStatus } from "@shorts-studio/manifest";
 import {
 	approvalBeforeFetching,
 	type Beat,
@@ -433,7 +433,7 @@ export interface BeatSetup {
 	 * Stops, before anything is reserved, steps that would send a request in a world that can't be
 	 * used now, or whose pictures changed since the user approved them.
 	 */
-	readonly refuse: (steps: ReadonlyArray<Step>) => Effect.Effect<void, ShortsError>;
+	readonly refuse: (steps: ReadonlyArray<Step>) => Effect.Effect<void, ShortsError, PasskeyStatus>;
 }
 
 /**
@@ -503,7 +503,7 @@ const setupOf = Effect.fnUntraced(function* (
 					if (problem !== undefined) return yield* Effect.fail(problem);
 				}
 				// Pictures go only as the user approved them: a world a try names included.
-				yield* checkWorldPictures(post, worlds, sending);
+				yield* checkWorldPictures(ctx, post, worlds, sending);
 			}),
 	} satisfies BeatSetup;
 });

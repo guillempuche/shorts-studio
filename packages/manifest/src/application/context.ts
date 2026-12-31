@@ -310,6 +310,14 @@ export interface Context extends RunContext {
 	readonly brand: Brand;
 	/** The post's brand profile that `brand` came from; absent when it's brand.json. */
 	readonly brandProfile?: BrandProfileRef;
+	/**
+	 * brand.json as it reads now, for a review page that outlives the runs beside it. Unset over MCP,
+	 * whose tools all keep the brand their server started with.
+	 */
+	readonly brandNow?: () => {
+		readonly brand: Brand;
+		readonly issues: ReadonlyArray<SettingsIssue>;
+	};
 	readonly capsFrom: CapsFrom;
 	/**
 	 * Settings that can't be used, or that name no setting. Each one's default applies, nothing

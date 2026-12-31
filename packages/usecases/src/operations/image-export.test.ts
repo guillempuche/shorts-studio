@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { seedCharacter } from "../test/characters.ts";
 import { run, runFailure } from "../test/fakes.ts";
 import { approveAsIs, approvedAsIs, handEdit, seedPost } from "../test/posts.ts";
+import { macThatSays } from "../test/signed.ts";
+import { pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { imageExport } from "./image-export.ts";
 
@@ -213,9 +215,9 @@ describe("image export", () => {
 		expect(existsSync(inBeat("style-2.jpg"))).toBe(true);
 	});
 
-	it("should copy nothing when a picture is missing", async () => {
-		// GIVEN beats 0 and 1 show maria and pedro, and pedro's approved picture is gone
-		const ctx = testContext();
+	it("should copy nothing when a picture is missing, and send the user to the review page", async () => {
+		// GIVEN beats 0 and 1 show maria and pedro, and pedro's approved picture is gone, on a Mac
+		const ctx = testContext({ ownerPrompt: macThatSays({ answer: "yes" }).ownerPrompt });
 		filmWorld(ctx);
 		const maria = seedCharacter(ctx, "maria", "front");
 		await seedPost(
@@ -242,8 +244,10 @@ describe("image export", () => {
 
 		// THEN it fails before copying maria's, which no record would name
 		expect(error.code).toBe("not-found");
-		expect(error.fix).toContain(`shorts-studio script approve --post ${SLUG}`);
 		expect(existsSync(folderOf(ctx))).toBe(false);
+		// AND it gives both ways to approve again: someone who only chats has no terminal
+		expect(error.fix).toContain("Restore it");
+		expect(error.nextSteps).toEqual(pageThenTerminal(SLUG));
 	});
 
 	it("should keep a file the user saved under a copied picture's name", async () => {

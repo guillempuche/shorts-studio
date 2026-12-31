@@ -96,6 +96,19 @@ export const contextForBrand = (ctx: Context, name: BrandName | undefined, onlyS
 		);
 	});
 
+/**
+ * `contextForBrand` for the review page, which outlives the runs beside it: a page started from a
+ * shell reads brand.json again, as each of those runs does (`Context.brandNow`).
+ */
+export const contextForPage = (ctx: Context, name: BrandName | undefined, onlyShows: boolean) =>
+	contextForBrand(name === undefined ? withBrandNow(ctx) : ctx, name, onlyShows);
+
+const withBrandNow = (ctx: Context): Context => {
+	if (ctx.brandNow === undefined) return ctx;
+	const { brand, issues } = ctx.brandNow();
+	return { ...ctx, brand, settingsIssues: [...settingsBesideBrand(ctx), ...issues] };
+};
+
 /** The context for a run of `operation` on `input`: its post's brand profile, when it has one. */
 export const contextForInput = (operation: string, input: unknown, ctx: Context) =>
 	Effect.flatMap(recordedBrand(ctx, (input as { readonly post?: unknown }).post), (name) =>

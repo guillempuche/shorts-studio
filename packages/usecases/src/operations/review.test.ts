@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { applyBatch } from "../review-page/apply.ts";
 import { scriptVersionOf } from "../review-page/inbox.ts";
 import { run } from "../test/fakes.ts";
-import { seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
+import { seedPost, seedUpToDate, seedWithScript, withDraft } from "../test/posts.ts";
 import { signedBy } from "../test/signed.ts";
 import { reviewWait } from "./review.ts";
 
@@ -52,7 +52,7 @@ const approveOtherOnPage = async (ctx: Context) => {
 
 const seed = async (ctx: Context) => {
 	await seedPost(ctx, SLUG, withDraft("d1"));
-	await seedPost(ctx, OTHER, { script: { file: "script.md", hash: "s" } });
+	await seedWithScript(ctx, OTHER);
 };
 
 /** What makes `withDraft` wait for the approval: another script, and beat 1 without its picture. */

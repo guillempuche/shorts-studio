@@ -4,7 +4,13 @@
 // its amounts are theirs.
 
 import { agentNote, type KeySpec, type NextStep, type ShortsError } from "@shorts-studio/kernel";
-import type { AttemptHistory, Context, Post, PostStatusChecks } from "@shorts-studio/manifest";
+import type {
+	AttemptHistory,
+	Context,
+	PasskeyStatus,
+	Post,
+	PostStatusChecks,
+} from "@shorts-studio/manifest";
 import { isScriptApproval, type PostPrice, PostPrices, type Priced } from "@shorts-studio/manifest";
 import { Effect, Layer, Struct } from "effect";
 import type { MusicMaker, Transcriber, VoiceMaker } from "./audio/ports.ts";
@@ -155,7 +161,13 @@ export const postPricesLayer = Layer.effect(
 	PostPrices,
 	Effect.gen(function* () {
 		const services = yield* Effect.context<
-			ImageMaker | VoiceMaker | MusicMaker | Transcriber | AttemptHistory | PostStatusChecks
+			| ImageMaker
+			| VoiceMaker
+			| MusicMaker
+			| Transcriber
+			| AttemptHistory
+			| PostStatusChecks
+			| PasskeyStatus
 		>();
 		return PostPrices.of({
 			// Quiet: a plan's log lines belong to the run that makes it.

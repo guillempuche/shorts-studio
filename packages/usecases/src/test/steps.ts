@@ -1,7 +1,7 @@
 // Checks that a next step can be taken as written, over MCP and on the CLI.
 
 import type { NextStep } from "@shorts-studio/kernel";
-import { commandPath, flagName } from "@shorts-studio/kernel";
+import { commandPath, flagName, typed } from "@shorts-studio/kernel";
 import { expect } from "vitest";
 import { operations } from "../operations/index.ts";
 
@@ -40,3 +40,9 @@ export const expectValidStep = (step: NextStep, where: string): void => {
 		if (!placeholder) expect(String(value), `${where}: ${key}`).not.toMatch(/[<>|]/);
 	}
 };
+
+/** What a run asks for once a picture or a voice changed: the review page, or the user's terminal. */
+export const pageThenTerminal = (slug: string) => [
+	expect.objectContaining({ by: "agent", tool: "review_serve", args: { post: slug } }),
+	expect.objectContaining({ by: "user", cli: typed(`script approve --post ${slug}`), or: true }),
+];

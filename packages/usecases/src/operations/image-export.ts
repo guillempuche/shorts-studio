@@ -29,8 +29,14 @@ import {
 	writeFileAtomic,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
-import type { Context, Reference } from "@shorts-studio/manifest";
+import type {
+	CharacterReference,
+	Context,
+	Reference,
+	WorldReference,
+} from "@shorts-studio/manifest";
 import {
+	askToApprovePictures,
 	type Beat,
 	changesSinceApproval,
 	defineOperation,
@@ -154,8 +160,11 @@ const firstWords = (text: string, length = 60): string => {
  */
 const picturesToUpload = (
 	references: ReadonlyArray<Reference>,
-): { readonly characters: ReadonlyArray<Reference>; readonly styles: ReadonlyArray<Reference> } => {
-	const byCharacter = new Map<string, Array<Reference>>();
+): {
+	readonly characters: ReadonlyArray<CharacterReference>;
+	readonly styles: ReadonlyArray<WorldReference>;
+} => {
+	const byCharacter = new Map<string, Array<CharacterReference>>();
 	for (const reference of references) {
 		if (!("character" in reference)) continue;
 		byCharacter.set(reference.character, [
@@ -163,7 +172,7 @@ const picturesToUpload = (
 			reference,
 		]);
 	}
-	const characters: Array<Reference> = [];
+	const characters: Array<CharacterReference> = [];
 	for (let round = 0; characters.length < MAX_CHARACTER_PICTURES; round++) {
 		const taken = [...byCharacter.values()].flatMap((pictures) => pictures.slice(round, round + 1));
 		if (taken.length === 0) break;
@@ -416,14 +425,16 @@ const picturesOf = Effect.fnUntraced(function* (
 	world: string | undefined,
 ) {
 	const { characters, styles } = picturesToUpload(referencesIn(post, beat, world));
-	const find = Effect.fnUntraced(function* (reference: Reference) {
+	const find = Effect.fnUntraced(function* (reference: CharacterReference | WorldReference) {
 		const who = "character" in reference ? reference.character : "style";
 		const from = pictureFile(ctx, post, reference);
 		if (from === undefined || !existsSync(from)) {
+			const again = yield* askToApprovePictures(ctx, post, reference);
 			return yield* fail(
 				"not-found",
 				`Beat ${beat.index}'s approved picture of ${who} is missing: ${from ?? "it has no file"}.`,
-				`Restore it, or ask the user to approve the script again with the pictures there are: ${typed(`script approve --post ${post.slug}`)}`,
+				`Restore it, or go on with the pictures there are now. ${again.fix}`,
+				again.nextSteps,
 			);
 		}
 		return { from, who };

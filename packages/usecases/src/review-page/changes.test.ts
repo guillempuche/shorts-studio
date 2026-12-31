@@ -1,11 +1,20 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { postDir, updatePost } from "@shorts-studio/manifest";
+import {
+	type Context,
+	characterFolder,
+	pictureFileName,
+	postDir,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+import { brandFile } from "../brand-files.ts";
+import { fakeJpeg, seedCharacter } from "../test/characters.ts";
 import { run } from "../test/fakes.ts";
 import { seedPost, withDraft } from "../test/posts.ts";
+import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { changesBetween, type PostSnapshot, snapshotOf, watchChanges } from "./changes.ts";
 
 const SLUG = "2026-12-06-watch";
@@ -17,6 +26,7 @@ const snapshot = (fields: Partial<PostSnapshot> = {}): PostSnapshot => ({
 	covers: ",,",
 	sheets: "none",
 	exported: "none",
+	approvedWith: "none",
 	unreadable: undefined,
 	...fields,
 });
@@ -78,6 +88,73 @@ describe("snapshotOf", () => {
 		writeFileSync(join(folder, "export.json"), "{}");
 
 		// THEN the page reloads the post's details, where its copy buttons are
+		expect(changesBetween(before, await look())).toEqual([{ slug: SLUG, parts: ["post"] }]);
+	});
+});
+
+describe("what a script was approved with", () => {
+	/** A post in daylight whose beat 0 shows maria, made for north. */
+	const seeded = async () => {
+		const ctx = testContext();
+		seedWorld(ctx, "daylight", { style: "soft daylight" });
+		const [front] = seedCharacter(ctx, "maria", "front");
+		const { beats, ...fields } = withDraft();
+		await seedPost(ctx, SLUG, {
+			...fields,
+			world: "daylight",
+			brand: "north",
+			...(beats === undefined
+				? {}
+				: {
+						beats: { ...beats, items: beats.items.map((b) => ({ ...b, characters: ["maria"] })) },
+					}),
+		});
+		return { ctx, front: join(characterFolder(ctx, "maria"), pictureFileName(front as string)) };
+	};
+
+	it.each<readonly [string, (ctx: Context, front: string) => void]>([
+		["a picture is added to its world", (ctx) => void seedWorldPictures(ctx, "daylight", "window")],
+		["its world is edited", (ctx) => seedWorld(ctx, "daylight", { style: "harsh noon light" })],
+		["a character's picture is removed", (_, front) => rmSync(front)],
+		[
+			"a character's picture is edited in place",
+			(_, front) => writeFileSync(front, fakeJpeg("me")),
+		],
+		[
+			"its brand file is written",
+			(ctx) => {
+				mkdirSync(join(ctx.paths.data, "brands", "north"), { recursive: true });
+				writeFileSync(brandFile(ctx.paths.data, "north"), "{}");
+			},
+		],
+	])("should have the page read the post again when %s", async (_, change) => {
+		// GIVEN a look at the post
+		const { ctx, front } = await seeded();
+		const look = async () => new Map([[SLUG, await run(snapshotOf(ctx, SLUG))]]);
+		const before = await look();
+		expect(changesBetween(before, await look())).toEqual([]);
+
+		// WHEN that changes, and post.json doesn't
+		change(ctx, front);
+
+		// THEN the post is read again
+		expect(changesBetween(before, await look())).toEqual([{ slug: SLUG, parts: ["post"] }]);
+	});
+});
+
+describe("a post with no brand of its own", () => {
+	it("should have the page read the post again when brand.json is written", async () => {
+		// GIVEN a look at a post that uses brand.json
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		const look = async () => new Map([[SLUG, await run(snapshotOf(ctx, SLUG))]]);
+		const before = await look();
+
+		// WHEN brand.json is written
+		mkdirSync(ctx.paths.data, { recursive: true });
+		writeFileSync(join(ctx.paths.data, "brand.json"), "{}");
+
+		// THEN the post is read again
 		expect(changesBetween(before, await look())).toEqual([{ slug: SLUG, parts: ["post"] }]);
 	});
 });

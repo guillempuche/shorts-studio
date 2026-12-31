@@ -8,7 +8,10 @@ import type { BatchItem } from "./batch.ts";
 
 /** Posts named one by one; with more, the words count what is recorded instead. */
 const MAX_POSTS_NAMED = 3;
-/** A person reads this much before touching the sensor (tried with one person on 2026-12-29). */
+/**
+ * A person reads this much before touching the sensor (tried with one person on 2026-12-29). A
+ * target, not a limit: past it the words get shorter, and still leave nothing out.
+ */
 const MAX_WORDS_LENGTH = 260;
 const MAX_NAME_LENGTH = 40;
 
@@ -16,6 +19,8 @@ const MAX_NAME_LENGTH = 40;
 export interface NamedPost {
 	readonly slug: string;
 	readonly title?: string | undefined;
+	/** Its script is approved already, so approving it is approving it again. */
+	readonly approved?: boolean;
 }
 
 /** What one kind of item records, for one of them and for several. */
@@ -39,7 +44,8 @@ const DECIDED = {
 	reject: "your rejection of",
 } as const;
 
-const saidOf = (item: BatchItem): Said => {
+/** `approved`: the item's post has its script approved already. */
+const saidOf = (item: BatchItem, approved: boolean): Said => {
 	switch (item.kind) {
 		case "edit-script":
 			return {
@@ -66,13 +72,21 @@ const saidOf = (item: BatchItem): Said => {
 				many: (n) => `your changes to ${n} caption words`,
 			};
 		case "approve-script":
-			return {
-				is: "decision",
-				verb: DECIDED.approve,
-				one: "the script",
-				many: (n) => `${n} scripts`,
-				joins: "of",
-			};
+			return approved
+				? {
+						is: "decision",
+						verb: DECIDED.approve,
+						one: "the script again",
+						many: (n) => `${n} scripts again`,
+						joins: "for",
+					}
+				: {
+						is: "decision",
+						verb: DECIDED.approve,
+						one: "the script",
+						many: (n) => `${n} scripts`,
+						joins: "of",
+					};
 		case "review-draft":
 			return {
 				is: "decision",
@@ -119,11 +133,10 @@ interface Group {
 /** What a group of items of one sort is called: "the script", "3 scripts". */
 const thingOf = ({ said, n }: Group): string => (n === 1 ? said.one : said.many(n));
 
-/** `items` in order, those of the same sort counted together. */
-const groupsOf = (items: ReadonlyArray<BatchItem>): ReadonlyArray<Group> => {
+/** What `items` say, in order, those of the same sort counted together. */
+const groupsOf = (items: ReadonlyArray<Said>): ReadonlyArray<Group> => {
 	const groups = new Map<string, Group>();
-	for (const item of items) {
-		const said = saidOf(item);
+	for (const said of items) {
 		// The words for several name no world, so picks of different looks count as one sort.
 		const key = `${said.is === "decision" ? said.verb : ""} ${said.many(2)}`;
 		groups.set(key, { said, n: (groups.get(key)?.n ?? 0) + 1 });
@@ -132,7 +145,7 @@ const groupsOf = (items: ReadonlyArray<BatchItem>): ReadonlyArray<Group> => {
 };
 
 /** Every group of `items` in its own words, and the word that joins them to their post. */
-const phrasesOf = (items: ReadonlyArray<BatchItem>) => {
+const phrasesOf = (items: ReadonlyArray<Said>) => {
 	const groups = groupsOf(items);
 	const last = groups.at(-1)?.said;
 	return {
@@ -148,8 +161,8 @@ const phrasesOf = (items: ReadonlyArray<BatchItem>) => {
 const editsCounted = (n: number): string => (n === 1 ? "your edit" : `your ${n} edits`);
 
 /** One post's items said shorter: its edits only counted, what was decided alike named together. */
-const shortPhrasesOf = (items: ReadonlyArray<BatchItem>) => {
-	const edits = items.filter((item) => saidOf(item).is === "edit").length;
+const shortPhrasesOf = (items: ReadonlyArray<Said>) => {
+	const edits = items.filter((said) => said.is === "edit").length;
 	const byVerb = new Map<string, ReadonlyArray<string>>();
 	let joins: "of" | "for" | "to" = "to";
 	for (const group of groupsOf(items)) {
@@ -211,7 +224,10 @@ export const promptWords = (
 ): string => {
 	const names = namesOf(posts);
 	const slugs = [...new Set(items.map((item) => item.post))];
-	const ofPost = (slug: string) => items.filter((item) => item.post === slug);
+	const approved = new Set(posts.flatMap((post) => (post.approved === true ? [post.slug] : [])));
+	const saidIn = (batchItems: ReadonlyArray<BatchItem>) =>
+		batchItems.map((item) => saidOf(item, approved.has(item.post)));
+	const ofPost = (slug: string) => saidIn(items.filter((item) => item.post === slug));
 	const said = (slug: string, phrases: typeof phrasesOf | typeof shortPhrasesOf) => {
 		const { text, joins } = phrases(ofPost(slug));
 		return `${text} ${joins} ${names.get(slug) ?? `“${slug}”`}`;
@@ -221,9 +237,7 @@ export const promptWords = (
 	const words = `record ${listed(slugs.map((slug) => said(slug, phrasesOf)))}`;
 	if (few && words.length <= MAX_WORDS_LENGTH) return words;
 
-	const decided = slugs.filter((slug) =>
-		ofPost(slug).some((item) => saidOf(item).is === "decision"),
-	);
+	const decided = slugs.filter((slug) => ofPost(slug).some((said) => said.is === "decision"));
 	if (few || (decided.length > 0 && decided.length <= MAX_POSTS_NAMED)) {
 		const named = few ? slugs : decided;
 		const others = slugs.filter((slug) => !named.includes(slug));
@@ -237,5 +251,5 @@ export const promptWords = (
 					]),
 		])}`;
 	}
-	return `record ${phrasesOf(items).text}, across ${slugs.length} posts`;
+	return `record ${phrasesOf(saidIn(items)).text}, across ${slugs.length} posts`;
 };

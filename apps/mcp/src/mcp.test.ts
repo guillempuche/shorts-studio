@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fail } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
-import { postDir, readPost } from "@shorts-studio/manifest";
+import { defineOperation, postDir, readPost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { readLedger } from "@shorts-studio/usecases/ledger";
@@ -18,7 +18,7 @@ import {
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
 import { seedWorld } from "@shorts-studio/usecases/test/worlds";
-import { Deferred, Effect, Fiber, Layer, Sink, Stdio, Stream } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema, Sink, Stdio, Stream } from "effect";
 import { type McpSchema, McpTest } from "effect/ai";
 import { TestConsole } from "effect/testing";
 import { describe, expect, it } from "vitest";
@@ -104,6 +104,35 @@ const connect = <A, E>(
 			}).pipe(Effect.flatMap(use)),
 		),
 	);
+
+describe("the brand over MCP", () => {
+	it("should stay the one the server started with, on the review page it starts too", async () => {
+		// GIVEN a context that can read brand.json again, and a tool that says whether it can
+		const ctx = testContext({ brandNow: () => ({ brand: {}, issues: [] }) });
+		const probe = defineOperation({
+			name: "test_probe",
+			description: "Says whether brand.json is read again",
+			params: {},
+			output: Schema.Struct({ readsAgain: Schema.Boolean }),
+			surface: "cli-and-mcp",
+			spends: false,
+			hints: { readonly: true, destructive: false, idempotent: true, openWorld: false },
+			run: (_, given) => Effect.succeed({ readsAgain: given.brandNow !== undefined }),
+		});
+
+		// WHEN a client calls it
+		const result = await Effect.runPromise(
+			Effect.scoped(
+				McpTest.makeClient(mcpRegistrations([probe], ctx).pipe(Layer.provide(fakePorts())), {
+					protocols: MCP_PROTOCOLS,
+				}).pipe(Effect.flatMap((client) => client.callTool({ name: "test_probe", arguments: {} }))),
+			),
+		);
+
+		// THEN it can't, so no tool or page sees another brand than the rest
+		expect(result.structuredContent).toEqual({ readsAgain: false });
+	});
+});
 
 /** A refused call's text: 2025-06-18 answers with a protocol error, the newer versions with a tool error. */
 const refusalText = (call: ReturnType<McpTest.Client["callTool"]>) =>

@@ -22,6 +22,8 @@ import {
 	seedPost,
 	seedUpToDate,
 } from "../test/posts.ts";
+import { macThatSays } from "../test/signed.ts";
+import { pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { audioMusic } from "./audio-music.ts";
 import { audioVoice } from "./audio-voice.ts";
@@ -624,6 +626,11 @@ describe("the price of a voice-over before the user's approval", () => {
 		expect(result.estimateUsd).toBeCloseTo(0.0012);
 		expect(result.nextSteps).toEqual([expect.objectContaining(APPROVAL_STEP)]);
 		expect(error.code).toBe("needs-approval");
+		// AND on a Mac, on the review page first, saying that approving isn't a yes to paying
+		const onMac = { ...changed, ownerPrompt: macThatSays({ answer: "yes" }).ownerPrompt };
+		const { nextSteps } = await run(voice(onMac, ASKED));
+		expect(nextSteps).toEqual(pageThenTerminal(SLUG));
+		for (const step of nextSteps) expect(step.note).toMatch(/approving/iu);
 	});
 
 	it("should lead to the approval after a voice changed, though beats came since", async () => {

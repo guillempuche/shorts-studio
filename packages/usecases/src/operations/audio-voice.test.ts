@@ -9,14 +9,17 @@ import {
 	postDir,
 	readHistory,
 	readPost,
+	updatePost,
 } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
-import { Effect } from "effect";
+import { Effect, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 import { readLedger } from "../ledger.ts";
 import { fakeVoiceMaker } from "../test/audio-makers.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
+import { macThatSays } from "../test/signed.ts";
+import { pageThenTerminal } from "../test/steps.ts";
 import { attemptPick } from "./attempt.ts";
 import { audioVoice } from "./audio-voice.ts";
 import { postArchive } from "./lifecycle.ts";
@@ -187,6 +190,39 @@ describe("audio voice", () => {
 		// THEN the user approves it again first
 		expect(error.code).toBe("needs-approval");
 		expect(error.message).toContain("deep-narrator");
+		expect(error.nextSteps).toEqual([expect.objectContaining({ by: "user" })]);
+		// AND on a Mac, on the review page
+		const onMac = { ...changed, ownerPrompt: macThatSays({ answer: "yes" }).ownerPrompt };
+		const there = await runFailure(voice(onMac), ports);
+		expect(there.nextSteps).toEqual(pageThenTerminal(SLUG));
+	});
+
+	it("should have the agent save a script saved before voices were read, then ask", async () => {
+		// GIVEN an approved script whose voices post.json doesn't record
+		const ctx = withLibrary();
+		const { ports } = await approvedScript(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed(
+					post.script === undefined
+						? post
+						: { ...post, script: Struct.omit(post.script, ["spoken", "approvedVoices"]) },
+				),
+			),
+		);
+
+		// WHEN the voice-over is made
+		const error = await runFailure(voice(ctx), ports);
+
+		// THEN saving it comes first, from its own file
+		expect(error.nextSteps).toEqual([
+			expect.objectContaining({
+				by: "agent",
+				tool: "script_set",
+				args: { post: SLUG, file: join(postDir(ctx, SLUG), "script.md") },
+			}),
+			expect.objectContaining({ by: "user" }),
+		]);
 	});
 
 	it.each([

@@ -64,7 +64,7 @@ export function ConfirmBar({
 	const [press, setPress] = useState<Press | undefined>(undefined);
 	// Whether the last confirmation was recorded: the bar still says so once its message has closed.
 	const [recorded, setRecorded] = useState(false);
-	const { items, problems } = pressed ?? batch;
+	const { items, problems, approvedBefore } = pressed ?? batch;
 	const count = items.length;
 	const confirming = pressed !== undefined;
 	const ready = cannotConfirm === undefined && problems.length === 0;
@@ -249,7 +249,9 @@ export function ConfirmBar({
 									<AlertDialog.Title>You're about to record</AlertDialog.Title>
 									<ul className="summary">
 										{items.map((item) => (
-											<li key={JSON.stringify(item)}>{summaryLine(item, nameOf(item.post))}</li>
+											<li key={JSON.stringify(item)}>
+												{summaryLine(item, nameOf(item.post), approvedBefore.includes(item.post))}
+											</li>
 										))}
 									</ul>
 									{cannotConfirm !== undefined ? (

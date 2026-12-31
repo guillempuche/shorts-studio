@@ -110,6 +110,72 @@ export const savedRequestFits = (ctx: Context, post: Post, beat: Beat): boolean 
 	);
 };
 
+/** Whether a plain `image generate` only fetches `beat`'s image, which is paid for and fits it. */
+const isPaidFor = (ctx: Context, post: Post, beat: Beat): boolean =>
+	beat.pending?.tried !== true && savedRequestFits(ctx, post, beat);
+
+/**
+ * Whether `beat` takes a new request on its own: no image that fits is there or paid for. An image
+ * of the user's own that's gone is imported again instead.
+ */
+const needsRequest = (ctx: Context, post: Post, beat: Beat): boolean =>
+	beat.prompt !== undefined &&
+	!isPaidFor(ctx, post, beat) &&
+	imageWhy(ctx, post, withoutPending(beat)) !== undefined &&
+	beat.image?.source !== "imported";
+
+/**
+ * Those of `beats` a plain `image generate` draws, in order, by the same rule as its plan (`planOf`
+ * in operations/image.ts): the ones that show their image, and, before them, any with an AI clip
+ * that they carry on from and that needs a new image.
+ */
+const drawnOf = (ctx: Context, post: Post, beats: ReadonlyArray<Beat>): ReadonlyArray<Beat> => {
+	const drawn = new Set(beats.filter((beat) => beat.clip === undefined).map((beat) => beat.index));
+	// From the last beat back, so several clips in a row are followed to the first.
+	for (const beat of inOrder(beats).toReversed()) {
+		const earlier = drawn.has(beat.index) ? previousBeat(post, beat) : undefined;
+		if (
+			earlier !== undefined &&
+			madeAgainAfter(post, earlier, beat) &&
+			needsRequest(ctx, post, earlier)
+		) {
+			drawn.add(earlier.index);
+		}
+	}
+	return inOrder(beats).filter((beat) => drawn.has(beat.index));
+};
+
+/**
+ * The beats whose image takes a new request, sent with the pictures the user approved: those that
+ * need one, and those that carry on from a beat that gets another image.
+ */
+export const beatsToRequest = (ctx: Context, post: Post): ReadonlyArray<Beat> => {
+	const requested: Array<Beat> = [];
+	// Beats that get another image, by a new request or by fetching the one paid for.
+	const replaced = new Set<number>();
+	for (const beat of drawnOf(ctx, post, post.beats?.items ?? [])) {
+		if (beat.prompt === undefined) continue;
+		if (followsOne(post, beat, replaced) || needsRequest(ctx, post, beat)) {
+			requested.push(beat);
+			replaced.add(beat.index);
+		} else if (isPaidFor(ctx, post, beat)) {
+			replaced.add(beat.index);
+		}
+	}
+	return requested;
+};
+
+const inOrder = (beats: ReadonlyArray<Beat>): ReadonlyArray<Beat> =>
+	beats.toSorted((a, b) => a.index - b.index);
+
+/** Whether `beat` carries on from one of `replaced`, whose new image makes it be made again. */
+const followsOne = (post: Post, beat: Beat, replaced: ReadonlySet<number>): boolean => {
+	const earlier = previousBeat(post, beat);
+	return (
+		earlier !== undefined && replaced.has(earlier.index) && madeAgainAfter(post, earlier, beat)
+	);
+};
+
 /** Whether `beat`'s image still fits the beat made with `seed`, by `savedRequestFits`'s rule. */
 export const imageFits = (ctx: Context, post: Post, beat: Beat, seed: number): boolean => {
 	const image = beat.image;
@@ -198,20 +264,22 @@ const withLook = (post: Post, world: string, hash = "not drawn yet"): Post =>
 	);
 
 /**
- * The beats after the opening whose image fits now and wouldn't in `after`: its world changed, or
- * the picture it carries on from. A beat that shows a clip isn't drawn, as in `image generate`.
+ * Those of `beats`, as `after` has them, whose image, made or paid for, fits now and wouldn't in
+ * `after`: its world or its approved pictures changed, or the picture it carries on from. Only
+ * those `image generate` draws then.
  */
-const redrawnIn = (ctx: Context, post: Post, after: Post): ReadonlyArray<number> => {
+export const redrawnIn = (
+	ctx: Context,
+	post: Post,
+	after: Post,
+	beats: ReadonlyArray<Beat>,
+): ReadonlyArray<number> => {
 	const redrawn = new Set<number>();
-	const later = [...(after.beats?.items ?? [])]
-		.filter((beat) => beat.index !== 0 && beat.clip === undefined)
-		.sort((a, b) => a.index - b.index);
-	for (const beat of later) {
-		if (imageWhy(ctx, post, beat) !== undefined) continue;
-		const earlier = previousBeat(after, beat);
-		const followsRedrawn =
-			earlier !== undefined && redrawn.has(earlier.index) && madeAgainAfter(after, earlier, beat);
-		if (followsRedrawn || imageWhy(ctx, after, beat) !== undefined) redrawn.add(beat.index);
+	const fits = (version: Post, beat: Beat) =>
+		imageWhy(ctx, version, withoutPending(beat)) === undefined || isPaidFor(ctx, version, beat);
+	for (const beat of drawnOf(ctx, after, beats)) {
+		if (!fits(post, beat)) continue;
+		if (followsOne(after, beat, redrawn) || !fits(after, beat)) redrawn.add(beat.index);
 	}
 	return [...redrawn];
 };
@@ -230,7 +298,8 @@ export const pickEffects = (
 	);
 	const redraws = new Map<string, { worlds: Array<string>; beats: ReadonlyArray<number> }>();
 	for (const { world, after } of picks) {
-		const beats = redrawnIn(ctx, post, after);
+		const later = (after.beats?.items ?? []).filter((beat) => beat.index !== 0);
+		const beats = redrawnIn(ctx, post, after, later);
 		if (beats.length === 0) continue;
 		const same = redraws.get(beats.join());
 		if (same === undefined) redraws.set(beats.join(), { worlds: [world], beats });

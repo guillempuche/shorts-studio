@@ -4,7 +4,7 @@ import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { brandFile } from "./brand-files.ts";
 import { settingsRefusal } from "./ledger.ts";
-import { contextForInput } from "./post-brand.ts";
+import { contextForInput, contextForPage } from "./post-brand.ts";
 import { fakeBrands } from "./test/brands.ts";
 import { fakePorts, run, runFailure } from "./test/fakes.ts";
 import { seedPost } from "./test/posts.ts";
@@ -109,6 +109,34 @@ describe("contextForInput", () => {
 		// THEN it knows the profile is gone, and a paid call would be refused
 		expect(runCtx.brandProfile).toEqual(expect.objectContaining({ name: "north", gone: true }));
 		expect(settingsRefusal(runCtx)?.code).toBe("failed");
+	});
+});
+
+describe("contextForPage", () => {
+	it("should read brand.json again for a page that outlives the runs, swapping its issues", async () => {
+		// GIVEN a page started before brand.json was mended and given another style
+		const ctx = testContext({
+			brand: { imagePrompt: { suffix: "old style" } },
+			settingsIssues: [BROKEN_BRAND_JSON, BROKEN_CONFIG],
+			brandNow: () => ({ brand: { imagePrompt: { suffix: "new style" } }, issues: [] }),
+		});
+
+		// WHEN it reads a post on brand.json, and one made for north
+		const own = await run(contextForPage(ctx, undefined, true));
+		const norths = await run(contextForPage(ctx, "north", true), withNorth());
+
+		// THEN the first has brand.json as it is now, without its old issue, and north's is its own
+		expect(own.brand.imagePrompt?.suffix).toBe("new style");
+		expect(own.settingsIssues).toEqual([BROKEN_CONFIG]);
+		expect(norths.brand.imagePrompt?.suffix).toBe("cold light");
+	});
+
+	it("should keep the brand it started with over MCP, as that server's tools do", async () => {
+		// GIVEN a page an MCP server serves, which reads no brand again
+		const ctx = testContext({ brand: { imagePrompt: { suffix: "old style" } } });
+
+		// THEN its context is the server's
+		expect(await run(contextForPage(ctx, undefined, true))).toBe(ctx);
 	});
 });
 

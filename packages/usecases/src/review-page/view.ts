@@ -33,9 +33,9 @@ import { Effect } from "effect";
 import type { SentWorld } from "../image-look.ts";
 import { canExport, midjourneyLineFor, readExportRecord } from "../operations/image-export.ts";
 import { nextOf } from "../operations/post.ts";
-import { contextForBrand } from "../post-brand.ts";
+import { contextForPage } from "../post-brand.ts";
 import { sheetCount } from "./files.ts";
-import { entriesOf, type InboxEntry } from "./inbox.ts";
+import { decisionsOf, type InboxEntry, type ScriptEntry } from "./inbox.ts";
 import { draftBeatsShown } from "./notes.ts";
 import { type PlatformSlides, slidesOf } from "./slides.ts";
 
@@ -98,6 +98,8 @@ export interface PostView {
 	readonly archived: boolean;
 	/** What waits on the user, in the order the day goes: script, attempts, draft, slides. */
 	readonly entries: ReadonlyArray<InboxEntry>;
+	/** Its script to approve again, when nothing waits for it: apart, so nothing counts it. */
+	readonly again?: ScriptEntry;
 	/** The beats as the draft showed them, or the post's beats before there's a draft. */
 	readonly board: ReadonlyArray<BoardBeat>;
 	/** What happens next, as `post show` says it. */
@@ -120,7 +122,10 @@ export interface PostView {
 }
 
 /** The review commands for what the page shows, as the user types them. */
-const decisionsOf = (post: Post, slides: ReadonlyArray<PlatformSlides>): ReadonlyArray<string> => [
+const decidingCommands = (
+	post: Post,
+	slides: ReadonlyArray<PlatformSlides>,
+): ReadonlyArray<string> => [
 	...(post.draft === undefined
 		? []
 		: [`shorts-studio post review --post ${post.slug} --decision approve|fix|reject`]),
@@ -247,7 +252,7 @@ const withMidjourneyLines = Effect.fnUntraced(function* (
 /** `post` as the page shows it, judged by the post's own brand. */
 export const postViewOf = (pageCtx: Context, post: Post) =>
 	Effect.gen(function* () {
-		const ctx = yield* contextForBrand(pageCtx, post.brand, true);
+		const ctx = yield* contextForPage(pageCtx, post.brand, true);
 		const slides = slidesOf(post);
 		const beats = draftBeatsShown(ctx, post);
 		const archived = post.archivedAt !== undefined;
@@ -258,10 +263,10 @@ export const postViewOf = (pageCtx: Context, post: Post) =>
 			...(post.brief?.title === undefined ? {} : { title: post.brief.title }),
 			stage: stageOf(post),
 			archived,
-			entries: yield* entriesOf(ctx, post),
+			...(yield* decisionsOf(ctx, post)),
 			board: yield* withMidjourneyLines(ctx, post, boardOf(post, beats, lines)),
 			next: (yield* nextOf(ctx, post)).next,
-			decide: archived ? [] : decisionsOf(post, slides),
+			decide: archived ? [] : decidingCommands(post, slides),
 			...(post.draft === undefined
 				? {}
 				: {

@@ -558,6 +558,23 @@ button.quiet {
 	border-radius: var(--radius-sm);
 }
 
+.again > p {
+	margin: 0;
+}
+
+.script-text {
+	overflow-wrap: anywhere;
+}
+
+.script-text summary {
+	cursor: pointer;
+	color: var(--text-muted);
+}
+
+.script-text p {
+	white-space: pre-wrap;
+}
+
 /* --- Folded posts ------------------------------------------------------------------------- */
 
 .folded {

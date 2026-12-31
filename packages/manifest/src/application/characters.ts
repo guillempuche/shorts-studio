@@ -11,8 +11,6 @@ import {
 	fileStep,
 	hashBytes,
 	type ShortsError,
-	typed,
-	userStep,
 	writeJsonFile,
 } from "@shorts-studio/kernel";
 import { Effect, Result, Schema } from "effect";
@@ -27,6 +25,7 @@ import {
 import { namedCharacters, type Post } from "../domain/post.ts";
 import type { Context } from "./context.ts";
 import { postDir } from "./post-store.ts";
+import { askToApproveAgain, type PasskeyStatus } from "./user-decisions.ts";
 import { worldPicturesFolder } from "./world-files.ts";
 
 export const charactersFolder = (ctx: Context): string => join(ctx.paths.data, "characters");
@@ -201,17 +200,15 @@ export const approvedPictureBytes = (
 	ctx: Context,
 	post: Post,
 	references: ReadonlyArray<Reference>,
-): Effect.Effect<ReadonlyArray<Uint8Array>, ShortsError> =>
+): Effect.Effect<ReadonlyArray<Uint8Array>, ShortsError, PasskeyStatus> =>
 	Effect.forEach(references, (reference) =>
 		Effect.suspend(() => {
 			const file = pictureFile(ctx, post, reference);
 			const bytes = file === undefined ? undefined : readIfThere(file);
 			if (bytes !== undefined && hashBytes(bytes) === reference.hash) return Effect.succeed(bytes);
-			return Effect.fail(
-				"beat" in reference
-					? beatImageChanged(post.slug, reference.beat)
-					: pictureChanged(post.slug, reference, file ?? "", bytes === undefined),
-			);
+			return "beat" in reference
+				? Effect.fail(beatImageChanged(post.slug, reference.beat))
+				: pictureChanged(ctx, post, reference, file ?? "", bytes === undefined);
 		}),
 	);
 
@@ -249,25 +246,42 @@ const readIfThere = (file: string): Uint8Array | undefined => {
 	}
 };
 
-const pictureChanged = (
-	slug: string,
+/**
+ * Whose picture `reference` is, and how the user approves `post` again, with that owner's pictures
+ * as they are now.
+ */
+export const askToApprovePictures = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
 	reference: CharacterReference | WorldReference,
-	file: string,
-	gone: boolean,
-) => {
+) {
 	// A world's name reads as "the world dusk", capitalised only where it starts the sentence.
 	const [owner, listCommand] =
 		"character" in reference
 			? [reference.character, "character list"]
 			: [`the world ${reference.world}`, `world show --name ${reference.world}`];
+	return {
+		owner,
+		...(yield* askToApproveAgain(ctx, post, `look at ${owner}'s pictures (${listCommand})`)),
+	};
+});
+
+const pictureChanged = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	reference: CharacterReference | WorldReference,
+	file: string,
+	gone: boolean,
+) {
+	const { owner, ...again } = yield* askToApprovePictures(ctx, post, reference);
 	const sentenceOwner = owner.charAt(0).toUpperCase() + owner.slice(1);
-	return fail(
+	return yield* fail(
 		"needs-approval",
-		`${sentenceOwner}'s picture ${file}, which the user approved for ${slug}, ${gone ? "is gone" : "was changed since"}, so nothing was spent.`,
-		`Ask the user to look at ${owner}'s pictures (${listCommand}) and approve again in their own terminal: ${typed(`script approve --post ${slug}`)}`,
-		[userStep(`script approve --post ${slug}`, "the user's decision, in their own terminal")],
+		`${sentenceOwner}'s picture ${file}, which the user approved for ${post.slug}, ${gone ? "is gone" : "was changed since"}, so nothing was spent.`,
+		again.fix,
+		again.nextSteps,
 	);
-};
+});
 
 /** A character a post's beats name, and how its pictures stand against the post's approval. */
 export interface CharacterState {

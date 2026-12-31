@@ -29,6 +29,7 @@ import {
 	cardsOf,
 	choiceOn,
 	choicesKey,
+	choosableOf,
 	endingOf,
 	entryKey,
 	fallbackReason,
@@ -192,7 +193,7 @@ export function App() {
 		if (confirming === undefined) return;
 		dispatch({
 			type: "keep",
-			entries: read.posts.flatMap((post) => (isUnread(post) ? [] : post.entries)),
+			entries: read.posts.flatMap((post) => (isUnread(post) ? [] : choosableOf(post))),
 		});
 	}, [read.posts, confirming]);
 
@@ -206,7 +207,7 @@ export function App() {
 	);
 	const unread = read.posts.filter((post): post is UnreadPost => isUnread(post));
 	const entries = useMemo(() => posts.flatMap((post) => post.entries), [posts]);
-	const batch = useMemo(() => batchOf(entries, choices), [entries, choices]);
+	const batch = useMemo(() => batchOf(posts.flatMap(choosableOf), choices), [posts, choices]);
 	const decided = entries.filter((entry) => isDecided(entry, choices[entryKey(entry)])).length;
 	const cards = cardsOf(posts);
 
@@ -388,7 +389,10 @@ export function App() {
 								<Accordion.Header className="folded-header">
 									<Accordion.Trigger className="folded-trigger">
 										<span className="folded-title">{titleOf(post)}</span>
-										<span className="muted">{stageWords(post)}</span>
+										<span className="muted">
+											{stageWords(post)}
+											{post.again !== undefined && " Its script can be approved again."}
+										</span>
 									</Accordion.Trigger>
 								</Accordion.Header>
 								<Accordion.Panel className="folded-panel">

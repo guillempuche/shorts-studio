@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail } from "@shorts-studio/kernel";
+import { fail, hashOf } from "@shorts-studio/kernel";
 import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import type { Context } from "@shorts-studio/manifest";
 import { draftBeatsOf, postDir, readPost, updatePost } from "@shorts-studio/manifest";
@@ -190,6 +190,24 @@ describe("the review page's posts and files", () => {
 		const response = await pageFor(ctx, {}, ports)(page(`/api/posts/${SLUG}/checks`));
 
 		// THEN it names the caption past its box, as `draft check` does
+		const { problems } = (await response.json()) as { problems: ReadonlyArray<unknown> };
+		expect(problems).toEqual([expect.objectContaining({ unit: "px" })]);
+	});
+
+	it("should check a draft with brand.json as it is now, when the page outlives an edit to it", async () => {
+		// GIVEN a caption that fits the text size the page started with, and a bigger one set since
+		const ctx = testContext({
+			brandNow: () => ({ brand: { look: { textSize: 160 } }, issues: [] }),
+		});
+		const ports = fakePorts();
+		await seedWithTranscript(ctx, SLUG, withDraft(), steadyWords(12));
+		const longWord = { post: SLUG, word: 5, text: "w".repeat(16), drop: false };
+		await run(captionFix.run(longWord, ctx, { dryRun: false, confirmed: true }), ports);
+
+		// WHEN the page asks for the draft's checks
+		const response = await pageFor(ctx, {}, ports)(page(`/api/posts/${SLUG}/checks`));
+
+		// THEN it names the caption past its box
 		const { problems } = (await response.json()) as { problems: ReadonlyArray<unknown> };
 		expect(problems).toEqual([expect.objectContaining({ unit: "px" })]);
 	});
@@ -481,10 +499,11 @@ describe("the review page's decisions", () => {
 	/** SLUG with draft d1 and a script waiting for approval. */
 	const seedWaiting = async (ctx: Context) => {
 		await seedDraft(ctx);
-		writeFileSync(join(postDir(ctx, SLUG), "script.md"), "A hook.\n\nThe story.\n");
+		const text = "A hook.\n\nThe story.\n";
+		writeFileSync(join(postDir(ctx, SLUG), "script.md"), text);
 		await Effect.runPromise(
 			updatePost(ctx, SLUG, "test", (post) =>
-				Effect.succeed({ ...post, script: { file: "script.md", hash: "s" } }),
+				Effect.succeed({ ...post, script: { file: "script.md", hash: hashOf(text) } }),
 			),
 		);
 	};
