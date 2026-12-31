@@ -684,7 +684,7 @@ Once a FAL request's result has been read, the address of its media SHALL be sav
 
 - **WHEN** the script's voice was changed in the brand after the approval and `audio voice --dry-run` runs
 - **THEN** it gives the price with the voice as it is now
-- **AND** its first step is the user's approval, not the paid run
+- **AND** its first step leads to the approval again, on the review page where that can confirm, not to the paid run
 
 #### Scenario: A cap in the way
 
