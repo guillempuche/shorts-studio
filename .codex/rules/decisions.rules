@@ -25,6 +25,42 @@ prefix_rule(
     justification = "Approving a script, reviewing a draft or judging an attempt is the user's decision; ask them to run it.",
     match = ["bin/shorts-studio --json --yes script approve --post x"],
 )
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "world", "pick"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio world pick --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "carousel", "review"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio carousel review --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "review", "passkey", "add"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio review passkey add --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "world", "pick"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio --json world pick --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "carousel", "review"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio --json carousel review --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "review", "passkey", "add"],
+    decision = "forbidden",
+    justification = "Picking a look, judging a carousel and adding a passkey are the user's; ask them to do it.",
+    match = ["bin/shorts-studio --json review passkey add --post x"],
+)
 
 # Steps that spend money ask first. Run them with --dry-run and show the estimate before asking.
 prefix_rule(
@@ -65,6 +101,18 @@ prefix_rule(
     decision = "prompt",
     justification = "This step spends money. Show the --dry-run estimate first.",
     match = ["bin/shorts-studio --yes clip animate --post x --beat 0"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], "world", ["sample", "offer"]],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio world offer --post x"],
+)
+prefix_rule(
+    pattern = [["bin/shorts-studio", "shorts-studio"], ["--json", "--yes", "--dry-run"], "world", ["sample", "offer"]],
+    decision = "prompt",
+    justification = "This step spends money. Show the --dry-run estimate first.",
+    match = ["bin/shorts-studio --json world offer --post x"],
 )
 
 # Downloads use the user's browser session and platform accounts.

@@ -11,7 +11,7 @@ Push `main` before you start one: new worktrees branch from the remote's `main`,
 - **Claude Code desktop app:** start a session in a worktree and name it after the change. Its branch is `claude/<name>-<suffix>`, which still finds the change.
 - **Claude Code CLI:** `claude --worktree <change>` makes `.claude/worktrees/<change>/` on branch `worktree-<change>`.
 - **Codex:** the app makes the worktree and runs the setup in `.codex/environments/environment.toml`. Its `SessionStart` hook (`.codex/hooks.json`) runs only once Codex trusts the project's hooks ([getting started](getting-started.md#codex)).
-- **OpenCode:** make the worktree by hand (below), then open OpenCode in it. Its plugin gets the worktree ready before the agent's first turn.
+- **OpenCode:** make the worktree by hand (below), then open OpenCode in it. On OpenCode 1.x its plugin gets the worktree ready before the agent's first turn; on 2.x, run `sh scripts/worktree-hook.sh session-start` in it first.
 - **The `plan-ship` skill:** makes the worktree and installs its packages with the `worktrees` commands in [.claude/git-workflow.md](../.claude/git-workflow.md).
 - **By hand:** `git worktree add .claude/worktrees/<change> -b <change> origin/main`, then open a session there, or run `sh scripts/worktree-hook.sh session-start` in it.
 
