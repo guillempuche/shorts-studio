@@ -3,7 +3,9 @@
   // OpenCode's settings for this repository: what Claude Code reads from .claude/settings.json and
   // .mcp.json, and Codex from .codex/. What their session hooks do comes from
   // .opencode/plugins/shorts-studio.ts. Written in the form OpenCode 1.x reads, which 2.x still
-  // takes.
+  // takes. A client's own rules come after these and can undo them, as T3 Code's Full access does; on
+  // 2.x the plugin puts them back (scripts/opencode-rules.ts). It reads this file, so keep each
+  // comment on lines of its own.
   "permission": {
     // The read tool never opens the files that hold keys, as in .claude/settings.json. Grep and
     // glob skip them because git ignores them; a shell command can still read them, as in Claude
@@ -28,10 +30,23 @@
       "*shorts-studio *post review*": "deny",
       "*shorts-studio *attempt pick*": "deny",
       "*shorts-studio *attempt reject*": "deny",
+      "*shorts-studio *world pick*": "deny",
+      "*shorts-studio *carousel review*": "deny",
+      "*shorts-studio *review passkey add*": "deny",
       "*main.ts *script approve*": "deny",
       "*main.ts *post review*": "deny",
       "*main.ts *attempt pick*": "deny",
       "*main.ts *attempt reject*": "deny",
+      "*main.ts *world pick*": "deny",
+      "*main.ts *carousel review*": "deny",
+      "*main.ts *review passkey add*": "deny",
+      "*pnpm*cli*script approve*": "deny",
+      "*pnpm*cli*post review*": "deny",
+      "*pnpm*cli*attempt pick*": "deny",
+      "*pnpm*cli*attempt reject*": "deny",
+      "*pnpm*cli*world pick*": "deny",
+      "*pnpm*cli*carousel review*": "deny",
+      "*pnpm*cli*review passkey add*": "deny",
       // Steps that spend money ask first: show the --dry-run estimate before.
       "*shorts-studio *image generate*": "ask",
       "*shorts-studio *audio transcribe*": "ask",
@@ -39,18 +54,24 @@
       "*shorts-studio *clip animate*": "ask",
       "*shorts-studio *audio voice*": "ask",
       "*shorts-studio *audio music*": "ask",
+      "*shorts-studio *world sample*": "ask",
+      "*shorts-studio *world offer*": "ask",
       "*main.ts *image generate*": "ask",
       "*main.ts *audio transcribe*": "ask",
       "*main.ts *source transcribe*": "ask",
       "*main.ts *clip animate*": "ask",
       "*main.ts *audio voice*": "ask",
       "*main.ts *audio music*": "ask",
+      "*main.ts *world sample*": "ask",
+      "*main.ts *world offer*": "ask",
       "*pnpm*cli*image generate*": "ask",
       "*pnpm*cli*audio transcribe*": "ask",
       "*pnpm*cli*source transcribe*": "ask",
       "*pnpm*cli*clip animate*": "ask",
       "*pnpm*cli*audio voice*": "ask",
       "*pnpm*cli*audio music*": "ask",
+      "*pnpm*cli*world sample*": "ask",
+      "*pnpm*cli*world offer*": "ask",
       // A release pushes a tag that publishes a GitHub Release.
       "*pnpm release*": "ask",
       "*pnpm run release*": "ask",
@@ -65,7 +86,9 @@
     "shorts-studio_source_transcribe": "ask",
     "shorts-studio_clip_animate": "ask",
     "shorts-studio_audio_voice": "ask",
-    "shorts-studio_audio_music": "ask"
+    "shorts-studio_audio_music": "ask",
+    "shorts-studio_world_sample": "ask",
+    "shorts-studio_world_offer": "ask"
   },
   // The MCP servers of .mcp.json and .codex/config.toml: keep the three lists in step.
   "mcp": {
