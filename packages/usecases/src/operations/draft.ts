@@ -5,6 +5,9 @@
 // It also writes `captions.srt` for CapCut desktop. It skips the work when the draft is up to
 // date with the post's own inputs and the caption look, and keeps a reviewed draft whose look
 // alone changed, since rendering again would need a new review.
+//
+// The video, its captions and its record in post.json change together, once the render is done. The
+// record says what this run rendered, even if the post changed meanwhile.
 
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +21,6 @@ import {
 	type NextStep,
 	Problem,
 	problemLines,
-	renameIntoPlace,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
@@ -67,6 +69,11 @@ import { renderBeatOf } from "../render-beats.ts";
 import { flaggedFix, NextFields, nextFields, nextOf, nextStep } from "./post.ts";
 
 const DRAFT_FILE = "draft.mp4";
+const CAPTIONS_FILE = "captions.srt";
+
+/** For a draft whose post got other audio, or another bed, while it rendered. */
+const EARLIER_AUDIO =
+	"This draft plays the post's earlier audio: other audio came in while it rendered. Don't show it to the user as the one with the new audio; follow the next steps, which end in a new draft.";
 
 /**
  * Fails unless every clip can be shown: its working copy is there, and it covers its beat, which
@@ -197,13 +204,19 @@ const checkStep = (slug: string) =>
  */
 const problemFields = (
 	slug: string,
-	found: Pick<Effect.Success<ReturnType<typeof draftProblems>>, "problems" | "notChecked">,
+	found: Found,
 	next: { readonly next: string; readonly nextSteps: ReadonlyArray<NextStep> },
 ) => ({
-	...(found.notChecked.length > 0 ? { notChecked: found.notChecked } : {}),
-	...(found.problems.length > 0
-		? { problems: found.problems, ...nextFields([checkStep(slug), ...next.nextSteps]) }
-		: next),
+	...foundFields(found),
+	...(found.problems.length > 0 ? nextFields([checkStep(slug), ...next.nextSteps]) : next),
+});
+
+type Found = Pick<Effect.Success<ReturnType<typeof draftProblems>>, "problems" | "notChecked">;
+
+/** What was found, without what to do about it. */
+const foundFields = ({ problems, notChecked }: Found) => ({
+	...(notChecked.length > 0 ? { notChecked } : {}),
+	...(problems.length > 0 ? { problems } : {}),
 });
 
 /**
@@ -278,49 +291,63 @@ const runDraftRender = Effect.fnUntraced(function* (
 	}
 	const drawnLook = yield* lookOfText(text);
 	const sound = { hash: post.audio.hash, origin: post.audio.origin };
-	yield* writeFileAtomic(join(dir, "captions.srt"), toSrt(text.groups));
 
-	const tmp = "draft.rendering.mp4";
+	// The render lock keeps these names to one run at a time.
+	const video = "draft.rendering.mp4";
+	const srt = "captions.rendering.srt";
 	ctx.log(`Rendering ${beats.length} beats, ${post.audio.durationSec.toFixed(1)} s…`);
-	// The renderer writes captions.ass beside the post, so it runs under the post's lock too.
-	const durationSec = yield* inSlot(
-		Effect.gen(function* () {
-			yield* renderer.render({
+	const { updated, durationSec } = yield* Effect.gen(function* () {
+		// The renderer writes captions.ass beside the post, so it runs under the post's lock too.
+		yield* inSlot(
+			renderer.render({
 				cwd: dir,
 				beats: beats.map((b, i) => renderBeatOf(b, false, hints[i])),
 				audio: post.audio?.file,
 				music: post.music?.file,
 				text,
-				output: tmp,
-			});
-			yield* renameIntoPlace(
-				join(dir, tmp),
-				join(dir, DRAFT_FILE),
-				`Check that ${dir} is writable, then run it again.`,
-			);
-			return yield* media.duration(join(dir, DRAFT_FILE));
-		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(join(dir, tmp), { force: true })))),
+				output: video,
+			}),
+		);
+		yield* writeFileAtomic(join(dir, srt), toSrt(text.groups));
+		const durationSec = yield* media.duration(join(dir, video));
+		const hash = yield* fileHash(join(dir, video));
+		const updated = yield* updatePost(
+			ctx,
+			input.post,
+			"draft render",
+			(current) =>
+				Effect.succeed({
+					...current,
+					draft: {
+						file: DRAFT_FILE,
+						hash,
+						inputHash,
+						rendererVersion: renderer.videoVersion,
+						durationSec,
+						look: drawnLook,
+						// The beats this run rendered, not `current`'s: they may have been cut again meanwhile.
+						beats: draftBeatsOf(beats),
+						...(hasHints(hints) ? { hinted: true as const } : {}),
+						// Like the beats, the audio this run rendered, not `current`'s.
+						sound,
+					},
+				}),
+			[
+				{ staged: join(dir, video), file: join(dir, DRAFT_FILE) },
+				{ staged: join(dir, srt), file: join(dir, CAPTIONS_FILE) },
+			],
+		);
+		return { updated, durationSec };
+	}).pipe(
+		Effect.ensuring(
+			Effect.sync(() => {
+				for (const file of [video, srt]) rmSync(join(dir, file), { force: true });
+			}),
+		),
 	);
-
-	const hash = yield* fileHash(join(dir, DRAFT_FILE));
-	const updated = yield* updatePost(ctx, input.post, "draft render", (current) =>
-		Effect.succeed({
-			...current,
-			draft: {
-				file: DRAFT_FILE,
-				hash,
-				inputHash,
-				rendererVersion: renderer.videoVersion,
-				durationSec,
-				look: drawnLook,
-				// The beats this run rendered, not `current`'s: they may have been cut again meanwhile.
-				beats: draftBeatsOf(beats),
-				...(hasHints(hints) ? { hinted: true as const } : {}),
-				// Like the beats, the audio this run rendered, not `current`'s.
-				sound,
-			},
-		}),
-	);
+	const playsEarlierAudio =
+		updated.audio?.hash !== post.audio.hash || updated.music?.hash !== post.music?.hash;
+	const next = yield* nextOf(ctx, updated);
 	return {
 		file: join(dir, DRAFT_FILE),
 		durationSec,
@@ -328,14 +355,18 @@ const runDraftRender = Effect.fnUntraced(function* (
 		...(missingLetters.length > 0 ? { missingLetters } : {}),
 		...postLengthWarnings(updated),
 		...draftSoundWarning(updated),
-		...problemFields(input.post, found, yield* nextOf(ctx, updated)),
+		// Its problems are still listed, but the check ends in rendering again, which the new audio's
+		// own steps come before.
+		...(playsEarlierAudio
+			? { earlierAudio: EARLIER_AUDIO, ...foundFields(found), ...next }
+			: problemFields(input.post, found, next)),
 	};
 });
 
 export const draftRender = defineOperation({
 	name: "draft_render",
 	description:
-		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Lists what draft check finds (problems), such as a link too wide for its captions, until the user reviews the draft, and renders anyway. Warns when the post runs past a platform's limit (lengthWarnings) and when it plays someone else's sound (soundWarning): tell the user.",
+		"Render the post's draft video (1080×1920, 30 fps). Each beat's image moves as its story moment calls for, or its clip plays cropped at its focus, with burned-in captions, the optional hook title and the audio. Also writes captions.srt for CapCut. Skips the work when the draft is up to date. Lists what draft check finds (problems), such as a link too wide for its captions, until the user reviews the draft, and renders anyway. Warns when the post runs past a platform's limit (lengthWarnings) and when it plays someone else's sound (soundWarning): tell the user. Says when other audio came in while it rendered, so the draft plays the earlier one (earlierAudio).",
 	params: {
 		post: p.string("Post slug"),
 		force: p.boolean("Render again even if the draft is up to date"),
@@ -355,6 +386,8 @@ export const draftRender = defineOperation({
 		problems: Schema.optionalKey(Schema.Array(Problem)),
 		/** Checks that couldn't run here, and why. */
 		notChecked: Schema.optionalKey(Schema.Array(Schema.String)),
+		/** Other audio came in while it rendered, and the draft plays the earlier one. */
+		earlierAudio: Schema.optionalKey(Schema.String),
 		...LengthWarningsField,
 		...SoundWarningField,
 		...OutboxField,
@@ -389,6 +422,7 @@ export const draftRender = defineOperation({
 				: `\nIt has ${o.problems.length} ${o.problems.length === 1 ? "problem" : "problems"} (draft check says how to fix them):\n${problemLines(o.problems)}`;
 		const notChecked = (o.notChecked ?? []).map((why) => `\nNot checked: ${why}`).join("");
 		const warnings = [
+			...(o.earlierAudio === undefined ? [] : [o.earlierAudio]),
 			...lengthWarningLines(o.lengthWarnings),
 			...soundWarningLines(o.soundWarning),
 			...outboxWarningLines(o.outboxWarning),

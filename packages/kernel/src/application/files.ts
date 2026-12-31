@@ -1,9 +1,10 @@
 // Small file helpers every writer uses: hashes, all-or-nothing writes and lock files.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
 	appendFileSync,
 	closeSync,
+	constants,
 	copyFileSync,
 	createReadStream,
 	existsSync,
@@ -18,7 +19,7 @@ import {
 } from "node:fs";
 import { hostname, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { Data, Effect, Option, Result, Schedule, Schema } from "effect";
+import { Data, Effect, Exit, Option, Result, Schedule, Schema } from "effect";
 import { fail, type ShortsError } from "../domain/errors.ts";
 import { failWith } from "./attempt.ts";
 
@@ -122,6 +123,47 @@ export const renameIntoPlace = (
 		),
 	);
 };
+
+/** A finished file under a temporary name, and the file it becomes, in the same folder. */
+export interface StagedFile {
+	readonly staged: string;
+	readonly file: string;
+}
+
+/**
+ * Renames each staged file into place, then runs `record`, which writes down what they hold. If any
+ * of it fails, every file is again what it was, or gone if there was none, so a record never
+ * describes a file that isn't there. Nothing interrupts it: a run stopped after `record` wrote
+ * would undo the files alone.
+ */
+export const replaceTogether = <A, E, R>(
+	files: ReadonlyArray<StagedFile>,
+	record: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ShortsError, R> =>
+	Effect.forEach(files, placeUndoably, { discard: true }).pipe(
+		Effect.andThen(record),
+		Effect.scoped,
+		Effect.uninterruptible,
+	);
+
+/** Renames one staged file into place, until the scope closes on a failure, which undoes it. */
+const placeUndoably = Effect.fnUntraced(function* ({ staged, file }: StagedFile) {
+	const fix = `Check that ${file} can be written and that the disk isn't full, then run it again.`;
+	const earlier = existsSync(file) ? `${file}.${randomUUID()}.tmp` : undefined;
+	if (earlier !== undefined) {
+		// A copy, so `file` is there all along. Where the disk can, it takes no time and no space.
+		yield* Effect.acquireRelease(
+			fileStep(() => copyFileSync(file, earlier, constants.COPYFILE_FICLONE), fix),
+			() => Effect.sync(() => rmSync(earlier, { force: true })),
+		);
+	}
+	yield* Effect.acquireRelease(renameIntoPlace(staged, file, fix), (_, exit) => {
+		if (Exit.isSuccess(exit)) return Effect.void;
+		return earlier === undefined
+			? Effect.sync(() => rmSync(file, { force: true }))
+			: Effect.ignore(renameIntoPlace(earlier, file, fix));
+	});
+});
 
 export const appendText = (file: string, text: string): Effect.Effect<void, ShortsError> =>
 	fileStep(

@@ -2,25 +2,20 @@
 // Fish Audio or ElevenLabs apps, or an AI voiceover. Someone else's audio is only a guide track:
 // publish with the platform's in-app sound.
 //
-// Whatever comes in, audio or video, is converted to one `audio/audio.m4a`, so every later step
-// reads the same format. New audio changes the audio's hash: the transcript records the hash it
-// was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
+// Whatever comes in, audio or video, is converted to one format, in a file named from its content
+// (`audio/audio-<hash>.m4a`). New audio changes the audio's hash: the transcript records the hash
+// it was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
 
-import { renameSync, rmSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import {
 	agentStep,
 	cliOf,
-	ensureDir,
 	fail,
-	fileHash,
-	fileStep,
 	inputFile,
 	isLink,
 	MediaTools,
 	type NextStep,
 	RELATIVE_PATH,
-	type ShortsError,
 	typed,
 	userStep,
 } from "@shorts-studio/kernel";
@@ -41,6 +36,7 @@ import {
 	updatePost,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
+import { keepAudio } from "../audio/audio-file.ts";
 import {
 	audioLengthWarnings,
 	LengthWarningsField,
@@ -48,16 +44,10 @@ import {
 } from "../length-warnings.ts";
 import { NextFields, nextOf } from "./post.ts";
 
-const AUDIO_FILE = posix.join("audio", "audio.m4a");
-
 /**
- * Audio whose loudest point is at or below this, in dBFS, counts as silent. Speech and music
- * peak far above it, and digital silence reads about −91; a silent post would only be paid
- * for at transcription and found out at 0 words.
+ * Why new audio needs the post's full slug: on the wrong post, its transcript, beats and draft would
+ * be out of date, and no command puts the earlier audio back.
  */
-export const SILENT_DB = -60;
-
-/** Why new audio needs the post's full slug: no copy is kept of the audio it replaces. */
 export const replacesAudio = (post: Post): string | undefined =>
 	post.audio === undefined ? undefined : "it already has audio";
 
@@ -132,7 +122,7 @@ const linkSteps = (
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to audio/audio.m4a). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns, without failing, when it runs past a platform's limit (lengthWarnings) and when it's someone else's sound (soundWarning): tell the user. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
+		"Import an audio or video file as the post's audio (converted to an .m4a of its own in audio/; it returns the path). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns, without failing, when it runs past a platform's limit (lengthWarnings) and when it's someone else's sound (soundWarning): tell the user. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -190,51 +180,37 @@ export const sourceImport = defineOperation({
 		}
 		yield* refuseArchived(yield* readPost(ctx, input.post), "source import");
 		const dir = postDir(ctx, input.post);
-		yield* ensureDir(join(dir, "audio"));
-		const target = join(dir, AUDIO_FILE);
-		const tmp = join(dir, "audio", "audio.tmp.m4a");
-		const durationSec = yield* Effect.gen(function* () {
-			// Their errors would name the temporary file; the user knows only the one they gave.
-			const fromSource = Effect.mapError((error: ShortsError) =>
+		const audio = yield* keepAudio(dir, {
+			kind: "audio",
+			name: source,
+			make: (output) =>
+				media
+					.extractAudio(source, output)
+					.pipe(
+						Effect.mapError((error) =>
+							fail(
+								error.code,
+								`${source} couldn't be converted to audio: ${error.message}`,
+								error.fix,
+							),
+						),
+					),
+			silent: (peak) =>
 				fail(
-					error.code,
-					`${source} couldn't be converted to audio: ${error.message.replaceAll(tmp, source)}`,
-					error.fix,
-				),
-			);
-			yield* media.extractAudio(source, tmp).pipe(fromSource);
-			const peak = yield* media.peakDb(tmp).pipe(fromSource);
-			if (peak <= SILENT_DB) {
-				return yield* fail(
 					"usage",
 					`${source} is silent: its loudest point is ${Number.isFinite(peak) ? `${peak.toFixed(1)} dBFS` : "digital silence"}.`,
 					"Check the recording's level, or that the right file was exported.",
-				);
-			}
-			const seconds = yield* media.duration(tmp);
-			yield* fileStep(
-				() => renameSync(tmp, target),
-				`Check that ${dir} is writable, then run it again.`,
-			);
-			return seconds;
-		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(tmp, { force: true }))));
-		const hash = yield* fileHash(target);
+				),
+		});
 		const post = yield* updatePost(ctx, input.post, "source import", (post) =>
 			Effect.succeed({
 				...post,
-				audio: {
-					file: AUDIO_FILE,
-					hash,
-					origin: input.origin,
-					kind: input.kind,
-					durationSec,
-					source,
-				},
+				audio: { ...audio, origin: input.origin, kind: input.kind, source },
 			}),
 		);
 		return {
-			file: target,
-			durationSec,
+			file: join(dir, audio.file),
+			durationSec: audio.durationSec,
 			...audioLengthWarnings(post),
 			...audioSoundWarning(post),
 			...(yield* nextOf(ctx, post)),

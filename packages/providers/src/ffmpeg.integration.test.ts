@@ -10,7 +10,7 @@ import { textAt, textTimeline } from "@shorts-studio/domain/text-timeline";
 import { MediaTools } from "@shorts-studio/kernel";
 import { withEnv } from "@shorts-studio/manifest";
 import { tempDir } from "@shorts-studio/manifest/test";
-import { SILENT_DB } from "@shorts-studio/usecases/operations/source";
+import { SILENT_DB } from "@shorts-studio/usecases/audio/audio-file";
 import { Renderer } from "@shorts-studio/usecases/render/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

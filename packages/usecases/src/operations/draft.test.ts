@@ -1,6 +1,16 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
+import { fail, hashBytes, takeLock } from "@shorts-studio/kernel";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import type { Beat, Context } from "@shorts-studio/manifest";
 import { mapBeats, postDir, updatePost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
@@ -9,12 +19,13 @@ import { describe, expect, it } from "vitest";
 import { beatClip } from "../test/clip-tools.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont, fakeLayoutDrawer } from "../test/fonts.ts";
-import { lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
+import { approvedAsIs, lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { draftRender } from "./draft.ts";
 import { postReview } from "./post-review.ts";
+import { sourceImport } from "./source.ts";
 
 const SLUG = "2026-11-04-render";
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -792,5 +803,283 @@ describe("draft render, over someone else's sound", () => {
 		expect(renderer.renders).toHaveLength(1);
 		expect([mine.skipped, mine.soundWarning]).toEqual([true, undefined]);
 		expect([others.skipped, others.soundWarning !== undefined]).toEqual([true, true]);
+	});
+});
+
+describe("draft render, matching its record", () => {
+	const FIRST = "the first sound";
+	const hashOfText = (text: string) => hashBytes(new TextEncoder().encode(text));
+	const inPost = (ctx: Context, file: string) => join(postDir(ctx, SLUG), file);
+	const manifestOf = (ctx: Context) => JSON.parse(readFileSync(inPost(ctx, "post.json"), "utf8"));
+
+	/** Fields with no draft, over audio whose recorded hash is that of its bytes. */
+	const overFirstSound = () => {
+		const { draft: _, audio, ...rest } = withDraft();
+		if (audio === undefined) throw new Error("withDraft has audio");
+		return approvedAsIs({ ...rest, audio: { ...audio, hash: hashOfText(FIRST) } });
+	};
+
+	const writeFirstSound = (ctx: Context) => {
+		mkdirSync(inPost(ctx, "audio"), { recursive: true });
+		writeFileSync(inPost(ctx, "audio/audio.m4a"), FIRST);
+	};
+
+	/** A post ready to render over audio that is really there. */
+	const readyOverFirstSound = async (ctx: Context) => {
+		await seedUpToDate(ctx, SLUG, overFirstSound());
+		writeFirstSound(ctx);
+	};
+
+	/** The user's own new recording, imported as the command does it. */
+	const importNewSound = (ctx: Context) => {
+		mkdirSync(ctx.paths.data, { recursive: true });
+		const file = join(ctx.paths.data, "new.m4a");
+		writeFileSync(file, "a new sound");
+		return run(sourceImport.run({ post: SLUG, file, origin: "others", kind: "speech" }, ctx, MODE));
+	};
+
+	/** A render held after it was asked for, and what lets it finish. */
+	const heldRenderer = () => {
+		let finish = () => {};
+		const renderer = fakeRenderer({ until: new Promise<void>((done) => (finish = done)) });
+		return { renderer, finish: () => finish() };
+	};
+
+	/** A post with an approved draft over its first sound, and captions written with it. */
+	const approvedDraft = async (ctx: Context) => {
+		await readyOverFirstSound(ctx);
+		await run(render(ctx), fakePorts({ renderer: fakeRenderer() }));
+		await run(
+			postReview.run(
+				{
+					post: SLUG,
+					decision: "approve",
+					note: undefined,
+					beatNotes: undefined,
+					animate: undefined,
+					noteAt: undefined,
+				},
+				ctx,
+				MODE,
+			),
+		);
+		writeFileSync(inPost(ctx, "captions.srt"), "the approved draft's captions");
+	};
+
+	/** What the user approved: the video, its captions, and post.json's draft and review. */
+	const approvedParts = (ctx: Context) => ({
+		video: readFileSync(inPost(ctx, "draft.mp4"), "utf8"),
+		captions: readFileSync(inPost(ctx, "captions.srt"), "utf8"),
+		draft: manifestOf(ctx).draft,
+		review: manifestOf(ctx).review,
+	});
+
+	/** Makes writing post.json fail: a folder is where its new version is written before the rename. */
+	const blockManifest = (ctx: Context) => {
+		const blocked = inPost(ctx, `post.json.${process.pid}.tmp`);
+		mkdirSync(blocked);
+		return () => rmdirSync(blocked);
+	};
+
+	/** The post folder's files a render made and left unfinished. */
+	const leftovers = (ctx: Context) =>
+		readdirSync(postDir(ctx, SLUG)).filter((name) => /tmp|rendering/u.test(name));
+
+	it("should play the audio it records when new audio is imported while it waits for a slot", async () => {
+		// GIVEN one render slot, held by another post's render, and this post's render waiting for it
+		const lines: Array<string> = [];
+		const ctx = testContext({
+			config: { render: { slots: 1 } },
+			log: (line) => lines.push(line),
+		});
+		const OTHER = "2026-11-04-other";
+		await readyOverFirstSound(ctx);
+		const { draft: _, ...noDraft } = withDraft();
+		await seedUpToDate(ctx, OTHER, noDraft);
+		const other = heldRenderer();
+		const otherRender = run(
+			draftRender.run({ post: OTHER, force: false }, ctx, MODE),
+			fakePorts({ renderer: other.renderer }),
+		);
+		await waitFor(() => other.renderer.renders.length === 1);
+		const renderer = fakeRenderer();
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => lines.some((line) => line.startsWith("Waiting for a render slot")));
+
+		// WHEN new audio is imported, and then the slot frees
+		await importNewSound(ctx);
+		other.finish();
+		await otherRender;
+		const result = await rendering;
+
+		// THEN the draft plays the earlier audio, and records that audio and whose it is
+		expect(renderer.heard).toEqual([FIRST]);
+		expect(manifestOf(ctx).draft.sound).toEqual({ hash: hashOfText(FIRST), origin: "mine" });
+		// AND the answer says so, and goes on with the new audio
+		expect(result.earlierAudio).toContain("earlier audio");
+		expect(draftRender.render?.(result)).toContain("earlier audio");
+		expect(result.nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+
+	it("should play the audio it records when new audio is imported while the video is made", async () => {
+		// GIVEN a render under way
+		const ctx = testContext();
+		await readyOverFirstSound(ctx);
+		const { renderer, finish } = heldRenderer();
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => renderer.renders.length === 1);
+
+		// WHEN new audio is imported before it reads the sound to its end
+		await importNewSound(ctx);
+		finish();
+		await rendering;
+
+		// THEN what it played is what it records
+		expect(renderer.heard.map(hashOfText)).toEqual([manifestOf(ctx).draft.sound.hash]);
+	});
+
+	it("should leave draft check out of the next steps once the audio changed", async () => {
+		// GIVEN a draft with a link libass can't fit, its render under way
+		const ctx = testContext();
+		const words = ["Read", "more", "at", "https://www.example.com/morning-walks-guide"];
+		await seedWithTranscript(
+			ctx,
+			SLUG,
+			overFirstSound(),
+			steadyWords(words.length, (i) => words[i] ?? ""),
+		);
+		writeFirstSound(ctx);
+		const { renderer, finish } = heldRenderer();
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => renderer.renders.length === 1);
+
+		// WHEN new audio is imported meanwhile
+		await importNewSound(ctx);
+		finish();
+		const result = await rendering;
+
+		// THEN the problems are listed, and no step ends in a render that would be refused
+		expect(result.problems?.length).toBeGreaterThan(0);
+		expect(result.nextSteps.map((step) => step.tool)).not.toContain("draft_check");
+		expect(result.nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+
+	it("should say it plays the earlier music when a new bed is made meanwhile", async () => {
+		// GIVEN a post with a bed under its voice, its render under way
+		const ctx = testContext();
+		const bed = (hash: string) => ({
+			file: `audio/music-${hash}.m4a`,
+			hash,
+			origin: "ai" as const,
+			durationSec: 5,
+			source: "audio music",
+		});
+		await seedUpToDate(ctx, SLUG, { ...overFirstSound(), music: bed("first") });
+		writeFirstSound(ctx);
+		const { renderer, finish } = heldRenderer();
+		const rendering = run(render(ctx), fakePorts({ renderer }));
+		await waitFor(() => renderer.renders.length === 1);
+
+		// WHEN another bed takes its place before the render ends
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) => Effect.succeed({ ...post, music: bed("second") })),
+		);
+		finish();
+		const result = await rendering;
+
+		// THEN the answer says so, and rendering again comes next
+		expect(result.earlierAudio).toContain("earlier audio");
+		expect(result.nextSteps[0]).toMatchObject({ tool: "draft_render" });
+	});
+
+	it("should say nothing of earlier audio when the same audio is there", async () => {
+		// GIVEN a post ready to render
+		const ctx = testContext();
+		await readyOverFirstSound(ctx);
+
+		// WHEN its draft is rendered
+		const result = await run(render(ctx), fakePorts({ renderer: fakeRenderer() }));
+
+		// THEN the answer says nothing of earlier audio
+		expect(result.earlierAudio).toBeUndefined();
+	});
+
+	it("should keep the approved draft and its captions when the new render fails", async () => {
+		// GIVEN an approved draft
+		const ctx = testContext();
+		await approvedDraft(ctx);
+		const before = approvedParts(ctx);
+
+		// WHEN it's rendered again, and the renderer fails
+		const failing = {
+			...fakeRenderer(),
+			render: () => Effect.fail(fail("failed", "ffmpeg stopped.", "Run it again.")),
+		};
+		const error = await runFailure(render(ctx, true), fakePorts({ renderer: failing }));
+
+		// THEN the video, its captions, its record and the review are as they were
+		expect(error.message).toBe("ffmpeg stopped.");
+		expect(approvedParts(ctx)).toEqual(before);
+		expect(leftovers(ctx)).toEqual([]);
+	});
+
+	it("should keep the approved draft and its captions when no render slot frees", async () => {
+		// GIVEN an approved draft, and the only render slot held by another command
+		const ctx = testContext({ config: { render: { slots: 1 } } });
+		await approvedDraft(ctx);
+		const before = approvedParts(ctx);
+		const held = await Effect.runPromise(
+			takeLock(join(ctx.paths.cache, "slots", "render-0.lock"), "draft render"),
+		);
+
+		// WHEN it's rendered again, and the slot stays busy past the wait
+		const renderer = fakeRenderer();
+		const error = await failurePastLockWait(
+			// Over MCP, whose wait is a minute: the CLI's half hour is thousands of tries on real files.
+			draftRender
+				.run({ post: SLUG, force: true }, ctx, { ...MODE, via: "mcp" })
+				.pipe(Effect.provide(fakePorts({ renderer }))),
+		);
+		held.release();
+
+		// THEN nothing rendered, and the video, its captions, its record and the review are as they were
+		expect(error.code).toBe("conflict");
+		expect(renderer.renders).toEqual([]);
+		expect(approvedParts(ctx)).toEqual(before);
+		expect(leftovers(ctx)).toEqual([]);
+	});
+
+	it("should keep the approved draft and its captions when post.json can't be written", async () => {
+		// GIVEN an approved draft, and a new look for the next render to draw
+		const ctx = testContext();
+		await approvedDraft(ctx);
+		await changeBeat(ctx, 0, (beat) => ({ ...beat, motion: "pull-back" }));
+		const before = approvedParts(ctx);
+		const unblock = blockManifest(ctx);
+
+		// WHEN it's rendered again
+		const renderer = fakeRenderer();
+		await expect(run(render(ctx, true), fakePorts({ renderer }))).rejects.toThrow();
+		unblock();
+
+		// THEN it rendered, and yet the video, its captions, its record and the review are as they were
+		expect(renderer.renders).toHaveLength(1);
+		expect(approvedParts(ctx)).toEqual(before);
+		expect(leftovers(ctx)).toEqual([]);
+	});
+
+	it("should leave no draft behind when the first one can't be recorded", async () => {
+		// GIVEN a post with no draft yet, whose post.json can't be written
+		const ctx = testContext();
+		await readyOverFirstSound(ctx);
+		blockManifest(ctx);
+
+		// WHEN its draft is rendered
+		await expect(run(render(ctx), fakePorts({ renderer: fakeRenderer() }))).rejects.toThrow();
+
+		// THEN there's no video nor captions that post.json doesn't know of
+		expect(["draft.mp4", "captions.srt"].filter((file) => existsSync(inPost(ctx, file)))).toEqual(
+			[],
+		);
 	});
 });

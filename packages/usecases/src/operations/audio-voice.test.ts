@@ -1,7 +1,16 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { VOICE } from "@shorts-studio/domain/audio/numbers";
 import { SPEECH } from "@shorts-studio/domain/story/numbers";
+import { hashBytes } from "@shorts-studio/kernel";
 import type { Context, LibraryVoice, RunMode } from "@shorts-studio/manifest";
 import {
 	changesSinceApproval,
@@ -462,5 +471,109 @@ describe("audio voice, against the platforms' limits", () => {
 
 		// THEN the pick warns too
 		expect(picked.lengthWarnings).toHaveLength(2);
+	});
+});
+
+describe("audio voice, never replacing a file", () => {
+	const saveScript = async (ctx: Context, text: string) => {
+		await run(scriptSet.run({ post: SLUG, text, file: undefined, hook: undefined }, ctx, REAL));
+		await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
+	};
+	const inPost = (ctx: Context, file: string) => join(postDir(ctx, SLUG), file);
+	const voiceFiles = (ctx: Context) =>
+		readdirSync(inPost(ctx, "audio")).filter((name) => name.endsWith(".m4a"));
+
+	/** A voice that never says a line the same way twice, as a real one doesn't. */
+	const livelyVoice = () => {
+		const maker = fakeVoiceMaker();
+		return {
+			...maker,
+			speak: (...args: Parameters<typeof maker.speak>) =>
+				maker
+					.speak(...args)
+					.pipe(
+						Effect.map((bytes) =>
+							new TextEncoder().encode(
+								`${new TextDecoder().decode(bytes)} (take ${maker.spoken.length})`,
+							),
+						),
+					),
+		};
+	};
+
+	it("should leave a voice-over's file alone when it's made again from the same pieces", async () => {
+		// GIVEN voice-over A, its file last written long ago, then voice-over B
+		const ctx = withLibrary();
+		const { ports } = await approvedScript(ctx, "voice: deep-narrator\nHello.");
+		const a = (await run(voice(ctx), ports)).file ?? "";
+		const longAgo = new Date("2026-01-01T00:00:00.000Z");
+		utimesSync(a, longAgo, longAgo);
+		await saveScript(ctx, "voice: deep-narrator\nGoodbye.");
+		await run(voice(ctx), ports);
+
+		// WHEN A is made again
+		await saveScript(ctx, "voice: deep-narrator\nHello.");
+		const again = await run(voice(ctx), ports);
+
+		// THEN the post plays A's file, which wasn't written again
+		expect(again.file).toBe(a);
+		expect(statSync(a).mtime).toEqual(longAgo);
+	});
+
+	it("should keep no voice-over that came back silent", async () => {
+		// GIVEN an approved script, and a voice-over with nothing to hear
+		const ctx = withLibrary();
+		const { maker } = await approvedScript(ctx);
+		const media = { ...fakeMediaTools(), peakDb: () => Effect.succeed(-91) };
+
+		// WHEN it's made
+		const error = await runFailure(voice(ctx), fakePorts({ voiceMaker: maker, mediaTools: media }));
+
+		// THEN it's refused, with no track left in the folder and none on the post
+		expect(error.message).toContain("came back silent");
+		expect(voiceFiles(ctx)).toEqual([]);
+		expect((await postOf(ctx)).audio).toBeUndefined();
+	});
+
+	it("should offer the newest take of a voice-over made again, once its earlier file is gone", async () => {
+		// GIVEN a voice-over, the audio folder lost, as on another computer, and it made again
+		const ctx = withLibrary();
+		await approvedScript(ctx, "voice: deep-narrator\nHello.");
+		const ports = fakePorts({ voiceMaker: livelyVoice() });
+		await run(voice(ctx), ports);
+		const id = (await postOf(ctx)).audio?.attempt ?? "";
+		rmSync(inPost(ctx, "audio"), { recursive: true });
+		await run(voice(ctx), ports);
+		// AND another voice-over in its place
+		await saveScript(ctx, "voice: deep-narrator\nGoodbye.");
+		await run(voice(ctx), ports);
+
+		// WHEN the user looks at the history and picks the first again
+		const history = await run(postHistory.run({ post: SLUG, beat: undefined }, ctx, REAL), ports);
+		await run(attemptPick.run({ post: SLUG, attempt: id }, ctx, REAL), ports);
+
+		// THEN it's listed once, with its file there
+		expect(history.audio.filter((a) => a.id === id).map((a) => a.fileThere)).toEqual([true]);
+		// AND the post plays the take that's there, and records it truly
+		const audio = (await postOf(ctx)).audio;
+		const bytes = readFileSync(inPost(ctx, audio?.file ?? ""));
+		expect(audio?.attempt).toBe(id);
+		expect(audio?.hash).toBe(hashBytes(bytes));
+	});
+
+	it("should play the take just paid for, though the earlier one is still there", async () => {
+		// GIVEN a voice-over whose pieces were deleted, its joined file still there
+		const ctx = withLibrary();
+		await approvedScript(ctx, "voice: deep-narrator\nHello.");
+		const ports = fakePorts({ voiceMaker: livelyVoice() });
+		const first = (await run(voice(ctx), ports)).file ?? "";
+		rmSync(inPost(ctx, "audio/voice-parts"), { recursive: true });
+
+		// WHEN it's made again, which pays for its piece again
+		const second = (await run(voice(ctx), ports)).file ?? "";
+
+		// THEN the post plays the new take, and the earlier one is as it was
+		expect(readFileSync(second, "utf8")).toContain("(take 2)");
+		expect(readFileSync(first, "utf8")).toContain("(take 1)");
 	});
 });

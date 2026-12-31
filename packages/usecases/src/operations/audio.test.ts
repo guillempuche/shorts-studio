@@ -1,6 +1,14 @@
-import { appendFileSync, existsSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { keyFix } from "@shorts-studio/kernel";
+import { hashBytes, keyFix } from "@shorts-studio/kernel";
+import { failurePastLockWait } from "@shorts-studio/kernel/test";
 import type { Context } from "@shorts-studio/manifest";
 import { postDir, readPost, readTranscript } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
@@ -16,6 +24,7 @@ import {
 } from "../test/fakes.ts";
 import { seedPost } from "../test/posts.ts";
 import { audioTranscribe } from "./audio.ts";
+import { sourceImport } from "./source.ts";
 
 const SLUG = "2026-11-04-talk";
 // Transcription needs no --yes, so these runs never confirm.
@@ -359,5 +368,83 @@ describe("audio transcribe", () => {
 		expect(planned.nextSteps[0]?.by).toBe("user");
 		expect(planned.nextSteps[0]?.note).toContain("per-post cap");
 		expect(planned.nextSteps[0]?.tool).toBeUndefined();
+	});
+});
+
+describe("audio transcribe, matching its record", () => {
+	const hashOfText = (text: string) => hashBytes(new TextEncoder().encode(text));
+	const inPost = (ctx: Context, file: string) => join(postDir(ctx, SLUG), file);
+
+	/** Imports a recording that holds `sound`, as the user's own. */
+	const importSound = async (ctx: Context, sound: string) => {
+		mkdirSync(ctx.paths.data, { recursive: true });
+		const file = join(ctx.paths.data, "recording.m4a");
+		writeFileSync(file, sound);
+		await run(
+			sourceImport.run({ post: SLUG, file, origin: "mine", kind: "speech" }, ctx, {
+				dryRun: false,
+				confirmed: true,
+			}),
+		);
+	};
+
+	/** A transcriber whose words are what the file holds once `before` has run. */
+	const hearing = (before: () => Promise<void> = async () => {}): FakeTranscriber => {
+		const fake = fakeTranscriber();
+		return {
+			...fake,
+			transcribe: (_, file) =>
+				Effect.promise(async () => {
+					await before();
+					const text = readFileSync(file, "utf8");
+					return { language: "en", text, words: [{ text, start: 0, end: 1 }] };
+				}),
+		};
+	};
+
+	const wordsOf = async (ctx: Context) =>
+		(await Effect.runPromise(readTranscript(ctx, SLUG))).words.map((word) => word.text);
+
+	it("should hold the words of the audio it records, when other audio comes in meanwhile", async () => {
+		// GIVEN a post with audio, whose transcription hears it only after other audio was imported
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		await importSound(ctx, "first");
+		const transcriber = hearing(() => importSound(ctx, "second"));
+
+		// WHEN its audio is transcribed
+		const result = await run(transcribe(ctx), fakePorts({ transcriber }));
+
+		// THEN the words and the audio it records are both the earlier audio's
+		expect(await wordsOf(ctx)).toEqual(["first"]);
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+		expect(post.transcript?.audioHash).toBe(hashOfText("first"));
+		// AND the new audio still waits to be transcribed
+		expect(result.nextSteps[0]).toMatchObject({ tool: "audio_transcribe" });
+	});
+
+	it("should keep the earlier words when the new ones can't be recorded", async () => {
+		// GIVEN a transcribed post with new audio, whose lock another command then holds
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		await importSound(ctx, "first");
+		await run(transcribe(ctx), fakePorts({ transcriber: hearing() }));
+		await importSound(ctx, "second");
+		writeFileSync(
+			inPost(ctx, "post.json.lock"),
+			JSON.stringify({ pid: process.pid, command: "beat set", since: new Date().toISOString() }),
+		);
+
+		// WHEN it's transcribed again, and the lock stays busy past the wait
+		await failurePastLockWait(
+			transcribe(ctx).pipe(Effect.provide(fakePorts({ transcriber: hearing() }))),
+		);
+
+		// THEN transcript.json is still the one post.json records
+		expect(await wordsOf(ctx)).toEqual(["first"]);
+		const post = await Effect.runPromise(readPost(ctx, SLUG));
+		expect(hashBytes(readFileSync(inPost(ctx, "transcript.json")))).toBe(post.transcript?.hash);
+		// AND nothing half made is left beside it
+		expect(readdirSync(postDir(ctx, SLUG)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 	});
 });

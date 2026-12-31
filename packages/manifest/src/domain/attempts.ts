@@ -111,13 +111,35 @@ export type HistoryLine = typeof HistoryLine.Type;
 /**
  * Each attempt once, in the order first written. Git's line-by-line merge can repeat a line that
  * both sides added, so a repeated id is the same attempt.
+ *
+ * A voice-over's or music's id comes from what was asked for, so the same asked for again can have
+ * another file under that id: its latest take counts, by time, as verdicts do.
  */
 export const attemptsOf = (lines: ReadonlyArray<HistoryLine>): ReadonlyArray<AttemptLine> => {
 	const byId = new Map<string, AttemptLine>();
 	for (const line of lines) {
-		if (line.type === "attempt" && !byId.has(line.id)) byId.set(line.id, line);
+		if (line.type !== "attempt") continue;
+		const before = byId.get(line.id);
+		// Setting an id again keeps its place in the order.
+		if (before === undefined || (isRemade(line) && before.at <= line.at)) byId.set(line.id, line);
 	}
 	return [...byId.values()];
+};
+
+/** Whether an attempt with this one's id can be made again with another file. */
+const isRemade = ({ job }: AttemptLine): boolean => job === "voice" || job === "music";
+
+/**
+ * The files of the attempts that aren't in `staying`, every take of them, but for those an attempt
+ * in `staying` has too: two that came out the same share one file.
+ */
+export const filesOnlyOfOthers = (
+	lines: ReadonlyArray<HistoryLine>,
+	staying: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+	const takes = lines.filter((line) => line.type === "attempt");
+	const kept = new Set(takes.filter(({ id }) => staying.has(id)).map(({ file }) => file));
+	return [...new Set(takes.map(({ file }) => file))].filter((file) => !kept.has(file));
 };
 
 /**

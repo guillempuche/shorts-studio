@@ -14,14 +14,12 @@ import {
 	agentStep,
 	ensureDir,
 	fail,
-	fileHash,
 	hashOf,
 	MediaTools,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
 import type { AttemptLine, Context, Post } from "@shorts-studio/manifest";
 import {
-	audioAttemptFile,
 	defineOperation,
 	p,
 	postDir,
@@ -33,6 +31,7 @@ import {
 	withRequestSlot,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
+import { keepAudio } from "../audio/audio-file.ts";
 import { MusicMaker } from "../audio/ports.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
 import {
@@ -51,7 +50,7 @@ import {
 	waitForApproval,
 	waitsForLine,
 } from "./before-approval.ts";
-import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
+import { cameBackSilent, checkCanPay, checkScriptApproved, markFromScript } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 
 const PARTS_DIR = join("audio", "music-parts");
@@ -175,19 +174,22 @@ const musicLengthWarnings = (post: Post, plan: Plan, seconds: number, mode: RunM
 const keepTrack = Effect.fnUntraced(function* (ctx: Context, maker: Maker, post: Post, plan: Plan) {
 	const dir = postDir(ctx, post.slug);
 	const media = yield* MediaTools;
-	const file = audioAttemptFile("music", plan.id);
 	const current = plan.track === "bed" ? post.music : post.audio;
-	if (current?.attempt === plan.id && existsSync(join(dir, file))) {
+	// Not when this run paid for it: then the new take is the one to play.
+	if (plan.cached && current?.attempt === plan.id && existsSync(join(dir, current.file))) {
 		return yield* markFromScript(ctx, post, plan.track === "bed" ? "music" : "audio");
 	}
-	yield* media.joinAudio({
-		parts: [{ file: join(dir, plan.raw) }],
-		output: join(dir, file),
-		lufs: plan.track === "bed" ? VOICE.lufs - MUSIC.underVoiceLu : MUSIC.lufs,
+	const { file, hash, durationSec } = yield* keepAudio(dir, {
+		kind: "music",
+		name: "the music",
+		make: (output) =>
+			media.joinAudio({
+				parts: [{ file: join(dir, plan.raw) }],
+				output,
+				lufs: plan.track === "bed" ? VOICE.lufs - MUSIC.underVoiceLu : MUSIC.lufs,
+			}),
+		silent: cameBackSilent("The music"),
 	});
-	yield* refuseSilent(join(dir, file), "The music");
-	const hash = yield* fileHash(join(dir, file));
-	const durationSec = yield* media.duration(join(dir, file));
 	const line: AttemptLine = {
 		type: "attempt",
 		id: plan.id,

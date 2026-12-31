@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
 import type { Context, Post } from "@shorts-studio/manifest";
 import {
-	attemptsOf,
 	clipRequestHeld,
 	currentIds,
 	defineOperation,
+	filesOnlyOfOthers,
 	keptIds,
 	OutboxField,
 	outboxWarningLines,
@@ -42,21 +42,20 @@ const unusedSlideCopies = (ctx: Context, post: Post): ReadonlyArray<string> => {
 };
 
 /**
- * Removes the files of the post's attempts the user didn't keep and no beat shows, and the slide
- * pictures no slide shows, and says which it removed. Attempt lines stay, so any of them can be
- * made again. A file it can't remove is named on stderr and left: the post is archived all the
- * same.
+ * Removes the files of the post's attempts the user didn't keep and the post doesn't use, every take
+ * of them, and the slide pictures no slide shows, and says which it removed. Attempt lines stay, so
+ * any of them can be made again. A file it can't remove is named on stderr and left: the post is
+ * archived all the same.
  */
 const removeUnkept = Effect.fn("removeUnkept")(function* (ctx: Context, post: Post) {
 	const lines = yield* readHistory(ctx, post.slug);
-	const kept = keptIds(lines, post);
-	// What the beats show now: their images, and the videos their AI clips were made from.
-	const current = currentIds(post);
-	const shown = new Set((post.beats?.items ?? []).flatMap((beat) => beat.image?.file ?? []));
-	const unkept = attemptsOf(lines)
-		.filter((attempt) => !kept.has(attempt.id) && !current.has(attempt.id))
-		.map((attempt) => attempt.file)
-		.filter((file) => !shown.has(file));
+	const staying = new Set([...keptIds(lines, post), ...currentIds(post)]);
+	// By file too: an image from before history, or a copied post's audio, names no attempt.
+	const used = new Set([
+		...(post.beats?.items ?? []).flatMap((beat) => beat.image?.file ?? []),
+		...[post.audio, post.music].flatMap((audio) => audio?.file ?? []),
+	]);
+	const unkept = filesOnlyOfOthers(lines, staying).filter((file) => !used.has(file));
 	const removed: Array<string> = [];
 	for (const relative of [...unkept, ...unusedSlideCopies(ctx, post)]) {
 		const file = join(postDir(ctx, post.slug), relative);

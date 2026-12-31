@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
@@ -12,6 +19,7 @@ import {
 	type LockHolder,
 	readText,
 	renameIntoPlace,
+	replaceTogether,
 	takeLock,
 } from "./files.ts";
 import { withLock } from "./lock.ts";
@@ -323,5 +331,74 @@ describe("renameIntoPlace", () => {
 		// THEN it doesn't wait for a program to let go, and keeps the permission fix
 		expect(calls.count).toBe(1);
 		expect(error.reason.fix).toBe("Check the folder.");
+	});
+});
+
+describe("replaceTogether", () => {
+	/** A folder with a video and its captions, a new version of both staged, and what it holds. */
+	const staged = () => {
+		const dir = tempDir();
+		const at = (name: string) => join(dir, name);
+		writeFileSync(at("draft.mp4"), "old video");
+		writeFileSync(at("new.mp4"), "new video");
+		writeFileSync(at("new.srt"), "new captions");
+		return {
+			files: [
+				{ staged: at("new.mp4"), file: at("draft.mp4") },
+				{ staged: at("new.srt"), file: at("captions.srt") },
+			],
+			at,
+			held: () =>
+				Object.fromEntries(readdirSync(dir).map((name) => [name, readFileSync(at(name), "utf8")])),
+		};
+	};
+
+	it("should put every file in place before the record is written", async () => {
+		// GIVEN a new video and its first captions, staged
+		const { files, held } = staged();
+
+		// WHEN they replace the old ones, with a record that notes what is there
+		const recorded = await Effect.runPromise(replaceTogether(files, Effect.sync(held)));
+
+		// THEN the record saw the new files, and nothing else is left in the folder
+		expect(recorded).toMatchObject({ "draft.mp4": "new video", "captions.srt": "new captions" });
+		expect(held()).toEqual({ "draft.mp4": "new video", "captions.srt": "new captions" });
+	});
+
+	it("should give every file back what it held when the record fails", async () => {
+		// GIVEN a new video over an old one, and captions where there were none
+		const { files, held } = staged();
+
+		// WHEN the record can't be written
+		const full = fail("failed", "The disk is full.", "Free some space.");
+		const error = await Effect.runPromise(Effect.flip(replaceTogether(files, Effect.fail(full))));
+
+		// THEN it fails as the record did, the old video is back and there are no captions
+		expect(error).toBe(full);
+		expect(held()).toEqual({ "draft.mp4": "old video" });
+	});
+
+	it("should put back the files before one that can't be replaced, and record nothing", async () => {
+		// GIVEN a folder where the captions should go
+		const { files, at } = staged();
+		mkdirSync(join(at("captions.srt"), "inside"), { recursive: true });
+		let recorded = false;
+
+		// WHEN they are replaced together
+		const error = await Effect.runPromise(
+			Effect.flip(
+				replaceTogether(
+					files,
+					Effect.sync(() => {
+						recorded = true;
+					}),
+				),
+			),
+		);
+
+		// THEN it names the captions, the old video is back, and nothing was recorded
+		expect(error.fix).toContain("captions.srt");
+		expect(readFileSync(at("draft.mp4"), "utf8")).toBe("old video");
+		expect(recorded).toBe(false);
 	});
 });

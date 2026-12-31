@@ -178,6 +178,9 @@ export const recordPostAttempt = (
 		),
 	);
 
-/** Where an AI voice-over or music track is kept, relative to the post's folder. */
-export const audioAttemptFile = (kind: "voice" | "music", id: string): string =>
-	posix.join("audio", `${kind}-${id}.m4a`);
+/**
+ * Where a finished audio file is kept, relative to the post's folder: `audio/voice-<hash>.m4a`. Its
+ * name comes from its content, so no other audio is ever written over it.
+ */
+export const audioFile = (kind: "audio" | "voice" | "music", hash: string): string =>
+	posix.join("audio", `${kind}-${hash.slice(0, 12)}.m4a`);
