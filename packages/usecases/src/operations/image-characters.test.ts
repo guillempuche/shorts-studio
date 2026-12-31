@@ -21,6 +21,8 @@ import { fakeJpeg, seedCharacter } from "../test/characters.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags } from "../test/images.ts";
 import { seedPost, seedUpToDate } from "../test/posts.ts";
+import { macThatSays } from "../test/signed.ts";
+import { pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
 import { characterAdd } from "./character.ts";
@@ -219,6 +221,10 @@ describe("image generate with characters", () => {
 
 		// THEN it waits for the user's approval, naming the file, and nothing was sent or reserved
 		expect(error.code).toBe("needs-approval");
+		// AND a Mac's agent sends them to the review page for it
+		const onMac = { ...ctx, ownerPrompt: macThatSays({ answer: "yes" }).ownerPrompt };
+		const there = await runFailure(generate(onMac, { model: "fake-cast" }), ports);
+		expect(there.nextSteps).toEqual(pageThenTerminal(SLUG));
 		expect(error.message).toContain(file);
 		expect(maker.submits).toHaveLength(0);
 		expect(await ledgerOf(ctx)).toHaveLength(0);

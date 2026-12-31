@@ -10,6 +10,7 @@ import {
 	CarouselDecision,
 	DraftDecision,
 	LookDecision,
+	ScriptAgain,
 	ScriptDecision,
 } from "./Decisions.tsx";
 import { Draft, type DraftHandle } from "./Draft.tsx";
@@ -72,7 +73,8 @@ export function Card({
 }: Props) {
 	const draft = useRef<DraftHandle | null>(null);
 	const [frame, setFrame] = useState<number | undefined>(undefined);
-	const script = post.entries.find((entry) => entry.kind === "script");
+	// A script shown again after its approval isn't edited here, nor are its prompts.
+	const script = post.entries.find((entry) => entry.kind === "script" && entry.again === undefined);
 	const choiceOf = (entry: InboxEntry): Choice => choices[entryKey(entry)] ?? {};
 	const title = titleOf(post);
 	const titleId = `title-${post.slug}`;
@@ -142,6 +144,16 @@ export function Card({
 
 			<Made post={post} readAt={readAt} />
 
+			{post.again?.again !== undefined && (
+				<ScriptAgain
+					entry={post.again}
+					again={post.again.again}
+					waits={false}
+					choice={choiceOf(post.again)}
+					choose={(change) => post.again && choose(post.again, change)}
+				/>
+			)}
+
 			{terminal && post.decide.length > 0 && (
 				<details className="terminal">
 					<summary>Prefer the terminal?</summary>
@@ -170,7 +182,11 @@ function Decision({
 		case "look":
 			return <LookDecision entry={entry} choice={choice} choose={choose} />;
 		case "script":
-			return <ScriptDecision entry={entry} choice={choice} choose={choose} />;
+			return entry.again === undefined ? (
+				<ScriptDecision entry={entry} choice={choice} choose={choose} />
+			) : (
+				<ScriptAgain entry={entry} again={entry.again} waits choice={choice} choose={choose} />
+			);
 		case "attempts":
 			return <AttemptsDecision entry={entry} choice={choice} choose={choose} />;
 		case "draft":

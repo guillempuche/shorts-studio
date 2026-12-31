@@ -704,6 +704,10 @@ export const isMarked = (post: Post, beat: Beat): boolean => {
 	);
 };
 
+/** Whether nothing more is made for the post: its video is final or posted, or it's archived. */
+export const isFinished = (post: Post): boolean =>
+	["final", "posted", "archived"].includes(stageOf(post));
+
 /**
  * Where a post is, from what has been recorded. Only what exists and what was decided counts
  * here. The operations that use each output check whether it's still up to date, so

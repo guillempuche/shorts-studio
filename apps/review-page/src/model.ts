@@ -45,12 +45,19 @@ const noteOf = (note: string | undefined) => {
 	return trimmed ? { note: trimmed } : {};
 };
 
+/** Everything the user may choose on in `post`: what waits, then a script to approve again. */
+export const choosableOf = (post: PostView): ReadonlyArray<InboxEntry> =>
+	post.again === undefined ? post.entries : [...post.entries, post.again];
+
 /** The items one entry's choice records, edits before its decision. */
 const itemsOf = (entry: InboxEntry, choice: Choice): ReadonlyArray<BatchItem> => {
 	const base = { post: entry.post, version: entry.version };
 	switch (entry.kind) {
 		case "script": {
 			const items: Array<BatchItem> = [];
+			// Shown again after an approval, it can only be approved: edits typed before are never sent.
+			if (entry.again !== undefined)
+				return choice.decision === "approve" ? [{ kind: "approve-script", ...base }] : [];
 			if (choice.text !== undefined && choice.text !== entry.text)
 				items.push({ kind: "edit-script", ...base, text: choice.text });
 			if (choice.hook !== undefined && choice.hook !== (entry.hook ?? ""))
@@ -106,6 +113,8 @@ export interface PageBatch {
 	readonly items: ReadonlyArray<BatchItem>;
 	readonly keys: ReadonlyArray<string>;
 	readonly problems: ReadonlyArray<string>;
+	/** The posts whose script was approved before. */
+	readonly approvedBefore: ReadonlyArray<string>;
 }
 
 /** The batch the user confirms: one item per choice, each with the version it was made on. */
@@ -128,7 +137,10 @@ export const batchOf = (entries: ReadonlyArray<InboxEntry>, choices: Choices): P
 		if (mine.length > 0) keys.push(key);
 		items.push(...mine);
 	}
-	return { items, keys, problems };
+	const approvedBefore = entries.flatMap((entry) =>
+		entry.kind === "script" && entry.again !== undefined ? [entry.post] : [],
+	);
+	return { items, keys, problems, approvedBefore };
 };
 
 /**
@@ -211,7 +223,7 @@ export const waitingWords = (entry: InboxEntry): string => {
 		case "look":
 			return "A look to pick for the opening";
 		case "script":
-			return "Script to approve";
+			return entry.again === undefined ? "Script to approve" : "Script to approve again";
 		case "attempts":
 			return `Beat ${entry.beat}'s images to judge`;
 		case "draft":
@@ -219,6 +231,43 @@ export const waitingWords = (entry: InboxEntry): string => {
 		case "carousel":
 			return `${entry.platform === "tiktok" ? "TikTok" : "Instagram"} slides to review`;
 	}
+};
+
+type ApprovedBefore = NonNullable<Extract<InboxEntry, { kind: "script" }>["again"]>;
+
+const listed = (parts: ReadonlyArray<string>): string => new Intl.ListFormat("en").format(parts);
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+const CHANGED_WORDS: Readonly<
+	Record<ApprovedBefore["changed"][number]["kind"], (name: string) => string>
+> = {
+	character: (name) => `${capitalised(name)}'s pictures`,
+	world: (name) => `the world ${name}'s pictures`,
+	voice: (name) => `the voice ${name}`,
+};
+
+/**
+ * Why an approved script is shown again: what changed, whether the next step `waits` for the
+ * user's approval, and which images approving would have made again.
+ */
+export const againWords = ({ changed, remakes }: ApprovedBefore, waits: boolean): string => {
+	const what = capitalised(listed(changed.map(({ kind, name }) => CHANGED_WORDS[kind](name))));
+	const wanted = listed([
+		...(changed.some(({ kind }) => kind !== "voice") ? ["new images"] : []),
+		...(changed.some(({ kind }) => kind === "voice") ? ["a new voice-over"] : []),
+	]);
+	const because = `${what} changed since you approved this script`;
+	const them = changed.length === 1 && changed[0]?.kind === "voice" ? "it" : "them";
+	const beats = `beat${remakes.length === 1 ? "" : "s"} ${listed(remakes.map(String))}`;
+	return [
+		waits
+			? `${because}, so nothing more is made with ${them} until you approve it again.`
+			: `${because}. Approve it again only if you want ${wanted} made.`,
+		...(remakes.length === 0
+			? []
+			: [`Approving it again means new images for ${beats}, at a new cost.`]),
+	].join(" ");
 };
 
 /** How a recorded confirmation ends: what the page says, and whether that stays until dismissed. */
@@ -279,11 +328,16 @@ export const endingOf = (
 	};
 };
 
-/** One line per item, as the summary before confirming reads it, with the post by its card's name. */
-export const summaryLine = (item: BatchItem, name: string): string => {
+/**
+ * One line per item, as the summary before confirming reads it, with the post by its card's name.
+ * `again`: its script was approved before.
+ */
+export const summaryLine = (item: BatchItem, name: string, again = false): string => {
 	switch (item.kind) {
 		case "approve-script":
-			return `${name}: approve the script, its prompts and pictures`;
+			return again
+				? `${name}: approve the script again, with its pictures and voices as they are now`
+				: `${name}: approve the script, its prompts and pictures`;
 		case "edit-script":
 			return `${name}: save your edit of the script`;
 		case "edit-hook":

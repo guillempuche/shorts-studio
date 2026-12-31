@@ -481,6 +481,25 @@ describe("makeContext", () => {
 		expect(ctx.brand).toEqual({ imagePrompt: { suffix: "film grain" } });
 	});
 
+	it("should read brand.json again when asked, with the variables over it", () => {
+		// GIVEN settings loaded before brand.json changed
+		const data = tempDir();
+		const file = join(data, "brand.json");
+		writeFileSync(file, '{ "voices": {} }');
+		const ctx = makeContext({ SHORTS_DATA_DIR: data, SHORTS_BRAND_IMAGE_PROMPT_SUFFIX: "grain" });
+		const voices = { deep: { provider: "elevenlabs", voiceId: "v1", languages: ["en"] } };
+		writeFileSync(file, JSON.stringify({ voices, voicez: {} }));
+
+		// WHEN the brand is read again
+		const now = ctx.brandNow?.();
+
+		// THEN it's the file's now, with its own issues, and the settings loaded stay as they were
+		expect(now?.brand).toMatchObject({ voices, imagePrompt: { suffix: "grain" } });
+		expect(now?.issues).toHaveLength(1);
+		expect(ctx.brand.voices).toEqual({});
+		expect(ctx.settingsIssues).toEqual([]);
+	});
+
 	it("should take the folders from the environment, with posts inside the data folder by default", () => {
 		// GIVEN a data folder set in the environment, and then a posts folder too
 		// WHEN the context is made

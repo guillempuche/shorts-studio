@@ -1,11 +1,14 @@
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { postDir } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
+import { scriptApprove } from "../operations/script.ts";
 import { run } from "../test/fakes.ts";
-import { approveAsIs, seedPost, withDraft } from "../test/posts.ts";
+import { approveAsIs, readyForImages, seedPost, seedWithScript, withDraft } from "../test/posts.ts";
+import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { readInbox } from "./inbox.ts";
+import { readPostView } from "./view.ts";
 
 const DAY = "2026-12-11";
 
@@ -55,5 +58,83 @@ describe("readInbox", () => {
 
 		// THEN it's named among the problems
 		expect(inbox.problems.map((p) => p.post)).toEqual(["2026-12-11-missing"]);
+	});
+});
+
+describe("a script to approve again", () => {
+	/** A post in daylight, its script approved, whose world then gets a picture. */
+	const changedSince = async (fields: Parameters<typeof seedPost>[2]) => {
+		const ctx = testContext();
+		const slug = `${DAY}-again`;
+		seedWorld(ctx, "daylight", { style: "soft daylight" });
+		await seedWithScript(ctx, slug, { ...fields, world: "daylight" });
+		await run(scriptApprove.run({ post: slug }, ctx, { dryRun: false, confirmed: true }));
+		const before = await run(readPostView(ctx, slug));
+		const [hash] = seedWorldPictures(ctx, "daylight", "window");
+		return { ctx, slug, before, hash: hash as string };
+	};
+
+	it("should wait among a post's decisions while its images need it", async () => {
+		// GIVEN an approved post with no images yet
+		const { ctx, slug, before, hash } = await changedSince(readyForImages());
+
+		// WHEN its world has a new picture
+		const inbox = await run(readInbox(ctx, [slug]));
+		const view = await run(readPostView(ctx, slug));
+
+		// THEN the script waits, with what changed and the picture to look at
+		expect(before.entries).toEqual([]);
+		expect(inbox.entries).toEqual([
+			expect.objectContaining({
+				kind: "script",
+				again: { changed: [{ kind: "world", name: "daylight" }], remakes: [] },
+				pictures: [{ kind: "world", name: "daylight", pictures: [hash] }],
+			}),
+		]);
+		// AND the post's card has it there only
+		expect(view.entries).toEqual(inbox.entries);
+		expect(view.again).toBeUndefined();
+	});
+
+	it("should stay apart from what waits while a draft is reviewed, so nothing counts it", async () => {
+		// GIVEN an approved post whose draft waits for review
+		const { ctx, slug } = await changedSince(withDraft());
+
+		// WHEN its world has a new picture
+		const inbox = await run(readInbox(ctx, [slug]));
+		const view = await run(readPostView(ctx, slug));
+
+		// THEN only the draft waits, and the card offers the script beside it
+		expect(inbox.entries.map((entry) => entry.kind)).toEqual(["draft"]);
+		expect(view.entries.map((entry) => entry.kind)).toEqual(["draft"]);
+		expect(view.again).toMatchObject({ kind: "script", post: slug });
+	});
+
+	it("should say why it can't be approved when its file was edited since it was saved", async () => {
+		// GIVEN a script to approve again, whose file was then edited by hand
+		const { ctx, slug } = await changedSince(readyForImages());
+		writeFileSync(join(postDir(ctx, slug), "script.md"), "Another story.\n");
+
+		// WHEN the page lists it
+		const [entry] = (await run(readInbox(ctx, [slug]))).entries;
+
+		// THEN it shows the file's text, and says to save it before approving
+		expect(entry).toMatchObject({ kind: "script", text: "Another story.\n" });
+		expect(entry).toHaveProperty("problem", expect.stringContaining("save it again"));
+	});
+
+	it("should still list a waiting draft when the script's file is gone", async () => {
+		// GIVEN a waiting draft whose approved script has a changed picture, and no file any more
+		const { ctx, slug } = await changedSince(withDraft());
+		rmSync(join(postDir(ctx, slug), "script.md"));
+
+		// WHEN the page reads the post
+		const inbox = await run(readInbox(ctx, [slug]));
+		const view = await run(readPostView(ctx, slug));
+
+		// THEN the draft waits as before, and the script says what's wrong with it
+		expect(inbox.entries.map((entry) => entry.kind)).toEqual(["draft"]);
+		expect(inbox.problems).toEqual([]);
+		expect(view.again?.problem).toContain("can't be read");
 	});
 });

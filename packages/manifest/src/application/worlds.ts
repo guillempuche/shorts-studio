@@ -12,7 +12,6 @@ import {
 	fileStep,
 	issueLine,
 	type ShortsError,
-	typed,
 	unknownKeyLine,
 	unknownKeysIn,
 	userStep,
@@ -28,6 +27,7 @@ import {
 } from "../domain/world-file.ts";
 import { type CharacterPicture, entriesOf, pictureFileName, picturesIn } from "./characters.ts";
 import type { Context } from "./context.ts";
+import { askToApproveAgain } from "./user-decisions.ts";
 import { worldFile, worldPicturesFolder, worldsFolder } from "./world-files.ts";
 
 const isWorldName = Schema.is(WorldName);
@@ -298,47 +298,76 @@ export const worldsOfPost = Effect.fn("worlds.ofPost")(function* (ctx: Context, 
 	return new Map(worlds.map((world) => [world.name, world]));
 });
 
+/** A world's pictures against the ones the user approved for a post. */
+interface PictureChanges {
+	readonly added: ReadonlyArray<CharacterPicture>;
+	/** The hashes of approved pictures that are no longer there. */
+	readonly removed: ReadonlyArray<string>;
+}
+
+/**
+ * How `world`'s pictures differ from the ones `post`'s approval recorded, or undefined when they
+ * don't. A world's pictures go with every beat in it, so a new one counts too.
+ */
+export const worldPictureChanges = (
+	post: Post,
+	world: Pick<UsableWorld, "name" | "pictures">,
+): PictureChanges | undefined => {
+	// An own key only: a world called `constructor` would otherwise find the object's prototype.
+	const approvedPictures = post.script?.approvedWorldPictures;
+	const approved = new Set(
+		approvedPictures !== undefined && Object.hasOwn(approvedPictures, world.name)
+			? approvedPictures[world.name]
+			: [],
+	);
+	const currentHashes = world.pictures.map((picture) => picture.hash);
+	const added = world.pictures.filter((picture) => !approved.has(picture.hash));
+	const removed = [...approved].filter((hash) => !currentHashes.includes(hash));
+	return added.length === 0 && removed.length === 0 ? undefined : { added, removed };
+};
+
+/** A try in a world no beat is in: the approval covers only the post's own worlds' pictures. */
+const worldNotInPost = (post: Post, name: WorldName) =>
+	fail(
+		"needs-approval",
+		`No beat of ${post.slug} is in the world ${name}, so approving the script can't cover ${name}'s pictures, and nothing was spent.`,
+		`Try a world with no pictures of its own, or, if the user wants a beat in ${name}, move it there; they approve the script after that.`,
+		[
+			agentStep(
+				"beat_set",
+				{ post: post.slug, beat: "<beat>", world: name },
+				{
+					note: `moves a beat to ${name}, if the user wants it there; they approve the script next`,
+				},
+			),
+		],
+	);
+
 /**
  * Stops the run, before anything is reserved, when a world in use has pictures the user didn't
- * approve for the post: one added, changed or removed since. A world's pictures go with every
- * beat in it, so a new one is never sent unseen.
+ * approve for the post: one added, changed or removed since.
  */
-export const checkWorldPictures = (
+export const checkWorldPictures = Effect.fnUntraced(function* (
+	ctx: Context,
 	post: Post,
 	worlds: ReadonlyMap<WorldName, UsableWorld>,
 	names: ReadonlyArray<WorldName> = [...worlds.keys()],
-): Effect.Effect<void, ShortsError> => {
+) {
 	for (const name of names) {
 		const world = worlds.get(name);
-		if (world === undefined) continue;
-		// An own key only: a world called `constructor` would otherwise find the object's prototype.
-		const approvedPictures = post.script?.approvedWorldPictures;
-		const approved = new Set(
-			approvedPictures !== undefined && Object.hasOwn(approvedPictures, name)
-				? approvedPictures[name]
-				: [],
-		);
-		const currentHashes = world.pictures.map((picture) => picture.hash);
-		const added = world.pictures.filter((picture) => !approved.has(picture.hash));
-		const removed = [...approved].filter((hash) => !currentHashes.includes(hash));
-		if (added.length === 0 && removed.length === 0) continue;
+		const changed = world === undefined ? undefined : worldPictureChanges(post, world);
+		if (changed === undefined) continue;
+		if (!worldsInUse(post).includes(name)) return yield* worldNotInPost(post, name);
 		const changes = [
-			...added.map((picture) => `${picture.file} is new`),
-			...removed.map((hash) => `${pictureFileName(hash)} is gone`),
+			...changed.added.map((picture) => `${picture.file} is new`),
+			...changed.removed.map((hash) => `${pictureFileName(hash)} is gone`),
 		].join(", ");
-		return Effect.fail(
-			fail(
-				"needs-approval",
-				`The world ${name}'s pictures changed since the user approved ${post.slug} (${changes}), so nothing was spent.`,
-				`Ask the user to look at them (world show --name ${name}) and approve again in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
-				[
-					userStep(
-						`script approve --post ${post.slug}`,
-						"the user's decision, in their own terminal",
-					),
-				],
-			),
+		const again = yield* askToApproveAgain(ctx, post, `look at them (world show --name ${name})`);
+		return yield* fail(
+			"needs-approval",
+			`The world ${name}'s pictures changed since the user approved ${post.slug} (${changes}), so nothing was spent.`,
+			again.fix,
+			again.nextSteps,
 		);
 	}
-	return Effect.void;
-};
+});

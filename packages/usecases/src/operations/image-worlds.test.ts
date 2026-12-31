@@ -16,6 +16,8 @@ import { readLedger } from "../ledger.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/images.ts";
 import { readyForImages, seedPost } from "../test/posts.ts";
+import { macThatSays } from "../test/signed.ts";
+import { expectValidStep, pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick, attemptReport } from "./attempt.ts";
 import { postHistory } from "./post-history.ts";
@@ -286,6 +288,20 @@ describe("a world's reference pictures", () => {
 		expect(await Effect.runPromise(readLedger(ctx))).toEqual([]);
 	});
 
+	it("should send the user to the page first, on a computer that can ask them there", async () => {
+		// GIVEN the same, on a Mac
+		const mac = macThatSays({ answer: "yes" });
+		const { ctx, ports } = await ready({ ctx: testContext({ ownerPrompt: mac.ownerPrompt }) });
+		seedWorldPictures(ctx, "daylight", "window");
+
+		// WHEN its images are made
+		const error = await runFailure(generateImages(ctx, SLUG, { model: "fake-cast" }), ports);
+
+		// THEN the agent starts the page on the post, or the user approves in their terminal
+		expect(error.nextSteps).toEqual(pageThenTerminal(SLUG));
+		expect(mac.asked).toEqual([]);
+	});
+
 	it("should send the approved pictures, and refuse a model that takes none before reserving", async () => {
 		// GIVEN a post in daylight, which has a picture, approved with it
 		const ctx = testContext({ config: { models: NEGATIVE_MODEL } });
@@ -426,9 +442,13 @@ describe("image generate --try --world", () => {
 			ports,
 		);
 
-		// THEN it needs the user's approval, naming dream
+		// THEN it says approving can't cover dream, and offers to move a beat there instead
 		expect(error.code).toBe("needs-approval");
-		expect(error.message).toContain("dream");
+		expect(error.message).toContain("No beat of");
+		expect(error.nextSteps).toEqual([
+			expect.objectContaining({ by: "agent", tool: "beat_set", fill: ["beat"] }),
+		]);
+		for (const step of error.nextSteps ?? []) expectValidStep(step, "image generate --try");
 	});
 
 	it("should refuse --world without --try", async () => {

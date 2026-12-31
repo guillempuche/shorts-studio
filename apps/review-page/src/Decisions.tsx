@@ -10,7 +10,14 @@ import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { usd } from "@shorts-studio/usecases/money";
 import { useId, useState } from "react";
 import { saveSlideNote } from "./api.ts";
-import { type Choice, clock, hasEdits, type InboxEntry, type Verdict } from "./model.ts";
+import {
+	againWords,
+	type Choice,
+	clock,
+	hasEdits,
+	type InboxEntry,
+	type Verdict,
+} from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
 type Entry<Kind extends InboxEntry["kind"]> = Extract<InboxEntry, { kind: Kind }>;
@@ -63,11 +70,14 @@ function DecisionGroup<Value extends string>({
 function Changed({
 	choice,
 	choose,
+	editable = true,
 }: {
 	readonly choice: Choice;
+	/** False where the entry has no boxes to edit, though the user may have typed in some before. */
+	readonly editable?: boolean;
 	readonly choose: (change: Partial<Choice>) => void;
 }) {
-	const edits = hasEdits(choice);
+	const edits = editable && hasEdits(choice);
 	return (
 		// Always there, so a screen reader hears the words when they come.
 		<div role="status">
@@ -100,6 +110,87 @@ const REVIEW = [
 	["reject", "Reject"],
 ] as const;
 
+/** The reference pictures the script's approval lets go out, by character and world. */
+function Pictures({ sets }: { readonly sets: Entry<"script">["pictures"] }) {
+	if (sets.length === 0) return null;
+	return (
+		<div className="pictures">
+			{sets.map((set) => (
+				<figure key={`${set.kind} ${set.name}`}>
+					{set.pictures.map((hash, i) => (
+						<img
+							key={hash}
+							src={`pictures/${set.kind}/${set.name}/${hash}`}
+							alt={`${set.kind} ${set.name}, ${i + 1} of ${set.pictures.length}`}
+							loading="lazy"
+							decoding="async"
+						/>
+					))}
+					<figcaption>
+						{set.kind} {set.name}
+						{set.pictures.length === 0 ? ": no pictures" : ""}
+					</figcaption>
+				</figure>
+			))}
+		</div>
+	);
+}
+
+/**
+ * A script the user approved, shown again because a picture or a voice changed since: to read, not
+ * to edit. A decision like the others while the next step `waits` for it, else a line to tick.
+ */
+export function ScriptAgain({
+	entry,
+	again,
+	waits,
+	choice,
+	choose,
+}: Props<"script"> & {
+	readonly again: NonNullable<Entry<"script">["again"]>;
+	readonly waits: boolean;
+}) {
+	const approve = choice.decision === "approve" ? "approve" : undefined;
+	return (
+		<div className="block again">
+			{waits && <h3>Script to approve again</h3>}
+			<p className={waits ? undefined : "muted"}>{againWords(again, waits)}</p>
+			{entry.problem !== undefined && <p className="problem">{entry.problem}</p>}
+			<Pictures sets={entry.pictures} />
+			<details className="script-text">
+				<summary>Read the script</summary>
+				{entry.hook !== undefined && <p>Hook: {entry.hook}</p>}
+				<p>{entry.text.trim()}</p>
+				<ul>
+					{entry.beats.map(({ beat, prompt }) => (
+						<li key={beat}>
+							Beat {beat}: {prompt ?? "no image prompt"}
+						</li>
+					))}
+				</ul>
+			</details>
+			<Changed choice={choice} choose={choose} editable={false} />
+			{entry.problem !== undefined ? null : waits ? (
+				<DecisionGroup
+					legend="The script, with its pictures and voices as they are now"
+					options={[["approve", "Approve again"]]}
+					value={approve}
+					onChange={(decision) => choose({ decision })}
+				/>
+			) : (
+				<label className="choice">
+					<input
+						type="checkbox"
+						checked={approve !== undefined}
+						onChange={(event) => choose({ decision: event.target.checked ? "approve" : undefined })}
+					/>
+					Approve the script again
+				</label>
+			)}
+		</div>
+	);
+}
+
 export function ScriptDecision({ entry, choice, choose }: Props<"script">) {
 	return (
 		<div className="block">
@@ -118,27 +209,7 @@ export function ScriptDecision({ entry, choice, choose }: Props<"script">) {
 				onChange={(hook) => choose({ hook })}
 			/>
 			<p className="hint">Each beat's image prompt is on its tile, above.</p>
-			{entry.pictures.length > 0 && (
-				<div className="pictures">
-					{entry.pictures.map((set) => (
-						<figure key={`${set.kind} ${set.name}`}>
-							{set.pictures.map((hash, i) => (
-								<img
-									key={hash}
-									src={`pictures/${set.kind}/${set.name}/${hash}`}
-									alt={`${set.kind} ${set.name}, ${i + 1} of ${set.pictures.length}`}
-									loading="lazy"
-									decoding="async"
-								/>
-							))}
-							<figcaption>
-								{set.kind} {set.name}
-								{set.pictures.length === 0 ? ": no pictures" : ""}
-							</figcaption>
-						</figure>
-					))}
-				</div>
-			)}
+			<Pictures sets={entry.pictures} />
 			<Changed choice={choice} choose={choose} />
 			<DecisionGroup
 				legend="The script, its prompts and pictures"

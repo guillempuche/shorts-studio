@@ -20,6 +20,7 @@ import type { Context, PickEffects, WorldName } from "@shorts-studio/manifest";
 import {
 	AI_LABEL_REMINDER,
 	aiPartsOf,
+	askToApproveAgain,
 	changesSinceApproval,
 	createPost,
 	currentReview,
@@ -770,8 +771,8 @@ const APPROVING_IS_FREE =
 	"Approving spends nothing: before each payment, show its price again and ask, since the story may have changed.";
 
 /**
- * `steps` with `said`, if anything, in the one that asks the user to approve the script. Approving
- * isn't a yes to paying, so it says that too.
+ * `steps` with `said`, if anything, in those that ask the user to approve the script, in their
+ * terminal or on the review page. Approving isn't a yes to paying, so they say that too.
  */
 const sayWithApproval = (
 	steps: ReadonlyArray<NextStep>,
@@ -864,12 +865,8 @@ export const nextBeforeApproval = Effect.fnUntraced(function* (
 	onlyMediaChanged: boolean,
 ) {
 	const ownSteps = onlyMediaChanged
-		? [
-				scriptApprovalStep(
-					post.slug,
-					"the user's check of the voices and pictures changed since they approved it, in their terminal",
-				),
-			]
+		? (yield* askToApproveAgain(ctx, post, "see what changed", "once you've told them the price"))
+				.nextSteps
 		: (yield* nextOf(ctx, post)).nextSteps;
 	return nextFields([
 		...(budget === undefined || budget.fits ? [] : clearTheWay(budget)),

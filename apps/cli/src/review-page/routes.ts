@@ -12,7 +12,7 @@ import type { Context } from "@shorts-studio/manifest";
 import { CarouselPlatform, NoteText, postDir, readPost, Slug } from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
-import { withPostBrand } from "@shorts-studio/usecases/post-brand";
+import { contextForPage, withPostBrand } from "@shorts-studio/usecases/post-brand";
 import { Notifier } from "@shorts-studio/usecases/review/ports";
 import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { watchChanges } from "@shorts-studio/usecases/review-page/changes";
@@ -94,27 +94,31 @@ const postsOnPage = (page: ReviewPage) =>
 
 /**
  * `draft check`'s findings on a post's draft, run once per draft: the agent's new render is when
- * they change. A note changes nothing they look at. Checked with the post's own brand, whose fonts
- * and sizes decide what fits.
+ * they change. A note changes nothing they look at. Checked with the post's own brand as it is
+ * then, whose fonts and sizes decide what fits.
  */
 const makeChecks = (ctx: Context) =>
 	Cache.make({
 		capacity: 64,
 		// Keyed `<slug> <draft hash>`, so a new render is a new entry.
 		lookup: (slugAndHash: string) =>
-			withPostBrand(draftCheck)
-				.run({ post: slugAndHash.split(" ")[0] ?? "" }, ctx, { dryRun: false, confirmed: true })
-				.pipe(
-					Effect.match({
-						onSuccess: ({ problems, skipped }) => ({ problems, skipped }),
-						onFailure: (error) => {
-							const report = reportOf(error);
-							return report.problems === undefined
-								? { problems: [], skipped: [report.message] }
-								: { problems: report.problems, skipped: [] };
-						},
+			contextForPage(ctx, undefined, true).pipe(
+				Effect.flatMap((ctxNow) =>
+					withPostBrand(draftCheck).run({ post: slugAndHash.split(" ")[0] ?? "" }, ctxNow, {
+						dryRun: false,
+						confirmed: true,
 					}),
 				),
+				Effect.match({
+					onSuccess: ({ problems, skipped }) => ({ problems, skipped }),
+					onFailure: (error) => {
+						const report = reportOf(error);
+						return report.problems === undefined
+							? { problems: [], skipped: [report.message] }
+							: { problems: report.problems, skipped: [] };
+					},
+				}),
+			),
 	});
 
 /** A file's identity on disk, since a render renames a new file over the old one; none once gone. */

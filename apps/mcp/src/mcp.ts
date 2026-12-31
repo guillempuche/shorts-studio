@@ -275,9 +275,14 @@ const registerWithExtras = <Tools extends Record<string, Tool.Any>>(
 
 /**
  * The toolkit and its handlers, and the skills, as one registration layer for any MCP transport.
- * The ports are built once, when the server starts, and every tool call shares them.
+ * The ports and the brand are read once, when the server starts, and every tool call shares them.
+ * `brandNow` is left out so the review page keeps that brand too: with a newer one, it would ask
+ * the user to approve a voice these tools don't use.
  */
-export const mcpRegistrations = (operations: ReadonlyArray<AppOperation>, ctx: Context) => {
+export const mcpRegistrations = (
+	operations: ReadonlyArray<AppOperation>,
+	{ brandNow: _, ...ctx }: Context,
+) => {
 	const ops = mcpOperations(operations);
 	const toolkit = Toolkit.make(...ops.map(toTool));
 	const handlers = Effect.gen(function* () {

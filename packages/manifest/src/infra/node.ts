@@ -693,16 +693,22 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		env,
 		settingsIssues,
 	);
-	const brand = readSettings(
-		{
-			file: join(paths.data, "brand.json"),
-			schema: Brand,
-			envPrefix: "SHORTS_BRAND",
-			riskOf: brandRisk,
-		},
-		env,
-		settingsIssues,
-	);
+	const readBrand = () => {
+		const issues: Array<SettingsIssue> = [];
+		const { value } = readSettings(
+			{
+				file: join(paths.data, "brand.json"),
+				schema: Brand,
+				envPrefix: "SHORTS_BRAND",
+				riskOf: brandRisk,
+			},
+			env,
+			issues,
+		);
+		return { brand: value, issues };
+	};
+	const { brand, issues: brandIssues } = readBrand();
+	settingsIssues.push(...brandIssues);
 	settingsIssues.push(...unknownVariables(env));
 	const tool = toolSources(config.value.tools, process.platform, isFile);
 	const tools = withToolPaths(runProcess, startPiped, tool);
@@ -717,7 +723,8 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		},
 		endpoints: endpointsFrom(env),
 		config: config.value,
-		brand: brand.value,
+		brand,
+		brandNow: readBrand,
 		capsFrom: capsFromOf(config, configFile),
 		settingsIssues,
 		secret: async (key) => {

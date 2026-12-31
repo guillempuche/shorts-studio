@@ -26,7 +26,13 @@ import {
 	type ShortsError,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
-import type { Context, ContinuityStepAside, Reference, RunMode } from "@shorts-studio/manifest";
+import type {
+	Context,
+	ContinuityStepAside,
+	PasskeyStatus,
+	Reference,
+	RunMode,
+} from "@shorts-studio/manifest";
 import {
 	approvalBeforePaying,
 	approvedPictureBytes,
@@ -738,7 +744,7 @@ const picturesProblem = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	step: Step,
-): Effect.fn.Return<string | undefined, ShortsError> {
+): Effect.fn.Return<string | undefined, ShortsError, PasskeyStatus> {
 	const reference = step.model.reference;
 	const index = step.beat.index;
 	if (reference === undefined) {
@@ -786,7 +792,7 @@ const tooLargeWithContinuity = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	step: Step,
-): Effect.fn.Return<boolean, ShortsError> {
+): Effect.fn.Return<boolean, ShortsError, PasskeyStatus> {
 	// Its size is known only once the image exists: a beat made earlier in this run is weighed
 	// when the step is planned again.
 	if (step.follows !== undefined || !step.references.some((ref) => "beat" in ref)) return false;
@@ -810,7 +816,7 @@ export const withContinuitySent = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	step: Step,
-): Effect.fn.Return<Step, ShortsError> {
+): Effect.fn.Return<Step, ShortsError, PasskeyStatus> {
 	const byModel = sendableBy(step.model, step.references);
 	const why =
 		byModel.continuity ?? ((yield* tooLargeWithContinuity(ctx, post, step)) ? "bytes" : undefined);
@@ -1051,7 +1057,7 @@ const planAgain = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	step: Step,
-): Effect.fn.Return<Step | undefined, ShortsError> {
+): Effect.fn.Return<Step | undefined, ShortsError, PasskeyStatus> {
 	const beat = post.beats?.items.find((b) => b.index === step.beat.index) ?? step.beat;
 	if (imageFits(ctx, post, beat, step.seed)) return undefined;
 	const references = referencesFor(post, beat, step.world?.name);

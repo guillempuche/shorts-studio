@@ -39,10 +39,10 @@ import {
 	scriptSet,
 } from "../operations/script.ts";
 import { checkLookPick, worldPick } from "../operations/world-offer.ts";
-import { contextForBrand } from "../post-brand.ts";
+import { contextForPage } from "../post-brand.ts";
 import { type Batch, type BatchItem, inApplyOrder } from "./batch.ts";
 import { appendEvent } from "./events.ts";
-import { beatImageVersionOf, lookVersionOf, scriptVersionOf } from "./inbox.ts";
+import { beatImageVersionOf, lookVersionOf, scriptToShow, scriptVersionOf } from "./inbox.ts";
 import { namesOf, promptWords } from "./prompt-words.ts";
 import {
 	COMPUTER,
@@ -248,11 +248,37 @@ const withPromptEdits = (post: Post, items: ReadonlyArray<BatchItem>): Post => {
 	return { ...post, beats: { ...post.beats, items: beats } };
 };
 
+/** A post as one batch finds it. */
+interface Checked {
+	readonly post: Post;
+	/** With the batch's prompts: how its decisions find it. */
+	readonly edited: Post;
+	/** `edited` with its script approved, when the batch approves it. */
+	readonly approved: Post | undefined;
+	/** The batch saves the script's text again, as the page shows it. */
+	readonly savesScript: boolean;
+	readonly name: string;
+}
+
+/**
+ * `edited` with its script as the batch's approval will record it, undefined when the batch has none.
+ * One that can't be recorded is refused by its own check.
+ */
+const withApproval = (ctx: Context, edited: Post, items: ReadonlyArray<BatchItem>) => {
+	const { script } = edited;
+	return script === undefined || !items.some((item) => item.kind === "approve-script")
+		? Effect.undefined
+		: scriptApprovedNow(ctx, edited, script).pipe(
+				Effect.map((approved): Post | undefined => ({ ...edited, script: approved })),
+				Effect.orElseSucceed(() => undefined),
+			);
+};
+
 /** What the command behind `item` would refuse: about `post` for an edit, `edited` for a pick. */
 const checkCommand = (
 	ctx: Context,
 	item: BatchItem,
-	{ post, edited, name }: { readonly post: Post; readonly edited: Post; readonly name: string },
+	{ post, edited, approved, savesScript, name }: Checked,
 	lines: ReadonlyArray<HistoryLine>,
 	byComputer: boolean,
 ) => {
@@ -261,10 +287,17 @@ const checkCommand = (
 		known.has(beat) ? Effect.void : usage(`${name} has no beat ${beat}.`);
 	switch (item.kind) {
 		case "approve-script":
-			// Its characters' and worlds' pictures must be there to approve.
+			// Its characters' and worlds' pictures must be there to approve, and its text the one shown.
 			return post.script === undefined
 				? Effect.void
-				: Effect.asVoid(scriptApprovedNow(ctx, post, post.script));
+				: Effect.andThen(
+						scriptApprovedNow(ctx, post, post.script),
+						savesScript
+							? Effect.void
+							: Effect.flatMap(scriptToShow(ctx, post, post.script), ({ problem }) =>
+									problem === undefined ? Effect.void : usage(`in ${name}, ${problem}`),
+								),
+					);
 		case "edit-script":
 			return checkScriptEdit({ text: item.text });
 		case "edit-hook":
@@ -290,9 +323,20 @@ const checkCommand = (
 				slides: (item.slideNotes ?? []).map(({ slide }) => slide),
 			});
 		case "judge-attempt":
-			return item.verdict === "pick"
-				? checkImagePick(ctx, edited, item.attempt, lines)
-				: Effect.void;
+			if (item.verdict !== "pick") return Effect.void;
+			return Effect.andThen(
+				checkImagePick(ctx, edited, item.attempt, lines),
+				// Approving takes in the pictures there are now, which can put the picked image out of date.
+				approved === undefined
+					? Effect.void
+					: checkImagePick(ctx, approved, item.attempt, lines).pipe(
+							Effect.mapError(() =>
+								usage(
+									`an image you picked for ${name} was made with other pictures than the ones you'd approve with its script, so it would be made again, at a new cost. Do one of the two: pick the image, or approve the script.`,
+								),
+							),
+						),
+			);
 		case "look-pick":
 			return checkLookPick(ctx, edited, lines, item.world);
 	}
@@ -321,7 +365,7 @@ const checkAll = (
 			const name = names.get(slug) ?? slug;
 			yield* refuseArchived(post, "the review page");
 			// Recording isn't only showing: a brand that's gone refuses the batch.
-			const postCtx = yield* contextForBrand(ctx, post.brand, false);
+			const postCtx = yield* contextForPage(ctx, post.brand, false);
 			contexts.set(slug, postCtx);
 			const lines = yield* readHistory(ctx, slug, { locked });
 			const history = attemptsOf(lines);
@@ -329,12 +373,19 @@ const checkAll = (
 			const scriptVersion = yield* scriptVersionOf(postCtx, post);
 			const mine = items.filter((it) => it.post === slug);
 			const edited = withPromptEdits(post, mine);
+			const checked: Checked = {
+				post,
+				edited,
+				approved: yield* withApproval(postCtx, edited, mine),
+				savesScript: mine.some(({ kind }) => kind === "edit-script" || kind === "edit-hook"),
+				name,
+			};
 			yield* refuseTwoPicks(name, mine, history);
 			yield* refusePickBesideLook(name, mine, history);
 			for (const item of mine) {
 				const changed = changedSince(item, post, history, scriptVersion, lookVersion);
 				if (changed !== undefined) changes.push(`${name}: ${changed}`);
-				checks.push(checkCommand(postCtx, item, { post, edited, name }, lines, byComputer));
+				checks.push(checkCommand(postCtx, item, checked, lines, byComputer));
 			}
 		}
 		if (changes.length > 0) {
@@ -541,7 +592,11 @@ const wordsFor = (ctx: Context, batch: Batch, served: ReadonlyArray<string>) =>
 		const { posts } = yield* readPosts(ctx);
 		return promptWords(
 			batch.items,
-			posts.map(({ slug, post }) => ({ slug, title: post.brief?.title })),
+			posts.map(({ slug, post }) => ({
+				slug,
+				title: post.brief?.title,
+				approved: isScriptApproved(post),
+			})),
 		);
 	});
 

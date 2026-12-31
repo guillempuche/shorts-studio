@@ -4,9 +4,16 @@ import { join } from "node:path";
 import type { Context } from "@shorts-studio/manifest";
 import { draftBeatsOf, postDir, readPost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
+import { readPostView } from "@shorts-studio/usecases/review-page/view";
 import { fakePorts } from "@shorts-studio/usecases/test/fakes";
-import { seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
+import {
+	approveAsIs,
+	seedPost,
+	seedWithScript,
+	withDraft,
+} from "@shorts-studio/usecases/test/posts";
 import { macThatSays } from "@shorts-studio/usecases/test/signed";
+import { seedWorld, seedWorldPictures } from "@shorts-studio/usecases/test/worlds";
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import { pagePostMemo, reviewServe, servePage } from "./review-serve.ts";
@@ -166,5 +173,31 @@ describe("review serve", () => {
 		for (const slug of [SLUG, "2026-12-06-other"]) {
 			expect(pagePostMemo.has(join(postDir(ctx, slug), "post.json"))).toBe(true);
 		}
+	});
+
+	it("should count nothing for a script the user may approve again when no step needs it", async () => {
+		// GIVEN a post whose draft the user approved, and a picture its world got since
+		const ctx = testContext({ agentShell: "CLAUDECODE" });
+		const slug = "2026-12-06-again";
+		seedWorld(ctx, "daylight", { style: "soft daylight" });
+		await seedWithScript(ctx, slug, {
+			...withDraft(),
+			world: "daylight",
+			review: { decision: "approve", draftHash: "d1", at: "2026-12-06T10:00:00.000Z" },
+		});
+		await approveAsIs(ctx, slug);
+		seedWorldPictures(ctx, "daylight", "window");
+
+		// WHEN the page is asked for
+		const input = { post: slug, day: undefined, inStage: undefined, port: undefined };
+		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
+		const { waiting } = await Effect.runPromise(
+			reviewServe(fakePorts()).run(input, ctx, mode).pipe(Effect.provide(fakePorts())),
+		);
+
+		// THEN nothing waits, though the post's card offers the script
+		expect(waiting).toBe(0);
+		const card = await Effect.runPromise(readPostView(ctx, slug).pipe(Effect.provide(fakePorts())));
+		expect(card.again).toMatchObject({ kind: "script", post: slug });
 	});
 });

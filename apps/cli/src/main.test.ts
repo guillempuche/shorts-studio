@@ -8,7 +8,7 @@ import { testContext } from "@shorts-studio/manifest/test";
 import { readEvents } from "@shorts-studio/usecases/review-page/events";
 import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { challengeOf, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
-import { seedPost } from "@shorts-studio/usecases/test/posts";
+import { seedWithScript } from "@shorts-studio/usecases/test/posts";
 import { enrolledKey } from "@shorts-studio/usecases/test/signed";
 import { Effect } from "effect";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -143,7 +143,7 @@ describe("shorts-studio", () => {
 			// GIVEN a script waiting for approval on a page served by a real process
 			const slug = "2026-12-29-stop";
 			const ctx = testContext();
-			await seedPost(ctx, slug, { script: { file: "script.md", hash: "s" } });
+			await seedWithScript(ctx, slug);
 			const key = await enrolledKey(ctx);
 			const version = await Effect.runPromise(
 				scriptVersionOf(ctx, await Effect.runPromise(readPost(ctx, slug))),

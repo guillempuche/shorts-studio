@@ -154,6 +154,13 @@ export const voiceKeyOf = (
 	voice: { readonly provider: string; readonly voiceId: string } | undefined,
 ): string => (voice === undefined ? "missing" : `${voice.provider}:${voice.voiceId}`);
 
+/** Whether `voice`, the library's now, isn't the one the user approved under `name` with the script. */
+export const voiceChanged = (
+	post: Post,
+	name: string,
+	voice: { readonly provider: string; readonly voiceId: string },
+): boolean => post.script?.approvedVoices?.[name] !== voiceKeyOf(voice);
+
 /**
  * Each character the beats name, with the hashes of its pictures as they are now: the pictures
  * this approval lets go out. A character with none fails: its beats would send nothing.

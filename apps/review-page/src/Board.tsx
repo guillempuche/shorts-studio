@@ -42,7 +42,12 @@ export function Board({ post, current, prompts, onPrompt, playFrom, pausedFrame,
 					next render records them.
 				</p>
 			)}
-			<ol className="board" aria-label={`Beats of ${post.title ?? post.slug}`}>
+			<ol
+				className="board"
+				aria-label={`Beats of ${post.title ?? post.slug}`}
+				// On a phone it scrolls sideways: with no box or button inside, the keyboard needs a tab stop.
+				tabIndex={onPrompt === undefined && draftHash === undefined ? 0 : undefined}
+			>
 				{post.board.map((beat) => {
 					const frames = beat.frames;
 					const save =

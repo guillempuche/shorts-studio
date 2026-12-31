@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	againWords,
 	askWords,
 	type BatchItem,
 	batchOf,
@@ -8,6 +9,7 @@ import {
 	type Choices,
 	cardsOf,
 	choiceOn,
+	choosableOf,
 	commandOf,
 	endingOf,
 	entryKey,
@@ -178,6 +180,59 @@ describe("the review page's batch", () => {
 
 		// THEN the batch is empty
 		expect(items).toEqual([]);
+	});
+});
+
+describe("a script to approve again", () => {
+	const AGAIN = {
+		...SCRIPT,
+		again: { changed: [{ kind: "world", name: "dream" }], remakes: [] },
+	} satisfies InboxEntry;
+
+	it("should be the user's to choose beside what waits, though nothing counts it", () => {
+		// GIVEN a post whose draft waits, with its script to approve again apart
+		const post = { ...postWith("demo", [DRAFT]), again: AGAIN };
+
+		// THEN the page takes choices on both, and names it apart from a first approval
+		expect(choosableOf(post)).toEqual([DRAFT, AGAIN]);
+		expect(choosableOf(postWith("demo", [DRAFT]))).toEqual([DRAFT]);
+	});
+
+	it("should send only the approval, never text typed before it was approved", () => {
+		// GIVEN edits kept from when the script could be edited
+		const typed: Choice = { text: "New.", hook: "New hook", prompts: { 1: "a green field" } };
+		const batch = (choice: Choice) =>
+			batchOf([AGAIN], madeOn([AGAIN], { [entryKey(AGAIN)]: choice }));
+
+		// THEN they aren't sent, with the approval or without
+		expect(batch(typed).items).toEqual([]);
+		const approved = batch({ ...typed, decision: "approve" });
+		expect(approved.items).toEqual([{ kind: "approve-script", post: "demo", version: "v1" }]);
+		// AND the summary says it's again
+		expect(approved.approvedBefore).toEqual(["demo"]);
+		expect(summaryLine(approved.items[0] as BatchItem, "The door", true)).toContain(
+			"approve the script again",
+		);
+	});
+
+	it("should say what changed, what waits, and which images it would cost", () => {
+		// GIVEN pictures and a voice changed
+		const maria = { kind: "character", name: "maria" } as const;
+		const deep = { kind: "voice", name: "deep" } as const;
+
+		// THEN what waits says so, and what doesn't leaves it to the user
+		expect(againWords({ changed: [maria], remakes: [] }, true)).toBe(
+			"Maria's pictures changed since you approved this script, so nothing more is made with them until you approve it again.",
+		);
+		expect(againWords({ changed: [deep], remakes: [] }, false)).toBe(
+			"The voice deep changed since you approved this script. Approve it again only if you want a new voice-over made.",
+		);
+		expect(againWords({ changed: [maria, deep], remakes: [1, 3] }, false)).toBe(
+			"Maria's pictures and the voice deep changed since you approved this script. Approve it again only if you want new images and a new voice-over made. Approving it again means new images for beats 1 and 3, at a new cost.",
+		);
+		expect(againWords({ changed: [maria], remakes: [2] }, true)).toMatch(
+			/new images for beat 2, at a new cost\.$/u,
+		);
 	});
 });
 

@@ -2,6 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { hashOf } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
 import { approvalOf, mapBeats, type Post, postDir, updatePost } from "@shorts-studio/manifest";
 import { type PostFields, seedPost } from "@shorts-studio/manifest/test";
@@ -35,6 +36,24 @@ export const approveAsIs = (ctx: Context, slug: string): Promise<Post> =>
 			),
 		),
 	);
+
+/**
+ * `seedPost` with `text` as its saved script, script.md and its hash alike, as `script set` leaves
+ * them: the review page takes an approval only of the text it shows.
+ */
+export const seedWithScript = async (
+	ctx: Context,
+	slug: string,
+	{ script, ...fields }: PostFields = {},
+	text = "The story.\n",
+): Promise<Post> => {
+	const post = await seedPost(ctx, slug, {
+		...fields,
+		script: { ...script, file: "script.md", hash: hashOf(text) },
+	});
+	writeFileSync(join(postDir(ctx, slug), "script.md"), text);
+	return post;
+};
 
 /** An approved script and two beats with prompts and no images: ready for `image generate`. */
 export const readyForImages = (): PostFields =>

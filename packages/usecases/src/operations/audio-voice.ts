@@ -24,6 +24,7 @@ import {
 	fileHash,
 	hashOf,
 	MediaTools,
+	type NextStep,
 	readText,
 	type ShortsError,
 	typed,
@@ -31,6 +32,7 @@ import {
 } from "@shorts-studio/kernel";
 import type { AttemptLine, Context, LibraryVoice, Post } from "@shorts-studio/manifest";
 import {
+	askToApproveAgain,
 	audioAttemptFile,
 	defineOperation,
 	ONCE_PRICED,
@@ -66,7 +68,7 @@ import {
 } from "./before-approval.ts";
 import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
-import { voiceKeyOf } from "./script.ts";
+import { voiceChanged } from "./script.ts";
 
 const PARTS_DIR = join("audio", "voice-parts");
 
@@ -149,6 +151,19 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 });
 
 /**
+ * The step that saves the script again, when it was saved before voices were read: it names none
+ * until then, so approving it would record none.
+ */
+const saveScriptFirst = (ctx: Context, post: Post): NextStep | undefined =>
+	post.script === undefined || post.script.spoken !== undefined
+		? undefined
+		: agentStep(
+				"script_set",
+				{ post: post.slug, file: join(postDir(ctx, post.slug), post.script.file) },
+				{ note: "saves the script as it is, so the approval records its voices" },
+			);
+
+/**
  * Each voice the script names, from the library, checked: there, spoken by this provider, in the
  * script's language, and as the user approved it.
  */
@@ -160,7 +175,6 @@ const voicesFor = Effect.fnUntraced(function* (
 	language: string | undefined,
 ) {
 	const library = ctx.brand.voices ?? {};
-	const approved = post.script?.approvedVoices ?? {};
 	const found = new Map<string, LibraryVoice>();
 	for (const name of names) {
 		const voice = library[name];
@@ -214,17 +228,16 @@ const voicesFor = Effect.fnUntraced(function* (
 				`Use a voice that speaks ${spokenIn} (voice search --language ${spokenIn}).`,
 			);
 		}
-		if (approved[name] !== voiceKeyOf(voice)) {
-			// Approval records the voices the saved script names; one saved before voices were read
-			// names none until it's saved again.
-			const saveFirst =
-				post.script?.spoken === undefined
-					? `Save the script again first (script set --post ${post.slug} --file <script.md>), then ask`
-					: "Ask";
+		if (voiceChanged(post, name, voice)) {
+			const again = yield* askToApproveAgain(ctx, post, "listen to it", ONCE_PRICED);
+			const saveFirst = saveScriptFirst(ctx, post);
 			return yield* fail(
 				"needs-approval",
 				`The voice ${name} isn't the one the user approved with the script, so nothing was spent.`,
-				`${saveFirst} the user to listen to it and approve the script again in their own terminal, ${ONCE_PRICED}: ${typed(`script approve --post ${post.slug}`)}`,
+				saveFirst === undefined
+					? again.fix
+					: `Save the script again first (${saveFirst.cli}). ${again.fix}`,
+				[...(saveFirst === undefined ? [] : [saveFirst]), ...again.nextSteps],
 			);
 		}
 		found.set(name, voice);
@@ -365,15 +378,15 @@ const joinAndKeep = Effect.fnUntraced(function* (
 	}));
 });
 
-/** Fails unless the post's audio is missing or an earlier voice-over: anything else is the user's. */
+/** Whether the post's audio is missing or an earlier voice-over: anything else is the user's. */
+export const canHaveVoiceOver = ({ audio }: Post): boolean =>
+	audio === undefined ||
+	(audio.attempt !== undefined && audio.kind === "speech" && audio.origin === "ai");
+
+/** Fails unless a voice-over may become the post's audio. */
 const checkReplaceable = (post: Post): Effect.Effect<void, ShortsError> => {
-	const audio = post.audio;
-	if (
-		audio === undefined ||
-		(audio.attempt !== undefined && audio.kind === "speech" && audio.origin === "ai")
-	) {
-		return Effect.void;
-	}
+	const { audio } = post;
+	if (audio === undefined || canHaveVoiceOver(post)) return Effect.void;
 	return Effect.fail(
 		fail(
 			"conflict",

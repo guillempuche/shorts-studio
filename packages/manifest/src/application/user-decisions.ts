@@ -1,8 +1,9 @@
 // Checking the user is there before a command records their decision. Every context with a
 // decision asks this; review says whether a passkey is enrolled, through PasskeyStatus.
 
-import { fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
+import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
 import { Effect, Context as Services } from "effect";
+import { isFinished, type Post } from "../domain/post.ts";
 import type { Context } from "./context.ts";
 import { pageDeciderFor } from "./page-decider.ts";
 
@@ -53,9 +54,13 @@ export const approvalBeforeFetching = (
 	],
 });
 
-/** Whether `step` asks the user to approve the script of the post `slug`. */
+/**
+ * Whether `step` asks the user to approve the script of the post `slug`: in their terminal, or on
+ * the review page (`askToApproveAgain`).
+ */
 export const isScriptApproval = (step: NextStep, slug: string): boolean =>
-	step.cli === typed(scriptApprovalCommand(slug));
+	step.cli === typed(scriptApprovalCommand(slug)) ||
+	(step.tool === "review_serve" && step.args?.["post"] === slug);
 
 /** The user's decisions, all of which the review page can record, by their command's first two words. */
 const PAGE_DECISIONS = new Set([
@@ -73,16 +78,57 @@ export const isUserDecision = (command: string): boolean =>
 
 /**
  * Whether the review page can take `command` instead: it's one of the page's decisions, the page
- * may record them, and a passkey is enrolled to sign them. A Mac can confirm there without one, but
- * this can't tell from here whether it can ask.
+ * may record them, and something can confirm them there: a passkey, or this computer asking its
+ * owner. Without one, the page would only send the user back to a terminal.
  */
 const pageRouteOpen = (
 	ctx: Context,
 	command: string,
 ): Effect.Effect<boolean, never, PasskeyStatus> =>
 	isUserDecision(command) && pageDecisionsOn(ctx)
-		? PasskeyStatus.use((passkeys) => passkeys.confirmed(ctx))
+		? PasskeyStatus.use((passkeys) => passkeys.confirmed(ctx)).pipe(
+				Effect.flatMap((confirmed) =>
+					confirmed
+						? Effect.succeed(true)
+						: Effect.map(ctx.ownerPrompt.available, (check) => check.available),
+				),
+			)
 		: Effect.succeed(false);
+
+/**
+ * How the user approves a script again, once a picture or a voice it was approved with changed. The
+ * review page comes first where it can confirm, since someone who only chats has no terminal; once
+ * the video is final, the page asks nothing more about the post, so only the terminal is named.
+ * `look` is what they see or hear first, and `when` what they're told before approving.
+ */
+export const askToApproveAgain = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	look: string,
+	when?: string,
+) {
+	const { slug } = post;
+	const command = scriptApprovalCommand(slug);
+	const told = when === undefined ? "" : `, ${when}`;
+	const inTerminal = scriptApprovalStep(slug, `the user's decision, in their own terminal${told}`);
+	if (isFinished(post) || !(yield* pageRouteOpen(ctx, command))) {
+		return {
+			fix: `Ask the user to ${look} and approve the script again in their own terminal${told}: ${typed(command)}`,
+			nextSteps: [inTerminal] as ReadonlyArray<NextStep>,
+		};
+	}
+	const onPage = agentStep(
+		"review_serve",
+		{ post: slug },
+		{
+			note: `send the user its address${told}: the post's card shows what changed and takes the approval again. They open the card if it's folded: it's there even when the page says nothing waits. It's their decision, never yours`,
+		},
+	);
+	return {
+		fix: `Ask the user to ${look} and approve the script again${told}. Start the review page and send them its address (${onPage.cli}), or they run it in their own terminal: ${typed(command)}`,
+		nextSteps: [onPage, { ...inTerminal, or: true }] as ReadonlyArray<NextStep>,
+	};
+});
 
 /**
  * Fails unless a person is at the terminal and, for a decision, confirms it. Approving a script or
