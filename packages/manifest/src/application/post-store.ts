@@ -15,7 +15,9 @@ import {
 	fail,
 	fileStep,
 	readText,
+	replaceTogether,
 	type ShortsError,
+	type StagedFile,
 	type UnknownKey,
 	unknownKeyLine,
 	unknownKeysIn,
@@ -313,12 +315,16 @@ export const withPostFileLock = <A, E, R>(
  * Applies `change` to the latest post.json while holding the post's lock. Keep `change` quick:
  * other commands on this post wait while it runs. It may add history lines too: they're written
  * under the same lock, before the post.
+ *
+ * `files` are the ones this change records, such as a new draft: they go into place with the post,
+ * all or none, so post.json never describes another file than the one there.
  */
 export const updatePost = <E, R = never>(
 	ctx: Context,
 	slug: string,
 	command: string,
 	change: (post: Post) => Effect.Effect<Post, E, R>,
+	files: ReadonlyArray<StagedFile> = [],
 ): Effect.Effect<Post, E | ShortsError, R> =>
 	withPostLock(
 		ctx,
@@ -338,7 +344,7 @@ export const updatePost = <E, R = never>(
 			}
 			const next = yield* change(current);
 			const written: Post = { ...next, revision: current.revision + 1 };
-			yield* writePost(ctx, slug, written);
+			yield* replaceTogether(files, writePost(ctx, slug, written));
 			return written;
 		}),
 	);

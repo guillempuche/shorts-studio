@@ -2,13 +2,12 @@
 // user approved, the run may spend, and what came back isn't silent.
 
 import type { KeySpec } from "@shorts-studio/kernel";
-import { fail, MediaTools, requireKey, type ShortsError } from "@shorts-studio/kernel";
+import { fail, requireKey, type ShortsError } from "@shorts-studio/kernel";
 import type { Context, Post, RunMode } from "@shorts-studio/manifest";
 import { approvalBeforePaying, updatePost } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { settingsRefusal } from "../ledger.ts";
 import { isScriptTextApproved } from "./post.ts";
-import { SILENT_DB } from "./source.ts";
 
 /**
  * Fails unless the user approved the script as it is now. Only its text counts: the audio and
@@ -74,13 +73,12 @@ export const markFromScript = (ctx: Context, post: Post, slot: "audio" | "music"
 	});
 };
 
-/** Fails when `file` is silent, as `source import` refuses silent audio. Its cost was counted. */
-export const refuseSilent = Effect.fnUntraced(function* (file: string, what: string) {
-	const peak = yield* (yield* MediaTools).peakDb(file);
-	if (peak > SILENT_DB) return;
-	return yield* fail(
-		"provider",
-		`${what} came back silent (its loudest point is ${peak.toFixed(0)} dBFS).`,
-		"Its cost was counted. Check the voice or prompt with the provider, then run it again.",
-	);
-});
+/** The refusal of a paid track that came back silent, as `source import` refuses silent audio. */
+export const cameBackSilent =
+	(what: string) =>
+	(peak: number): ShortsError =>
+		fail(
+			"provider",
+			`${what} came back silent (its loudest point is ${peak.toFixed(0)} dBFS).`,
+			"Its cost was counted. Check the voice or prompt with the provider, then run it again.",
+		);

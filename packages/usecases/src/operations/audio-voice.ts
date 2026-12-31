@@ -21,7 +21,6 @@ import {
 	agentStep,
 	ensureDir,
 	fail,
-	fileHash,
 	hashOf,
 	MediaTools,
 	type NextStep,
@@ -33,7 +32,6 @@ import {
 import type { AttemptLine, Context, LibraryVoice, Post } from "@shorts-studio/manifest";
 import {
 	askToApproveAgain,
-	audioAttemptFile,
 	defineOperation,
 	ONCE_PRICED,
 	p,
@@ -47,6 +45,7 @@ import {
 	withRequestSlot,
 } from "@shorts-studio/manifest";
 import { Effect, Result, Schema } from "effect";
+import { keepAudio } from "../audio/audio-file.ts";
 import { VoiceMaker } from "../audio/ports.ts";
 import { Budget, budgetFor, budgetLine, paidCall } from "../ledger.ts";
 import {
@@ -66,7 +65,7 @@ import {
 	waitForApproval,
 	waitsForLine,
 } from "./before-approval.ts";
-import { checkCanPay, checkScriptApproved, markFromScript, refuseSilent } from "./paid-audio.ts";
+import { cameBackSilent, checkCanPay, checkScriptApproved, markFromScript } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
 import { voiceChanged } from "./script.ts";
 
@@ -335,20 +334,26 @@ const joinAndKeep = Effect.fnUntraced(function* (
 	const dir = postDir(ctx, post.slug);
 	const media = yield* MediaTools;
 	const id = voiceIdOf(steps);
-	const file = audioAttemptFile("voice", id);
-	if (post.audio?.attempt === id && existsSync(join(dir, file)))
-		return yield* markFromScript(ctx, post, "audio");
-	yield* media.joinAudio({
-		parts: steps.map((step) =>
-			step.kind === "pause" ? { silenceSec: step.seconds } : { file: join(dir, step.file) },
-		),
-		output: join(dir, file),
-		lufs: VOICE.lufs,
-	});
-	yield* refuseSilent(join(dir, file), "The voice-over");
-	const hash = yield* fileHash(join(dir, file));
-	const durationSec = yield* media.duration(join(dir, file));
 	const pieces = piecesOf(steps);
+	// Not when this run paid for a piece: then the new take is the one to play.
+	const isMade =
+		pieces.every((piece) => piece.cached) &&
+		post.audio?.attempt === id &&
+		existsSync(join(dir, post.audio.file));
+	if (isMade) return yield* markFromScript(ctx, post, "audio");
+	const { file, hash, durationSec } = yield* keepAudio(dir, {
+		kind: "voice",
+		name: "the voice-over",
+		make: (output) =>
+			media.joinAudio({
+				parts: steps.map((step) =>
+					step.kind === "pause" ? { silenceSec: step.seconds } : { file: join(dir, step.file) },
+				),
+				output,
+				lufs: VOICE.lufs,
+			}),
+		silent: cameBackSilent("The voice-over"),
+	});
 	const line: AttemptLine = {
 		type: "attempt",
 		id,

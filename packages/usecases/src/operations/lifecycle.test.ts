@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { failurePastLockWait } from "@shorts-studio/kernel/test";
-import type { Context, Post } from "@shorts-studio/manifest";
+import type { Context, HistoryLine, Post } from "@shorts-studio/manifest";
 import {
+	AttemptHistory,
 	draftBeatsOf,
 	mapBeats,
 	postDir,
@@ -1045,6 +1046,126 @@ describe("post archive", () => {
 		expect(stageOf(post)).toBe("archived");
 		// AND what was recorded stays
 		expect(post.published).toHaveLength(1);
+	});
+});
+
+describe("post archive, with audio made more than once", () => {
+	const ID = { a: "aaaaaaaaaaaa", b: "bbbbbbbbbbbb" } as const;
+
+	/** A voice-over's line in the history, for the take kept in `file`. */
+	const take = (id: string, file: string, at = "2026-11-04T09:00:00.000Z"): HistoryLine => ({
+		type: "attempt",
+		id,
+		at,
+		job: "voice",
+		source: "generated",
+		provider: "fake-voices",
+		model: "fake-voice",
+		file,
+		hash: file,
+		inputHash: id,
+	});
+	const reject = (attempt: string): HistoryLine => ({
+		type: "verdict",
+		at: "2026-11-04T10:00:00.000Z",
+		attempt,
+		verdict: "rejected",
+	});
+	const keep = (attempt: string): HistoryLine => ({
+		type: "verdict",
+		at: "2026-11-04T10:00:00.000Z",
+		attempt,
+		verdict: "kept",
+	});
+
+	/**
+	 * Archives a post that plays `playing`, with these history lines and every file they name, and
+	 * gives the audio files left.
+	 */
+	const leftAfterArchiving = async (
+		playing: { readonly file: string; readonly attempt?: string },
+		lines: ReadonlyArray<HistoryLine>,
+	) => {
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, {
+			audio: {
+				...playing,
+				hash: playing.file,
+				origin: "ai",
+				kind: "speech",
+				durationSec: 4,
+				source: "audio voice",
+			},
+		});
+		const dir = postDir(ctx, SLUG);
+		mkdirSync(join(dir, "audio"), { recursive: true });
+		for (const line of lines) if (line.type === "attempt") writeFileSync(join(dir, line.file), "x");
+		await run(AttemptHistory.use((history) => history.append(dir, lines)));
+		await run(postArchive.run({ post: SLUG }, ctx, MODE));
+		return readdirSync(join(dir, "audio")).sort();
+	};
+
+	it("should remove every take of a voice-over that wasn't kept, one from an earlier version too", async () => {
+		// GIVEN voice-over A made twice, the first time under a name from its id, and B, which plays
+		const lines = [
+			take(ID.a, `audio/voice-${ID.a}.m4a`),
+			take(ID.a, "audio/voice-a2.m4a", "2026-11-04T09:30:00.000Z"),
+			take(ID.b, "audio/voice-b.m4a"),
+		];
+
+		// WHEN the post is archived
+		const left = await leftAfterArchiving({ file: "audio/voice-b.m4a", attempt: ID.b }, lines);
+
+		// THEN only the file the post plays is left
+		expect(left).toEqual(["voice-b.m4a"]);
+	});
+
+	it("should keep every take of a voice-over the user kept", async () => {
+		// GIVEN voice-over A made twice and kept, and B, which plays
+		const lines = [
+			take(ID.a, "audio/voice-a1.m4a"),
+			take(ID.a, "audio/voice-a2.m4a", "2026-11-04T09:30:00.000Z"),
+			keep(ID.a),
+			take(ID.b, "audio/voice-b.m4a"),
+		];
+
+		// WHEN the post is archived
+		const left = await leftAfterArchiving({ file: "audio/voice-b.m4a", attempt: ID.b }, lines);
+
+		// THEN no file is removed
+		expect(left).toEqual(["voice-a1.m4a", "voice-a2.m4a", "voice-b.m4a"]);
+	});
+
+	it("should keep a rejected voice-over's file while an attempt that stays shares it", async () => {
+		// GIVEN A rejected and B kept, both with the same bytes and so the same file, and C, which plays
+		const lines = [
+			take(ID.a, "audio/voice-same.m4a"),
+			take(ID.b, "audio/voice-same.m4a"),
+			reject(ID.a),
+			keep(ID.b),
+			take("cccccccccccc", "audio/voice-c.m4a"),
+		];
+
+		// WHEN the post is archived
+		const left = await leftAfterArchiving(
+			{ file: "audio/voice-c.m4a", attempt: "cccccccccccc" },
+			lines,
+		);
+
+		// THEN the shared file stays
+		expect(left).toEqual(["voice-c.m4a", "voice-same.m4a"]);
+	});
+
+	it("should keep the file the post plays, though it doesn't say which attempt made it", async () => {
+		// GIVEN a post that plays a file as its own, as a copied post does, and an unkept attempt that
+		// gave the same bytes
+		const lines = [take(ID.a, "audio/voice-same.m4a")];
+
+		// WHEN the post is archived
+		const left = await leftAfterArchiving({ file: "audio/voice-same.m4a" }, lines);
+
+		// THEN the file stays
+		expect(left).toEqual(["voice-same.m4a"]);
 	});
 });
 

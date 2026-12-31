@@ -18,6 +18,8 @@ export type FakeRenderer = Renderer["Service"] & {
 	readonly overlays: Array<OverlayJob>;
 	/** Every still asked for, in order. */
 	readonly stills: Array<StillJob>;
+	/** What each video's audio file held when the renderer read it, after any wait. */
+	readonly heard: Array<string>;
 	/** Videos being rendered now, and the most at any one time. */
 	inFlight: number;
 	maxInFlight: number;
@@ -51,6 +53,7 @@ export const fakeRenderer = (
 		renders: [],
 		overlays: [],
 		stills: [],
+		heard: [],
 		// A still is a small JSON file of what it shows, so a test can read it back.
 		still: (job) =>
 			hasText(job.text) && text === "takumi" && options.takumiLoads !== true
@@ -97,6 +100,7 @@ export const fakeRenderer = (
 			mkdirSync(dirname(file), { recursive: true });
 			const shown = (image: string) =>
 				existsSync(join(job.cwd, image)) ? readFileSync(join(job.cwd, image), "utf8") : "";
+			if (job.audio !== undefined) renderer.heard.push(shown(job.audio));
 			writeFileSync(
 				file,
 				JSON.stringify(

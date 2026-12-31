@@ -114,6 +114,27 @@ describe("attemptsOf", () => {
 		// THEN each attempt is listed once, in the order first written
 		expect(attemptsOf(lines).map((a) => a.id)).toEqual(["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
 	});
+
+	it.each(["voice", "music"] as const)(
+		"should give the latest take of a %s made again, in the place of its first",
+		(job) => {
+			// GIVEN a track made at 9:00 and again at 11:00, with another between, their lines merged
+			// from two computers out of order
+			const take = (hour: string) =>
+				attempt("aaaaaaaaaaaa", { job, at: `2026-12-03T${hour}:00:00.000Z`, file: `${hour}.m4a` });
+			const lines = [take("11"), attempt("bbbbbbbbbbbb", { job }), take("09")];
+
+			// THEN it's listed once, first, with the file of 11:00
+			expect(attemptsOf(lines).map((a) => [a.id, a.file])).toEqual([
+				["aaaaaaaaaaaa", "11.m4a"],
+				["bbbbbbbbbbbb", "images/beat-03-bbbbbbbbbbbb.jpg"],
+			]);
+			// AND the same when the later one was written last
+			expect(attemptsOf([...lines].reverse()).find((a) => a.id === "aaaaaaaaaaaa")?.file).toBe(
+				"11.m4a",
+			);
+		},
+	);
 });
 
 describe("lastOffers", () => {

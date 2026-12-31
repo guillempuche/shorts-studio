@@ -2,7 +2,8 @@
 // set the beats and the captions. The language is detected for each file unless `--language`
 // forces one. Forcing helps when a video opens with music or a phrase in another language.
 
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { audioAmount } from "@shorts-studio/domain/models";
 import {
@@ -150,25 +151,35 @@ export const audioTranscribe = defineOperation({
 			),
 		);
 
-		yield* writeJsonFile(file, Transcript, transcript);
-		const hash = yield* fileHash(file);
 		// The audio that was transcribed, not `current`'s: if new audio came in meanwhile, this
 		// transcript counts as out of date.
 		const audioHash = post.audio.hash;
-		const updated = yield* updatePost(ctx, input.post, "audio transcribe", (current) =>
-			Effect.succeed({
-				...current,
-				transcript: {
-					file: TRANSCRIPT_FILE,
-					hash,
-					inputHash,
-					provider: transcriber.provider,
-					model: model.name,
-					language: transcript.language,
-					audioHash,
-				},
-			}),
-		);
+		// Its words and its record go in together: a run that stops between them would leave the
+		// words of one audio under the record of another.
+		const staged = `${file}.${randomUUID()}.tmp`;
+		const updated = yield* Effect.gen(function* () {
+			yield* writeJsonFile(staged, Transcript, transcript);
+			const hash = yield* fileHash(staged);
+			return yield* updatePost(
+				ctx,
+				input.post,
+				"audio transcribe",
+				(current) =>
+					Effect.succeed({
+						...current,
+						transcript: {
+							file: TRANSCRIPT_FILE,
+							hash,
+							inputHash,
+							provider: transcriber.provider,
+							model: model.name,
+							language: transcript.language,
+							audioHash,
+						},
+					}),
+				[{ staged, file }],
+			);
+		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(staged, { force: true }))));
 		return {
 			file,
 			language: transcript.language,

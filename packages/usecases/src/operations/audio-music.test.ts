@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MUSIC, VOICE } from "@shorts-studio/domain/audio/numbers";
+import { hashBytes } from "@shorts-studio/kernel";
 import type { Context, RunMode } from "@shorts-studio/manifest";
 import {
 	changesSinceApproval,
@@ -24,6 +25,7 @@ import { audioVoice } from "./audio-voice.ts";
 import { beatPlan } from "./beat.ts";
 import { capcutExport } from "./capcut.ts";
 import { draftRender } from "./draft.ts";
+import { postFork } from "./post-fork.ts";
 import { scriptApprove, scriptSet } from "./script.ts";
 
 const SLUG = "2026-11-04-music";
@@ -347,5 +349,66 @@ describe("audio music, against the platforms' limits", () => {
 
 		// THEN the bed's length warns about nothing: it's under the voice
 		expect(picked.lengthWarnings).toBeUndefined();
+	});
+});
+
+describe("audio music, never replacing a file", () => {
+	it("should keep a copied post's bed when a new one is made for it", async () => {
+		// GIVEN a post with a voice-over and a bed, and a fork of it, approved
+		const ctx = testContext({
+			brand: {
+				voices: { narrator: { provider: "fake-voices", voiceId: "v-deep", languages: ["en"] } },
+			},
+		});
+		const { maker, ports } = await approved(
+			ctx,
+			"voice: narrator\nmusic: soft strings\nHello there.",
+		);
+		await run(audioVoice.run({ post: SLUG }, ctx, REAL), ports);
+		await run(music(ctx, { under: true }), ports);
+		const { slug } = await run(
+			postFork.run({ from: SLUG, post: "bed-again", world: undefined }, ctx, REAL),
+			ports,
+		);
+		await run(scriptApprove.run({ post: slug }, ctx, REAL));
+		const forked = await Effect.runPromise(readPost(ctx, slug));
+		const inFork = (file: string | undefined) => join(postDir(ctx, slug), file ?? "");
+		const copied = readFileSync(inFork(forked.music?.file), "utf8");
+
+		// WHEN the fork's bed is made again, and the provider's new take is another
+		const other = {
+			...maker,
+			compose: () => Effect.succeed(new TextEncoder().encode("another take")),
+		};
+		await run(
+			audioMusic.run({ post: slug, under: true, seconds: undefined, model: undefined }, ctx, REAL),
+			fakePorts({ musicMaker: other, mediaTools: fakeMediaTools({ durationSec: 8 }) }),
+		);
+
+		// THEN the copied bed is as it was
+		expect(readFileSync(inFork(forked.music?.file), "utf8")).toBe(copied);
+		// AND the fork plays the new take, from a file its record is true of
+		const bed = (await Effect.runPromise(readPost(ctx, slug))).music;
+		expect(readFileSync(inFork(bed?.file), "utf8")).toBe("another take");
+		expect(bed?.hash).toBe(hashBytes(readFileSync(inFork(bed?.file))));
+	});
+
+	it("should play the take just paid for, though the earlier one is still there", async () => {
+		// GIVEN music whose take, as it came from the provider, was deleted since
+		const ctx = testContext();
+		const { ports } = await approved(ctx, "music: slow warm piano\nA story.");
+		const first = (await run(music(ctx, { seconds: 30 }), ports)).file ?? "";
+		rmSync(join(postDir(ctx, SLUG), "audio", "music-parts"), { recursive: true });
+
+		// WHEN it's made again, which pays for it again, and comes out different
+		const other = {
+			...fakeMusicMaker(),
+			compose: () => Effect.succeed(new TextEncoder().encode("another take")),
+		};
+		const second = (await run(music(ctx, { seconds: 30 }), fakePorts({ musicMaker: other }))).file;
+
+		// THEN the post plays the new take, and the earlier one is as it was
+		expect(readFileSync(second ?? "", "utf8")).toBe("another take");
+		expect(readFileSync(first, "utf8")).toContain("slow warm piano");
 	});
 });
