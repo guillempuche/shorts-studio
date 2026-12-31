@@ -7,16 +7,18 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { startFakeTogether } from "../packages/providers/src/test/together-server.ts";
 import { addWorktree, cleanEnv, git, makeRepo, tempFolder, writeFiles } from "./test/git.ts";
-import { payFirstRun } from "./test/programs.ts";
+import { payFirstRun, placeProgram } from "./test/programs.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -646,6 +648,47 @@ describe("the verify skill's sandbox.sh", () => {
 		expect(run.seen().data).toBe(join(run.scratch, "data"));
 		expect(run.shell).toBe("shell: /real/data unset");
 	});
+
+	it("should keep the Keychain hidden after a refusal, and work once the cause is fixed", () => {
+		// GIVEN a worktree where someone is half-way through writing a provider, and a shell whose user
+		// names their real data folder
+		const { worktree } = checkouts();
+		const unfinished = join(worktree, "packages/providers/src/unfinished.ts");
+		onTestFinished(() => rmSync(unfinished, { force: true }));
+		writeFileSync(unfinished, "const GAMMA: PaidService = {\n");
+
+		// WHEN sandbox.sh is sourced there, the file is fixed, and it's sourced again before bin runs
+		const run = spawnSync(
+			"sh",
+			[
+				"-c",
+				[
+					"source_it() { . .agents/skills/verify/scripts/sandbox.sh >/dev/null; }",
+					'source_it; echo "status $?, user $USER, data $SHORTS_DATA_DIR"',
+					'rm "$1"',
+					"source_it && bin/shorts-studio post list --json",
+				].join("\n"),
+				"sh",
+				unfinished,
+			],
+			{
+				cwd: worktree,
+				env: userEnv({ SANDBOX: join(tempFolder(), "run"), SHORTS_DATA_DIR: "/real/data" }),
+				encoding: "utf8",
+			},
+		);
+		const [refused, json = ""] = run.stdout.split("\n");
+
+		// THEN the refusal leaves the Keychain out of that shell's reach, and its own data folder as it was
+		expect(run.stderr).toContain("const GAMMA: PaidService = {");
+		expect(refused).toBe("status 1, user shorts-sandbox, data /real/data");
+		// AND the second time the sandbox is set up and bin runs in it
+		expect(run.status, run.stderr).toBe(0);
+		expect(JSON.parse(json)).toMatchObject({
+			user: "shorts-sandbox",
+			urls: { SHORTS_ALPHA_URL: DEAD },
+		});
+	});
 });
 
 /**
@@ -684,40 +727,112 @@ const sourceSandbox = (
 const blocked = (lines: ReadonlyArray<string>) =>
 	lines.filter((line) => /^SHORTS_[A-Z0-9_]+_URL=|=fake-sandbox-key$/.test(line)).sort();
 
+/** The port that refuses connections. */
+const DEAD = "http://127.0.0.1:9";
+
 /** What the sandbox blocks for the providers of `checkoutFiles`. */
 const BLOCKED = [
 	"ALPHA_KEY=fake-sandbox-key",
 	"BETA_API_KEY=fake-sandbox-key",
-	"SHORTS_ALPHA_URL=http://127.0.0.1:9",
-	"SHORTS_BETA_TWO_URL=http://127.0.0.1:9",
+	`SHORTS_ALPHA_URL=${DEAD}`,
+	`SHORTS_BETA_TWO_URL=${DEAD}`,
 ];
 
-describe("how the sandbox reads the provider files", () => {
-	/** The fixture's files in a folder outside git, for a test that changes its provider files. */
-	const looseCheckout = () => {
-		const root = join(tempFolder(), "loose");
-		writeFiles(root, checkoutFiles());
-		return { root, providers: join(root, "packages/providers/src") };
-	};
+/** The fixture's files in a folder outside git, for a test that changes its source files. */
+const looseCheckout = () => {
+	const root = join(tempFolder(), "loose");
+	writeFiles(root, checkoutFiles());
+	return { root, providers: join(root, "packages/providers/src") };
+};
 
-	it("should still block every provider when a file beside them can't be read", () => {
-		// GIVEN, listed before the providers and between them, a file without read permission, a link
-		// to nothing, a folder named like a source file and a file that isn't text
-		const { root, providers } = looseCheckout();
-		for (const place of ["aaa", "alpha-z"]) {
-			writeFileSync(join(providers, `${place}-locked.ts`), "// locked\n");
-			chmodSync(join(providers, `${place}-locked.ts`), 0o000);
-			symlinkSync(join(root, "gone.ts"), join(providers, `${place}-link.ts`));
-			mkdirSync(join(providers, `${place}-folder.ts`));
-			writeFileSync(join(providers, `${place}-bytes.ts`), Buffer.from([0, 0xff, 0xfe, 10, 0]));
-		}
+describe("how the sandbox reads the source files", () => {
+	it("should block a service and its key in any package or app, in a folder inside its src too", () => {
+		// GIVEN a paid service in another package's src/infra, whose real key the user's shell exports,
+		// and a free one in an app
+		const { root } = looseCheckout();
+		writeFiles(root, {
+			"packages/audio/src/infra/gamma.ts": [
+				'export const GAMMA_KEY: KeySpec = { env: "GAMMA_KEY", keychain: "gamma-key" };',
+				'const GAMMA: PaidService = { id: "gamma", name: "Gamma", key: GAMMA_KEY };',
+			].join("\n"),
+			"apps/cli/src/delta.ts": 'const DELTA: NetworkService = { id: "delta", name: "Delta" };',
+		});
+
+		// WHEN the sandbox is set up for that checkout
+		const run = sourceSandbox(root, { before: "export GAMMA_KEY=from-the-shell" });
+
+		// THEN both get the dead port and the key a fake value, besides the two providers
+		expect(run.stderr).toBe("");
+		expect(blocked(run.lines)).toEqual(
+			[
+				...BLOCKED,
+				"GAMMA_KEY=fake-sandbox-key",
+				`SHORTS_GAMMA_URL=${DEAD}`,
+				`SHORTS_DELTA_URL=${DEAD}`,
+			].sort(),
+		);
+	});
+
+	it("should leave alone what's declared for tests, and generated files", () => {
+		// GIVEN declarations in two packages' src/test, in a test beside its module and in a generated
+		// file, besides the one in alpha.test.ts
+		const { root } = looseCheckout();
+		const deep = 'const DEEP: PaidService = { id: "deep", name: "Deep", key: DEEP_KEY };';
+		writeFiles(root, {
+			"packages/providers/src/test/helper.ts": deep,
+			"packages/audio/src/test/helper.ts": deep,
+			"packages/audio/src/infra/gamma.test.ts": deep,
+			"packages/audio/src/page.generated.ts": deep,
+		});
 
 		// WHEN the sandbox is set up for that checkout
 		const run = sourceSandbox(root);
 
-		// THEN both providers are still blocked
-		expect(run.status).toBe(0);
+		// THEN only the two providers are blocked
 		expect(blocked(run.lines)).toEqual(BLOCKED);
+	});
+
+	it("should still block every provider beside a dangling link, a folder named like a file, or bytes", () => {
+		// GIVEN, listed before the providers and between them, a link to nothing and a folder named like
+		// a source file
+		const { root, providers } = looseCheckout();
+		for (const place of ["aaa", "alpha-z"]) {
+			symlinkSync(join(root, "gone.ts"), join(providers, `${place}-link.ts`));
+			mkdirSync(join(providers, `${place}-folder.ts`));
+		}
+		// AND a provider in a file, and on a line, that hold bytes that aren't text
+		writeFileSync(
+			join(providers, "bytes.ts"),
+			Buffer.concat([
+				Buffer.from([0, 0xff, 0xfe, 10]),
+				Buffer.from('const GAMMA: PaidService = { id: "gamma", name: "'),
+				Buffer.from([0xff]),
+				Buffer.from('", key: ALPHA_KEY };\n'),
+			]),
+		);
+
+		// WHEN the sandbox is set up for that checkout
+		const run = sourceSandbox(root);
+
+		// THEN all three are blocked
+		expect(run.status).toBe(0);
+		expect(blocked(run.lines)).toEqual([...BLOCKED, `SHORTS_GAMMA_URL=${DEAD}`].sort());
+	});
+
+	it("should read the files with grep itself, whatever the shell calls grep", () => {
+		// GIVEN a shell that wraps grep in a function of its own, as agents' shells do, and asks for
+		// coloured output
+		const { root } = looseCheckout();
+
+		// WHEN it sources the sandbox
+		const run = sourceSandbox(root, {
+			before: "grep() { return 1; }; export GREP_OPTIONS=--color=always",
+		});
+
+		// THEN both providers are blocked
+		expect(blocked(run.lines)).toEqual(BLOCKED);
+		// AND the shell keeps its own setting
+		expect(run.lines).toContain("GREP_OPTIONS=--color=always");
 	});
 
 	it("should block every provider in a shell that stops at the first error", () => {
@@ -733,40 +848,17 @@ describe("how the sandbox reads the provider files", () => {
 		expect(blocked(run.lines)).toEqual(BLOCKED);
 	});
 
-	it("should read only the providers folder's own source files", () => {
-		// GIVEN a declaration in a folder below it, besides the one in alpha.test.ts
+	it("should leave standard input to the command", () => {
+		// GIVEN a checkout with providers
 		const { root } = looseCheckout();
-		writeFiles(root, {
-			"packages/providers/src/test/helper.ts":
-				'const DEEP: PaidService = { id: "deep", name: "Deep", key: DEEP_KEY };',
-		});
 
-		// WHEN the sandbox is set up for that checkout
-		const run = sourceSandbox(root);
+		// WHEN the sandbox is set up there, and the command then reads its standard input
+		const run = sourceSandbox(root, { after: "env; cat", input: "for the command" });
 
-		// THEN only the two providers are blocked
+		// THEN the providers are blocked
 		expect(blocked(run.lines)).toEqual(BLOCKED);
-	});
-
-	it("should leave standard input to the command when there's no provider file", () => {
-		// GIVEN a checkout whose providers folder is empty, and one that has none
-		const empty = looseCheckout();
-		for (const file of readdirSync(empty.providers)) rmSync(join(empty.providers, file));
-		const missing = looseCheckout();
-		rmSync(missing.providers, { recursive: true });
-
-		for (const { root } of [empty, missing]) {
-			// WHEN the sandbox is set up there, and the command then reads its standard input
-			const run = sourceSandbox(root, { after: "env; cat", input: "for the command" });
-
-			// THEN it sets up with nothing to block
-			expect(run.status).toBe(0);
-			expect(run.stderr).toBe("");
-			expect(blocked(run.lines)).toEqual([]);
-			expect(run.lines).toContain("USER=shorts-sandbox");
-			// AND the command gets all of its input, as `mcp serve` needs
-			expect(run.lines.at(-1)).toBe("for the command");
-		}
+		// AND the command gets all of its input, as `mcp serve` needs
+		expect(run.lines.at(-1)).toBe("for the command");
 	});
 
 	it("should leave nothing of its own in the shell that sources it", () => {
@@ -788,29 +880,291 @@ describe("how the sandbox reads the provider files", () => {
 	});
 });
 
+describe("when the sandbox can't be sure it found every paid service", () => {
+	/**
+	 * Runs bin in `root` with the sandbox on, checks that it refused before the CLI started, and
+	 * returns what it said. `sh` runs it, so macOS has no new program to check.
+	 */
+	const refusal = (root: string, env: NodeJS.ProcessEnv = {}): string => {
+		const run = spawnSync("sh", [join(root, "bin/shorts-studio"), "post", "list", "--json"], {
+			env: userEnv({ SHORTS_SANDBOX: "1", ...env }),
+			encoding: "utf8",
+		});
+		expect(run.status, run.stderr).toBe(2);
+		expect(run.stdout).toBe("");
+		expect(run.stderr).toContain("nothing ran");
+		return run.stderr;
+	};
+
+	it("should refuse when a source file can't be read, naming it", () => {
+		// GIVEN a source file without read permission beside providers that can be read
+		const { root } = looseCheckout();
+		writeFiles(root, { "packages/audio/src/infra/locked.ts": "// locked\n" });
+		chmodSync(join(root, "packages/audio/src/infra/locked.ts"), 0o000);
+
+		// WHEN bin runs in the sandbox
+		const said = refusal(root);
+
+		// THEN it says which file, and what to do
+		expect(said).toContain("packages/audio/src/infra/locked.ts");
+		expect(said).toContain("Make them readable");
+	});
+
+	it.each([
+		["only keys", { "packages/a/src/a.ts": 'const A: KeySpec = { env: "A", keychain: "a" };' }],
+		[
+			"only services",
+			{ "packages/a/src/a.ts": 'const A: NetworkService = { id: "a", name: "A" };' },
+		],
+		["no declaration", { "packages/a/src/a.ts": "export const A = 1;" }],
+		["no packages folder", {}],
+	])("should refuse with %s", (_, files) => {
+		// GIVEN a checkout with those files in place of its packages
+		const { root } = looseCheckout();
+		rmSync(join(root, "packages"), { recursive: true });
+		writeFiles(root, files);
+
+		// WHEN bin runs in the sandbox
+		const said = refusal(root);
+
+		// THEN it says that it found none, and where it looked
+		expect(said).toContain("found no PaidService, or no KeySpec");
+		expect(said).toContain(join(root, "packages"));
+	});
+
+	it("should refuse a checkout with no source folder at all", () => {
+		// GIVEN a checkout without packages or apps
+		const { root } = looseCheckout();
+		rmSync(join(root, "packages"), { recursive: true });
+		rmSync(join(root, "apps"), { recursive: true });
+
+		// WHEN bin runs in the sandbox
+		const said = refusal(root);
+
+		// THEN it says there's nowhere to look
+		expect(said).toContain("there's no packages/*/src or apps/*/src folder");
+	});
+
+	it.each([
+		["wrapped over several lines", "const GAMMA: PaidService = {", '\n\tid: "gamma",\n};'],
+		[
+			"that ends on another line",
+			'const GAMMA: PaidService = { id: "gamma",',
+			"\n\tkey: { env } };",
+		],
+		["with an odd id", 'const GAMMA: PaidService = { id: "Gam ma", name: "G", key: K };', ""],
+		["with an id that isn't quoted", "const GAMMA: PaidService = { id: GAMMA_ID, key: K };", ""],
+		["with an odd key name", 'const K: KeySpec = { env: "gamma-key", keychain: "g" };', ""],
+		[
+			"whose type is imported whole",
+			'const G: M.PaidService = { id: "g", name: "G", key: K };',
+			"",
+		],
+		["whose type has another name", 'const G: QueueService = { id: "g", name: "G", key: K };', ""],
+		[
+			"with its key inside",
+			'const G: PaidService = { id: "g", name: "G", key: { env: "G_KEY", keychain: "g" } };',
+			"",
+		],
+	])("should refuse a declaration %s, printing it", (_, line, rest) => {
+		// GIVEN such a declaration beside providers the sandbox can read
+		const { root } = looseCheckout();
+		writeFiles(root, { "packages/audio/src/infra/gamma.ts": `${line}${rest}\n` });
+
+		// WHEN bin runs in the sandbox
+		const said = refusal(root);
+
+		// THEN it prints the line, and how to write it
+		expect(said).toContain(line);
+		expect(said).toContain("Write it on one line");
+	});
+
+	it.each([
+		["fails, though it printed the names", 'command -p tr "$@"\nexit 1\n'],
+		["prints nothing, though it succeeds", "exit 0\n"],
+	])("should refuse when tr %s", (_, body) => {
+		// GIVEN that tr first on the PATH, which the sandbox names the address variables with
+		const { root } = looseCheckout();
+		const bin = tempFolder();
+		placeProgram(join(bin, "tr"), `#!/bin/sh\n${body}`);
+
+		// WHEN bin runs in the sandbox
+		const said = refusal(root, { PATH: `${bin}:${userEnv()["PATH"]}` });
+
+		// THEN it says that tr is what to check
+		expect(said).toContain("Check that tr is on the PATH");
+	});
+});
+
+/** The names a source file gives its services (`id`) and its keys (`env`). */
+interface Declared {
+	readonly services: ReadonlyArray<string>;
+	readonly keys: ReadonlyArray<string>;
+}
+
+/** A comment, a string on one line, a bracket, or text between them. */
+const TOKENS =
+	/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[{}[\]()]|[^"'/{}[\]()]+|[\s\S]/g;
+const CLOSES: Readonly<Record<string, string>> = { "}": "{", "]": "[", ")": "(" };
+
+/** The text of each `{…}` in `source`, without its comments and what its own brackets hold. */
+const braced = (source: string): ReadonlyArray<string> => {
+	const found: Array<string> = [];
+	let open: Array<{ bracket: string; text: string }> = [];
+	for (const [token] of source.matchAll(TOKENS)) {
+		const parent = open.at(-1);
+		if (token.startsWith("//") || token.startsWith("/*")) continue;
+		if (["{", "[", "("].includes(token)) {
+			open.push({ bracket: token, text: "" });
+		} else if (CLOSES[token] !== undefined) {
+			// A bracket inside a regular expression can have no partner: skip to the one that matches.
+			const at = open.findLastIndex(({ bracket }) => bracket === CLOSES[token]);
+			if (at === -1) continue;
+			if (token === "}") found.push(open[at]?.text ?? "");
+			open = open.slice(0, at);
+			const outside = open.at(-1);
+			if (outside) outside.text += "()";
+		} else if (parent) {
+			parent.text += token;
+		}
+	}
+	return found;
+};
+
+/**
+ * What a source file declares, told by the shape of its object literals and nothing the sandbox's
+ * script looks at: a quoted `id` with a `key`, or with only a `name`, is a service, and a quoted
+ * `env` with a `keychain` is a key, whatever their type, line breaks or other fields.
+ */
+const declaredIn = (source: string): Declared => {
+	const services: Array<string> = [];
+	const keys: Array<string> = [];
+	for (const text of braced(source)) {
+		const fields = [...text.matchAll(/(?:^|,)\s*["']?([\w$]+)["']?\s*(?=[:,(]|$)/g)].map(
+			([, name]) => name,
+		);
+		const quoted = (field: string) =>
+			new RegExp(`(?:^|,)\\s*["']?${field}["']?\\s*:\\s*(["'\`])(.+?)\\1`).exec(text)?.[2];
+		const id = quoted("id");
+		const env = quoted("env");
+		const isFree = fields.length === 2 && fields.includes("name");
+		if (id !== undefined && (fields.includes("key") || isFree)) services.push(id);
+		if (env !== undefined && fields.includes("keychain")) keys.push(env);
+	}
+	return { services, keys };
+};
+
+/** Whether a source file looks up the address `SHORTS_<ID>_URL` gives a service. */
+const readsAddress = (source: string): boolean => /\bendpoints\s*(?:\?\.)?\s*\[/.test(source);
+
+describe("the finder that guards the sandbox", () => {
+	it.each([
+		["on one line", 'const A: PaidService = { id: "a-1", name: "A", key: K };'],
+		[
+			"over several lines",
+			'const A: PaidService = {\n\tid: "a-1", // {\n\tname: "A",\n\tkey: K,\n};',
+		],
+		["with no annotation", "const A = { id: 'a-1', name: `A`, key: K } satisfies PaidService;"],
+		["of another type, with more fields", 'const A: M.Q = { queue: [1], id: "a-1", key: K };'],
+		["with its key inside", 'const A = { id: "a-1", key: { env: KEY_NAME, keychain: "a" } };'],
+		["passed to a function", 'make({ name: "A", id: "a-1", key }, { retries: 2 });'],
+		["that is free", 'const A = { id: "a-1", name: "A" };'],
+		[
+			"after a bracket in a regular expression",
+			'const R = /[({]/;\nconst A = { id: "a-1", key: K };',
+		],
+	])("should find a service %s", (_, source) => {
+		expect(declaredIn(source).services).toEqual(["a-1"]);
+	});
+
+	it.each([
+		["a key on one line", 'const K: KeySpec = { env: "A_KEY", keychain: "a" };'],
+		["a key over several lines", "const K = {\n\tkeychain: 'a',\n\tenv: 'A_KEY',\n};"],
+		["a key inside its service", 'const A = { id: "a", key: { env: "A_KEY", keychain: "a" } };'],
+	])("should find %s", (_, source) => {
+		expect(declaredIn(source).keys).toEqual(["A_KEY"]);
+	});
+
+	it.each([
+		["the types", "interface S { readonly id: string; readonly key: KeySpec }"],
+		["another kind of object", 'const V = { id: "a", name: "A", locale: "en" };'],
+		["a comment", '// const A: PaidService = { id: "a", name: "A", key: K };'],
+	])("should not take %s for a declaration", (_, source) => {
+		expect(declaredIn(source)).toEqual({ services: [], keys: [] });
+	});
+
+	it("should tell a file that reads an address, for the services it can't see", () => {
+		// GIVEN a service made by a factory, and one spread from another, whose shape says nothing
+		const factory = 'const A = service("a"); const base = env.endpoints[A.id] ?? BASE_URL;';
+		const spread = "const A = { ...BASE, key: K }; const base = env.endpoints?.[A.id];";
+
+		for (const source of [factory, spread]) {
+			// WHEN / THEN no service is found, but the file is known to use one
+			expect(declaredIn(source).services).toEqual([]);
+			expect(readsAddress(source)).toBe(true);
+		}
+	});
+});
+
+/**
+ * Every source file under packages/ and apps/, links followed. Left out: installed packages, tests,
+ * and each package's own src/test, which production code can't import (biome.json).
+ */
+const sourceFiles = (): ReadonlyArray<string> => {
+	const found: Array<string> = [];
+	const seen = new Set<string>();
+	const walk = (folder: string): void => {
+		// A link can lead back to a folder that holds it.
+		const real = realpathSync(folder);
+		if (seen.has(real)) return;
+		seen.add(real);
+		for (const name of readdirSync(folder)) {
+			const path = join(folder, name);
+			const kind = statSync(path, { throwIfNoEntry: false });
+			if (kind?.isDirectory()) {
+				const ownTests = /^(?:packages|apps)\/[^/]+\/src\/test$/.test(relative(ROOT, path));
+				if (name !== "node_modules" && !ownTests) walk(path);
+			} else if (kind?.isFile() && /\.(?:tsx?|mts|js)$/.test(name) && !name.includes(".test.")) {
+				found.push(path);
+			}
+		}
+	};
+	walk(join(ROOT, "packages"));
+	walk(join(ROOT, "apps"));
+	return found;
+};
+
+/** Reads every address, for the warning rows; it declares no service. */
+const READS_EVERY_ADDRESS = "packages/manifest/src/infra/env.ts";
+
 describe("the sandbox's view of the real providers", () => {
-	it("should find every paid service and key the providers declare", () => {
-		// GIVEN the repository's real provider files, read as the sandbox reads them
-		const providers = join(ROOT, "packages/providers/src");
-		const sources = readdirSync(providers)
-			.filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-			.map((file) => readFileSync(join(providers, file), "utf8"))
-			.join("\n");
-		const declared = (pattern: RegExp) => (sources.match(pattern) ?? []).length;
+	it("should block every service and key declared anywhere in the repository", () => {
+		// GIVEN what the repository's source files declare, found by the shape of their objects
+		const files = sourceFiles().map((path) => {
+			const source = readFileSync(path, "utf8");
+			return { path: relative(ROOT, path), ...declaredIn(source), uses: readsAddress(source) };
+		});
+		const services = files.flatMap((file) => file.services);
+		const keys = files.flatMap((file) => file.keys);
 
 		// WHEN the real sandbox is set up for this repository
 		const { lines } = sourceSandbox(ROOT);
 
-		// THEN it pointed one address per PaidService and NetworkService declaration at the dead port.
-		// (A declaration it can't read, such as one wrapped over several lines, would escape.)
-		const urls = lines.filter((line) =>
-			/^SHORTS_[A-Z0-9_]+_URL=http:\/\/127\.0\.0\.1:9$/.test(line),
+		// THEN it blocks exactly those: the dead port for each service, a fake value for each key
+		expect(blocked(lines)).toEqual(
+			[
+				...keys.map((key) => `${key}=fake-sandbox-key`),
+				...services.map((id) => `SHORTS_${id.toUpperCase().replaceAll("-", "_")}_URL=${DEAD}`),
+			].sort(),
 		);
-		expect(urls.length).toBe(declared(/: (Paid|Network)Service =/g));
-		// AND gave one fake key per KeySpec declaration
-		const fakeKeys = lines.filter((line) => /^[A-Z0-9_]+=fake-sandbox-key$/.test(line));
-		expect(fakeKeys.length).toBe(declared(/: KeySpec =/g));
-		expect(urls.length).toBeGreaterThan(0);
+		expect(services.length).toBeGreaterThan(0);
+		expect(keys.length).toBeGreaterThan(0);
+		// AND each file that looks up a service's address holds its declaration, so none is made in a way
+		// that neither the sandbox nor the shapes above can see
+		const unexplained = files.filter(
+			(file) => file.uses && file.services.length === 0 && file.path !== READS_EVERY_ADDRESS,
+		);
+		expect(unexplained.map((file) => file.path)).toEqual([]);
 	});
 
 	it("should point Google Fonts at the dead port too, though it's free", () => {
@@ -820,6 +1174,6 @@ describe("the sandbox's view of the real providers", () => {
 		const { lines } = sourceSandbox(ROOT);
 
 		// THEN font downloads go to the port that refuses connections, not to Google
-		expect(lines).toContain("SHORTS_GOOGLE_FONTS_URL=http://127.0.0.1:9");
+		expect(lines).toContain(`SHORTS_GOOGLE_FONTS_URL=${DEAD}`);
 	});
 });

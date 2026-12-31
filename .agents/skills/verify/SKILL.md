@@ -39,9 +39,11 @@ From the repository root, inside `nix develop`:
 bin/shorts-studio doctor
 ```
 
+If `sandbox.sh` fails, stop the walk: it couldn't be sure that every paid provider is blocked. Fix what its message names, then source it again before running anything else.
+
 With the fakes started, `audio transcribe` gives placeholder words over the whole audio and `image generate` gives colour cards, and the sandbox's own ledger records what they would cost. The sandbox uses a fake only while it answers the token in its `fakes/<id>.url`, so a stopped fake or anything else on that port gets the dead port. Write `SHORTS_SANDBOX=1 SHORTS_SANDBOX_DIR="$SANDBOX"` in front of every paid command, so the permission prompt shows it runs in the sandbox.
 
-`sandbox.sh` reads the providers from the code, so it covers a new one without edits. Run every command of the walk in that same shell. Use only the sample media, never the user's files; a flow that needs another kind of file adds it to `sample-media.sh`.
+`sandbox.sh` reads the providers from every package's code, so it covers a new one without edits. Run every command of the walk in that same shell. Use only the sample media, never the user's files; a flow that needs another kind of file adds it to `sample-media.sh`.
 
 ## 3. Walk each flow
 
