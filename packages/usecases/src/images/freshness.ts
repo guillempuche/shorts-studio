@@ -116,13 +116,15 @@ const isPaidFor = (ctx: Context, post: Post, beat: Beat): boolean =>
 
 /**
  * Whether `beat` takes a new request on its own: no image that fits is there or paid for. An image
- * of the user's own that's gone is imported again instead.
+ * of the user's own that's gone is imported again instead, and a request the safety checker flagged
+ * isn't sent again unchanged. `flaggedFor` doesn't see the model, world or style, so a beat flagged
+ * before one of them changed counts as skipped here, though a run sends it.
  */
-const needsRequest = (ctx: Context, post: Post, beat: Beat): boolean =>
-	beat.prompt !== undefined &&
-	!isPaidFor(ctx, post, beat) &&
-	imageWhy(ctx, post, withoutPending(beat)) !== undefined &&
-	beat.image?.source !== "imported";
+const needsRequest = (ctx: Context, post: Post, beat: Beat): boolean => {
+	if (beat.prompt === undefined || beat.image?.source === "imported") return false;
+	const why = imageWhy(ctx, post, withoutPending(beat));
+	return why !== undefined && !isPaidFor(ctx, post, beat) && !flaggedFor(post, beat, why, false);
+};
 
 /**
  * Those of `beats` a plain `image generate` draws, in order, by the same rule as its plan (`planOf`
@@ -266,7 +268,8 @@ const withLook = (post: Post, world: string, hash = "not drawn yet"): Post =>
 /**
  * Those of `beats`, as `after` has them, whose image, made or paid for, fits now and wouldn't in
  * `after`: its world or its approved pictures changed, or the picture it carries on from. Only
- * those `image generate` draws then.
+ * those `image generate` draws then. A beat skipped now as flagged, and sent in `after`, isn't one
+ * of them, but the beats that carry on from it are.
  */
 export const redrawnIn = (
 	ctx: Context,
@@ -274,14 +277,22 @@ export const redrawnIn = (
 	after: Post,
 	beats: ReadonlyArray<Beat>,
 ): ReadonlyArray<number> => {
-	const redrawn = new Set<number>();
+	const redrawn: Array<number> = [];
+	// Beats that get another image only in `after`: those redrawn, and those skipped as flagged now.
+	const replaced = new Set<number>();
 	const fits = (version: Post, beat: Beat) =>
 		imageWhy(ctx, version, withoutPending(beat)) === undefined || isPaidFor(ctx, version, beat);
 	for (const beat of drawnOf(ctx, after, beats)) {
-		if (!fits(post, beat)) continue;
-		if (followsOne(after, beat, redrawn) || !fits(after, beat)) redrawn.add(beat.index);
+		const follows = followsOne(after, beat, replaced);
+		if (fits(post, beat)) {
+			if (!follows && fits(after, beat)) continue;
+			redrawn.push(beat.index);
+		} else if (needsRequest(ctx, post, beat) || !(follows || needsRequest(ctx, after, beat))) {
+			continue;
+		}
+		replaced.add(beat.index);
 	}
-	return [...redrawn];
+	return redrawn;
 };
 
 /**

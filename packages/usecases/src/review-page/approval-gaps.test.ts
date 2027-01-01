@@ -149,6 +149,55 @@ describe("a picture changed since the approval", () => {
 		expect(found).toMatchObject({ waits: false, again: { remakes: [0, 1] } });
 	});
 
+	it("should not wait for a beat the safety checker flagged, which a run skips", async () => {
+		// GIVEN beat 1 made and beat 0 flagged, then a picture added to the world
+		const { ctx } = await approvedWithPictures();
+		const maker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker: maker });
+		maker.flag.add(1);
+		await run(generateImages(ctx, SLUG, { model: "fake-cast" }), ports);
+		seedWorldPictures(ctx, "daylight", "door");
+
+		// WHEN what changed is worked out
+		const found = await againOf(ctx);
+
+		// THEN nothing waits, as the next run stops at nothing and sends nothing
+		expect(found).toMatchObject({ waits: false, again: { remakes: [1] } });
+		await run(generateImages(ctx, SLUG, { model: "fake-cast" }), ports);
+		expect(maker.submits).toHaveLength(2);
+	});
+
+	it("should name the beat after a flagged one, which approving sends again", async () => {
+		// GIVEN beat 0, with maria, whose reroll was flagged beside its earlier image, beat 1
+		// carrying on from that image, and one of maria's pictures gone since
+		const { ctx, maria } = await approvedWithPictures();
+		await change(ctx, (post) =>
+			mapBeats(post, (beat) =>
+				beat.index === 0
+					? { ...beat, characters: ["maria"] }
+					: { ...beat, characters: [], continues: true },
+			),
+		);
+		await approve(ctx);
+		const maker = fakeImageMaker();
+		const ports = fakePorts({ imageMaker: maker });
+		await run(generateImages(ctx, SLUG, { model: "fake-cast" }), ports);
+		maker.flag.add(3);
+		await run(generateImages(ctx, SLUG, { model: "fake-cast", beat: "0", reroll: true }), ports);
+		removePicture(ctx, "maria", maria[0]);
+
+		// WHEN what changed is worked out, then the user approves again and the images are priced
+		const found = await againOf(ctx);
+		await approve(ctx);
+		const plan = await run(generateImages(ctx, SLUG, { model: "fake-cast" }, true), ports);
+
+		// THEN nothing waits, and beat 1, which has an image, is named as made again after beat 0
+		expect(found).toMatchObject({ waits: false, again: { remakes: [1] } });
+		expect(
+			plan.planned.filter(({ action }) => action === "generate").map(({ beat }) => beat),
+		).toEqual([0, 1]);
+	});
+
 	it("should wait when a beat to make again carries on into one that shows the changed picture", async () => {
 		// GIVEN beat 1, with maria, carrying on from beat 0, whose image is gone, as is her picture
 		const { ctx, maria } = await approvedWithPictures();
