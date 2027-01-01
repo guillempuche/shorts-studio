@@ -61,7 +61,7 @@ export const testRunContext = (
 		machineId: () => "test-machine",
 		interactive: true,
 		agentShell: undefined,
-		confirmDecision: async () => "yes",
+		confirmDecision: () => Effect.succeed("yes"),
 		ownerPrompt: noOwnerPrompt,
 		log: () => {},
 		...rest,

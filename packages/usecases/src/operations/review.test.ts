@@ -5,11 +5,11 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { applyBatch } from "../review-page/apply.ts";
-import { scriptVersionOf } from "../review-page/inbox.ts";
 import { run } from "../test/fakes.ts";
 import { seedPost, seedUpToDate, seedWithScript, withDraft } from "../test/posts.ts";
 import { signedBy } from "../test/signed.ts";
 import { reviewWait } from "./review.ts";
+import { scriptVersionOf } from "./script.ts";
 
 const SLUG = "2026-12-11-wait";
 const OTHER = "2026-12-12-other";

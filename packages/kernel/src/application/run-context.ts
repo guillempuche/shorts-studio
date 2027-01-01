@@ -148,7 +148,7 @@ export interface RunContext {
 	readonly confirmDecision: (
 		question: string,
 		options?: { readonly alone?: boolean },
-	) => Promise<Decision>;
+	) => Effect.Effect<Decision>;
 	/** Asks the computer's owner, for a decision on the review page with no passkey enrolled. */
 	readonly ownerPrompt: OwnerPrompt;
 	/**

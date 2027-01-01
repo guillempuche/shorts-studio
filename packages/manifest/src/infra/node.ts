@@ -750,7 +750,7 @@ export const makeContext = (env: NodeJS.ProcessEnv = process.env): ProviderConte
 		confirmDecision: confirmDecisionWith({
 			platform: process.platform,
 			env,
-			run: (file, args) => runProcess(file, args),
+			run: runProcess,
 			ask: terminalAnswer,
 		}),
 		ownerPrompt: makeOwnerPrompt({

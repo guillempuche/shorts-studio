@@ -195,11 +195,9 @@ export const confirmByUser = Effect.fnUntraced(function* (
 	// listed the notes.
 	if (pageDeciderFor(ctx, command)) return;
 	const notes = shown.length === 0 ? "" : `\n\nIt takes in:\n${shown.join("\n")}`;
-	const answer = yield* Effect.promise(() =>
-		ctx.confirmDecision(
-			`${command}${notes}\n\nThis ${what}. Confirm only if you ran it yourself.`,
-			{ alone: shown.length > 0 },
-		),
+	const answer = yield* ctx.confirmDecision(
+		`${command}${notes}\n\nThis ${what}. Confirm only if you ran it yourself.`,
+		{ alone: shown.length > 0 },
 	);
 	if (answer === "yes") return;
 	return yield* fail(

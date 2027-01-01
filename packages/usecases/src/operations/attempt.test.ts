@@ -84,10 +84,11 @@ describe("attempt pick", () => {
 		let asked = 0;
 		const { ctx } = await triedOnce(
 			testContext({
-				confirmDecision: async () => {
-					asked++;
-					return "yes";
-				},
+				confirmDecision: () =>
+					Effect.promise(async () => {
+						asked++;
+						return "yes" as const;
+					}),
 			}),
 		);
 
