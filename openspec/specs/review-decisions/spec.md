@@ -459,7 +459,7 @@ When an approved character picture is gone or changed, a picture of a world in u
 
 ### Requirement: An approval again SHALL count as waiting only when a step needs it
 
-While a beat still needs an image that uses the changed pictures, or the voice-over is still to be made, and no draft waits for review or was approved or rejected, the approval again SHALL be a decision like any other. Otherwise the page SHALL offer it as a line at the end of the post's card, and it SHALL NOT count in `review serve`'s `waiting`, the notification, the cards' order or fold, or what the page says is still to decide.
+While the next `image generate` would send a beat that uses the changed pictures, or the voice-over is still to be made, and no draft waits for review or was approved or rejected, the approval again SHALL be a decision like any other. Otherwise the page SHALL offer it as a line at the end of the post's card, and it SHALL NOT count in `review serve`'s `waiting`, the notification, the cards' order or fold, or what the page says is still to decide.
 
 #### Scenario: Every image is made
 
@@ -476,6 +476,11 @@ While a beat still needs an image that uses the changed pictures, or the voice-o
 - **WHEN** the user ticks that line and picks an attempt on another beat
 - **THEN** one confirmation records both, and names each
 
+#### Scenario: The only image missing was flagged
+
+- **WHEN** the safety checker flagged beat 0's image, every other beat has its image, and a picture is added to the world
+- **THEN** `review serve` gives `waiting` 0 for the post, since beat 0 needs a new prompt or a reroll first
+
 ### Requirement: The page SHALL say what changed and what approving again leads to
 
 The card SHALL name each character, world and voice that changed, show the pictures and the script without letting them be edited, and name the beats whose images, made or paid for, would need making again, at a new cost. The Mac's prompt SHALL call it approving the script again, by what the server reads in the post.
@@ -489,6 +494,11 @@ The card SHALL name each character, world and voice that changed, show the pictu
 
 - **WHEN** beat 0 shows an AI clip and a character whose approved picture is gone, and beat 1 carries on from its image
 - **THEN** the card names beats 0 and 1, since a plain run would make both again
+
+#### Scenario: A beat that carries on from a flagged one
+
+- **WHEN** beat 0's reroll was flagged beside its earlier image, beat 1 carries on from that image, and a picture of beat 0's character is gone
+- **THEN** the card names beat 1, since the run after the approval makes beat 0 and then beat 1 again
 
 ### Requirement: A pick and an approval that can't both hold SHALL be refused before the user confirms
 
