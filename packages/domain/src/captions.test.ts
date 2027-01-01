@@ -250,6 +250,34 @@ describe("toAss and toSrt", () => {
 		expect(ass).toMatch(/\{\\k49\}Hello \{\\k\d+\}there\./);
 	});
 
+	it("should keep braces and backslashes out of each karaoke word", () => {
+		// GIVEN a highlighted caption whose words carry braces and a backslash escape
+		const ass = toAss(
+			[
+				{
+					start: 1.25,
+					end: 2.5,
+					text: "{hello} a\\Nb there",
+					words: [
+						{ text: "{hello}", start: 1.25, end: 1.8 },
+						{ text: "a\\Nb", start: 1.85, end: 2.1 },
+						{ text: "there", start: 2.2, end: 2.4 },
+					],
+				},
+			],
+			{ ...DEFAULT_CAPTION_STYLE, highlight: true },
+		);
+
+		// WHEN its text is read
+		const text = ass
+			.split("\n")
+			.find((line) => line.startsWith("Dialogue: 0,"))
+			?.split(",,0,0,0,,")[1];
+
+		// THEN each word keeps only its karaoke tag and plain text
+		expect(text).toBe("{\\k60}hello {\\k33}aNb {\\k30}there");
+	});
+
 	it("should switch words on their frames in a caption that starts the audio", () => {
 		// GIVEN a caption from 0 s whose words start on frames 0, 4 and 8
 		const ass = toAss(
