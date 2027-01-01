@@ -35,7 +35,12 @@ import {
 	type Unsigned,
 } from "@shorts-studio/review-contract";
 import { Effect } from "effect";
-import { attemptPick, attemptReject, checkImagePick } from "../operations/attempt.ts";
+import {
+	attemptPick,
+	attemptReject,
+	checkImagePick,
+	pickMovesBeat,
+} from "../operations/attempt.ts";
 import { beatSet } from "../operations/beat.ts";
 import { captionFix, checkCaptionEdit } from "../operations/caption.ts";
 import { carouselReview, checkCarouselReview } from "../operations/carousel-review.ts";
@@ -248,6 +253,29 @@ const withPromptEdits = (post: Post, items: ReadonlyArray<BatchItem>): Post => {
 	return { ...post, beats: { ...post.beats, items: beats } };
 };
 
+/**
+ * A picked image made in another world moves its beat there, which the script on the page didn't
+ * show: approved before it, the script would need approving once more; after it, the user would
+ * approve what they never read.
+ */
+const refuseMoveBesideApproval = (
+	post: Post,
+	name: string,
+	items: ReadonlyArray<BatchItem>,
+	history: ReadonlyArray<ReturnType<typeof attemptsOf>[number]>,
+) => {
+	const moved = items.flatMap((item) => {
+		if (item.kind !== "judge-attempt" || item.verdict !== "pick") return [];
+		const attempt = history.find((a) => a.id === item.attempt);
+		return attempt !== undefined && pickMovesBeat(post, attempt) ? [attempt.beat] : [];
+	});
+	return moved.length > 0 && items.some((item) => item.kind === "approve-script")
+		? usage(
+				`the image you picked for beat ${moved[0]} of ${name} was made in another world, and picking it moves the beat there. Confirm the image first, then approve the script as it reads with it.`,
+			)
+		: Effect.void;
+};
+
 /** A post as one batch finds it. */
 interface Checked {
 	readonly post: Post;
@@ -382,6 +410,7 @@ const checkAll = (
 			};
 			yield* refuseTwoPicks(name, mine, history);
 			yield* refusePickBesideLook(name, mine, history);
+			yield* refuseMoveBesideApproval(post, name, mine, history);
 			for (const item of mine) {
 				const changed = changedSince(item, post, history, scriptVersion, lookVersion);
 				if (changed !== undefined) changes.push(`${name}: ${changed}`);

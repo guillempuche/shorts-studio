@@ -940,6 +940,63 @@ describe("recordOnComputer", () => {
 	);
 
 	it.each([
+		["the approval, then the pick", false],
+		["the pick, then the approval", true],
+	])(
+		"should refuse a pick that moves its beat to another world beside the approval, sent as %s",
+		async (_, pickFirst) => {
+			// GIVEN a script approved in the world paper, which has a new picture, and beat 1's try in ink
+			const mac = macThatSays({ answer: "yes" });
+			const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
+			seedWorld(ctx, "paper", { style: "paper" });
+			seedWorld(ctx, "ink", { style: "ink" });
+			await seedWithScript(ctx, SLUG, { ...withDraft(), world: "paper" });
+			await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
+			const tried: AttemptLine = {
+				type: "attempt",
+				id: "00000000000c",
+				at: "2026-12-11T09:00:00Z",
+				job: "image",
+				beat: 1,
+				source: "generated",
+				provider: "test",
+				model: "test",
+				file: "images/ink.png",
+				hash: "c",
+				inputHash: "c",
+				prompt: "a sky",
+				world: "ink",
+			};
+			await run(AttemptHistory.use((history) => history.append(postDir(ctx, SLUG), [tried])));
+			mkdirSync(join(postDir(ctx, SLUG), "images"), { recursive: true });
+			writeFileSync(join(postDir(ctx, SLUG), tried.file), "ink");
+			seedWorldPictures(ctx, "paper", "sheet");
+			const before = await postOf(ctx);
+			const pick = {
+				kind: "judge-attempt",
+				post: SLUG,
+				version: beatImageVersionOf(before.beats?.items[1]),
+				attempt: tried.id,
+				verdict: "pick",
+			} as const;
+			const approve = await approval(ctx);
+
+			// WHEN both are confirmed at once
+			const error = await runFailure(
+				await pressed(ctx, pickFirst ? [pick, approve] : [approve, pick]),
+			);
+
+			// THEN nothing is recorded, before the Mac asks, and it says which to do first
+			expect(error.message).toContain("Confirm the image first");
+			expect(mac.asked).toEqual([]);
+			expect(await postOf(ctx)).toEqual(before);
+			// AND the pick alone goes through, and moves the beat
+			await run(await pressed(ctx, [pick]));
+			expect((await postOf(ctx)).beats?.items[1]?.world).toBe("ink");
+		},
+	);
+
+	it.each([
 		["was edited", (file: string) => writeFileSync(file, "Another story.\n")],
 		["is gone", (file: string) => rmSync(file)],
 	])("should refuse to approve a script whose file %s since it was saved", async (_, change) => {
