@@ -18,7 +18,14 @@ import { historyOf, sharedHistory, testContext } from "@shorts-studio/manifest/t
 import { DateTime, Effect, Option } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
-import { approveAsIs, approvedAsIs, handEdit, seedPost, seedUpToDate } from "../test/posts.ts";
+import {
+	approveAsIs,
+	approvedAsIs,
+	handEdit,
+	SAVED_SCRIPT,
+	seedPost,
+	seedUpToDate,
+} from "../test/posts.ts";
 import { seedWorld } from "../test/worlds.ts";
 import { attemptReport } from "./attempt.ts";
 import { imageGenerate } from "./image.ts";
@@ -60,7 +67,7 @@ const harbourPost = (
 	fields: Fields = {},
 ): Fields =>
 	approvedAsIs({
-		script: { file: "script.md", hash: "s" },
+		script: SAVED_SCRIPT,
 		beats: { inputHash: "b", items },
 		...fields,
 	});

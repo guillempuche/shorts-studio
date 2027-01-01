@@ -399,7 +399,7 @@ export const postShow = defineOperation({
 			...(post.covers === undefined ? {} : { covers: yield* coverStates(ctx, post) }),
 			...(characters.length === 0 ? {} : { characters }),
 			...(worlds.length === 0 ? {} : { worlds }),
-			...(yield* withPrice(ctx, post, nextOfFresh(ctx, post, statusOf(post, fresh)))),
+			...(yield* withPrice(ctx, post, yield* nextOfFresh(ctx, post, statusOf(post, fresh)))),
 			manifest: post,
 		};
 	}),

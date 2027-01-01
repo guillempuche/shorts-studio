@@ -2,7 +2,7 @@
 // submission on the posts it names, then reads what was recorded from the posts themselves:
 // `review/events.jsonl` only says which batches changed which posts.
 
-import { daysNow, fail, isDay } from "@shorts-studio/kernel";
+import { agentStep, daysNow, definedArgs, fail, isDay, type NextStep } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
 import {
 	defineOperation,
@@ -14,7 +14,7 @@ import {
 } from "@shorts-studio/manifest";
 import { Duration, Effect, Option, Schema } from "effect";
 import { lastSeq, type ReviewEvent, readEvents } from "../review-page/events.ts";
-import { nextOf, PricedNextFields, withPrice } from "./post.ts";
+import { NextFields, nextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 /** How long `review wait` waits by default: a CLI run in the background, an MCP call within its client's limit. */
 const DEFAULT_WAIT_SECONDS = { cli: 30 * 60, mcp: 50 } as const;
@@ -111,6 +111,39 @@ const decidedOn = Effect.fn("review.decidedOn")(function* (
 	};
 });
 
+/** What a wait is for, and the last submission it has seen. */
+interface WaitFor {
+	readonly post?: string | undefined;
+	readonly day?: string | undefined;
+	readonly since: number;
+}
+
+const waitStep = (waitFor: WaitFor, note: string): NextStep =>
+	agentStep("review_wait", definedArgs({ ...waitFor }), { note });
+
+/**
+ * What the agent does once the user has the review page's address. Only the page's submissions end a
+ * wait, so beside it goes looking at the post, for a decision made in the terminal.
+ */
+export const waitSteps = (
+	waitFor: WaitFor,
+	first = "send the user the address first",
+): ReadonlyArray<NextStep> => {
+	const decided = {
+		or: true,
+		note: "once they write that they've decided, on the page or in their own terminal",
+	};
+	return [
+		waitStep(
+			waitFor,
+			`${first}. This waits while they decide on the page, and misses nothing they recorded since its address was given. If they only see your messages once your turn ends, end it instead`,
+		),
+		waitFor.post === undefined
+			? agentStep("post_list", {}, decided)
+			: agentStep("post_show", { post: waitFor.post }, decided),
+	];
+};
+
 export const reviewWait = defineOperation({
 	name: "review_wait",
 	description:
@@ -126,6 +159,8 @@ export const reviewWait = defineOperation({
 		/** Pass it as `since` to the next wait. */
 		since: Schema.Int,
 		posts: Schema.Array(PostDecided),
+		/** How to go on waiting: while nothing came, or for the other posts waited for. */
+		...NextFields,
 	}),
 	surface: "cli-and-mcp",
 	spends: false,
@@ -163,21 +198,31 @@ export const reviewWait = defineOperation({
 			}
 		});
 		const found = yield* Effect.timeoutOption(firstSubmitted, Duration.seconds(seconds));
-		if (Option.isNone(found)) return { status: "pending" as const, since, posts: [] };
+		if (Option.isNone(found)) {
+			const again = nextFields(
+				waitSteps({ post: input.post, day: input.day, since }, "they're still deciding"),
+			);
+			return { status: "pending" as const, since, posts: [], ...again };
+		}
 		const events = found.value;
 		const batches = new Set(events.map((event) => event.batch));
 		const slugs = [...new Set(events.flatMap((event) => event.posts.filter(matches)))];
-		return {
-			status: "submitted" as const,
-			since: events.at(-1)?.seq ?? since,
-			posts: yield* Effect.forEach(slugs, (slug) => decidedOn(ctx, slug, batches)),
-		};
+		const seen = events.at(-1)?.seq ?? since;
+		const posts = yield* Effect.forEach(slugs, (slug) => decidedOn(ctx, slug, batches));
+		// Waiting for one post, what comes next is its own. Of several, the others may still wait.
+		const [onlyPost] = input.post === undefined ? [] : posts;
+		const { next, nextSteps } =
+			onlyPost ??
+			nextFields([
+				waitStep({ day: input.day, since: seen }, "only if other posts still wait for the user"),
+			]);
+		return { status: "submitted" as const, since: seen, posts, next, nextSteps };
 	}),
 	render: (o) =>
 		o.status === "pending"
-			? `Nothing submitted yet. Wait again with: review wait --since ${o.since}`
-			: o.posts
-					.map((post) =>
+			? `Nothing submitted yet.\nNext: ${o.next}`
+			: [
+					...o.posts.map((post) =>
 						[
 							`${post.post} (${post.stage}):`,
 							...(post.script === undefined ? [] : ["  script approved"]),
@@ -193,6 +238,8 @@ export const reviewWait = defineOperation({
 							...post.edits.map((e) => `  edited: ${e}`),
 							`  Next: ${post.next}`,
 						].join("\n"),
-					)
-					.join("\n"),
+					),
+					// One post waited for alone has said it already.
+					...(o.posts.some((post) => post.next === o.next) ? [] : [`Next: ${o.next}`]),
+				].join("\n"),
 });

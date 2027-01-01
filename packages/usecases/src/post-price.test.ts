@@ -17,7 +17,7 @@ import { scriptApprove, scriptSet } from "./operations/script.ts";
 import { seedCharacter } from "./test/characters.ts";
 import { fakeImageMaker, fakeMediaTools, fakePorts, run } from "./test/fakes.ts";
 import { generateImages } from "./test/images.ts";
-import { type PostFields, seedPost, seedUpToDate, withDraft } from "./test/posts.ts";
+import { type PostFields, SAVED_SCRIPT, seedPost, seedUpToDate, withDraft } from "./test/posts.ts";
 import { seedWorld } from "./test/worlds.ts";
 
 const SLUG = "2026-12-29-price";
@@ -45,7 +45,7 @@ const approvalNote = (shown: Pick<Shown, "nextSteps">) =>
 
 /** The user's own music with two beats cut from it, both with prompts: only the approval is left. */
 const recorded = (more: PostFields = {}): PostFields => ({
-	script: { file: "script.md", hash: "s" },
+	script: SAVED_SCRIPT,
 	audio: {
 		file: "audio/audio.m4a",
 		hash: "a",
@@ -118,7 +118,7 @@ describe("the price with the approval step", () => {
 		});
 		// AND the approval's step says it, and that approving isn't a yes to paying
 		expect(approvalNote(shown)).toBe(
-			"the user's morning check, in their terminal. First tell them the price: about $0.02 for 2 pictures with fake-fast, within their spending limits. Approving spends nothing: before each payment, show its price again and ask, since the story may have changed.",
+			"the user's decision, in their own terminal. First tell them the price: about $0.02 for 2 pictures with fake-fast, within their spending limits. Approving spends nothing: before each payment, show its price again and ask, since the story may have changed.",
 		);
 		expect(shown.next).toContain("about $0.02");
 		// AND no provider was called

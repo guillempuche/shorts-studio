@@ -12,7 +12,7 @@ import { Array as Arr, Order, Schema } from "effect";
 import { ContinuityStepAside, Reference } from "./characters.ts";
 import { ViaFields } from "./decision.ts";
 import { Origin } from "./origin.ts";
-import { currentReview, mapBeats, type Post } from "./post.ts";
+import { type Beat, currentReview, mapBeats, type Post } from "./post.ts";
 import type { WorldName } from "./world.ts";
 
 /** Twelve hex digits: from the request's ledger id for a generated image, random for an import. */
@@ -197,6 +197,23 @@ export const isLook = (
 ): ((attempt: AttemptLine) => boolean) => {
 	const waiting = new Set(looksWaiting(post, lines).map((look) => look.id));
 	return (attempt) => attempt.offered === true || waiting.has(attempt.id);
+};
+
+/**
+ * The images made for a beat of `post` that wait for the user's verdict: nobody judged them, the
+ * beat doesn't show them, and they aren't looks. The review page lists these.
+ */
+export const imagesToJudge = (
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+): ((beat: Beat) => ReadonlyArray<AttemptLine>) => {
+	const verdicts = verdictsOf(lines);
+	const pickedAsLook = isLook(post, lines);
+	const waiting = attemptsOf(lines).filter(
+		(attempt) => attempt.job === "image" && !verdicts.has(attempt.id) && !pickedAsLook(attempt),
+	);
+	return (beat) =>
+		waiting.filter(({ beat: of, id }) => of === beat.index && id !== beat.image?.attempt);
 };
 
 /** `post` moved to a look's world, as a pick leaves it: the opening gives up a world of its own. */

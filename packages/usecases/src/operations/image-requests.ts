@@ -34,14 +34,15 @@ import type {
 	RunMode,
 } from "@shorts-studio/manifest";
 import {
-	approvalBeforePaying,
 	approvedPictureBytes,
+	askToApprove,
 	attemptFile,
 	attemptIdOf,
 	type Beat,
 	changesSinceApproval,
 	isScriptApproved,
 	mapBeats,
+	ONCE_PRICED,
 	type Pending,
 	type Post,
 	postDir,
@@ -705,39 +706,38 @@ export const callsProvider = (step: Step): boolean => step.action !== "skip" || 
  * Fails unless the user approved the post as it stands and every beat can be made. The refusal
  * says that nothing will be spent on `notSpentOn`.
  */
-export const checkReady = (ctx: Context, post: Post, slug: string, notSpentOn = "images yet") => {
+export const checkReady = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	slug: string,
+	notSpentOn = "images yet",
+) {
 	if (!isScriptApproved(post)) {
 		const changed = changesSinceApproval(post);
-		const { fix, nextSteps } = approvalBeforePaying(slug);
-		return Effect.fail(
-			fail(
-				"needs-approval",
-				changed.length === 0
-					? `${slug}'s script isn't approved, so nothing will be spent on ${notSpentOn}.`
-					: `${slug} changed since the user approved it (${changed.join(", ")}), so nothing will be spent on ${notSpentOn}.`,
-				fix,
-				nextSteps,
-			),
+		const { fix, nextSteps } = yield* askToApprove(ctx, post, ONCE_PRICED);
+		return yield* fail(
+			"needs-approval",
+			changed.length === 0
+				? `${slug}'s script isn't approved, so nothing will be spent on ${notSpentOn}.`
+				: `${slug} changed since the user approved it (${changed.join(", ")}), so nothing will be spent on ${notSpentOn}.`,
+			fix,
+			nextSteps,
 		);
 	}
 	const beats = post.beats?.items ?? [];
 	const withoutPrompt = beatsWithoutPrompt(post);
 	if (beats.length === 0 || withoutPrompt.length > 0) {
-		return Effect.flatMap(nextOf(ctx, post), ({ next, nextSteps }) =>
-			Effect.fail(
-				fail(
-					"not-found",
-					beats.length === 0
-						? `${slug} has no beats.`
-						: `Beats without a prompt: ${withoutPrompt.join(", ")}.`,
-					next,
-					nextSteps,
-				),
-			),
+		const { next, nextSteps } = yield* nextOf(ctx, post);
+		return yield* fail(
+			"not-found",
+			beats.length === 0
+				? `${slug} has no beats.`
+				: `Beats without a prompt: ${withoutPrompt.join(", ")}.`,
+			next,
+			nextSteps,
 		);
 	}
-	return Effect.void;
-};
+});
 
 /** Why a new request can't carry its beat's pictures with its model, or undefined when it can. */
 const picturesProblem = Effect.fnUntraced(function* (

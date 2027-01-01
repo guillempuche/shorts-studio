@@ -19,9 +19,9 @@ import {
 	handEdit,
 	type PostFields,
 	readyForImages,
+	SAVED_SCRIPT,
 	seedPost,
 	seedUpToDate,
-	seedWithScript,
 } from "../test/posts.ts";
 import { macThatSays } from "../test/signed.ts";
 import { pageThenTerminal } from "../test/steps.ts";
@@ -286,10 +286,7 @@ const beatsOf = (...fields: ReadonlyArray<Partial<Beat>>): NonNullable<Post["bea
 
 /** A post with this script and beats that the user never approved. */
 const unapproved = (ctx: Context, beats: Post["beats"], more: PostFields = {}) =>
-	seedWithScript(ctx, SLUG, {
-		...(beats === undefined ? {} : { beats }),
-		...more,
-	});
+	seedPost(ctx, SLUG, { script: SAVED_SCRIPT, ...(beats === undefined ? {} : { beats }), ...more });
 
 /** The user's own music, so a post with beats has nothing left to do before its prompts. */
 const MUSIC: NonNullable<Post["audio"]> = {
@@ -333,7 +330,7 @@ describe("the price of images before the user's approval", () => {
 		const ctx = testContext(CAST);
 		const written = beatsOf({}, { continues: true }, {});
 		await seedUpToDate(ctx, SLUG, {
-			script: { file: "script.md", hash: "s" },
+			script: SAVED_SCRIPT,
 			audio: MUSIC,
 			beats: {
 				...written,
@@ -626,11 +623,11 @@ describe("the price of a voice-over before the user's approval", () => {
 		expect(result.estimateUsd).toBeCloseTo(0.0012);
 		expect(result.nextSteps).toEqual([expect.objectContaining(APPROVAL_STEP)]);
 		expect(error.code).toBe("needs-approval");
-		// AND on a Mac, on the review page first, saying that approving isn't a yes to paying
+		// AND on a Mac, on the review page first, saying once that approving isn't a yes to paying
 		const onMac = { ...changed, ownerPrompt: macThatSays({ answer: "yes" }).ownerPrompt };
 		const { nextSteps } = await run(voice(onMac, ASKED));
 		expect(nextSteps).toEqual(pageThenTerminal(SLUG));
-		for (const step of nextSteps) expect(step.note).toMatch(/approving/iu);
+		expect(nextSteps.map(({ note }) => /approving/iu.test(note ?? ""))).toEqual([true, false]);
 	});
 
 	it("should lead to the approval after a voice changed, though beats came since", async () => {

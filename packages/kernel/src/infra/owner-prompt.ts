@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Exit, Option, Schema } from "effect";
 import { attempt, failWith } from "../application/attempt.ts";
 import { fileStep, type Lock, liveHolder, takeLock } from "../application/files.ts";
 import type {
@@ -37,6 +37,8 @@ export const REFUSED_REST_MS = 60_000;
 const SAME_ROW_MS = 10 * 60_000;
 /** How long a yes to "can this Mac ask?" is kept: each look starts a program. */
 const CHECK_KEPT_MS = 60_000;
+/** How long a no is kept: one command checks once, and someone who just fixed it isn't kept waiting. */
+const NO_KEPT_MS = 10_000;
 const CHECK_TIMEOUT_MS = 10_000;
 /** How often an open prompt looks whether another request clashed with it. */
 const CLASH_LOOK_MS = 200;
@@ -191,29 +193,37 @@ export const makeOwnerPrompt = (deps: OwnerPromptDeps): OwnerPrompt => {
 		);
 	};
 
+	const overSsh = Boolean(deps.env["SSH_CONNECTION"] || deps.env["SSH_TTY"]);
+
 	/** Why this process never asks, whatever macOS says. */
 	const never = (): NoOwnerPrompt | undefined => {
 		if (deps.platform !== "darwin") return "not-a-mac";
 		if (deps.env[OWNER_PROMPT_OFF]) return "switched-off";
-		if (deps.env["SSH_CONNECTION"] || deps.env["SSH_TTY"]) return "over-ssh";
+		if (overSsh) return "over-ssh";
 		return undefined;
 	};
 
-	let couldAskAt: number | undefined;
-	const available: Effect.Effect<OwnerCheck> = Effect.gen(function* () {
+	// One check answers everyone who asks while it runs. Its answer is kept from when it ended, and
+	// an interrupted check keeps none.
+	const [keptCheck, forgetCheck] = Effect.runSync(
+		Effect.cachedInvalidateWithTTL(
+			runPrompt(["check"]).pipe(
+				Effect.map(checkOf),
+				Effect.timeoutOrElse({
+					duration: CHECK_TIMEOUT_MS,
+					orElse: () => Effect.succeed<OwnerCheck>({ available: false, reason: "broken" }),
+				}),
+				Effect.orElseSucceed((): OwnerCheck => ({ available: false, reason: "broken" })),
+			),
+			Exit.match({
+				onSuccess: (check) => (check.available ? CHECK_KEPT_MS : NO_KEPT_MS),
+				onFailure: () => 0,
+			}),
+		),
+	);
+	const available = Effect.suspend((): Effect.Effect<OwnerCheck> => {
 		const reason = never();
-		if (reason !== undefined) return { available: false, reason };
-		const now = yield* Clock.currentTimeMillis;
-		if (couldAskAt !== undefined && within(couldAskAt, now, CHECK_KEPT_MS))
-			return { available: true };
-		const check = yield* runPrompt(["check"]).pipe(
-			Effect.map(checkOf),
-			Effect.timeoutOption(CHECK_TIMEOUT_MS),
-			Effect.map(Option.getOrElse((): OwnerCheck => ({ available: false, reason: "broken" }))),
-			Effect.orElseSucceed((): OwnerCheck => ({ available: false, reason: "broken" })),
-		);
-		couldAskAt = check.available ? now : undefined;
-		return check;
+		return reason === undefined ? keptCheck : Effect.succeed({ available: false, reason });
 	});
 
 	const lockFile = (dir: string) => join(dir, "open.lock");
@@ -356,15 +366,12 @@ export const makeOwnerPrompt = (deps: OwnerPromptDeps): OwnerPrompt => {
 			);
 		}).pipe(
 			Effect.orElseSucceed((): OwnerAnswer => ({ answer: "unavailable", reason: "broken" })),
-			Effect.tap((answer) =>
-				Effect.sync(() => {
-					if (answer.answer === "unavailable") couldAskAt = undefined;
-				}),
-			),
+			Effect.tap((answer) => (answer.answer === "unavailable" ? forgetCheck : Effect.void)),
 		);
 
 	return {
 		asksAs: deps.program === undefined ? "osascript" : "shorts-studio",
+		overSsh,
 		available,
 		ask,
 		open,

@@ -2,10 +2,10 @@
 
 import { mkdirSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { hashBytes, hashOf } from "@shorts-studio/kernel";
+import { hashBytes } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
 import { approvalOf, mapBeats, type Post, postDir, updatePost } from "@shorts-studio/manifest";
-import { type PostFields, seedPost } from "@shorts-studio/manifest/test";
+import { type PostFields, SAVED_SCRIPT, seedPost } from "@shorts-studio/manifest/test";
 import { Effect, Result } from "effect";
 import { hasHints, knownHintsOf, NO_HINTS } from "../draft-hints.ts";
 import { draftInputHash, draftLook } from "../render/freshness.ts";
@@ -14,7 +14,7 @@ import { planInputHash } from "../story/freshness.ts";
 import { fakeLayoutDrawer, sharedShippedFonts } from "./fonts.ts";
 import { type FakeRenderer, fakeRenderer } from "./renderer.ts";
 
-export { handEdit, type PostFields, seedPost } from "@shorts-studio/manifest/test";
+export { handEdit, type PostFields, SAVED_SCRIPT, seedPost } from "@shorts-studio/manifest/test";
 
 /** These fields with the script approved as they stand, as `script approve` records it. */
 export const approvedAsIs = (fields: PostFields): PostFields => {
@@ -37,28 +37,10 @@ export const approveAsIs = (ctx: Context, slug: string): Promise<Post> =>
 		),
 	);
 
-/**
- * `seedPost` with `text` as its saved script, script.md and its hash alike, as `script set` leaves
- * them: the review page takes an approval only of the text it shows.
- */
-export const seedWithScript = async (
-	ctx: Context,
-	slug: string,
-	{ script, ...fields }: PostFields = {},
-	text = "The story.\n",
-): Promise<Post> => {
-	const post = await seedPost(ctx, slug, {
-		...fields,
-		script: { ...script, file: "script.md", hash: hashOf(text) },
-	});
-	writeFileSync(join(postDir(ctx, slug), "script.md"), text);
-	return post;
-};
-
 /** An approved script and two beats with prompts and no images: ready for `image generate`. */
 export const readyForImages = (): PostFields =>
 	approvedAsIs({
-		script: { file: "script.md", hash: "s" },
+		script: SAVED_SCRIPT,
 		beats: {
 			inputHash: "b",
 			items: [
@@ -81,7 +63,7 @@ const generatedImage = (index: number) => ({
 /** Your own speech audio, its transcript, two beats with images and a draft waiting for review. */
 export const withDraft = (draftHash = "d1"): PostFields =>
 	approvedAsIs({
-		script: { file: "script.md", hash: "s" },
+		script: SAVED_SCRIPT,
 		audio: {
 			file: "audio/audio.m4a",
 			hash: "a",

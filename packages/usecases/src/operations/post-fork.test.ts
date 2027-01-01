@@ -27,6 +27,7 @@ import {
 	approveAsIs,
 	type PostFields,
 	readyForImages,
+	SAVED_SCRIPT,
 	seedUpToDate,
 	withDraft,
 } from "../test/posts.ts";
@@ -127,7 +128,7 @@ describe("post fork", () => {
 		// THEN the fork waits for the user's approval of its script, with no draft, review or record
 		const copy = await read(ctx, slug);
 		expect(stageOf(copy)).toBe("script-ready");
-		expect(copy.script).toEqual({ file: "script.md", hash: "s" });
+		expect(copy.script).toEqual(SAVED_SCRIPT);
 		expect([copy.draft, copy.review, copy.published, copy.lookPicked]).toEqual([
 			undefined,
 			undefined,

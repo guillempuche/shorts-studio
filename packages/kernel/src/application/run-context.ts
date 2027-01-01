@@ -91,6 +91,8 @@ export interface OwnerPrompt {
 	/** The name macOS gives for who asks: the program's own. */
 	readonly asksAs: "shorts-studio" | "osascript";
 	readonly available: Effect.Effect<OwnerCheck>;
+	/** This program runs in an SSH session: whoever reads its answers sits at another computer. */
+	readonly overSsh: boolean;
 	/** Asks, saying `words` (macOS: `"shorts-studio" is trying to <words>`). Interrupted, it closes. */
 	readonly ask: (words: string) => Effect.Effect<OwnerAnswer>;
 	/** The prompt open now for this person, whichever server asked. */

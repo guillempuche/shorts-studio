@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fail } from "@shorts-studio/kernel";
+import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import type { AttemptLine, Context, Post } from "@shorts-studio/manifest";
 import { mapBeats, postDir, readPost, updatePost } from "@shorts-studio/manifest";
 import { historyOf, sharedHistory, testContext } from "@shorts-studio/manifest/test";
@@ -38,6 +39,37 @@ const beat0 = async (ctx: Context) =>
 	(await Effect.runPromise(readPost(ctx, SLUG))).beats?.items[0];
 
 const pick = (ctx: Context, attempt: string) => attemptPick.run({ post: SLUG, attempt }, ctx, MODE);
+
+describe("post history's way to pick", () => {
+	/** A Mac that can ask its owner, and never does here. */
+	const CAN_ASK = { ...noOwnerPrompt, available: Effect.succeed({ available: true as const }) };
+	const pickStepsOf = async (ctx: Context) =>
+		(await run(postHistory.run({ post: SLUG, beat: undefined }, ctx, MODE))).pickSteps;
+
+	it("should be the page first while an image waits for a verdict, then the terminal alone", async () => {
+		// GIVEN an image tried beside beat 0's own
+		const { ctx, tried } = await triedOnce();
+		const onMac = { ...ctx, ownerPrompt: CAN_ASK };
+
+		// WHEN its history is asked for before and after the user rejects it
+		const before = await pickStepsOf(onMac);
+		await run(attemptReject.run({ post: SLUG, attempt: tried.id, reason: undefined }, ctx, MODE));
+		const after = await pickStepsOf(onMac);
+
+		// THEN the page takes it while nobody judged it, and the terminal any time
+		const typedPick = { by: "user", decision: "attempt pick" };
+		expect(before).toEqual([
+			expect.objectContaining({
+				tool: "review_serve",
+				args: { post: SLUG },
+				decision: "attempt pick",
+			}),
+			expect.objectContaining({ ...typedPick, or: true }),
+		]);
+		expect(after).toEqual([expect.objectContaining(typedPick)]);
+		expect(after[0]?.or).toBeUndefined();
+	});
+});
 
 describe("attempt pick", () => {
 	it("should make the attempt the beat's image again and record that the user kept it", async () => {

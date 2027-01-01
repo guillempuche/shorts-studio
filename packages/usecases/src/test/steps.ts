@@ -2,6 +2,7 @@
 
 import type { NextStep } from "@shorts-studio/kernel";
 import { commandPath, flagName, typed } from "@shorts-studio/kernel";
+import { isUserDecision } from "@shorts-studio/manifest";
 import { expect } from "vitest";
 import { operations } from "../operations/index.ts";
 
@@ -16,6 +17,15 @@ const tools = new Map(
  * the terminal. `where` names the step in a failure.
  */
 export const expectValidStep = (step: NextStep, where: string): void => {
+	// A step for one of the user's decisions says which, so the price and the page's words find it.
+	const command = (step.cli ?? "").replace("shorts-studio ", "");
+	if (isUserDecision(command)) {
+		expect(step.decision, where).toBe(command.split(" ").slice(0, 2).join(" "));
+	}
+	if (step.tool === "review_serve") {
+		expect(isUserDecision(step.decision ?? ""), where).toBe(true);
+		return;
+	}
 	if (step.tool === undefined) {
 		expect(step.args, where).toBeUndefined();
 		// What the agent can run over MCP is never sent to the user's terminal.

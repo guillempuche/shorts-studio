@@ -59,7 +59,7 @@ shorts-studio draft render --post 2026-11-06-morning-routine
 
 ## Use it from an AI agent
 
-`shorts-studio mcp serve` runs an MCP server over stdio, with one tool per command. Claude Code reads [.mcp.json](.mcp.json), Codex reads [.codex/config.toml](.codex/config.toml), and OpenCode reads [opencode.jsonc](opencode.jsonc). Any other client can point at the same command. Tools that spend money ask first. Only you can approve a script or a draft, in your own terminal.
+`shorts-studio mcp serve` runs an MCP server over stdio, with one tool per command. Claude Code reads [.mcp.json](.mcp.json), Codex reads [.codex/config.toml](.codex/config.toml), and OpenCode reads [opencode.jsonc](opencode.jsonc). Any other client can point at the same command. Tools that spend money ask first. Only you can approve a script or a draft: on the review page, with Touch ID, your Mac's password or a passkey, or in your own terminal.
 
 ## What's in it today
 

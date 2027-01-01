@@ -13,6 +13,7 @@ import { fakeClipTools } from "@shorts-studio/usecases/test/clip-tools";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
 	readyForImages,
+	SAVED_SCRIPT,
 	seedPost,
 	seedUpToDate,
 	withDraft,
@@ -46,6 +47,17 @@ describe("the server's instructions", () => {
 		expect(SERVER_INSTRUCTIONS).toContain("`user`");
 		// AND that a placeholder is settled before the user gets a command to paste
 		expect(SERVER_INSTRUCTIONS).toContain("`<…>`");
+	});
+
+	it("should send the user's decisions to the review page, and offer the first of two ways", () => {
+		// GIVEN the instructions
+		// THEN a review_serve step means its address goes to the user, and a wait for their decision
+		expect(SERVER_INSTRUCTIONS).toMatch(/no tool makes them/);
+		expect(SERVER_INSTRUCTIONS).toMatch(/`review_serve` step, call it, send the user the address/);
+		expect(SERVER_INSTRUCTIONS).toMatch(/marked `or` is another way to do the one before/);
+		// AND they fit what Claude Code reads of a server's instructions, 4,096 characters
+		// (https://code.claude.com/docs/en/mcp)
+		expect(SERVER_INSTRUCTIONS.length).toBeLessThan(4096);
 	});
 
 	it("should name every tool that spends without yes", () => {
@@ -453,7 +465,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 			const ctx = testContext();
 			await seedPost(ctx, "2026-11-04-mcp", {
 				...readyForImages(),
-				script: { file: "script.md", hash: "s" },
+				script: SAVED_SCRIPT,
 			});
 			const file = join(postDir(ctx, "2026-11-04-mcp"), "post.json");
 			const before = readFileSync(file, "utf8");
@@ -488,7 +500,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		const ctx = testContext();
 		await seedPost(ctx, "2026-11-04-mcp", {
 			...readyForImages(),
-			script: { file: "script.md", hash: "s" },
+			script: SAVED_SCRIPT,
 		});
 
 		// WHEN a client asks for a dry run, and reads the tool
@@ -629,7 +641,7 @@ describe.each(VERSIONS)("MCP tools on %s", (version) => {
 		it("should name the source of a fork that takes the same name", async () => {
 			// GIVEN a post called demo from the day before
 			const ctx = testContext();
-			await seedUpToDate(ctx, "2026-11-03-demo", { script: { file: "script.md", hash: "s" } });
+			await seedUpToDate(ctx, "2026-11-03-demo", { script: SAVED_SCRIPT });
 			writeFileSync(join(postDir(ctx, "2026-11-03-demo"), "script.md"), "A story.");
 
 			// WHEN it is forked as demo, which makes a second demo today

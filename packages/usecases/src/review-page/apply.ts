@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fail, readText, type ShortsError, writeFileAtomic } from "@shorts-studio/kernel";
-import type { Context } from "@shorts-studio/manifest";
+import type { Context, UserDecision } from "@shorts-studio/manifest";
 import {
 	attemptsOf,
 	type HistoryLine,
@@ -74,8 +74,11 @@ export interface Applied extends Receipt {
 
 const RUN = { dryRun: false, confirmed: true } as const;
 
+/** What the page changes that isn't one of the user's decisions. */
+type EditCommand = "script set" | "beat set" | "caption fix";
+
 /** The terminal command each decision kind stands in for: what its decider is minted for. */
-const COMMAND_OF: Readonly<Record<BatchItem["kind"], string>> = {
+const COMMAND_OF = {
 	"approve-script": "script approve",
 	"review-draft": "post review",
 	"review-carousel": "carousel review",
@@ -85,7 +88,7 @@ const COMMAND_OF: Readonly<Record<BatchItem["kind"], string>> = {
 	"edit-hook": "script set",
 	"edit-prompt": "beat set",
 	"edit-caption": "caption fix",
-};
+} as const satisfies Readonly<Record<BatchItem["kind"], UserDecision | EditCommand>>;
 
 const commandOf = (item: BatchItem): string =>
 	item.kind === "judge-attempt" && item.verdict === "reject"

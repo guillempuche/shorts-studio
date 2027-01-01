@@ -1,11 +1,21 @@
 // Checking the user is there before a command records their decision. Every context with a
 // decision asks this; review says whether a passkey is enrolled, through PasskeyStatus.
 
-import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
+import { join } from "node:path";
+import {
+	agentStep,
+	fail,
+	hashOf,
+	type NextStep,
+	readText,
+	typed,
+	userStep,
+} from "@shorts-studio/kernel";
 import { Effect, Context as Services } from "effect";
 import { isFinished, type Post } from "../domain/post.ts";
 import type { Context } from "./context.ts";
 import { pageDeciderFor } from "./page-decider.ts";
+import { postDir } from "./post-store.ts";
 
 /** Whether the user has a confirmed passkey, which review knows and the app provides. */
 export class PasskeyStatus extends Services.Service<
@@ -20,72 +30,87 @@ export class PasskeyStatus extends Services.Service<
 export const pageDecisionsOn = (ctx: Context): boolean =>
 	ctx.config.review?.pageDecisions !== false;
 
-// One string builds the step and recognises it, so a renamed command can't be missed.
-const scriptApprovalCommand = (slug: string): string => `script approve --post ${slug}`;
-
-/** The step that asks the user to approve the post's script; `note` says why now. */
-export const scriptApprovalStep = (slug: string, note: string): NextStep =>
-	userStep(scriptApprovalCommand(slug), note);
-
-/** Goes with asking for an approval that leads to a paid run: the user hears the price first. */
-export const ONCE_PRICED =
-	"once you've told them the price (the same command with --dry-run gives it, and spends nothing)";
-
-/** The fix and the step of a paid run refused until the user approves the script. */
-export const approvalBeforePaying = (
-	slug: string,
-): { readonly fix: string; readonly nextSteps: ReadonlyArray<NextStep> } => ({
-	fix: `Ask the user to read it and approve it in their own terminal, ${ONCE_PRICED}: ${typed(scriptApprovalCommand(slug))}`,
-	nextSteps: [
-		scriptApprovalStep(slug, `the user's decision, in their own terminal, ${ONCE_PRICED}`),
-	],
-});
-
-/** The fix and the step when what's in the way is paid for: its free fetch needs the approval too. */
-export const approvalBeforeFetching = (
-	slug: string,
-): { readonly fix: string; readonly nextSteps: ReadonlyArray<NextStep> } => ({
-	fix: `Ask the user to read the script and approve it in their own terminal: ${typed(scriptApprovalCommand(slug))}. Then what's paid for is fetched at no cost.`,
-	nextSteps: [
-		scriptApprovalStep(
-			slug,
-			"the user's decision, in their own terminal; then what's paid for is fetched at no cost",
-		),
-	],
-});
-
-/**
- * Whether `step` asks the user to approve the script of the post `slug`: in their terminal, or on
- * the review page (`askToApproveAgain`).
- */
-export const isScriptApproval = (step: NextStep, slug: string): boolean =>
-	step.cli === typed(scriptApprovalCommand(slug)) ||
-	(step.tool === "review_serve" && step.args?.["post"] === slug);
-
 /** The user's decisions, all of which the review page can record, by their command's first two words. */
-const PAGE_DECISIONS = new Set([
+const PAGE_DECISIONS = [
 	"script approve",
 	"post review",
 	"attempt pick",
 	"attempt reject",
 	"carousel review",
 	"world pick",
-]);
+] as const;
+export type UserDecision = (typeof PAGE_DECISIONS)[number];
+
+/** The decision `command`, such as `post review --post …`, records; undefined when it's none. */
+const decisionOf = (command: string): UserDecision | undefined => {
+	const words = command.split(" ").slice(0, 2).join(" ");
+	return PAGE_DECISIONS.find((decision) => decision === words);
+};
 
 /** Whether `command`, such as `post review --post …`, records a decision that is the user's. */
-export const isUserDecision = (command: string): boolean =>
-	PAGE_DECISIONS.has(command.split(" ").slice(0, 2).join(" "));
+export const isUserDecision = (command: string): boolean => decisionOf(command) !== undefined;
+
+/** A command that records one of the user's decisions. */
+type DecisionCommand = `${UserDecision} --${string}`;
 
 /**
- * Whether the review page can take `command` instead: it's one of the page's decisions, the page
- * may record them, and something can confirm them there: a passkey, or this computer asking its
- * owner. Without one, the page would only send the user back to a terminal.
+ * The step that asks the user for the decision `command` records. Its note says only what it's
+ * about, such as what changed: `pageFirst` adds where they make it. A refusal read at a terminal
+ * gives the step as it is, with its whole note.
  */
-const pageRouteOpen = (
-	ctx: Context,
-	command: string,
-): Effect.Effect<boolean, never, PasskeyStatus> =>
-	isUserDecision(command) && pageDecisionsOn(ctx)
+export const decisionStep = (command: DecisionCommand, note?: string): NextStep => {
+	const decision = decisionOf(command);
+	return { ...userStep(command, note), ...(decision === undefined ? {} : { decision }) };
+};
+
+const scriptApprovalCommand = (slug: string): DecisionCommand => `script approve --post ${slug}`;
+
+/** The step that asks the user to approve the post's script; `why` says what changed, if anything. */
+export const scriptApprovalStep = (slug: string, why?: string): NextStep =>
+	decisionStep(scriptApprovalCommand(slug), why);
+
+/** Whether `step` asks the user to approve a script, in their terminal or on the review page. */
+export const isScriptApproval = (step: NextStep): boolean => step.decision === "script approve";
+
+/** Goes with asking for an approval that leads to a paid run: the user hears the price first. */
+export const ONCE_PRICED =
+	"once you've told them the price (the same command with --dry-run gives it, and spends nothing)";
+
+/** What the user does on the page for each decision, in the step that sends them there. */
+const ON_PAGE: Readonly<Record<UserDecision, string>> = {
+	"script approve":
+		"there they read the script, with any image prompts and reference pictures, and approve it",
+	"post review":
+		"there the draft plays beside its beats, and they approve it, ask for fixes or reject it",
+	"carousel review": "there they see the slides, and approve them, ask for fixes or reject them",
+	"world pick": "there the looks are side by side, and they pick one",
+	"attempt pick":
+		"there the images nobody judged yet are beside the beat's own, and they pick one or reject them",
+	"attempt reject":
+		"there the images nobody judged yet are beside the beat's own, and they pick one or reject them",
+};
+
+/** Where the user decides without the page. A terminal shows no draft, so the step names its file. */
+const inTerminal = (post: Post, decision: UserDecision): string => {
+	const place = "the user's decision, in their own terminal";
+	const choices = "<decision> is approve, fix (with their notes) or reject";
+	switch (decision) {
+		case "post review":
+			return `${place}, once they've watched ${join("<posts>", "mine", post.slug, post.draft?.file ?? "draft.mp4")}: ${choices}`;
+		case "carousel review":
+			return `${place}, once they've seen the slides: ${choices}`;
+		default:
+			return place;
+	}
+};
+
+/**
+ * Whether the review page can take a decision here: the settings let it record them, and a passkey
+ * or this computer's owner can confirm them. Otherwise it would only send the user back to a
+ * terminal. Never over SSH, where its address opens only on the computer far away.
+ */
+const pageConfirms = (ctx: Context): Effect.Effect<boolean, never, PasskeyStatus> =>
+	pageDecisionsOn(ctx) && !ctx.ownerPrompt.overSsh
 		? PasskeyStatus.use((passkeys) => passkeys.confirmed(ctx)).pipe(
 				Effect.flatMap((confirmed) =>
 					confirmed
@@ -95,40 +120,211 @@ const pageRouteOpen = (
 			)
 		: Effect.succeed(false);
 
+/** Whether the page offers this decision on `post` as it is, or as it will be once it's due. */
+const pageOffers = (post: Post, decision: UserDecision): boolean => {
+	if (post.archivedAt !== undefined) return false;
+	switch (decision) {
+		case "post review":
+			return !isFinished(post);
+		// It lists no look once one was picked.
+		case "world pick":
+			return post.lookPicked === undefined;
+		default:
+			return true;
+	}
+};
+
+/** What else a step that asks for a decision says. */
+interface Said {
+	/** What the agent does before it asks: `once you've told them the price`. */
+	readonly when?: string | undefined;
+	/** What the decision is about, such as what changed. */
+	readonly why?: string | undefined;
+	/** What the user does on the page, when it isn't the usual. */
+	readonly there?: string | undefined;
+}
+
+/** `text` behind its separator, or nothing when there's no text. */
+const ifSaid = (separator: string, text: string | undefined): string =>
+	text === undefined ? "" : `${separator}${text}`;
+
+/** `step` in the user's terminal alone. */
+const onlyInTerminal = (
+	post: Post,
+	step: NextStep,
+	decision: UserDecision,
+	{ when, why }: Said,
+): ReadonlyArray<NextStep> => [
+	{ ...step, note: `${inTerminal(post, decision)}${ifSaid(", ", when)}${ifSaid("; ", why)}` },
+];
+
+/** `step` on the review page, which the agent opens, or in the user's terminal. */
+const onPageOrInTerminal = (
+	post: Post,
+	step: NextStep,
+	decision: UserDecision,
+	{ when, why, there = ON_PAGE[decision] }: Said,
+): ReadonlyArray<NextStep> => [
+	agentStep(
+		"review_serve",
+		{ post: post.slug },
+		{
+			decision,
+			note: `send the user its address${ifSaid(", ", when)}: ${there}. It's their decision, never yours${ifSaid("; ", why)}`,
+		},
+	),
+	{ ...step, or: true, note: `if they'd rather: ${inTerminal(post, decision)}` },
+];
+
+type Script = NonNullable<Post["script"]>;
+
 /**
- * How the user approves a script again, once a picture or a voice it was approved with changed. The
- * review page comes first where it can confirm, since someone who only chats has no terminal; once
- * the video is final, the page asks nothing more about the post, so only the terminal is named.
- * `look` is what they see or hear first, and `when` what they're told before approving.
+ * The text in the script's file, and whether it's the one the post saved. `changed` is an edit by
+ * hand, or a `script set` that lands between reading the post and its file.
  */
-export const askToApproveAgain = Effect.fnUntraced(function* (
+export const scriptTextOf = (ctx: Context, slug: string, script: Script) =>
+	readText(join(postDir(ctx, slug), script.file), "Save it again with script set.").pipe(
+		Effect.map((text) => ({
+			text,
+			state: hashOf(text) === script.hash ? ("saved" as const) : ("changed" as const),
+		})),
+		Effect.orElseSucceed(() => ({ text: "", state: "unreadable" as const })),
+	);
+
+/** The step that saves the script's file as it is now; `note` says why. */
+export const saveScriptFile = (
+	ctx: Context,
+	slug: string,
+	script: Script,
+	note: string,
+): NextStep =>
+	agentStep("script_set", { post: slug, file: join(postDir(ctx, slug), script.file) }, { note });
+
+/**
+ * The step that saves the post's script again when its file isn't the text the post saved. Until
+ * then neither the review page nor the terminal approves it.
+ */
+const saveEditedScript = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const { slug, script } = post;
+	if (script === undefined) return undefined;
+	const { state } = yield* scriptTextOf(ctx, slug, script);
+	switch (state) {
+		case "saved":
+			return undefined;
+		case "changed":
+			return saveScriptFile(
+				ctx,
+				slug,
+				script,
+				`saves ${script.file} as it is now, since it isn't the saved text`,
+			);
+		case "unreadable":
+			return agentStep(
+				"script_set",
+				{ post: slug, text: "<script>" },
+				{ note: `${script.file} can't be read: save the script again` },
+			);
+	}
+});
+
+/**
+ * `steps` of `post` with each decision asked for where the user can make it: the review page first
+ * where it offers and confirms it, and the terminal as the other way, or the terminal alone. Only
+ * steps that ask for a decision look at the page, since that may start a program.
+ */
+export const pageFirst = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
-	look: string,
-	when?: string,
+	steps: ReadonlyArray<NextStep>,
 ) {
-	const { slug } = post;
-	const command = scriptApprovalCommand(slug);
-	const told = when === undefined ? "" : `, ${when}`;
-	const inTerminal = scriptApprovalStep(slug, `the user's decision, in their own terminal${told}`);
-	if (isFinished(post) || !(yield* pageRouteOpen(ctx, command))) {
+	const decisionAsked = (step: NextStep) => decisionOf(step.decision ?? "");
+	if (!steps.some((step) => decisionAsked(step) !== undefined)) return steps;
+
+	const confirms = yield* pageConfirms(ctx);
+	const save = steps.some(isScriptApproval) ? yield* saveEditedScript(ctx, post) : undefined;
+
+	return steps.flatMap((step): ReadonlyArray<NextStep> => {
+		const decision = decisionAsked(step);
+		if (decision === undefined) return [step];
+		const place = confirms && pageOffers(post, decision) ? onPageOrInTerminal : onlyInTerminal;
+		const placed = place(post, step, decision, { why: step.note });
+		return save !== undefined && decision === "script approve" ? [save, ...placed] : placed;
+	});
+});
+
+/** How a refusal asks the user to approve a script. */
+interface ApprovalAsked extends Said {
+	/** What they do first, and what they approve: `read it and approve it`. */
+	readonly ask: string;
+	/** Whether the page offers it. Left out, `pageOffers` says. */
+	readonly offered?: boolean;
+}
+
+/** The fix and the steps of a refusal that waits for the script's approval. */
+const askApproval = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	{ ask, offered = pageOffers(post, "script approve"), ...said }: ApprovalAsked,
+) {
+	// With no script there's nothing to approve yet: once it's saved, its own steps ask for that.
+	if (post.script === undefined) {
+		const write = agentStep("script_set", { post: post.slug, text: "<script>" });
+		const nextSteps: ReadonlyArray<NextStep> = [write];
 		return {
-			fix: `Ask the user to ${look} and approve the script again in their own terminal${told}: ${typed(command)}`,
-			nextSteps: [inTerminal] as ReadonlyArray<NextStep>,
+			fix: `Save a script first: ${write.cli}. Then the user reads it and approves it.`,
+			nextSteps,
 		};
 	}
-	const onPage = agentStep(
-		"review_serve",
-		{ post: slug },
-		{
-			note: `send the user its address${told}: the post's card shows what changed and takes the approval again. They open the card if it's folded: it's there even when the page says nothing waits. It's their decision, never yours`,
-		},
-	);
+
+	const save = yield* saveEditedScript(ctx, post);
+	const step = scriptApprovalStep(post.slug);
+	const onPage = offered && (yield* pageConfirms(ctx));
+	const place = onPage ? onPageOrInTerminal : onlyInTerminal;
+	const placed = place(post, step, "script approve", said);
+
+	const nextSteps: ReadonlyArray<NextStep> = save === undefined ? placed : [save, ...placed];
+	const where = onPage
+		? `${ifSaid(", ", said.when)}. Start the review page and send them its address (${placed[0]?.cli}), or they run it in their own terminal`
+		: ` in their own terminal${ifSaid(", ", said.when)}`;
 	return {
-		fix: `Ask the user to ${look} and approve the script again${told}. Start the review page and send them its address (${onPage.cli}), or they run it in their own terminal: ${typed(command)}`,
-		nextSteps: [onPage, { ...inTerminal, or: true }] as ReadonlyArray<NextStep>,
+		fix: [
+			...(save === undefined ? [] : [`Save the script again first (${save.cli}).`]),
+			`Ask the user to ${ask}${where}: ${step.cli}`,
+		].join(" "),
+		nextSteps,
 	};
 });
+
+/** The fix and the steps of a run refused until the user approves the script. */
+export const askToApprove = (ctx: Context, post: Post, when?: string) =>
+	askApproval(ctx, post, { ask: "read it and approve it", when });
+
+/** The same when what's in the way is paid for: its free fetch needs the approval too. */
+export const askToApproveBeforeFetching = (ctx: Context, post: Post) =>
+	Effect.map(
+		askApproval(ctx, post, {
+			ask: "read the script and approve it",
+			why: "then what's paid for is fetched at no cost",
+		}),
+		({ fix, nextSteps }) => ({
+			fix: `${fix}. Then what's paid for is fetched at no cost.`,
+			nextSteps,
+		}),
+	);
+
+/**
+ * How the user approves a script again, once a picture or a voice it was approved with changed.
+ * `look` is what they see or hear first, and `when` what they're told before approving.
+ */
+export const askToApproveAgain = (ctx: Context, post: Post, look: string, when?: string) =>
+	askApproval(ctx, post, {
+		ask: `${look} and approve the script again`,
+		when,
+		there:
+			"the post's card shows what changed and takes the approval again. They open the card if it's folded: it's there even when the page says nothing waits",
+		// Once the video is final, the page doesn't take the approval of an approved script again.
+		offered: !isFinished(post),
+	});
 
 /**
  * Fails unless a person is at the terminal and, for a decision, confirms it. Approving a script or
@@ -161,9 +357,10 @@ export const requireUser = Effect.fnUntraced(function* (
 		if (ask) yield* confirmByUser(ctx, command, what);
 		return;
 	}
-	const orPage = (yield* pageRouteOpen(ctx, command))
-		? ", or to decide on the review page: start review serve and send them its address"
-		: "";
+	const orPage =
+		isUserDecision(command) && (yield* pageConfirms(ctx))
+			? ", or to decide on the review page: start review serve and send them its address"
+			: "";
 	if (ctx.agentShell !== undefined) {
 		return yield* fail(
 			"needs-approval",

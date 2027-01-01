@@ -188,7 +188,7 @@ export const postViewOf = (pageCtx: Context, post: Post) =>
 			archived,
 			...(yield* decisionsOf(ctx, post)),
 			board: yield* withMidjourneyLines(ctx, post, boardOf(post, beats, lines)),
-			next: (yield* nextOf(ctx, post)).next,
+			next: (yield* nextOf(ctx, post, { onPage: true })).next,
 			decide: archived ? [] : decidingCommands(post, slides),
 			...(post.draft === undefined
 				? {}

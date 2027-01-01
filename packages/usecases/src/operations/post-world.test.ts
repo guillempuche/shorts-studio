@@ -372,12 +372,7 @@ describe("next steps when a world can't be read", () => {
 
 		// WHEN its next steps are worked out
 		// THEN the world is fixed before the render and the review
-		expect(names(post, fresh)).toEqual([
-			"world_add",
-			"draft_render",
-			"user",
-			"shorts-studio post review",
-		]);
+		expect(names(post, fresh)).toEqual(["world_add", "draft_render", "shorts-studio post review"]);
 	});
 
 	it("should make another beat's image without waiting for the world", () => {

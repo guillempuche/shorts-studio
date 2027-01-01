@@ -25,7 +25,7 @@ import {
 import { agentStep, beatsNamed, beatsOfPost, fail, type ShortsError } from "@shorts-studio/kernel";
 import type { Context, PasskeyStatus } from "@shorts-studio/manifest";
 import {
-	approvalBeforeFetching,
+	askToApproveBeforeFetching,
 	type Beat,
 	checkWorldPictures,
 	clipRequestHeld,
@@ -547,7 +547,7 @@ const modelsAsked = (model: string | undefined, tries: boolean) => {
 			fail(
 				"usage",
 				`--model names ${names.length} models, and a beat shows one image at a time.`,
-				`Add --try to make one image per model beside each beat's current one, then the user picks one with attempt pick. Or name one model.`,
+				`Add --try to make one image per model beside each beat's current one, then the user picks one, as pickSteps in post history say. Or name one model.`,
 			),
 		);
 	}
@@ -570,7 +570,7 @@ const worldsAsked = (ctx: Context, input: Asked) =>
 			return yield* fail(
 				"usage",
 				"--world compares worlds, and a beat shows one image at a time.",
-				"Add --try to make one image per world beside each beat's current one, then the user picks one with attempt pick. To move a beat to a world: beat set --world.",
+				"Add --try to make one image per world beside each beat's current one, then the user picks one, as pickSteps in post history say. To move a beat to a world: beat set --world.",
 			);
 		}
 		// A misspelt world is offered back as a dry run of the same list with the closest name:
@@ -755,11 +755,11 @@ const planImages = <A, R>(
 ) =>
 	planBeforeApproval(ctx, post, mode, plan, {
 		withStandIns: withStandIns(post),
-		onApprovedCopy: (error) => {
-			if (error.code !== "conflict" || !waitsToFetch(post)) return error;
-			const { fix, nextSteps } = approvalBeforeFetching(post.slug);
-			return fail("needs-approval", error.message, fix, nextSteps);
-		},
+		onApprovedCopy: Effect.fnUntraced(function* (error: ShortsError) {
+			if (error.code !== "conflict" || !waitsToFetch(post)) return yield* error;
+			const { fix, nextSteps } = yield* askToApproveBeforeFetching(ctx, post);
+			return yield* fail("needs-approval", error.message, fix, nextSteps);
+		}),
 	});
 
 /** What a dry run's real run waits for, from the refusal it would get now. */

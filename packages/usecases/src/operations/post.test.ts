@@ -19,6 +19,7 @@ import {
 	approvedAsIs,
 	handEdit,
 	type PostFields,
+	SAVED_SCRIPT,
 	seedPost,
 	seedUpToDate,
 	withDraft,
@@ -296,7 +297,7 @@ describe("a post with keys no field takes", () => {
 	it("should be shown with the key, a warning, and the user's fix as next", async () => {
 		// GIVEN a post with a key that looks like no field
 		const ctx = testContext();
-		await seedPost(ctx, SLUG, approvedAsIs({ script: { file: "script.md", hash: "s" } }));
+		await seedPost(ctx, SLUG, approvedAsIs({ script: SAVED_SCRIPT }));
 		handEdit(ctx, SLUG, (json) => ({ ...json, zzz: 1 }));
 
 		// WHEN it is shown
@@ -360,7 +361,7 @@ describe("next steps", () => {
 		model: "fake",
 		language: "en",
 	};
-	const script = { file: "script.md", hash: "s" };
+	const script = SAVED_SCRIPT;
 	const beats = {
 		inputHash: "b",
 		items: [
@@ -516,7 +517,7 @@ describe("nextStepsOf", () => {
 		model: "fake",
 		language: "en",
 	};
-	const script = { file: "script.md", hash: "s" };
+	const script = SAVED_SCRIPT;
 	const beats = (prompted: boolean) => ({
 		inputHash: "b",
 		items: [0, 1].map((index) => ({
@@ -652,7 +653,7 @@ describe("nextStepsOf, following what's out of date", () => {
 		model: "fake",
 		language: "en",
 	};
-	const script = { file: "script.md", hash: "s" };
+	const script = SAVED_SCRIPT;
 	const beatsWith = (fields: { prompt?: boolean; moment?: boolean } = {}) => ({
 		inputHash: "b",
 		items: [0, 1].map((index) => ({

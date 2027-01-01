@@ -145,15 +145,16 @@ const priceOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
  * Why there's no price, with its fix as steps before the approval: approving first would be wasted,
  * since the fix may change the script. None when the approval is itself the fix.
  */
-const problemOf = (
-	post: Post,
-	{ message, fix, nextSteps }: ShortsError,
-): { readonly price: PostPrice; readonly stepsBefore: ReadonlyArray<NextStep> } => ({
+const problemOf = ({
+	message,
+	fix,
+	nextSteps,
+}: ShortsError): { readonly price: PostPrice; readonly stepsBefore: ReadonlyArray<NextStep> } => ({
 	price: { problem: `${message} ${fix}` },
 	stepsBefore:
 		nextSteps.length === 0
 			? [agentNote(`what keeps the price unknown: ${message} ${fix}`)]
-			: nextSteps.filter((step) => !isScriptApproval(step, post.slug)),
+			: nextSteps.filter((step) => !isScriptApproval(step)),
 });
 
 /** The PostPrices service, built on the makers it prices with; it calls none of them. */
@@ -174,7 +175,7 @@ export const postPricesLayer = Layer.effect(
 			of: (ctx, post) =>
 				priceOf({ ...ctx, log: () => {} }, post).pipe(
 					Effect.provide(services),
-					Effect.orElseSucceed((error) => problemOf(post, error)),
+					Effect.orElseSucceed((error) => problemOf(error)),
 					// A price is an extra on a command that has already done its work.
 					Effect.catchDefect((defect) =>
 						Effect.sync(() => {

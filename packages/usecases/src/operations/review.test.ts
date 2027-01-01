@@ -6,8 +6,9 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { applyBatch } from "../review-page/apply.ts";
 import { run } from "../test/fakes.ts";
-import { seedPost, seedUpToDate, seedWithScript, withDraft } from "../test/posts.ts";
+import { approveAsIs, SAVED_SCRIPT, seedPost, seedUpToDate, withDraft } from "../test/posts.ts";
 import { signedBy } from "../test/signed.ts";
+import { expectValidStep } from "../test/steps.ts";
 import { reviewWait } from "./review.ts";
 import { scriptVersionOf } from "./script.ts";
 
@@ -53,7 +54,7 @@ const approveOtherOnPage = async (ctx: Context) => {
 
 const seed = async (ctx: Context) => {
 	await seedPost(ctx, SLUG, withDraft("d1"));
-	await seedWithScript(ctx, OTHER);
+	await seedPost(ctx, OTHER, { script: SAVED_SCRIPT });
 };
 
 /** What makes `withDraft` wait for the approval: another script, and beat 1 without its picture. */
@@ -115,7 +116,13 @@ describe("review wait", () => {
 				return yield* Fiber.join(waiting);
 			}).pipe(Effect.provide(TestClock.layer())),
 		);
-		expect(pending).toEqual({ status: "pending", since: 0, posts: [] });
+		expect(pending).toMatchObject({ status: "pending", since: 0, posts: [] });
+		// AND its steps are to wait on from there, or to look when the user says they decided
+		expect(pending.nextSteps).toEqual([
+			expect.objectContaining({ tool: "review_wait", args: { since: 0 } }),
+			expect.objectContaining({ tool: "post_list", or: true }),
+		]);
+		for (const step of pending.nextSteps) expectValidStep(step, "a pending wait");
 
 		// WHEN the user approves a script before the agent waits again with that since
 		await approveOtherOnPage(ctx);
@@ -127,6 +134,80 @@ describe("review wait", () => {
 		expect(next.status).toBe("submitted");
 		expect(next.since).toBe(1);
 		expect(next.posts).toMatchObject([{ post: OTHER, script: "approved" }]);
+	});
+
+	it("should lead on to the other posts waited for, and to none when it waited for one", async () => {
+		// GIVEN two posts, and the user's approval of one
+		const ctx = testContext();
+		await seed(ctx);
+		await approveOtherOnPage(ctx);
+		const mode = { dryRun: false, confirmed: true };
+
+		// WHEN an agent waited for both, and for that one alone
+		const both = await run(reviewWait.run({ ...WAIT, since: 0 }, ctx, mode));
+		const alone = await run(reviewWait.run({ ...WAIT, post: OTHER, since: 0 }, ctx, mode));
+
+		// THEN the first goes on waiting after that approval
+		expect(both.nextSteps).toEqual([
+			expect.objectContaining({ tool: "review_wait", args: { since: 1 } }),
+		]);
+		// AND the second goes on with the post's own steps, in words too
+		expect(alone.nextSteps.length).toBeGreaterThan(0);
+		expect(alone.nextSteps).toEqual(alone.posts[0]?.nextSteps);
+		expect(alone.next).toBe(alone.posts[0]?.next);
+		// AND the text says what's next once for each
+		const nexts = (o: typeof alone) => reviewWait.render?.(o).match(/Next: /gu)?.length;
+		expect([nexts(both), nexts(alone)]).toEqual([2, 1]);
+	});
+
+	it("should go on waiting for the same day, in its text too", async () => {
+		// GIVEN a wait for one day's posts
+		const ctx = testContext();
+		await seed(ctx);
+
+		// WHEN it runs out
+		const mode = { dryRun: false, confirmed: true };
+		const pending = await run(
+			reviewWait
+				.run({ ...WAIT, day: "2026-12-07", timeout: "1s" }, ctx, mode)
+				.pipe(
+					Effect.forkChild,
+					Effect.tap(TestClock.adjust("2 seconds")),
+					Effect.flatMap(Fiber.join),
+					Effect.provide(TestClock.layer()),
+				),
+		);
+
+		// THEN the next wait is for that day, from the same place
+		expect(pending.nextSteps[0]?.args).toEqual({ day: "2026-12-07", since: 0 });
+		expect(reviewWait.render?.(pending)).toContain("review wait --day 2026-12-07 --since 0");
+	});
+
+	it("should say how to go on when the user decided in their terminal, which ends no wait", async () => {
+		// GIVEN an agent waiting for a post whose script the user approves in the terminal
+		const ctx = testContext();
+		await seed(ctx);
+		await approveAsIs(ctx, OTHER);
+
+		// WHEN the wait runs out
+		const mode = { dryRun: false, confirmed: true };
+		const pending = await run(
+			reviewWait
+				.run({ ...WAIT, post: OTHER, timeout: "1s" }, ctx, mode)
+				.pipe(
+					Effect.forkChild,
+					Effect.tap(TestClock.adjust("2 seconds")),
+					Effect.flatMap(Fiber.join),
+					Effect.provide(TestClock.layer()),
+				),
+		);
+
+		// THEN beside waiting on, it names the post's own next step
+		expect(pending.nextSteps[1]).toMatchObject({
+			or: true,
+			tool: "post_show",
+			args: { post: OTHER },
+		});
 	});
 
 	it("should say the price when the script waits for the approval again", async () => {

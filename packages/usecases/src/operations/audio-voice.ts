@@ -24,13 +24,12 @@ import {
 	hashOf,
 	MediaTools,
 	type NextStep,
-	readText,
 	type ShortsError,
-	typed,
 	writeFileAtomic,
 } from "@shorts-studio/kernel";
 import type { AttemptLine, Context, LibraryVoice, Post } from "@shorts-studio/manifest";
 import {
+	askToApprove,
 	askToApproveAgain,
 	defineOperation,
 	ONCE_PRICED,
@@ -40,7 +39,8 @@ import {
 	readPost,
 	recordPostAttempt,
 	refuseArchived,
-	scriptApprovalStep,
+	saveScriptFile,
+	scriptTextOf,
 	withImagesLock,
 	withRequestSlot,
 } from "@shorts-studio/manifest";
@@ -67,7 +67,7 @@ import {
 } from "./before-approval.ts";
 import { cameBackSilent, checkCanPay, checkScriptApproved, markFromScript } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
-import { saveScriptFile, voiceChanged } from "./script.ts";
+import { voiceChanged } from "./script.ts";
 
 const PARTS_DIR = join("audio", "voice-parts");
 
@@ -110,25 +110,17 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 			`Save one first: script set --post ${post.slug} --text <script>`,
 		);
 	}
-	const text = yield* readText(
-		join(postDir(ctx, post.slug), script.file),
-		`Save the script again: script set --post ${post.slug}`,
-	);
+	const { text, state } = yield* scriptTextOf(ctx, post.slug, script);
 	// The file is what gets spoken, so it must be the text the user approved, not an edit since.
-	if (hashOf(text) !== script.hash) {
+	if (state !== "saved") {
+		const { fix, nextSteps } = yield* askToApprove(ctx, post);
 		return yield* fail(
 			"needs-approval",
-			`${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
-			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: ${typed(`script approve --post ${post.slug}`)}`,
-			[
-				saveScriptFile(
-					ctx,
-					post.slug,
-					script,
-					"script.md was edited by hand: save it as it is now",
-				),
-				scriptApprovalStep(post.slug, "the user's decision, once it's saved"),
-			],
+			state === "unreadable"
+				? `${post.slug}'s script.md can't be read, so nothing was spent.`
+				: `${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
+			fix,
+			nextSteps,
 		);
 	}
 	const read = spokenScript(text);
@@ -251,7 +243,7 @@ const voicesFor = Effect.fnUntraced(function* (
  * checks the approval first and is the only planner here, so nothing unapproved can be paid for.
  */
 const planApproved = Effect.fnUntraced(function* (ctx: Context, post: Post, maker: Maker) {
-	yield* checkScriptApproved(post, "audio voice");
+	yield* checkScriptApproved(ctx, post, "audio voice");
 	const spoken = yield* spokenOf(ctx, post);
 	const voices = yield* voicesFor(ctx, post, maker, voicesOf(spoken), spoken.language);
 	const models = new Map<string, NamedModel>();
@@ -496,7 +488,7 @@ export const audioVoice = defineOperation({
 				...lengthWarningsOf(
 					first,
 					spokenSeconds(spoken),
-					refused === undefined ? shortenApprovedScript(first.slug) : shortenScript(first.slug),
+					refused === undefined ? shortenApprovedScript : shortenScript(first.slug),
 					{ estimated: true },
 				),
 				...(refused === undefined

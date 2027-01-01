@@ -20,5 +20,10 @@ export const NextStep = Schema.Struct({
 	/** The arguments whose value is a placeholder (`<final.mp4>`): the agent fills them in first. */
 	fill: Schema.optionalKey(Schema.Array(Schema.String)),
 	note: Schema.optionalKey(Schema.String),
+	/**
+	 * The user's decision the step asks for, as the command that records it (`script approve`): also
+	 * on the agent's step that opens the review page for it. Only text here: the manifest knows them.
+	 */
+	decision: Schema.optionalKey(Schema.String),
 });
 export type NextStep = typeof NextStep.Type;
