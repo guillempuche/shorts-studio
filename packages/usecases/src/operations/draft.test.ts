@@ -1,12 +1,4 @@
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmdirSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CAPTION_STYLE } from "@shorts-studio/domain/captions";
 import { fail, hashBytes, takeLock } from "@shorts-studio/kernel";
@@ -19,7 +11,13 @@ import { describe, expect, it } from "vitest";
 import { beatClip } from "../test/clip-tools.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { addBrandFont, fakeLayoutDrawer } from "../test/fonts.ts";
-import { approvedAsIs, lastingAudio, seedUpToDate, withDraft } from "../test/posts.ts";
+import {
+	approvedAsIs,
+	blockManifest,
+	lastingAudio,
+	seedUpToDate,
+	withDraft,
+} from "../test/posts.ts";
 import { fakeRenderer } from "../test/renderer.ts";
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld } from "../test/worlds.ts";
@@ -874,13 +872,6 @@ describe("draft render, matching its record", () => {
 		review: manifestOf(ctx).review,
 	});
 
-	/** Makes writing post.json fail: a folder is where its new version is written before the rename. */
-	const blockManifest = (ctx: Context) => {
-		const blocked = inPost(ctx, `post.json.${process.pid}.tmp`);
-		mkdirSync(blocked);
-		return () => rmdirSync(blocked);
-	};
-
 	/** The post folder's files a render made and left unfinished. */
 	const leftovers = (ctx: Context) =>
 		readdirSync(postDir(ctx, SLUG)).filter((name) => /tmp|rendering/u.test(name));
@@ -1055,7 +1046,7 @@ describe("draft render, matching its record", () => {
 		await approvedDraft(ctx);
 		await changeBeat(ctx, 0, (beat) => ({ ...beat, motion: "pull-back" }));
 		const before = approvedParts(ctx);
-		const unblock = blockManifest(ctx);
+		const unblock = blockManifest(ctx, SLUG);
 
 		// WHEN it's rendered again
 		const renderer = fakeRenderer();
@@ -1072,7 +1063,7 @@ describe("draft render, matching its record", () => {
 		// GIVEN a post with no draft yet, whose post.json can't be written
 		const ctx = testContext();
 		await readyOverFirstSound(ctx);
-		blockManifest(ctx);
+		blockManifest(ctx, SLUG);
 
 		// WHEN its draft is rendered
 		await expect(run(render(ctx), fakePorts({ renderer: fakeRenderer() }))).rejects.toThrow();

@@ -2,7 +2,7 @@
 // where it went live. Publishing owns both: they are what leaves the studio.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { extname, join } from "node:path";
 import {
 	agentStep,
@@ -113,21 +113,26 @@ export const postFinalize = defineOperation({
 			(post.final !== undefined || currentReview(post)?.decision === "approve");
 		const file = `final${extname(source) || ".mp4"}`;
 		const target = join(postDir(ctx, input.post), file);
-		// A copy of its own, moved over the final file only once the post still allows it, so a
-		// refused or stopped finalize leaves the final file matching post.json.
+		// A copy of its own, which takes the final file's place together with its record, so a
+		// refused, failed or stopped finalize leaves the final file matching post.json.
 		const staged = `${target}.${randomUUID()}.tmp`;
 		const media = yield* MediaTools;
 		const durationSec = yield* media.duration(source);
-		const writable = `Check that ${target} can be written, then run it again.`;
 		const post = yield* Effect.gen(function* () {
-			yield* fileStep(() => copyFileSync(source, staged), writable);
+			yield* fileStep(
+				() => copyFileSync(source, staged),
+				`Check that ${target} can be written, then run it again.`,
+			);
 			const hash = yield* fileHash(staged);
-			return yield* updatePost(ctx, input.post, "post finalize", (current) => {
-				const changed = changedMeanwhile(current, "post finalize", finalizable);
-				if (changed !== undefined) return Effect.fail(changed);
-				const sound = soundOfFinal(current, hash);
-				return fileStep(() => renameSync(staged, target), writable).pipe(
-					Effect.as({
+			return yield* updatePost(
+				ctx,
+				input.post,
+				"post finalize",
+				(current) => {
+					const changed = changedMeanwhile(current, "post finalize", finalizable);
+					if (changed !== undefined) return Effect.fail(changed);
+					const sound = soundOfFinal(current, hash);
+					return Effect.succeed({
 						...current,
 						final: {
 							file,
@@ -136,9 +141,10 @@ export const postFinalize = defineOperation({
 							durationSec,
 							...(sound === undefined ? {} : { sound }),
 						},
-					}),
-				);
-			});
+					});
+				},
+				[{ staged, file: target }],
+			);
 		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(staged, { force: true }))));
 		return {
 			file: target,

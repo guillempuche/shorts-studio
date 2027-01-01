@@ -17,7 +17,14 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { addDraftNote } from "../review-page/notes.ts";
 import { fakeMediaTools, fakePorts, run, runFailure } from "../test/fakes.ts";
-import { placeDraft, seedPost, seedUpToDate, whileAsked, withDraft } from "../test/posts.ts";
+import {
+	blockManifest,
+	placeDraft,
+	seedPost,
+	seedUpToDate,
+	whileAsked,
+	withDraft,
+} from "../test/posts.ts";
 import { postArchive } from "./lifecycle.ts";
 import { postFinalize, postPublish } from "./post-publish.ts";
 import { postReview } from "./post-review.ts";
@@ -713,6 +720,47 @@ describe("post finalize", () => {
 		expect(readFileSync(join(postDir(ctx, SLUG), "final.mp4"), "utf8")).toBe("final cut");
 		// AND no copy is left beside it
 		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should keep the final video and its record when post.json can't be written", async () => {
+		// GIVEN a post with a final video, whose post.json can't be written
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+		await run(postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE));
+		const before = await postOf(ctx);
+		const unblock = blockManifest(ctx, SLUG);
+
+		// WHEN a new cut is finalized
+		const error = await runFailure(postFinalize.run({ post: SLUG, file: recut(ctx) }, ctx, MODE));
+		unblock();
+
+		// THEN it fails, and final.mp4 is still the first cut, as the post records it
+		expect(error.code).toBe("failed");
+		expect(readFileSync(join(postDir(ctx, SLUG), "final.mp4"), "utf8")).toBe("final cut");
+		expect(await postOf(ctx)).toEqual(before);
+		// AND no other copy is left in the post's folder
+		expect(finalFiles(ctx)).toEqual(["final.mp4"]);
+	});
+
+	it("should leave no final video behind when the first one can't be recorded", async () => {
+		// GIVEN an approved draft with no final video, whose post.json can't be written
+		const ctx = testContext();
+		await seedPost(ctx, SLUG, withDraft());
+		await run(review(ctx, "approve"));
+		const before = await postOf(ctx);
+		const unblock = blockManifest(ctx, SLUG);
+
+		// WHEN a video is finalized
+		const error = await runFailure(
+			postFinalize.run({ post: SLUG, file: finishedVideo(ctx) }, ctx, MODE),
+		);
+		unblock();
+
+		// THEN it fails, and the post is as it was, with no final video and no copy of one
+		expect(error.code).toBe("failed");
+		expect(await postOf(ctx)).toEqual(before);
+		expect(finalFiles(ctx)).toEqual([]);
 	});
 });
 
