@@ -53,7 +53,7 @@ const ATTEMPTS: ReadonlyArray<AttemptLine> = ["aaaaaaaaaaaa", "bbbbbbbbbbbb"].ma
 	provider: "fake-images",
 	model: "fake-fast",
 	seed: 7 + i,
-	usd: 0.01,
+	usd: i === 0 ? 0.01 : 0.0035,
 	world: "daylight",
 	file: `images/beat-00-${id}.jpg`,
 	hash: `i${i}`,
@@ -83,7 +83,8 @@ describe("the board", () => {
 		expect(plainNext?.continues).toBe("carries on from the picture before");
 		// AND the creator's reads hook and push-slow, with each attempt's model, seed and cost
 		expect([own?.moment, own?.motion]).toEqual(["hook", "push-slow"]);
-		expect(own?.attempts[0]).toMatchObject({ model: "fake-fast", seed: 7, usd: 0.01 });
+		expect(own?.attempts[0]).toMatchObject({ model: "fake-fast", seed: 7, cost: "$0.01" });
+		expect(own?.attempts[1]).toMatchObject({ cost: "$0.0035" });
 		expect(ownNext?.continues).toBe("continues from beat 0");
 	});
 

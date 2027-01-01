@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildPage, GENERATED, licenceProblems } from "./build.ts";
 
@@ -13,6 +14,33 @@ describe("the review page's build", () => {
 		// THEN it builds, and byte for byte into the module committed: run pnpm page if it isn't
 		expect(problems).toEqual([]);
 		expect(module === committed).toBe(true);
+	}, 60_000);
+
+	it("should refuse a page that runs the workspace's code, naming the file and what it imports", async () => {
+		// GIVEN a page file that imports a value from the contract, by name, and one by its path
+		const file = join(import.meta.dirname, "src/test/runs-server-code.ts");
+
+		// WHEN the page is built from it
+		const { problems } = await buildPage(file);
+
+		// THEN each import is named, with the file it's in
+		expect(problems).toEqual([
+			"src/test/runs-server-code.ts runs code from ../../../../packages/usecases/src/money.ts: the page may take only types from there",
+			"src/test/runs-server-code.ts runs code from @shorts-studio/review-contract: the page may take only types from there",
+		]);
+	}, 60_000);
+
+	it("should refuse a workspace file in the script, however it got there", async () => {
+		// GIVEN a workspace file outside the page, built as if it were part of it
+		const file = join(import.meta.dirname, "../../packages/usecases/src/money.ts");
+
+		// WHEN the page is built from it
+		const { problems } = await buildPage(file);
+
+		// THEN the file is named
+		expect(problems).toEqual([
+			"../../packages/usecases/src/money.ts is in the script, and isn't the page's",
+		]);
 	}, 60_000);
 
 	it("should refuse a package whose licence the page can't ship, naming it", () => {

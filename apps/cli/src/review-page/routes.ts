@@ -9,12 +9,12 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
 import { fail, issueLine, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
-import { CarouselPlatform, NoteText, postDir, readPost, Slug } from "@shorts-studio/manifest";
+import { CarouselPlatform, postDir, readPost, Slug } from "@shorts-studio/manifest";
+import { DraftNoteBody, SlideNoteBody, STRICT } from "@shorts-studio/review-contract";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { draftCheck } from "@shorts-studio/usecases/operations/draft-check";
 import { contextForPage, withPostBrand } from "@shorts-studio/usecases/post-brand";
 import { Notifier } from "@shorts-studio/usecases/review/ports";
-import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { watchChanges } from "@shorts-studio/usecases/review-page/changes";
 import { type ServedFile, servedFileOf } from "@shorts-studio/usecases/review-page/files";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
@@ -25,7 +25,14 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type DecidingPage, decidingRoutes, decidingState } from "./decide-routes.ts";
 import { ENROL_HTML, ENROL_JS } from "./enrol-page.ts";
 import { guardLayer, type PageAddress } from "./guard.ts";
-import { answer, errorResponse, type RouteInput, routeParams, serveFromPost } from "./http.ts";
+import {
+	errorResponse,
+	eventText,
+	jsonRoute,
+	type RouteInput,
+	routeParams,
+	serveFromPost,
+} from "./http.ts";
 import { PAGE_CSS, PAGE_HTML, PAGE_JS } from "./page.ts";
 
 export interface ReviewPage extends PageAddress, DecidingPage {
@@ -142,7 +149,7 @@ const promptEvents = (page: ReviewPage) =>
 		Schedule.spaced(page.every ?? "1 second"),
 	).pipe(
 		Stream.changesWith((before, now) => before?.id === now?.id),
-		Stream.map((open) => `event: asking\ndata: ${JSON.stringify(open ?? null)}\n\n`),
+		Stream.map((open) => eventText("asking", open ?? null)),
 	);
 
 /** The routes of `page`, under its token. */
@@ -223,43 +230,37 @@ const routesOf = (page: ReviewPage) =>
 				HttpServerResponse.text(PAGE_CSS, { contentType: "text/css" }),
 			),
 
-			HttpRouter.route(
+			jsonRoute(
 				"GET",
 				"/api/posts",
-				answer(
-					Effect.all({ posts: postsOnPage(page), deciding: decidingState(page) }).pipe(
-						Effect.map(({ posts, deciding }) => ({ posts, ...deciding })),
-					),
+				Effect.all({ posts: postsOnPage(page), deciding: decidingState(page) }).pipe(
+					Effect.map(({ posts, deciding }) => ({ posts, ...deciding })),
 				),
 			),
 
 			// One post, read again when the change stream names it: the page reads only what changed.
-			HttpRouter.route(
+			jsonRoute(
 				"GET",
 				"/api/posts/:slug",
-				answer(
-					Effect.gen(function* () {
-						const { slug } = yield* routeParams(SlugParam);
-						yield* onPage(page, slug);
-						return yield* readPostView(page.ctx, slug).pipe(
-							Effect.catch((error) => Effect.succeed({ slug, error: reportOf(error) })),
-						);
-					}),
-				),
+				Effect.gen(function* () {
+					const { slug } = yield* routeParams(SlugParam);
+					yield* onPage(page, slug);
+					return yield* readPostView(page.ctx, slug).pipe(
+						Effect.catch((error) => Effect.succeed({ slug, error: reportOf(error) })),
+					);
+				}),
 			),
 
-			HttpRouter.route(
+			jsonRoute(
 				"GET",
 				"/api/posts/:slug/checks",
-				answer(
-					Effect.gen(function* () {
-						const { slug } = yield* routeParams(SlugParam);
-						yield* onPage(page, slug);
-						const post = yield* readPost(page.ctx, slug);
-						if (post.draft === undefined) return { problems: [], skipped: [] };
-						return yield* Cache.get(checks, `${slug} ${post.draft.hash}`);
-					}),
-				),
+				Effect.gen(function* () {
+					const { slug } = yield* routeParams(SlugParam);
+					yield* onPage(page, slug);
+					const post = yield* readPost(page.ctx, slug);
+					if (post.draft === undefined) return { problems: [], skipped: [] };
+					return yield* Cache.get(checks, `${slug} ${post.draft.hash}`);
+				}),
 			),
 
 			HttpRouter.route(
@@ -268,7 +269,7 @@ const routesOf = (page: ReviewPage) =>
 				Effect.succeed(
 					HttpServerResponse.stream(
 						watchChanges(page.ctx, page.selected, page.every).pipe(
-							Stream.map((changes) => `data: ${JSON.stringify(changes)}\n\n`),
+							Stream.map((changes) => eventText("message", changes)),
 							Stream.merge(promptEvents(page)),
 							// A comment now and then keeps the connection open through idle minutes.
 							Stream.merge(Stream.tick("15 seconds").pipe(Stream.map(() => ": still here\n\n"))),
@@ -279,28 +280,24 @@ const routesOf = (page: ReviewPage) =>
 				),
 			),
 
-			HttpRouter.route(
+			jsonRoute(
 				"POST",
 				"/api/posts/:slug/notes",
-				answer(
-					Effect.gen(function* () {
-						const { slug } = yield* routeParams(SlugParam);
-						yield* onPage(page, slug);
-						return yield* addDraftNote(page.ctx, slug, yield* noteBody(DraftNoteBody));
-					}),
-				),
+				Effect.gen(function* () {
+					const { slug } = yield* routeParams(SlugParam);
+					yield* onPage(page, slug);
+					return yield* addDraftNote(page.ctx, slug, yield* noteBody(DraftNoteBody));
+				}),
 			),
 
-			HttpRouter.route(
+			jsonRoute(
 				"POST",
 				"/api/posts/:slug/slide-notes",
-				answer(
-					Effect.gen(function* () {
-						const { slug } = yield* routeParams(SlugParam);
-						yield* onPage(page, slug);
-						return yield* addSlideNote(page.ctx, slug, yield* noteBody(SlideNoteBody));
-					}),
-				),
+				Effect.gen(function* () {
+					const { slug } = yield* routeParams(SlugParam);
+					yield* onPage(page, slug);
+					return yield* addSlideNote(page.ctx, slug, yield* noteBody(SlideNoteBody));
+				}),
 			),
 
 			fileRoute(
@@ -343,25 +340,6 @@ const routesOf = (page: ReviewPage) =>
 			),
 		] as const;
 	});
-
-/** A note on the draft, as the page sends it: the paused time, the text, the draft it was on. */
-const DraftNoteBody = Schema.Struct({
-	seconds: Schema.Finite.check(
-		Schema.isGreaterThanOrEqualTo(0, { message: "A moment can't come before the start" }),
-	),
-	text: NoteText,
-	draftHash: Schema.NonEmptyString,
-});
-
-/** A note on one platform's slide, from the render the page showed. */
-const SlideNoteBody = Schema.Struct({
-	platform: CarouselPlatform,
-	slide: Schema.Int.check(
-		Schema.isGreaterThanOrEqualTo(1, { message: "Slides are counted from 1" }),
-	),
-	render: Schema.NonEmptyString,
-	text: NoteText,
-});
 
 /**
  * The whole page as a router layer: the guard, then the routes under the token. `ports` (the

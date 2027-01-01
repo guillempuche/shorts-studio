@@ -9,6 +9,7 @@ scopes:
   apps/mcp: mcp
   packages/kernel: kernel
   packages/manifest: manifest
+  packages/review-contract: review-contract
   packages/domain: domain
   packages/usecases: usecases
   packages/providers: providers

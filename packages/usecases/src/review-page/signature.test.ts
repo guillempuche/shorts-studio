@@ -1,5 +1,6 @@
 import type { Context } from "@shorts-studio/manifest";
 import { NOW, testContext } from "@shorts-studio/manifest/test";
+import type { Submission } from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { type FakeAuthenticator, FLAGS, fakeAuthenticator } from "../test/authenticator.ts";
@@ -12,7 +13,6 @@ import {
 	type Nonces,
 	pageOrigin,
 	SIGN_WINDOW_MS,
-	type Submission,
 	verifyRegistration,
 	verifySubmission,
 } from "./signature.ts";

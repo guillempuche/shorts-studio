@@ -5,12 +5,12 @@ import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import type { Context } from "@shorts-studio/manifest";
 import { draftBeatsOf, postDir, readPost, updatePost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
+import type { PostView } from "@shorts-studio/review-contract";
 import { captionFix } from "@shorts-studio/usecases/operations/caption";
 import { worldOffer } from "@shorts-studio/usecases/operations/world-offer";
 import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
 import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
-import type { PostView } from "@shorts-studio/usecases/review-page/view";
 import {
 	type FakeAuthenticator,
 	fakeAuthenticator,

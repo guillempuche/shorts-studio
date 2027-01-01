@@ -3,10 +3,10 @@
 // once there's a draft. A note is saved the moment the user saves it, on that beat. creative-modes
 // adds rows to each tile (moment, motion, world, attempts) without changing the card around it.
 
-import { usd } from "@shorts-studio/usecases/money";
+import type { BoardBeat, PostView } from "@shorts-studio/review-contract";
 import { Fragment, useState } from "react";
 import { saveDraftNote } from "./api.ts";
-import { type BoardBeat, clock, noteMoment, type PostView } from "./model.ts";
+import { clock, noteMoment } from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
 type DraftNote = PostView["notes"]["draft"][number];
@@ -54,9 +54,11 @@ export function Board({ post, current, prompts, onPrompt, playFrom, pausedFrame,
 						draftHash === undefined || post.archived || frames === undefined
 							? undefined
 							: (text: string) =>
-									saveDraftNote(post.slug, noteMoment(frames, pausedFrame()), text, draftHash).then(
-										onSaved,
-									);
+									saveDraftNote(post.slug, {
+										seconds: noteMoment(frames, pausedFrame()),
+										text,
+										draftHash,
+									}).then(onSaved);
 					return (
 						<BeatTile
 							key={beat.beat}
@@ -130,7 +132,7 @@ function Made({ slug, beat }: { readonly slug: string; readonly beat: BoardBeat 
 									attempt.current ? "shown now" : undefined,
 									attempt.world,
 									attempt.model,
-									attempt.usd === undefined ? undefined : usd(attempt.usd),
+									attempt.cost,
 								]
 									.filter((part) => part !== undefined)
 									.join(", ")}

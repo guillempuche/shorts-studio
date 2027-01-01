@@ -2,29 +2,35 @@
 
 ### Requirement: The review page and its server SHALL share one typed contract
 
-Every request the review page sends and every answer `review serve` gives, including each event of the change stream, SHALL follow one shared contract that both sides check: the server SHALL send only answers that fit it, and the page SHALL read an answer only after checking it fits.
+Every answer `review serve` gives the review page, every event of its change stream and everything the page sends SHALL have its type in one contract that both sides are checked against when the code is built. An answer that lacks a field the page needs SHALL fail that check.
 
-#### Scenario: A post's answer is read
+#### Scenario: A field renamed on one side
 
-- **WHEN** the page asks for a post and the server answers with a post that fits the contract
-- **THEN** the page shows the post's card as before
+- **WHEN** a change renames a field the page needs in what the server answers, and not in the contract
+- **THEN** the type check fails, naming the route or the function that answers it
 
-#### Scenario: A change event is read
+## MODIFIED Requirements
 
-- **WHEN** the server sends a change to the page's stream
-- **THEN** the page reads it only once it fits the contract, and reloads the posts it names
+### Requirement: Stopping SHALL leave a batch whole
 
-### Requirement: The page SHALL refuse an answer it doesn't understand
+When the program serving the review page stops while a batch is being recorded, by Ctrl-C, SIGTERM or its MCP client closing, it SHALL finish recording that batch, its event included, before it exits. A batch whose event can't be written SHALL leave every post as it was. When the page gets no answer to a batch, or only part of one, it SHALL say the choices may be recorded or not.
 
-When an answer or a change event doesn't fit the contract, for example a page left open across an upgrade of shorts-studio, the page SHALL say that it doesn't understand what `review serve` answered and that reloading the page fixes it, SHALL name the field that didn't fit, and SHALL never offer to sign a batch built from that answer.
+#### Scenario: Stopped while recording
 
-#### Scenario: A newer server answers an older page
+- **WHEN** the program gets SIGTERM after a batch's first write and before its event
+- **THEN** every choice of the batch and its event are recorded, and the program then exits
 
-- **WHEN** a post's answer lacks a field the page needs
-- **THEN** the page says it doesn't understand the answer, names the field, and asks the user to reload the page
-- **AND** the confirm bar offers no signing until the page is reloaded
+#### Scenario: The event can't be written
 
-#### Scenario: Choices kept in the tab no longer fit
+- **WHEN** `events.jsonl` can't be read or written while a batch is recorded
+- **THEN** the page says nothing was recorded, and the posts hold none of the batch
 
-- **WHEN** the choices kept in the tab from before a reload don't fit the contract
-- **THEN** the page starts with no choices instead of failing
+#### Scenario: The answer doesn't arrive
+
+- **WHEN** the program stops before the page gets its answer to a batch
+- **THEN** the page doesn't say that nothing was recorded
+
+#### Scenario: The answer is cut off
+
+- **WHEN** the program dies half way through its answer to a batch
+- **THEN** the page says the choices may be recorded or not, and never that they are recorded

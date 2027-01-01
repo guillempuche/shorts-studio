@@ -113,3 +113,13 @@ export const Carousel = Schema.Struct({
 });
 
 export type Carousel = typeof Carousel.Type;
+
+/** Where one platform's slides stand; worked out from the post, never stored. */
+export const CarouselStatus = Schema.Literals([
+	"written",
+	"rendered",
+	"needs-fix",
+	"rejected",
+	"approved",
+]);
+export type CarouselStatus = typeof CarouselStatus.Type;

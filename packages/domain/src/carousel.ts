@@ -7,25 +7,17 @@
 // people count them on a phone; beats and words stay numbered from 0.
 
 import type { Problem } from "@shorts-studio/kernel";
-import type {
-	Aspect,
-	Carousel,
-	CarouselPlatform,
-	CarouselReview,
-	SlideRole,
+import {
+	type Aspect,
+	type Carousel,
+	type CarouselPlatform,
+	type CarouselReview,
+	CarouselStatus,
+	type SlideRole,
 } from "@shorts-studio/manifest";
 import { Schema } from "effect";
 import { type Layout, reachInto, stackRows } from "./layouts.ts";
 import { CAROUSEL_LENGTH, SAFE_AREAS, SLIDE_SIZES, TEXT_LIMITS } from "./render/numbers.ts";
-
-export const CarouselStatus = Schema.Literals([
-	"written",
-	"rendered",
-	"needs-fix",
-	"rejected",
-	"approved",
-]);
-export type CarouselStatus = typeof CarouselStatus.Type;
 
 /** The size `platform`'s slides are drawn at; Instagram's depends on its aspect. */
 export const slideSize = (

@@ -3,7 +3,7 @@
 // so slides the agent drew again meanwhile are never approved unseen.
 
 import { join } from "node:path";
-import { CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
+import { carouselStatusOf } from "@shorts-studio/domain/carousel";
 import {
 	agentStep,
 	fail,
@@ -17,6 +17,7 @@ import type { Context, SlideWaitingNote } from "@shorts-studio/manifest";
 import {
 	CarouselPlatform,
 	type CarouselRender,
+	CarouselStatus,
 	confirmByUser,
 	Decision,
 	defineOperation,

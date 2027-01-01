@@ -5,13 +5,7 @@
 
 import { join } from "node:path";
 import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
-import type {
-	AttemptHistory,
-	CarouselPlatform,
-	Context,
-	DraftNote,
-	SlideWaitingNote,
-} from "@shorts-studio/manifest";
+import type { AttemptHistory, Context } from "@shorts-studio/manifest";
 import {
 	approvalOf,
 	attemptsOf,
@@ -33,101 +27,22 @@ import {
 	worldNameOf,
 	worldsOfPost,
 } from "@shorts-studio/manifest";
+import type {
+	AttemptShown,
+	AttemptsEntry,
+	CarouselEntry,
+	DraftEntry,
+	InboxEntry,
+	LookEntry,
+	PictureSet,
+	ScriptEntry,
+} from "@shorts-studio/review-contract";
 import { Effect } from "effect";
+import { usd } from "../money.ts";
 import { approvedVoicesOf } from "../operations/script.ts";
 import { contextForPage } from "../post-brand.ts";
-import { type ApprovedBefore, approvalAgainOf } from "./approval-gaps.ts";
+import { approvalAgainOf } from "./approval-gaps.ts";
 import { slidesOf } from "./slides.ts";
-
-/** A beat as the script's approval shows it. */
-export interface ScriptBeat {
-	readonly beat: number;
-	readonly prompt?: string;
-	readonly world?: string;
-	readonly characters: ReadonlyArray<string>;
-}
-
-/** Reference pictures that go out with the beats: a character's or a world's, by hash. */
-export interface PictureSet {
-	readonly kind: "character" | "world";
-	readonly name: string;
-	readonly pictures: ReadonlyArray<string>;
-}
-
-export interface ScriptEntry {
-	readonly kind: "script";
-	readonly post: string;
-	readonly version: string;
-	readonly text: string;
-	readonly hook?: string;
-	readonly beats: ReadonlyArray<ScriptBeat>;
-	readonly pictures: ReadonlyArray<PictureSet>;
-	/** Why it can't be approved as it is, such as a character with no pictures. */
-	readonly problem?: string;
-	/** Set on a script approved before: what changed since. The page then shows it to read only. */
-	readonly again?: ApprovedBefore;
-}
-
-export interface DraftEntry {
-	readonly kind: "draft";
-	readonly post: string;
-	readonly version: string;
-	readonly notes: ReadonlyArray<DraftNote>;
-	/** The draft plays someone else's sound: what may happen and what the user can do. */
-	readonly soundWarning?: string;
-}
-
-/** One image attempt, as the page shows it beside the others. */
-export interface AttemptShown {
-	readonly id: string;
-	readonly at: string;
-	readonly model: string;
-	readonly prompt?: string;
-	readonly world?: string;
-}
-
-export interface AttemptsEntry {
-	readonly kind: "attempts";
-	readonly post: string;
-	readonly beat: number;
-	/** The attempt the beat shows now, or "none". */
-	readonly version: string;
-	readonly current?: AttemptShown;
-	/** Attempts made for the beat that nobody picked or rejected. */
-	readonly candidates: ReadonlyArray<AttemptShown>;
-}
-
-/** A look offered for the opening, as the page shows it beside the others. */
-export interface OfferShown {
-	readonly id: string;
-	readonly world: string;
-	/** What it cost; unknown for a look whose cost wasn't recorded. */
-	readonly usd?: number;
-}
-
-/** A post whose opening was offered in a few looks, waiting for the user to pick one. */
-export interface LookEntry {
-	readonly kind: "look";
-	readonly post: string;
-	/** The looks offered, by attempt: a new one changes what the user picks from. */
-	readonly version: string;
-	readonly offers: ReadonlyArray<OfferShown>;
-}
-
-export interface CarouselEntry {
-	readonly kind: "carousel";
-	readonly post: string;
-	readonly platform: CarouselPlatform;
-	/** The render the slides come from. */
-	readonly version: string;
-	readonly titles: ReadonlyArray<string>;
-	readonly notes: ReadonlyArray<SlideWaitingNote>;
-}
-
-/** Every entry also carries its post's working title, when it has one, for the page to name it by. */
-export type InboxEntry = (ScriptEntry | LookEntry | DraftEntry | AttemptsEntry | CarouselEntry) & {
-	readonly title?: string;
-};
 
 /** A post that couldn't be read, so the inbox says so instead of leaving it out silently. */
 export interface InboxProblem {
@@ -217,7 +132,7 @@ export const lookEntryOf = (
 			offers: offers.map((offer) => ({
 				id: offer.id,
 				world: offer.world ?? "",
-				...(offer.usd === undefined ? {} : { usd: offer.usd }),
+				...(offer.usd === undefined ? {} : { cost: usd(offer.usd) }),
 			})),
 		},
 	];

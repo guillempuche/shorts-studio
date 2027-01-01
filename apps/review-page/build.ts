@@ -9,13 +9,16 @@
 // Every package in the script must be under a licence the page may ship, and their notices head
 // the script, so every copy carries them. The build prints how much the two weigh, gzipped: the page
 // is served from the user's own machine, so its size is watched, not capped.
+//
+// The page takes only types from the workspace's packages, which leave nothing in the script. The
+// build refuses one that runs their code: they read files, hold keys and start processes.
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { bundle } from "lightningcss";
-import { build } from "rolldown";
+import { build, type Plugin } from "rolldown";
 
 const here = import.meta.dirname;
 export const GENERATED = resolve(here, "../cli/src/review-page/page.generated.ts");
@@ -61,6 +64,15 @@ const noticeIn = (folder: string): string => {
 		: readFileSync(join(folder, file), "utf8").replaceAll("\r\n", "\n").trim();
 };
 
+/** The workspace's own files in the bundle that aren't the page's, whatever way they were imported. */
+const strayFiles = (files: ReadonlyArray<string>): ReadonlyArray<string> =>
+	files
+		// rolldown's own helpers are no file: their ids start with a null character.
+		.filter((file) => !file.startsWith("\0") && packageFolderOf(file) === undefined)
+		.map((file) => relative(here, file))
+		.filter((file) => file.startsWith("..") || isAbsolute(file))
+		.map((file) => `${file.split(sep).join("/")} is in the script, and isn't the page's`);
+
 /** Each package in the bundle, once, in name order. */
 const bundledPackages = (files: ReadonlyArray<string>): ReadonlyArray<Bundled> => {
 	const folders = new Set(files.flatMap((file) => packageFolderOf(file) ?? []));
@@ -90,20 +102,45 @@ const noticesOf = (packages: ReadonlyArray<Bundled>): string =>
 		)
 		.join("\n\n---\n\n")}\n*/\n`;
 
+/**
+ * Whether `source`, imported by `importer`, is the workspace's own code outside the page. By the
+ * time it's asked, imports of types alone are gone.
+ */
+const isWorkspaceCode = (source: string, importer: string): boolean =>
+	source.startsWith("@shorts-studio/") ||
+	(source.startsWith(".") &&
+		packageFolderOf(importer) === undefined &&
+		relative(here, resolve(dirname(importer), source)).startsWith(".."));
+
+/** Keeps the workspace's code out of the script, and adds each import of it to `problems`. */
+const onlyThePage = (problems: Array<string>): Plugin => ({
+	name: "only-the-page",
+	resolveId: (source, importer) => {
+		if (importer === undefined || !isWorkspaceCode(source, importer)) return null;
+		const file = relative(here, importer).split(sep).join("/");
+		problems.push(`${file} runs code from ${source}: the page may take only types from there`);
+		return { id: source, external: true };
+	},
+});
+
 /** The script: the app and what it imports, for the browser, as React builds for production. */
-const bundleScript = async () => {
+const bundleScript = async (input: string) => {
+	const problems: Array<string> = [];
 	const output = await build({
-		input: join(here, "src/main.tsx"),
+		input,
 		cwd: here,
+		plugins: [onlyThePage(problems)],
 		platform: "browser",
 		tsconfig: false,
 		transform: {
 			jsx: "react-jsx",
 			define: { "process.env.NODE_ENV": JSON.stringify("production") },
 		},
-		// React's "use client" lines mean nothing in a page with no server rendering.
 		onLog: (level, log, handler) => {
-			if (log.code !== "MODULE_LEVEL_DIRECTIVE") handler(level, log);
+			// React's "use client" lines mean nothing in a page with no server rendering, and what
+			// `onlyThePage` keeps out is a problem of its own.
+			if (log.code !== "MODULE_LEVEL_DIRECTIVE" && log.code !== "MISSING_GLOBAL_NAME")
+				handler(level, log);
 		},
 		write: false,
 		output: {
@@ -115,7 +152,7 @@ const bundleScript = async () => {
 		},
 	});
 	const chunk = output.output[0];
-	return { code: chunk.code, files: chunk.moduleIds };
+	return { code: chunk.code, files: chunk.moduleIds, problems };
 };
 
 /** The stylesheet: the design tokens and the page's styles, as one minified file. */
@@ -126,14 +163,16 @@ const bundleStyles = (): string =>
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** The generated module's text, or the reasons the page can't be built. */
-export const buildPage = async (): Promise<{
+/** The generated module's text, or the reasons the page can't be built. `input` is its first file. */
+export const buildPage = async (
+	input = join(here, "src/main.tsx"),
+): Promise<{
 	readonly module: string;
 	readonly problems: ReadonlyArray<string>;
 	/** What the script and stylesheet weigh together, gzipped, in bytes. */
 	readonly gzipped: number;
 }> => {
-	const script = await bundleScript();
+	const script = await bundleScript(input);
 	const packages = bundledPackages(script.files);
 	const js = noticesOf(packages) + script.code;
 	const css = bundleStyles();
@@ -151,7 +190,15 @@ export const buildPage = async (): Promise<{
 		`export const PAGE_HASHES = { js: "${sha256(js)}", css: "${sha256(css)}" } as const;`,
 		"",
 	].join("\n");
-	return { module, problems: licenceProblems(packages), gzipped };
+	return {
+		module,
+		problems: [
+			...script.problems.sort(),
+			...strayFiles(script.files),
+			...licenceProblems(packages),
+		],
+		gzipped,
+	};
 };
 
 if (import.meta.main) {

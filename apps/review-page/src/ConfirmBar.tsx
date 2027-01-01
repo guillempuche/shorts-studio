@@ -6,9 +6,9 @@
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Progress } from "@base-ui/react/progress";
+import type { Asking, Receipt } from "@shorts-studio/review-contract";
 import { useEffect, useRef, useState } from "react";
 import {
-	type Asking,
 	askWords,
 	commandOf,
 	foreignWords,
@@ -18,7 +18,7 @@ import {
 	saysItAll,
 	summaryLine,
 } from "./model.ts";
-import { askTheMac, Cancelled, type Frozen, freeze, type Receipt, signAndSubmit } from "./sign.ts";
+import { askTheMac, Cancelled, type Frozen, freeze, signAndSubmit } from "./sign.ts";
 
 interface Props {
 	readonly batch: PageBatch;

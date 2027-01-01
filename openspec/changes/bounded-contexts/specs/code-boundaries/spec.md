@@ -32,11 +32,11 @@ Code outside a context package SHALL import it only through the entry point the 
 - **WHEN** a file in `story` imports `images` without `story` declaring it
 - **THEN** the build and `pnpm check` fail, naming the missing dependency
 
-### Requirement: The browser page SHALL depend only on browser-safe packages
+### Requirement: The browser page SHALL run none of the workspace's code
 
-The review page's bundle SHALL contain only packages that read no files, start no processes and hold no keys: `review-contract`, `kernel` parts it names, `manifest` schemas, React and its UI kit. The build SHALL fail when the page imports anything else.
+The review page's bundle SHALL hold only the page's own files and third-party packages it may ship, such as React and its UI kit. From the workspace's packages it SHALL take only types, and only from `review-contract`. The build SHALL fail when the page runs code from any of them.
 
 #### Scenario: The page imports a use case
 
-- **WHEN** a file in the review page imports from a context's application code
-- **THEN** the page's build fails, naming the import
+- **WHEN** a file in the review page imports a value from a workspace package, the contract included
+- **THEN** the page's build fails, naming the file and the import

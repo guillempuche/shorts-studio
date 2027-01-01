@@ -2,7 +2,7 @@
 // the change stream names a post. Each read has a number, so an older answer that arrives last
 // never replaces a newer one, whether it read one post or all. Plain functions, tested under Node.
 
-import type { PostOnPage } from "./api.ts";
+import type { PostChange, PostOnPage } from "@shorts-studio/review-contract";
 
 export interface PostsState {
 	/** The posts in the server's order. */
@@ -68,7 +68,7 @@ export interface Reads {
 
 /**
  * A change message's posts, or undefined when it can't be read as one, which reads everything:
- * the stream sends `[{ slug, parts }]` (packages/usecases/src/review-page/changes.ts).
+ * the stream sends the contract's `PostChange`s.
  */
 export const readsOf = (data: string): Reads | undefined => {
 	let parsed: unknown;
@@ -80,7 +80,7 @@ export const readsOf = (data: string): Reads | undefined => {
 	if (!Array.isArray(parsed)) return undefined;
 	const changed: Array<string> = [];
 	const gone: Array<string> = [];
-	for (const change of parsed) {
+	for (const change of parsed as ReadonlyArray<Partial<PostChange> | null>) {
 		if (typeof change?.slug !== "string" || !Array.isArray(change.parts)) return undefined;
 		(change.parts.includes("gone") ? gone : changed).push(change.slug);
 	}

@@ -2,8 +2,9 @@
 // its decisions at the end, so the user looks and decides in one place. A card refreshed by the
 // change stream keeps the user's choices, which live above it, and the draft's place.
 
+import type { Checks, InboxEntry, PostView } from "@shorts-studio/review-contract";
 import { useEffect, useRef, useState } from "react";
-import { type Checks, getJson } from "./api.ts";
+import { getJson } from "./api.ts";
 import { Board } from "./Board.tsx";
 import {
 	AttemptsDecision,
@@ -14,15 +15,7 @@ import {
 	ScriptDecision,
 } from "./Decisions.tsx";
 import { Draft, type DraftHandle } from "./Draft.tsx";
-import {
-	beatAt,
-	type Choice,
-	type Choices,
-	entryKey,
-	type InboxEntry,
-	type PostView,
-	waitingWords,
-} from "./model.ts";
+import { beatAt, type Choice, type Choices, entryKey, waitingWords } from "./model.ts";
 
 /** Where a post stands, in the user's words: the agent's next step is the agent's. */
 const STAGE_WORDS: Readonly<Record<PostView["stage"], string>> = {
@@ -251,7 +244,7 @@ function DraftChecks({ slug, hash }: { readonly slug: string; readonly hash: str
 	useEffect(() => {
 		let current = true;
 		setChecks("checking");
-		getJson<Checks>(`api/posts/${slug}/checks`).then(
+		getJson("GET /api/posts/:slug/checks", { slug }).then(
 			(found) => current && setChecks(found),
 			() => current && setChecks("failed"),
 		);

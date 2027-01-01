@@ -86,6 +86,7 @@
     "packages/providers/src/text-order.ts": "render",
     "packages/providers/src/together.ts": "audio",
     "packages/providers/src/yt-dlp.ts": "audio",
+    "packages/review-contract/src/": "review-contract",
     "packages/usecases/src/app-ports.ts": "app",
     "packages/usecases/src/audio/": "audio",
     "packages/usecases/src/brand-files.ts": "brand",
@@ -189,5 +190,5 @@
     "packages/usecases/src/world-examples.ts": "images",
     "packages/usecases/src/world-examples/": "images"
   },
-  "known": ["page -> review", "page -> spending"]
+  "known": []
 }

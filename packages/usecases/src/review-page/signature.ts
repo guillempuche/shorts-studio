@@ -14,8 +14,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { parsers, server } from "@passwordless-id/webauthn";
 import { fail, issueLine, type OwnerAnswer, type ShortsError } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
+import {
+	Base64Url,
+	type Batch,
+	BatchText,
+	STRICT,
+	type Submission,
+	type Unsigned,
+} from "@shorts-studio/review-contract";
 import { Effect, Ref, Schema } from "effect";
-import { type Batch, BatchText, STRICT } from "./batch.ts";
 import { howToAsk, whyItCantAsk } from "./owner-reasons.ts";
 import { findPasskey, type Passkey, readPasskeys, updatePasskeys } from "./passkeys.ts";
 
@@ -74,38 +81,6 @@ export const makeNonces = (ctx: Context): Effect.Effect<Nonces> =>
 				}),
 		}),
 	);
-
-const Base64Url = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
-
-/** A passkey's assertion as the page sends it (`AuthenticationResponseJSON`). */
-const Assertion = Schema.Struct({
-	id: Base64Url,
-	rawId: Base64Url,
-	type: Schema.Literal("public-key"),
-	authenticatorAttachment: Schema.optionalKey(Schema.Literals(["platform", "cross-platform"])),
-	clientExtensionResults: Schema.Struct({}),
-	response: Schema.Struct({
-		clientDataJSON: Base64Url,
-		authenticatorData: Base64Url,
-		signature: Base64Url,
-		userHandle: Schema.optionalKey(Base64Url),
-	}),
-});
-
-/** What the page posts to record a batch: the nonce, the batch's text, and the signature over both. */
-export const Submission = Schema.Struct({
-	nonce: Schema.NonEmptyString,
-	batch: Schema.String.check(Schema.isMaxLength(256_000)),
-	assertion: Assertion,
-});
-export type Submission = typeof Submission.Type;
-
-/** What the page posts for the Mac to confirm: the same, with no signature. */
-export const Unsigned = Schema.Struct({
-	nonce: Submission.fields.nonce,
-	batch: Submission.fields.batch,
-});
-export type Unsigned = typeof Unsigned.Type;
 
 /**
  * What a decision records as its `passkey` when the Mac confirmed it. No enrolled passkey has this

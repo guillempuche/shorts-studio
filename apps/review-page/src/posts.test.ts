@@ -1,8 +1,8 @@
 // The page's posts as reads bring them in: one post read again when it changed, a gone one
 // dropped, and an older answer never replacing a newer one.
 
+import type { PostOnPage } from "@shorts-studio/review-contract";
 import { describe, expect, it } from "vitest";
-import type { PostOnPage } from "./api.ts";
 import { NO_POSTS, readsOf, withAll, withOne, without } from "./posts.ts";
 
 /** A post as the server sends it, told apart by its next step. */

@@ -13,6 +13,7 @@ import {
 	updatePost,
 } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
+import type { BatchItem } from "@shorts-studio/review-contract";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import { captionFix } from "../operations/caption.ts";
@@ -34,7 +35,6 @@ import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/sign
 import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { applyBatch, recordOnComputer } from "./apply.ts";
-import type { BatchItem } from "./batch.ts";
 import { readEvents } from "./events.ts";
 import { beatImageVersionOf, readInbox, scriptVersionOf } from "./inbox.ts";
 import { COMPUTER, makeNonces, type SignedBatch } from "./signature.ts";

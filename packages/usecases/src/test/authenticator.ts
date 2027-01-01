@@ -3,7 +3,8 @@
 // mistake in one can't hide in the other.
 
 import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import type { Registration, Submission } from "../review-page/signature.ts";
+import type { Submission } from "@shorts-studio/review-contract";
+import type { Registration } from "../review-page/signature.ts";
 
 const b64u = (bytes: Uint8Array | string): string => Buffer.from(bytes).toString("base64url");
 const sha256 = (data: Uint8Array | string): Buffer => createHash("sha256").update(data).digest();
