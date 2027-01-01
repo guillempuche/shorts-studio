@@ -1,6 +1,6 @@
 // Posts seeded at a given stage, as if the commands that record each step had already run.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hashBytes, hashOf } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
@@ -152,6 +152,16 @@ export const placeDraft = (ctx: Context, slug: string, content: string): Promise
 	Effect.runPromise(
 		updatePost(ctx, slug, "test", (post) => Effect.succeed(withDraftFile(ctx, post, content))),
 	);
+
+/**
+ * Makes writing post.json fail, until the function it returns is called: a folder is where its new
+ * version is written before the rename.
+ */
+export const blockManifest = (ctx: Context, slug: string): (() => void) => {
+	const blocked = join(postDir(ctx, slug), `post.json.${process.pid}.tmp`);
+	mkdirSync(blocked);
+	return () => rmdirSync(blocked);
+};
 
 /**
  * Creates a post with these fields whose every output counts as up to date: each records what it
