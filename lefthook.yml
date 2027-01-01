@@ -23,6 +23,13 @@ pre-commit:
       run: |
         [ -d apps/review-page/node_modules ] || { echo "↷ the review page's packages aren't installed here: skipping (pnpm install; CI will check)"; exit 0; }
         node apps/review-page/build.ts --check
+# The `commit` skill's rules for a message: its subject, its bullets, no attribution.
+commit-msg:
+  commands:
+    message:
+      run: |
+        command -v node >/dev/null 2>&1 || { echo "↷ node unavailable: skipping the commit message check (CI will check)"; exit 0; }
+        node scripts/check-commits.ts --message {1}
 # Slower checks run before a push, not on every commit, where they would get skipped.
 pre-push:
   parallel: true
