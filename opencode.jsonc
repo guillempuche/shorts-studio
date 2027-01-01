@@ -90,6 +90,19 @@
     "shorts-studio_world_sample": "ask",
     "shorts-studio_world_offer": "ask"
   },
+  // On OpenCode 2.x, everyday calls run and the person is asked before one that is hard to undo, also
+  // in T3 Code's Auto, which would ask about everything (docs/getting-started.md). 1.x ignores it.
+  // Its code runs on everyone's computer, so the commit has to be one of ai-standards' main.
+  "plugins": [
+    {
+      "package": "github:guillempuche/ai-standards#351154a1401b12fb5b0ee1f038f5e25050c9ecdb::path:opencode/plugins/auto-rules",
+      "options": {
+        // A model that looks again at the shell commands that would run, and can only add a question.
+        // They go to TypeSafe or OpenRouter, for whoever has a login of theirs in OpenCode.
+        "secondLook": ["typesafe/jev-1.16.0", "openrouter/typesafe/jev-1.14"]
+      }
+    }
+  ],
   // The MCP servers of .mcp.json and .codex/config.toml: keep the three lists in step.
   "mcp": {
     // Started from the checkout OpenCode opened, even from a folder inside it, so a worktree runs

@@ -99,6 +99,22 @@ describe("the repository's rules, asked again", () => {
 		expect(effects).toEqual(["allow", "ask", "deny"]);
 	});
 
+	it("should say why it asks, so that no later plugin answers for the user", async () => {
+		// GIVEN a paid step that the client already asks about, as T3 Code's Auto does with everything
+		const paid: Evaluation = {
+			action: "shell",
+			resources: ["bin/shorts-studio image  generate post-1"],
+			effect: "ask",
+		};
+		const free: Evaluation = { action: "shell", resources: ["git status"], effect: "ask" };
+		// WHEN the repository's rules are asked
+		await decide(paid);
+		await decide(free);
+		// THEN only the paid step carries a reason
+		expect(paid.message).toBe("This repository's opencode.jsonc asks before this.");
+		expect(free.message).toBeUndefined();
+	});
+
 	it("should never turn a refusal into a question", async () => {
 		// GIVEN a paid step another rule already refused
 		const event: Evaluation = {
