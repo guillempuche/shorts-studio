@@ -1,0 +1,19 @@
+{
+  "name": "@shorts-studio/review-contract",
+  "version": "0.0.0",
+  "description": "What the review page and its server say to each other: the types of the answers and events, and the schemas of what the page sends.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@shorts-studio/kernel": "workspace:*",
+    "@shorts-studio/manifest": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@shorts-studio/tsconfig": "workspace:*",
+    "@types/node": "^26.5.0"
+  },
+  "private": true
+}

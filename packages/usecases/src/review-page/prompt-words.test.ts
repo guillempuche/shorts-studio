@@ -1,5 +1,5 @@
+import { BatchItem } from "@shorts-studio/review-contract";
 import { describe, expect, it } from "vitest";
-import { BatchItem } from "./batch.ts";
 import { promptWords } from "./prompt-words.ts";
 
 const at = { post: "2026-12-29-bakery", version: "v1" };

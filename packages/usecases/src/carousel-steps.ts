@@ -3,7 +3,6 @@
 // request. Approving stays the user's: their step names the render they look at.
 
 import {
-	type CarouselStatus,
 	carouselStatusOf,
 	currentCarouselReview,
 	slidePartOf,
@@ -11,7 +10,7 @@ import {
 import type { NextStep, Problem } from "@shorts-studio/kernel";
 import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
 import type { Carousel, CarouselFreshness, CarouselPlatform, Post } from "@shorts-studio/manifest";
-import { AI_LABEL_REMINDER, aiPartsOf } from "@shorts-studio/manifest";
+import { AI_LABEL_REMINDER, aiPartsOf, type CarouselStatus } from "@shorts-studio/manifest";
 
 /** A post that's only a carousel: no script, audio or beats, so no video steps either. */
 export const isCarouselOnly = (post: Post): boolean =>

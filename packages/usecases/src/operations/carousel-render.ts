@@ -14,11 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
-import {
-	CarouselStatus,
-	carouselStatusOf,
-	currentCarouselReview,
-} from "@shorts-studio/domain/carousel";
+import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/carousel";
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
@@ -38,6 +34,7 @@ import {
 	type Carousel,
 	CarouselPlatform,
 	type CarouselRender,
+	CarouselStatus,
 	defineOperation,
 	type InRenderSlot,
 	OutboxField,

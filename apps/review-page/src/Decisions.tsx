@@ -7,17 +7,10 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import { usd } from "@shorts-studio/usecases/money";
+import type { InboxEntry } from "@shorts-studio/review-contract";
 import { useId, useState } from "react";
 import { saveSlideNote } from "./api.ts";
-import {
-	againWords,
-	type Choice,
-	clock,
-	hasEdits,
-	type InboxEntry,
-	type Verdict,
-} from "./model.ts";
+import { againWords, type Choice, clock, hasEdits, type Verdict } from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
 type Entry<Kind extends InboxEntry["kind"]> = Extract<InboxEntry, { kind: Kind }>;
@@ -239,7 +232,7 @@ export function LookDecision({ entry, choice, choose }: Props<"look">) {
 						/>
 						<figcaption>
 							{offer.world}
-							{offer.usd === undefined ? "" : <span className="muted"> {usd(offer.usd)}</span>}
+							{offer.cost === undefined ? "" : <span className="muted"> {offer.cost}</span>}
 						</figcaption>
 					</figure>
 				))}

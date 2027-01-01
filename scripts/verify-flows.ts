@@ -280,6 +280,7 @@ export const FLOWS: ReadonlyArray<Flow> = [
 			"apps/review-page/",
 			"packages/manifest/src/domain/review-notes.ts",
 			"packages/manifest/src/application/page-decider.ts",
+			"packages/review-contract/src/",
 			"packages/usecases/src/review-page/",
 		],
 		walk: "Walk .agents/skills/verify/references/page.md: start review serve in the sandbox and open its localhost address in the built-in browser; one card per post, those waiting first, a post with nothing waiting folded; play from a beat, pause, press N and save a note on the beat on screen, which its tile and the draft's review list; choose, edit a prompt, then draft render after a change and see that draft's choice taken back, the others and typed text kept, and the new draft at the same moment; Review and confirm opens a dialog listing each choice with the terminal commands, since the sandbox switches the Mac's prompt off and no passkey is enrolled, and Escape returns the focus; no CSP violation, axe finds nothing serious, the keyboard reaches everything, 375 px doesn't scroll sideways; curl with another Host, no token, another post, a cross-site POST, an OPTIONS, an unsigned or replayed submission, a batch for the Mac to confirm and an enrolment without a code gets nothing; review passkey add refuses the agent's shell; review wait ends pending; confirming with Touch ID or the password, and enrolling and signing with a real passkey, are the user's, not walked.",

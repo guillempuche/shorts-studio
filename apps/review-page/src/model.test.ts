@@ -1,8 +1,8 @@
+import type { BatchItem, InboxEntry, PostView } from "@shorts-studio/review-contract";
 import { describe, expect, it } from "vitest";
 import {
 	againWords,
 	askWords,
-	type BatchItem,
 	batchOf,
 	bytesOf,
 	type Choice,
@@ -17,11 +17,9 @@ import {
 	foreignWords,
 	hasEdits,
 	heard,
-	type InboxEntry,
 	isDecided,
 	keptChoices,
 	noteMoment,
-	type PostView,
 	saysItAll,
 	storedChoices,
 	summaryLine,
@@ -66,8 +64,8 @@ const LOOK = {
 	post: "demo",
 	version: "l1",
 	offers: [
-		{ id: "dddddddddddd", world: "daylight", usd: 0.02 },
-		{ id: "eeeeeeeeeeee", world: "dream", usd: 0.02 },
+		{ id: "dddddddddddd", world: "daylight", cost: "$0.02" },
+		{ id: "eeeeeeeeeeee", world: "dream", cost: "$0.02" },
 	],
 } satisfies InboxEntry;
 

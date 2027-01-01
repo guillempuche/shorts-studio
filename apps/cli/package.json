@@ -26,6 +26,7 @@
     "@shorts-studio/domain": "workspace:*",
     "@shorts-studio/kernel": "workspace:*",
     "@shorts-studio/manifest": "workspace:*",
+    "@shorts-studio/review-contract": "workspace:*",
     "@shorts-studio/mcp": "workspace:*",
     "@shorts-studio/providers": "workspace:*",
     "@shorts-studio/usecases": "workspace:*",

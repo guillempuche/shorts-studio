@@ -1,18 +1,11 @@
 // Each platform's rendered slides as the review page shows them, with whether the render still
 // matches the slides: a post's card shows them, and its inbox entry asks for their review.
 
-import { type CarouselStatus, carouselStatusOf } from "@shorts-studio/domain/carousel";
+import { carouselStatusOf } from "@shorts-studio/domain/carousel";
 import type { Post } from "@shorts-studio/manifest";
 import { CarouselPlatform } from "@shorts-studio/manifest";
+import type { PlatformSlides } from "@shorts-studio/review-contract";
 import { carouselInputHash } from "../carousel-checks.ts";
-
-export interface PlatformSlides {
-	readonly platform: CarouselPlatform;
-	/** The render the page shows, which a slide note and the review name. */
-	readonly render: string;
-	readonly status: CarouselStatus;
-	readonly titles: ReadonlyArray<string>;
-}
 
 /** Each platform's rendered slides, with whether the render still matches the slides. */
 export const slidesOf = (post: Post): ReadonlyArray<PlatformSlides> => {

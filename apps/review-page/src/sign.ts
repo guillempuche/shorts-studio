@@ -2,8 +2,9 @@
 // that nonce and the batch's exact text, or the batch alone for the Mac to ask its owner about. The
 // server checks all of it and records nothing otherwise.
 
+import type { Batch, BatchItem, Receipt } from "@shorts-studio/review-contract";
 import { PAGE_CLOSED, send } from "./api.ts";
-import { type BatchItem, bytesOf, textOf } from "./model.ts";
+import { bytesOf, textOf } from "./model.ts";
 
 /** A batch ready to sign: its text, the nonce it goes with, and the challenge the passkey signs. */
 export interface Frozen {
@@ -15,21 +16,16 @@ export interface Frozen {
 	readonly expiresInMs: number;
 }
 
+/** The batch's exact text: what a passkey signs, and what the server decodes. */
+const batchText = (items: Batch["items"]): string => JSON.stringify({ items } satisfies Batch);
+
 /** Asks for a nonce and works out the challenge now, so Confirm calls the passkey prompt at once. */
 export const freeze = async (items: ReadonlyArray<BatchItem>): Promise<Frozen> => {
-	const text = JSON.stringify({ items });
-	const { nonce, expiresInMs } = await send<{ nonce: string; expiresInMs: number }>(
-		"api/challenge",
-		{},
-	);
+	const text = batchText(items);
+	const { nonce, expiresInMs } = await send("POST /api/challenge", {});
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(nonce + text));
 	return { text, items, nonce, challenge: new Uint8Array(digest), expiresInMs };
 };
-
-/** What the server recorded, one line per decision or edit. */
-export interface Receipt {
-	readonly recorded: ReadonlyArray<{ readonly post: string; readonly what: string }>;
-}
 
 /** The user stopped it before it was confirmed: a passkey prompt cancelled, or the dialog closed. */
 export class Cancelled extends Error {}
@@ -42,11 +38,11 @@ export const askTheMac = async (
 	items: ReadonlyArray<BatchItem>,
 	signal: AbortSignal,
 ): Promise<Receipt> => {
-	const { nonce } = await send<{ nonce: string }>("api/challenge", {}, signal).catch(() => {
+	const { nonce } = await send("POST /api/challenge", {}, { signal }).catch(() => {
 		if (signal.aborted) throw new Cancelled();
 		throw new Error(PAGE_CLOSED);
 	});
-	return send<Receipt>("api/confirm", { nonce, batch: JSON.stringify({ items }) }, signal).catch(
+	return send("POST /api/confirm", { nonce, batch: batchText(items) }, { signal }).catch(
 		(error: unknown) => {
 			throw signal.aborted ? new Cancelled() : error;
 		},
@@ -77,7 +73,7 @@ export const signAndSubmit = async (
 	if (!(credential instanceof PublicKeyCredential))
 		throw new Cancelled("The passkey prompt gave no passkey.");
 	const response = credential.response as AuthenticatorAssertionResponse;
-	return send<Receipt>("api/submit", {
+	return send("POST /api/submit", {
 		nonce: batch.nonce,
 		batch: batch.text,
 		assertion: {
@@ -85,7 +81,9 @@ export const signAndSubmit = async (
 			rawId: textOf(credential.rawId),
 			type: "public-key",
 			...(credential.authenticatorAttachment
-				? { authenticatorAttachment: credential.authenticatorAttachment }
+				? {
+						authenticatorAttachment: credential.authenticatorAttachment as AuthenticatorAttachment,
+					}
 				: {}),
 			clientExtensionResults: {},
 			response: {

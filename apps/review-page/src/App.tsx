@@ -5,23 +5,21 @@
 
 import { Accordion } from "@base-ui/react/accordion";
 import { Toast } from "@base-ui/react/toast";
+import type {
+	Asking,
+	DecidingState,
+	InboxEntry,
+	PostView,
+	Receipt,
+	UnreadPost,
+} from "@shorts-studio/review-contract";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import {
-	getJson,
-	getPost,
-	isUnread,
-	listen,
-	NoAnswer,
-	PAGE_CLOSED,
-	type PostsAnswer,
-	type UnreadPost,
-} from "./api.ts";
+import { getJson, getPost, isUnread, listen, NoAnswer, PAGE_CLOSED } from "./api.ts";
 import { noteBoxId } from "./Board.tsx";
 import { Card, stageWords, titleOf } from "./Card.tsx";
 import { ConfirmBar } from "./ConfirmBar.tsx";
 import type { DraftHandle } from "./Draft.tsx";
 import {
-	type Asking,
 	batchOf,
 	beatAt,
 	type Choice,
@@ -33,16 +31,13 @@ import {
 	endingOf,
 	entryKey,
 	fallbackReason,
-	type InboxEntry,
 	isDecided,
 	keptChoices,
 	type PageBatch,
-	type PostView,
 	storedChoices,
 	withoutRecorded,
 } from "./model.ts";
 import { NO_POSTS, type PostsState, readsOf, withAll, withOne, without } from "./posts.ts";
-import type { Receipt } from "./sign.ts";
 
 type ChoicesAction =
 	| { readonly type: "choose"; readonly entry: InboxEntry; readonly change: Partial<Choice> }
@@ -100,7 +95,7 @@ const RECORDED_SHOWN_MS = 10_000;
 export function App() {
 	const toasts = Toast.useToastManager();
 	// How decisions are confirmed here, from the last read of every post.
-	const [confirming, setConfirming] = useState<Omit<PostsAnswer, "posts"> | undefined>(undefined);
+	const [confirming, setConfirming] = useState<DecidingState | undefined>(undefined);
 	const [read, setRead] = useState<PostsState>(NO_POSTS);
 	const [connection, setConnection] = useState("");
 	const [asking, setAsking] = useState<Asking | undefined>(undefined);
@@ -129,7 +124,7 @@ export function App() {
 	const load = useCallback(async () => {
 		const readNumber = ++reads.current;
 		try {
-			const answer = await getJson<PostsAnswer>("api/posts");
+			const answer = await getJson("GET /api/posts");
 			const { posts, ...rest } = answer;
 			setConfirming(rest);
 			setRead((state) => withAll(state, posts, readNumber, Date.now()));
@@ -170,7 +165,7 @@ export function App() {
 				setRead((state) => named.gone.reduce(without, state));
 				for (const slug of named.changed) void loadOne(slug);
 			},
-			asking: setAsking,
+			asking: (now) => setAsking(now ?? undefined),
 			// The browser keeps trying, and each failure comes here: only the first starts the clock.
 			lost: () => {
 				if (goneTimer !== undefined) return;

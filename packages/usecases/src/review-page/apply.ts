@@ -26,6 +26,14 @@ import {
 	updatePost,
 	withPostFileLock,
 } from "@shorts-studio/manifest";
+import {
+	type Batch,
+	type BatchItem,
+	inApplyOrder,
+	type Receipt,
+	type Recorded,
+	type Unsigned,
+} from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import { attemptPick, attemptReject, checkImagePick } from "../operations/attempt.ts";
 import { beatSet } from "../operations/beat.ts";
@@ -40,7 +48,6 @@ import {
 } from "../operations/script.ts";
 import { checkLookPick, worldPick } from "../operations/world-offer.ts";
 import { contextForPage } from "../post-brand.ts";
-import { type Batch, type BatchItem, inApplyOrder } from "./batch.ts";
 import { appendEvent } from "./events.ts";
 import { beatImageVersionOf, lookVersionOf, scriptToShow, scriptVersionOf } from "./inbox.ts";
 import { namesOf, promptWords } from "./prompt-words.ts";
@@ -50,18 +57,11 @@ import {
 	isVerified,
 	type Nonces,
 	type SignedBatch,
-	type Unsigned,
 } from "./signature.ts";
 
-/** One item as recorded, for the receipt the page shows. */
-export interface Recorded {
-	readonly post: string;
-	readonly what: string;
-}
-
-export interface Applied {
+/** What a batch recorded: the page's receipt, and where to find it afterwards. */
+export interface Applied extends Receipt {
 	readonly batch: string;
-	readonly recorded: ReadonlyArray<Recorded>;
 	/** The submission's number in `review/events.jsonl`. */
 	readonly seq: number;
 }

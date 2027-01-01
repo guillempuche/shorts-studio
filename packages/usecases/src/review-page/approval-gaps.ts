@@ -17,24 +17,12 @@ import {
 	worldPictureChanges,
 	worldsInUse,
 } from "@shorts-studio/manifest";
+import type { ApprovalGap, ApprovedBefore } from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import { beatsToRequest, redrawnIn } from "../images/freshness.ts";
 import { canHaveVoiceOver } from "../operations/audio-voice.ts";
 import { awaitsAudio } from "../operations/post.ts";
 import { scriptApprovedNow, voiceChanged } from "../operations/script.ts";
-
-/** A character or a world whose pictures changed, or a voice that did. */
-export interface ApprovalGap {
-	readonly kind: "character" | "world" | "voice";
-	readonly name: string;
-}
-
-/** Why an approved script is shown again, and what approving it leads to. */
-export interface ApprovedBefore {
-	readonly changed: ReadonlyArray<ApprovalGap>;
-	/** The beats whose image fits now and wouldn't, made with the pictures approving takes in. */
-	readonly remakes: ReadonlyArray<number>;
-}
 
 const gapsOf = (kind: ApprovalGap["kind"], names: ReadonlyArray<string>) =>
 	names.map((name): ApprovalGap => ({ kind, name }));

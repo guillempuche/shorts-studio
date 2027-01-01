@@ -4,7 +4,7 @@
 // post until there are too many to read, and nothing is cut off at the end.
 
 import { listed } from "@shorts-studio/kernel";
-import type { BatchItem } from "./batch.ts";
+import type { BatchItem } from "@shorts-studio/review-contract";
 
 /** Posts named one by one; with more, the words count what is recorded instead. */
 const MAX_POSTS_NAMED = 3;

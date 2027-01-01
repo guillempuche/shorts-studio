@@ -6,7 +6,7 @@
 import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
-import type { Context, DraftBeat, DraftNote, SlideWaitingNote } from "@shorts-studio/manifest";
+import type { Context, DraftBeat } from "@shorts-studio/manifest";
 import {
 	type AttemptLine,
 	attemptsOf,
@@ -19,107 +19,30 @@ import {
 	isScriptApproved,
 	MOMENT_WORDS,
 	MOTION_WORDS,
-	type Mode,
 	modeOf,
 	type Post,
 	postDir,
 	readHistory,
 	readPost,
-	type Stage,
 	stageOf,
 	worldNameOf,
 } from "@shorts-studio/manifest";
+import type {
+	BoardBeat,
+	BoardPicture,
+	PlatformSlides,
+	PostView,
+} from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import type { SentWorld } from "../image-look.ts";
+import { usd } from "../money.ts";
 import { canExport, midjourneyLineFor, readExportRecord } from "../operations/image-export.ts";
 import { nextOf } from "../operations/post.ts";
 import { contextForPage } from "../post-brand.ts";
 import { sheetCount } from "./files.ts";
-import { decisionsOf, type InboxEntry, type ScriptEntry } from "./inbox.ts";
+import { decisionsOf } from "./inbox.ts";
 import { draftBeatsShown } from "./notes.ts";
-import { type PlatformSlides, slidesOf } from "./slides.ts";
-
-/** An image made for a beat, as its tile lists it. */
-export interface BoardAttempt {
-	readonly id: string;
-	/** The image the beat shows now. */
-	readonly current: boolean;
-	readonly world?: string;
-	/** Shown outside storyteller only, like the seed and the cost. */
-	readonly model?: string;
-	readonly seed?: number;
-	readonly usd?: number;
-}
-
-/** A picture that goes with the beat's image request, as approved: a character's or a world's. */
-export interface BoardPicture {
-	readonly kind: "character" | "world";
-	readonly name: string;
-	readonly hash: string;
-}
-
-/**
- * A beat on the card's board: its words, where it is in the draft, its prompt and its picture,
- * and how it's made. Moment, motion and continuity come in the post's words: plain on a
- * storyteller post, the CLI's own on others.
- */
-export interface BoardBeat {
-	readonly beat: number;
-	readonly text: string;
-	/** Its first and last frame in the draft, when the draft recorded them. */
-	readonly frames?: { readonly first: number; readonly last: number };
-	readonly prompt?: string;
-	/** Its current picture's hash, which the page sends with `files/:slug/beats/:n`. */
-	readonly picture?: string;
-	readonly moment?: string;
-	readonly motion: string;
-	readonly world?: string;
-	readonly characters: ReadonlyArray<string>;
-	/** The approved pictures its request sends; none before the script is approved. */
-	readonly pictures: ReadonlyArray<BoardPicture>;
-	/** Whether, and how, it carries on from the beat before. */
-	readonly continues?: string;
-	/** Every image made for it, oldest first; looks offered for the opening are picked apart. */
-	readonly attempts: ReadonlyArray<BoardAttempt>;
-	/**
-	 * Its line to paste into Midjourney, on a post the user exported for it with an approved
-	 * script: someone without a Midjourney account never exports, and never sees a button.
-	 */
-	readonly midjourney?: string;
-}
-
-export interface PostView {
-	readonly slug: string;
-	/** How the person works on it: the board speaks plain words on a storyteller post. */
-	readonly mode: Mode;
-	/** The post's working title, when it has one: what the page names it by. */
-	readonly title?: string;
-	readonly stage: Stage;
-	readonly archived: boolean;
-	/** What waits on the user, in the order the day goes: script, attempts, draft, slides. */
-	readonly entries: ReadonlyArray<InboxEntry>;
-	/** Its script to approve again, when nothing waits for it: apart, so nothing counts it. */
-	readonly again?: ScriptEntry;
-	/** The beats as the draft showed them, or the post's beats before there's a draft. */
-	readonly board: ReadonlyArray<BoardBeat>;
-	/** What happens next, as `post show` says it. */
-	readonly next: string;
-	/** The commands that record the user's decisions, for them to run in their own terminal. */
-	readonly decide: ReadonlyArray<string>;
-	readonly draft?: {
-		readonly hash: string;
-		readonly durationSec: number;
-		/** Unknown for a draft from before drafts recorded their beats that's since gone stale. */
-		readonly beats?: ReadonlyArray<DraftBeat>;
-	};
-	readonly sheets: number;
-	readonly slides: ReadonlyArray<PlatformSlides>;
-	readonly covers: ReadonlyArray<CoverPlatform>;
-	readonly notes: {
-		readonly draft: ReadonlyArray<DraftNote>;
-		readonly slides: ReadonlyArray<SlideWaitingNote>;
-	};
-}
+import { slidesOf } from "./slides.ts";
 
 /** The review commands for what the page shows, as the user types them. */
 const decidingCommands = (
@@ -194,7 +117,7 @@ const madeOf = (
 					: {
 							model: attempt.model,
 							...(attempt.seed === undefined ? {} : { seed: attempt.seed }),
-							...(attempt.usd === undefined ? {} : { usd: attempt.usd }),
+							...(attempt.usd === undefined ? {} : { cost: usd(attempt.usd) }),
 						}),
 			})),
 	};

@@ -55,19 +55,15 @@ It applies the clear wins, and its judgment calls and rejected options go in the
 - [x] 7.1 Create `packages/kernel` with `src/{domain,application,infra}`, an `exports`-only `index.ts`, and `src/test`. `git mv` the kernel files and rewrite imports with `scripts/move-imports.ts`. Add the package to `pnpm-workspace.yaml`, refresh `flake.nix`'s `pnpmDeps`, and make `check-boundaries` read package dependencies as well as the file map. Verified by `nix build`, by CI's binary smoke test, and by an import of a kernel internal from another package failing to resolve.
 - [x] 7.2 Create `packages/manifest` the same way, from the manifest folders. Verified as in 7.1, plus `pnpm schemas` showing no diff.
 
-## 8. Phase 1: review-contract and the page on HttpApi
+## 8. Phase 1: review-contract
 
-- [ ] 8.1 Create `packages/review-contract`, holding the `HttpApi` of the review page:
-  - the posts, checks, notes, deciding and events groups, plus the files group as raw endpoints;
-  - schemas for each answer, built from manifest's schemas;
-  - the report error schema and the `Choices` schema;
-  - an entry with only the schemas in the kernel's and the manifest's packages, which the contract imports, since their indexes also export code that reads files.
-  - Verified by contract tests that encode today's answers from the routes fixtures and decode them back unchanged, and by a browser bundle of the contract with no `node:` import.
-- [ ] 8.2 Serve the routes with `HttpApiBuilder`. The guard becomes an `HttpApiMiddleware`, and draft and pictures use raw handlers. Verified by `routes.test.ts` passing with the same statuses, headers and bodies, including the CSP, the 421/404/403 refusals and byte ranges.
-- [ ] 8.3 Move the page's `api.ts` and `posts.ts` to `HttpApiClient` on `FetchHttpClient`, with the change stream as typed SSE and an exponential retry capped at 5 s. Decode stored choices with `Choices`. Move `usd` to spending's domain, re-exported by the contract. Remove the page's `usecases` dependency. Verified by:
-  - `model.test.ts` and new page tests: a reply missing a field shows the reload message naming it, and the confirm bar is disabled; stored choices that don't fit start empty; a dropped stream reloads every post once;
-  - `apps/review-page/build.test.ts` checking the bundle's packages are only React, Base UI, effect and the contract.
-- [ ] 8.4 Walk the page flow with the verify skill (`references/page.md`): cards, notes, the confirm dialog, no CSP violation, axe, and a reload after `review serve` restarts. Then a stale-tab check: serve a reply missing a field, and see the message. Verified by the PR's `## Verification` section.
+Decision 6 changed on 2026-12-31, on the user's choice: the contract is types checked when built, not an `HttpApi` in the browser.
+
+- [x] 8.1 Create `packages/review-contract`: the types of every answer and event by method and address, and the schemas of what the page sends. Verified by `pnpm check-types` and `check-boundaries`.
+- [x] 8.2 Type the server's JSON routes and events with it, in place of `answer`'s any value. Verified by `routes.test.ts` with the same statuses, headers and bodies, and by a renamed field in each answer and event failing the type check.
+- [x] 8.3 Move the page onto it: no types of its own for answers, no `usecases` dependency, costs as words. An answer cut off half way counts as no answer. Verified by `api.test.ts`, by a renamed field in each body failing the type check, and by the page's size.
+- [x] 8.4 Make the page's build refuse the workspace's code, and empty `known`. Verified by `build.test.ts`.
+- [x] 8.5 Walk the page flow with the verify skill (`references/page.md`): cards, costs, notes, the confirm dialog, a post changed while the page is open, no CSP violation. Verified by the PR's `## Verification` section.
 
 ## 9. Phase 1: brand, spending and posts
 

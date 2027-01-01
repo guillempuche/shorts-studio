@@ -3,11 +3,15 @@
 // commands that record the same. Also the order of the cards, and the frame maths that ties the
 // moment on screen to a beat.
 
-import type { BatchItem } from "@shorts-studio/usecases/review-page/batch";
-import type { InboxEntry } from "@shorts-studio/usecases/review-page/inbox";
-import type { BoardBeat, PostView } from "@shorts-studio/usecases/review-page/view";
-
-export type { BatchItem, BoardBeat, InboxEntry, PostView };
+import type {
+	ApprovedBefore,
+	Asking,
+	BatchItem,
+	BoardBeat,
+	DecidingState,
+	InboxEntry,
+	PostView,
+} from "@shorts-studio/review-contract";
 
 /** A verdict on one attempt, or none yet. */
 export type Verdict = "pick" | "reject";
@@ -166,13 +170,6 @@ export const saysItAll = (items: ReadonlyArray<BatchItem>): boolean => {
 	return items.length === 1 && item !== undefined && !("notes" in item && item.notes.length > 0);
 };
 
-/** The prompt the Mac shows its owner now, whoever made it ask. */
-export interface Asking {
-	/** Tells it from another prompt with the same words. */
-	readonly id: string;
-	readonly words: string;
-}
-
 /** The last press of the button that makes the Mac ask, and which prompt is its own. */
 export interface Press {
 	/** The prompt open when the user pressed: never the press's own. */
@@ -232,8 +229,6 @@ export const waitingWords = (entry: InboxEntry): string => {
 			return `${entry.platform === "tiktok" ? "TikTok" : "Instagram"} slides to review`;
 	}
 };
-
-type ApprovedBefore = NonNullable<Extract<InboxEntry, { kind: "script" }>["again"]>;
 
 const listed = (parts: ReadonlyArray<string>): string => new Intl.ListFormat("en").format(parts);
 
@@ -528,11 +523,7 @@ export const noteMoment = (
 };
 
 /** How the server says decisions are confirmed here, and what this browser can do. */
-export interface Confirming {
-	readonly pageDecisions: boolean;
-	readonly confirmWith?: "passkey" | "computer";
-	/** Why the computer can't ask its owner, when there's no passkey either. */
-	readonly why?: string;
+export interface Confirming extends Omit<DecidingState, "passkeys"> {
 	readonly atLocalhost: boolean;
 	readonly browserHasPasskeys: boolean;
 }

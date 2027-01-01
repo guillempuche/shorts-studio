@@ -15,7 +15,7 @@ describe("send", () => {
 		vi.stubGlobal("fetch", async () => Response.json(refusal, { status: 409 }));
 
 		// WHEN something is sent
-		const error = await send("api/submit", {}).catch((e: unknown) => e);
+		const error = await send("POST /api/challenge", {}).catch((e: unknown) => e);
 
 		// THEN the error is that reason, and not a missing answer
 		expect(error).toMatchObject(refusal);
@@ -25,13 +25,15 @@ describe("send", () => {
 	it.each([
 		["closes the connection", () => Promise.reject(new TypeError("Failed to fetch"))],
 		["stops with an empty 503", async () => new Response(null, { status: 503 })],
+		["stops half way through its answer", async () => new Response('{"recorded":[{"post"')],
+		["says it's done with no word on what", async () => new Response(null, { status: 200 })],
 	])("should say there was no answer when the server %s", async (_, answer) => {
 		// GIVEN a server that stops while it works
 		vi.stubGlobal("fetch", answer);
 
 		// WHEN something is sent
 		// THEN the page can't tell whether it was recorded
-		await expect(send("api/submit", {})).rejects.toBeInstanceOf(NoAnswer);
+		await expect(send("POST /api/challenge", {})).rejects.toBeInstanceOf(NoAnswer);
 	});
 });
 

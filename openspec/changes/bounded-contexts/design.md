@@ -50,7 +50,7 @@ apps/cli   apps/mcp   apps/review-page
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kernel`          | Errors, the plumbing `Context`, files, locks, days, `closest`, tool lookup, processes, keys                                                                                                                                                                                                           |
 | `manifest`        | The whole post.json schema (every sub-schema, today in 15 domain files), the store (`readPost`, `updatePost`), history, `stageOf`, freshness, `nextOf`, `Via`/decisions, `withImagesLock`: pure functions of a post, or locks on it. Also the operation shape and registry types, slots, plain words. |
-| `review-contract` | The review page's `HttpApi`: groups, endpoints, schemas and errors. It depends only on `effect` and `manifest`'s schemas, and stays browser-safe.                                                                                                                                                     |
+| `review-contract` | The types of what the review page and its server say to each other, and the schemas of what the page sends. The page takes only its types.                                                                                                                                                            |
 | `brand`           | Brand profiles and brand files                                                                                                                                                                                                                                                                        |
 | `spending`        | Ledger, caps, money, prices, models, paid requests                                                                                                                                                                                                                                                    |
 | `posts`           | Post create, show, list, fork, report, note export and lifecycle                                                                                                                                                                                                                                      |
@@ -132,24 +132,21 @@ The rest (paths, clock, log, config text, interactive and agent shell, machine i
 
 Alternative considered: converting all of `Context` into services. It touches about 200 files a second time, for no gain in boundaries.
 
-### 6. `review-contract`: an Effect HttpApi, typed end to end
+### 6. `review-contract`: types both sides are checked against, none of it in the page
 
-- **Groups:** `posts` (list and one post), `checks`, `notes` (draft and slide), `deciding` (challenge, submit, enrol), `events` (the change stream as `HttpApiSchema.StreamSse` with a `PostChange` schema) and `files`.
-  - `files` is declared with raw handlers (`HttpApiBuilder` `handleRaw`, `docs/vendors/effect/packages/effect/src/http-api/HttpApiBuilder.ts:394`), since it serves byte ranges and immutable picture caching. The page reaches it through plain URLs.
-- **Token prefix:** applied with the group `prefix` (`HttpApiGroup.ts:84`).
-- **The guard** (Host, token, Origin, no preflight, the strict security headers) becomes an `HttpApiMiddleware`, with the same responses and tests as today.
-- **Errors:** today's `ShortsError` report shape becomes the contract's error schema, so refusals keep their messages.
-- **The page:**
-  - It builds `HttpApiClient.make(api, { baseUrl: "." })` (`HttpApiClient.ts:614`) on `FetchHttpClient.layer` (`effect/http/FetchHttpClient.ts:254`).
-  - It consumes the change stream through the same client, as a typed SSE stream, and reconnects with `Stream.retry` and an exponential `Schedule` capped at 5 s. Each reconnection counts as a change, as `api.ts` does today.
-  - The React parts keep their state. Only `api.ts` and `posts.ts` change from `fetch` and casts to the client.
-- **A decode failure:** shows "This page doesn't understand what review serve answered (<field>). Reload the page." in the card or status line. The confirm bar is disabled until a reload.
-- **Stored choices** in sessionStorage are decoded with the contract's `Choices` schema, falling back to none.
-- **`usd`** moves to `spending`'s domain, and the contract re-exports it as a formatting function the page may use.
+`packages/review-contract` holds:
 
-Alternative considered: keeping `EventSource` for the stream. It reconnects natively, but leaves a second, untyped path. The Effect stream's retry is a few lines, and it stops with its fiber.
+- **`Answers` and `Bodies`,** keyed by method and address (`"GET /api/posts/:slug"`), so an address can't be paired with another's type. The server's `jsonRoute` and the page's `getJson` and `send` read their types from them. A missing or mistyped field, an unknown address or a route that answers nothing doesn't compile. An optional field misspelt on the server can, except where the answer is written with `satisfies`.
+- **`Events`,** the change stream's events by name.
+- **The schemas of what the page sends:** the batch, its confirmation and the two notes. The server decodes them as before.
 
-Measured bundle cost: `HttpApiClient` with Schema adds 57.6 KB gzipped to React's 67.8 KB. No `eval` or `new Function`, so it fits the strict CSP. The page's size is printed by `build.ts` since #66.
+The page imports the contract for its types alone, so the bundle holds none of it. `build.ts` refuses a page that runs any workspace code, naming the file and what it imports. Dollar amounts arrive as words (`cost: "$0.01"`), as moments and motion do, so the page no longer runs `usd`. The guard, the routes and the change stream stay as they were. The enrolment page is a plain script with no types, so its routes stay out of the contract.
+
+**This replaces the decision of 2026-12-13,** which put the contract in the browser too: an Effect `HttpApi`, served with `HttpApiBuilder` and called with `HttpApiClient`, whose page would say "This page doesn't understand what review serve answered" and ask for a reload. On 2026-12-31, the user chose this instead, since that message could never show:
+
+- **A page never meets another version's server.** Every `review serve` makes a new random token, and the token is part of the page's address. Tried with two runs on one port: the first run's address gave 200, then an empty 404 from the second. The page's script and its routes come from one process.
+- **It would have cost** 62 KB gzipped on a page of 119 KB (Schema alone, 24 KB), and a rewrite of the guard and the deciding routes.
+- **One real case it would have caught** is an answer cut off because the program died. `send` now takes that as no answer, which the page already says plainly.
 
 ### 7. Moves keep history
 
@@ -227,7 +224,15 @@ The 59 manifest files moved into `packages/manifest` with `git mv`, by the layer
 - **Tests stay at the level they can reach.** `post-names.test.ts` and `slots.test.ts` stayed in usecases, since they run real operations. The cases of `post-store.test.ts` that check steps against the operations list became `usecases/src/post-not-found.test.ts`, and the FAL and Together cases of `env.test.ts` became `providers/src/address-checks.test.ts`.
 - **Test helpers:** `@shorts-studio/manifest/test` holds `testContext`, the fake attempt history with its contract, `seedPost` and `handEdit`. Usecases' `test/posts.ts` keeps the helpers that need story or render.
 - **`post-price.ts`:** the manifest has the `PostPrices` service; its implementation is still the app's, in usecases.
-- **Left for 8.1:** neither the kernel's nor the manifest's index is safe for a browser, since each also exports code that reads files. `review-contract` needs the schemas alone, so 8.1 gives both packages an entry with only those.
+- **Not safe for a browser:** the manifest's index, like the kernel's, also exports code that reads files. The page takes only types from the workspace (decision 6), so neither needs an entry of its own for it.
+
+### 13. The review contract (group 8, as done)
+
+`batch.ts` moved whole with `git mv`. The types of the answers came from the review page's `view.ts`, `inbox.ts`, `approval-gaps.ts`, `slides.ts`, `changes.ts` and `apply.ts`, and from the page's own copies; the bodies' schemas from `signature.ts` and `routes.ts`.
+
+- **`CarouselStatus`** moved from `domain/src/carousel.ts` to the manifest, since the page shows it and the contract may depend only on the manifest and the kernel.
+- **`Registration`** stays in `signature.ts`, with the enrolment page's routes. It uses the contract's `Base64Url`, so the pattern isn't copied.
+- Known crossings: 2 → 0.
 
 ## Risks / Trade-offs
 
@@ -241,7 +246,6 @@ The 59 manifest files moved into `packages/manifest` with `git mv`, by the layer
   - It holds only schemas, pure functions of a post, and the store.
   - Behaviour stays in contexts; the check rejects `manifest` importing any context.
 - **[The Nix package or the Bun binary breaks on a new workspace package.]** Every step runs `nix build` and CI's binary smoke test before merge. `flake.nix`'s `pnpmDeps` hash is refreshed in the same PR.
-- **[The change stream's retry differs from EventSource's.]** A routes test and a page test cover reconnection: a dropped stream reloads every post once.
 - **[A codemod rewrites an import wrongly.]** Types and tests catch most. `check-boundaries` catches the rest, and the PR's verification walks the CLI and MCP flows.
 - **[About 13 PRs of mostly moved code is a long migration.]** Every step leaves `main` consistent and shippable, so the work can pause after any step.
 
@@ -254,5 +258,5 @@ The 59 manifest files moved into `packages/manifest` with `git mv`, by the layer
    - `Context`'s business fields into services, and per-context ports;
    - `attempt` toward render;
    - the remaining pairs, until none are allowed.
-2. **Phase 1, one PR per package:** kernel, manifest, review-contract (with the page and server on HttpApi), brand, spending, posts, story, audio, images, media, render, publishing, review, then `app`. The last PR removes `packages/domain`, `packages/usecases` and `packages/providers`.
-3. **Rollback:** each step is one squash-merged PR, so reverting it restores the previous layout. The review-contract step can be reverted alone; the page then returns to `fetch` and casts.
+2. **Phase 1, one PR per package:** kernel, manifest, review-contract, brand, spending, posts, story, audio, images, media, render, publishing, review, then `app`. The last PR removes `packages/domain`, `packages/usecases` and `packages/providers`.
+3. **Rollback:** each step is one squash-merged PR, so reverting it restores the previous layout. The review-contract step can be reverted alone; the page then types the answers by itself again.

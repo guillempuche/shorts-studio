@@ -19,8 +19,8 @@ import {
 	WorldName,
 	worldPicturesFolder,
 } from "@shorts-studio/manifest";
+import { type DecidingState, STRICT, Submission, Unsigned } from "@shorts-studio/review-contract";
 import { applyBatch, recordOnComputer } from "@shorts-studio/usecases/review-page/apply";
-import { STRICT } from "@shorts-studio/usecases/review-page/batch";
 import { howToAsk, whyItCantAsk } from "@shorts-studio/usecases/review-page/owner-reasons";
 import {
 	COSE_ALGORITHMS,
@@ -33,14 +33,12 @@ import {
 	Registration,
 	RP_ID,
 	SIGN_WINDOW_MS,
-	Submission,
-	Unsigned,
 	verifyRegistration,
 	verifySubmission,
 } from "@shorts-studio/usecases/review-page/signature";
 import { Deferred, Effect, Option, Ref, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { answer, routeParams, serveFromPost } from "./http.ts";
+import { answer, jsonRoute, routeParams, serveFromPost } from "./http.ts";
 
 /** A passkey enrolment `review passkey add` waits for: one code, good once for 5 minutes. */
 export interface Enrolment {
@@ -158,16 +156,6 @@ const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
 const CharacterPicture = Schema.Struct({ name: CharacterName, hash: Hash });
 const WorldPicture = Schema.Struct({ name: WorldName, hash: Hash });
 
-/** How the page's decisions are confirmed here, or why nothing can confirm them. */
-export interface DecidingState {
-	readonly pageDecisions: boolean;
-	/** The confirmed passkeys: with any, only they confirm. */
-	readonly passkeys: ReadonlyArray<string>;
-	readonly confirmWith?: "passkey" | "computer";
-	/** Why the computer can't ask its owner, when there's no passkey either. */
-	readonly why?: string;
-}
-
 /** What the page needs before the user makes any choice, so it can say how they'll confirm. */
 export const decidingState = (page: DecidingPage): Effect.Effect<DecidingState, ShortsError> =>
 	Effect.gen(function* () {
@@ -175,17 +163,15 @@ export const decidingState = (page: DecidingPage): Effect.Effect<DecidingState, 
 		const passkeys = (yield* readPasskeys(page.ctx))
 			.filter((key) => key.confirmed)
 			.map((key) => key.id);
-		if (!pageDecisions) return { pageDecisions, passkeys };
-		if (passkeys.length > 0) return { pageDecisions, passkeys, confirmWith: "passkey" };
-		if (!page.computerConfirms) return { pageDecisions, passkeys };
+		if (!pageDecisions) return { pageDecisions, passkeys } satisfies DecidingState;
+		if (passkeys.length > 0)
+			return { pageDecisions, passkeys, confirmWith: "passkey" } satisfies DecidingState;
+		if (!page.computerConfirms) return { pageDecisions, passkeys } satisfies DecidingState;
 		const check = yield* page.ctx.ownerPrompt.available;
-		return check.available
-			? { pageDecisions, passkeys, confirmWith: "computer" }
-			: {
-					pageDecisions,
-					passkeys,
-					why: [whyItCantAsk(check.reason), howToAsk(check.reason)].filter(Boolean).join(" "),
-				};
+		if (check.available)
+			return { pageDecisions, passkeys, confirmWith: "computer" } satisfies DecidingState;
+		const why = [whyItCantAsk(check.reason), howToAsk(check.reason)].filter(Boolean).join(" ");
+		return { pageDecisions, passkeys, why } satisfies DecidingState;
 	});
 
 /** Whether the review page already works on this machine with no passkey: the Mac confirms. */
@@ -198,7 +184,10 @@ export const worksWithoutPasskey = (ctx: Context) =>
 		),
 	);
 
-/** The routes `answer` wraps: JSON on success, the error's report on failure. */
+/**
+ * The routes that decide. The enrolment page is a plain script with no types, so its routes have no
+ * place in the contract.
+ */
 export const decidingRoutes = (page: DecidingPage) => {
 	const onPage = (slug: string) =>
 		Effect.flatMap(page.selected, (slugs) =>
@@ -220,53 +209,47 @@ export const decidingRoutes = (page: DecidingPage) => {
 			: Effect.succeed(HttpServerResponse.empty({ status: 404 }));
 	};
 	return [
-		HttpRouter.route(
+		jsonRoute(
 			"POST",
 			"/api/challenge",
-			answer(
-				Effect.gen(function* () {
-					yield* refuseWhenOff(page.ctx);
-					return { nonce: yield* page.nonces.issue, expiresInMs: SIGN_WINDOW_MS };
-				}),
-			),
+			Effect.gen(function* () {
+				yield* refuseWhenOff(page.ctx);
+				return { nonce: yield* page.nonces.issue, expiresInMs: SIGN_WINDOW_MS };
+			}),
 		),
 
-		HttpRouter.route(
+		jsonRoute(
 			"POST",
 			"/api/submit",
-			answer(
-				Effect.gen(function* () {
-					yield* refuseWhenOff(page.ctx);
-					const submission = yield* bodyOf(Submission, "The batch");
-					const signed = yield* verifySubmission(page.ctx, page.nonces, page.port, submission);
-					return yield* applyBatch(page.ctx, signed, yield* page.selected);
-				}),
-			),
+			Effect.gen(function* () {
+				yield* refuseWhenOff(page.ctx);
+				const submission = yield* bodyOf(Submission, "The batch");
+				const signed = yield* verifySubmission(page.ctx, page.nonces, page.port, submission);
+				return yield* applyBatch(page.ctx, signed, yield* page.selected);
+			}),
 		),
 
 		// The batch with no signature, for the Mac to confirm: answered once its owner did. Closing the
 		// tab drops the request, which closes the prompt.
-		HttpRouter.route(
+		jsonRoute(
 			"POST",
 			"/api/confirm",
-			answer(
-				Effect.gen(function* () {
-					if (!page.computerConfirms)
-						return yield* fail(
-							"needs-approval",
-							"Nothing was recorded: this page only enrols a passkey.",
-							"Decide on the page review serve gives.",
-						);
-					const { request, served } = yield* refuseWhenOff(page.ctx).pipe(
-						Effect.andThen(
-							Effect.all({ request: bodyOf(Unsigned, "The batch"), served: page.selected }),
-						),
-						// As every press refused before the Mac asks: see `confirmOnComputer`.
-						Effect.tapError(() => page.ctx.ownerPrompt.closeOpen),
+			Effect.gen(function* () {
+				if (!page.computerConfirms)
+					return yield* fail(
+						"needs-approval",
+						"Nothing was recorded: this page only enrols a passkey.",
+						"Decide on the page review serve gives.",
 					);
-					return yield* recordOnComputer(page.ctx, page.nonces, request, served);
-				}),
-			),
+				const { request, served } = yield* refuseWhenOff(page.ctx).pipe(
+					Effect.andThen(
+						Effect.all({ request: bodyOf(Unsigned, "The batch"), served: page.selected }),
+					),
+					// As every press refused before the Mac asks: see `confirmOnComputer`.
+					Effect.tapError(() => page.ctx.ownerPrompt.closeOpen),
+				);
+				return yield* recordOnComputer(page.ctx, page.nonces, request, served);
+			}),
 		),
 
 		HttpRouter.route(

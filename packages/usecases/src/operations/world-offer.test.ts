@@ -713,6 +713,8 @@ describe("world pick", () => {
 		// THEN it's the picture they saw last, which the page listed too
 		expect(picked.file).toBe(offered[0]?.file);
 		expect(listed.find((look) => look.world === "daylight")?.id).toBe(picked.attempt);
+		// AND the page says what it cost
+		expect(listed.find((look) => look.world === "daylight")?.cost).toBe("$0.01");
 	});
 
 	it("should pick what was shown before a dry run with another model", async () => {

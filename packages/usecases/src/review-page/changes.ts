@@ -19,18 +19,11 @@ import {
 	worldPicturesFolder,
 	worldsInUse,
 } from "@shorts-studio/manifest";
+import type { ChangedPart, PostChange } from "@shorts-studio/review-contract";
 import { type Duration, Effect, Schedule, Stream } from "effect";
 import { brandFile } from "../brand-files.ts";
 import { exportRecordFile } from "../operations/image-export.ts";
 import { SHEETS_DIR } from "./files.ts";
-
-/** What the page reloads: the video only for `draft`; the post's details for every change. */
-export type ChangedPart = "post" | "draft" | "slides" | "covers" | "sheets" | "gone";
-
-export interface PostChange {
-	readonly slug: string;
-	readonly parts: ReadonlyArray<ChangedPart>;
-}
 
 /** One look at a post: just enough to tell what changed since the last. */
 export interface PostSnapshot {
