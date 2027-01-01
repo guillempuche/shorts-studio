@@ -195,6 +195,12 @@ const worldOfPick = (post: Post, beat: Beat, attempt: AttemptLine): string | und
 		? attempt.world
 		: worldNameOf(post, beat);
 
+/** Whether picking `attempt` moves its beat to another world, which takes the script's approval back. */
+export const pickMovesBeat = (post: Post, attempt: AttemptLine): boolean => {
+	const beat = post.beats?.items.find((b) => b.index === attempt.beat);
+	return beat !== undefined && worldOfPick(post, beat, attempt) !== worldNameOf(post, beat);
+};
+
 /** `beat` in `world`: its own world only when it differs from the post's. */
 const inWorld = (post: Post, beat: Beat, world: string | undefined): Beat => {
 	if (world === worldNameOf(post, beat)) return beat;
