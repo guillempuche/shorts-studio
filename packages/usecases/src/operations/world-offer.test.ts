@@ -1,7 +1,7 @@
 // `world offer` and `world pick`: looks offered for a story's opening before its script is
 // approved, spending as the post's own, and the user's pick of one, reused once approved.
 
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "@shorts-studio/manifest";
 import {
@@ -21,7 +21,7 @@ import { readPostView } from "../review-page/view.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakeImageBytes, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
-import { seedPost } from "../test/posts.ts";
+import { seedWithScript } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
 import { fetchSavedFix } from "./image-requests.ts";
@@ -51,10 +51,9 @@ const ready = async ({
 	seedWorld(ctx, "ink", { style: "ink wash" });
 	seedWorldPictures(ctx, "dream", "cloud", "moon");
 	seedWorldPictures(ctx, "ink", "brush");
-	await seedPost(ctx, SLUG, {
+	await seedWithScript(ctx, SLUG, {
 		mode: "storyteller",
 		world: "daylight",
-		script: { file: "script.md", hash: "s" },
 		beats: {
 			inputHash: "b",
 			items: [
@@ -94,10 +93,8 @@ const offerWith = (ctx: Context, ports: ReturnType<typeof fakePorts>, model: str
 	run(worldOffer.run({ post: SLUG, name: "daylight,plain", model }, ctx, MODE), ports);
 
 /** The post's card on the review page. */
-const cardOf = (ctx: Context, ports: ReturnType<typeof fakePorts>) => {
-	writeFileSync(join(postDir(ctx, SLUG), "script.md"), "A short story.\n");
-	return run(readPostView(ctx, SLUG), ports);
-};
+const cardOf = (ctx: Context, ports: ReturnType<typeof fakePorts>) =>
+	run(readPostView(ctx, SLUG), ports);
 
 /** The looks the review page lists for the opening: each world and its attempt. */
 const looksOnPage = async (ctx: Context, ports: ReturnType<typeof fakePorts>) =>
@@ -645,8 +642,6 @@ describe("world pick", () => {
 		await offer(ctx, ports, "daylight,dream");
 		await promptOpening(ctx, "grandma laughing");
 
-		writeFileSync(join(postDir(ctx, SLUG), "script.md"), "A short story.\n");
-
 		// WHEN the post is shown, and its card read
 		const shown = await run(postShow.run({ post: SLUG }, ctx, MODE), ports);
 		const view = await run(readPostView(ctx, SLUG), ports);
@@ -885,10 +880,11 @@ describe("world pick", () => {
 		const asked: Array<string> = [];
 		const asking: Context = {
 			...ctx,
-			confirmDecision: async (question) => {
-				asked.push(question);
-				return "yes";
-			},
+			confirmDecision: (question) =>
+				Effect.promise(async () => {
+					asked.push(question);
+					return "yes" as const;
+				}),
 		};
 
 		// WHEN one is picked
@@ -926,10 +922,11 @@ describe("world pick", () => {
 		await offerWith(ctx, ports, "fake-fast");
 		const asking: Context = {
 			...ctx,
-			confirmDecision: async () => {
-				await offerWith(ctx, ports, "fake-fine");
-				return "yes";
-			},
+			confirmDecision: () =>
+				Effect.promise(async () => {
+					await offerWith(ctx, ports, "fake-fine");
+					return "yes" as const;
+				}),
 		};
 
 		// WHEN the user picks daylight and says yes

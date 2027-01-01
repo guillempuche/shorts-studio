@@ -4,22 +4,29 @@
 // CLI-only and needs a terminal because it's the user's decision. Approval covers the script, the
 // audio and every image prompt, so a change to any of them needs approving again.
 
+import { randomUUID } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Spoken, spokenScript, spokenSeconds, voicesOf } from "@shorts-studio/domain/spoken";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import {
 	agentStep,
 	fail,
+	fileStep,
 	hashOf,
 	inputFile,
+	type NextStep,
 	RELATIVE_PATH,
 	readText,
 	type ShortsError,
-	writeFileAtomic,
+	typed,
 } from "@shorts-studio/kernel";
 import type { Context, ViaRecord } from "@shorts-studio/manifest";
 import {
 	approvalOf,
+	changedWhileAsked,
+	changesSinceApproval,
+	confirmByUser,
 	defineOperation,
 	isScriptApproved,
 	namedCharacters,
@@ -30,11 +37,13 @@ import {
 	readPost,
 	refuseArchived,
 	requireUser,
+	scriptApprovalStep,
 	updatePost,
 	viaOf,
+	worldsInUse,
 	worldsOfPost,
 } from "@shorts-studio/manifest";
-import { Effect, Result, Schema, Struct } from "effect";
+import { Effect, Equal, Result, Schema, Struct } from "effect";
 import {
 	LengthWarningsField,
 	lengthWarningLines,
@@ -42,6 +51,7 @@ import {
 	shortenApprovedScript,
 	shortenScript,
 } from "../length-warnings.ts";
+import { contextForPage } from "../post-brand.ts";
 import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 const SCRIPT_FILE = "script.md";
@@ -229,6 +239,65 @@ export const scriptApprovedNow = Effect.fn("scriptApprovedNow")(function* (
 	};
 });
 
+/** The characters' and worlds' pictures that approving `post` would let go out with its beats. */
+export const picturesInApproval = Effect.fn("script.picturesInApproval")(function* (
+	ctx: Context,
+	post: Post,
+) {
+	const named = new Set((post.beats?.items ?? []).flatMap((b) => b.characters ?? []));
+	const characters = yield* Effect.forEach([...named], (name) =>
+		Effect.map(picturesOf(ctx, name), (pictures) => ({
+			kind: "character" as const,
+			name,
+			pictures: pictures.map((picture) => picture.hash),
+		})),
+	);
+	const worlds = yield* worldsOfPost(ctx, post);
+	return [
+		...characters,
+		...[...worlds].map(([name, world]) => ({
+			kind: "world" as const,
+			name,
+			pictures: world.pictures.map((picture) => picture.hash),
+		})),
+	];
+});
+
+/**
+ * The version of everything the script's approval covers: what `approvalOf` records of the post,
+ * so the two can't drift apart, with the hook, the characters' and worlds' pictures and the voices.
+ * A change to any of them, by an edit, another audio or a picture added since, makes a choice on
+ * the old one stale. `ctx` is the post's own (`contextForPage`), since the voices are its brand's.
+ */
+export const scriptVersionOf = (ctx: Context, post: Post): Effect.Effect<string> =>
+	Effect.map(Effect.result(picturesInApproval(ctx, post)), (pictures) =>
+		hashOf(
+			approvalOf(post),
+			post.script?.hook,
+			pictures._tag === "Success" ? pictures.success : pictures.failure.message,
+			approvedVoicesOf(ctx, post.script?.spoken?.voices ?? []),
+		).slice(0, 16),
+	);
+
+/** The script's file, and whether it holds the saved text: an approval counts only for that one. */
+export const scriptOnDisk = (ctx: Context, slug: string, script: NonNullable<Post["script"]>) =>
+	readText(join(postDir(ctx, slug), script.file), "Save it again with script set.").pipe(
+		Effect.map((text) => ({
+			text,
+			state: hashOf(text) === script.hash ? ("saved" as const) : ("changed" as const),
+		})),
+		Effect.orElseSucceed(() => ({ text: "", state: "unreadable" as const })),
+	);
+
+/** The step that saves the script's file as it is now; `note` says why. */
+export const saveScriptFile = (
+	ctx: Context,
+	slug: string,
+	script: NonNullable<Post["script"]>,
+	note: string,
+): NextStep =>
+	agentStep("script_set", { post: slug, file: join(postDir(ctx, slug), script.file) }, { note });
+
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -261,23 +330,38 @@ export const scriptSet = defineOperation({
 		const summary = spokenSummary(spoken);
 		const hash = hashOf(text);
 		yield* refuseArchived(yield* readPost(ctx, input.post), "script set");
-		yield* writeFileAtomic(join(postDir(ctx, input.post), SCRIPT_FILE), text);
-		const post = yield* updatePost(ctx, input.post, "script set", (post) => {
-			// The approval stays, and holds only if the text is unchanged; so does the hook, unless given.
-			// What the header asks for is read again from the new text.
-			const { hook: kept, spoken: _, ...script } = { ...post.script, file: SCRIPT_FILE, hash };
-			const nextHook = hook === undefined ? kept : hook === "" ? undefined : hook;
-			return Effect.succeed({
-				...post,
-				script: {
-					...script,
-					...(nextHook === undefined ? {} : { hook: nextHook }),
-					...(summary === undefined ? {} : { spoken: summary }),
+		const target = join(postDir(ctx, input.post), SCRIPT_FILE);
+		// A copy of its own, which takes script.md's place together with its record, so a save that
+		// fails or is stopped never leaves the new text under an approval of the old one.
+		const staged = `${target}.${randomUUID()}.tmp`;
+		const post = yield* Effect.gen(function* () {
+			yield* fileStep(
+				() => writeFileSync(staged, text),
+				`Check that ${target} can be written and that the disk isn't full, then run it again.`,
+			);
+			return yield* updatePost(
+				ctx,
+				input.post,
+				"script set",
+				(post) => {
+					// The approval stays, and holds only if the text is unchanged; so does the hook, unless given.
+					// What the header asks for is read again from the new text.
+					const { hook: kept, spoken: _, ...script } = { ...post.script, file: SCRIPT_FILE, hash };
+					const nextHook = hook === undefined ? kept : hook === "" ? undefined : hook;
+					return Effect.succeed({
+						...post,
+						script: {
+							...script,
+							...(nextHook === undefined ? {} : { hook: nextHook }),
+							...(summary === undefined ? {} : { spoken: summary }),
+						},
+					});
 				},
-			});
-		});
+				[{ staged, file: target }],
+			);
+		}).pipe(Effect.ensuring(Effect.sync(() => rmSync(staged, { force: true }))));
 		return {
-			file: join(postDir(ctx, input.post), SCRIPT_FILE),
+			file: target,
 			approved: isScriptApproved(post),
 			...scriptLengthWarnings(post, spoken),
 			...(yield* withPrice(ctx, post, yield* nextOf(ctx, post))),
@@ -297,6 +381,105 @@ const approvedVia = (via: ViaRecord) =>
 		? { approvedVia: via.via, approvedPasskey: via.passkey, approvedBatch: via.batch }
 		: { approvedVia: via.via };
 
+/**
+ * Fails when the script's file isn't the saved text: the user would read one and approve the other.
+ * Before the question the post isn't locked, so a `script set` can land between reading the post
+ * and its file: hence "being saved right now".
+ */
+const refuseOtherText = Effect.fnUntraced(function* (
+	ctx: Context,
+	slug: string,
+	script: NonNullable<Post["script"]>,
+) {
+	const { state } = yield* scriptOnDisk(ctx, slug, script);
+	if (state === "saved") return;
+	const approve = scriptApprovalStep(slug, "the user's decision, once it's saved");
+	if (state === "unreadable") {
+		const save = agentStep("script_set", { post: slug, text: "<script>" });
+		return yield* fail(
+			"stale",
+			`${slug}'s ${script.file} can't be read, so nothing was approved.`,
+			`Save the script again (${save.cli}), then approve it: ${approve.cli}`,
+			[save, approve],
+		);
+	}
+	const save = saveScriptFile(ctx, slug, script, `saves ${script.file} as it is now`);
+	return yield* fail(
+		"stale",
+		`${slug}'s ${script.file} isn't the saved text: it was edited, or is being saved right now. Nothing was approved.`,
+		`Save it as it is now (${save.cli}), then read it and approve it: ${approve.cli}`,
+		[save, approve],
+	);
+});
+
+/** `post`'s script as approving it now would record it, or why it can't be approved. */
+const approvalNow = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	const { slug, script } = post;
+	yield* refuseArchived(post, "script approve");
+	if (script === undefined) {
+		return yield* fail(
+			"not-found",
+			`${slug} has no script yet.`,
+			`Save one first: script set --post ${slug} --text <script>`,
+			[agentStep("script_set", { post: slug, text: "<script>" })],
+		);
+	}
+	yield* refuseOtherText(ctx, slug, script);
+	return yield* scriptApprovedNow(ctx, post, script);
+});
+
+/** A post, and its script as approving it then would have recorded it. */
+interface ToApprove {
+	readonly post: Post;
+	readonly approval: Effect.Success<ReturnType<typeof approvalNow>>;
+}
+
+/**
+ * What an approval covers that changed between `asked` and `now`, in words. Each is compared with
+ * the approval worked out for the question: the stored one also differs by what changed earlier.
+ */
+const changedSinceAsked = (asked: ToApprove, now: ToApprove): string => {
+	const usedByBoth = (namesIn: (post: Post) => ReadonlyArray<string>) =>
+		namesIn(asked.post).filter((name) => namesIn(now.post).includes(name));
+
+	const differs = (
+		field: "approvedPictures" | "approvedWorldPictures" | "approvedVoices",
+		name: string,
+	) => !Equal.equals(asked.approval[field]?.[name], now.approval[field]?.[name]);
+
+	const changes = new Set([
+		// The post as it is now, had the user approved it at the question.
+		...changesSinceApproval({
+			...now.post,
+			script: { ...asked.approval, hash: now.approval.hash },
+		}),
+		// `changesSinceApproval` lets audio made from the approved script pass, but the user hadn't
+		// heard it.
+		...(asked.approval.approvedAudio === now.approval.approvedAudio ? [] : ["the audio"]),
+		...(asked.approval.hook === now.approval.hook ? [] : ["the hook"]),
+		...usedByBoth(namedCharacters)
+			.filter((name) => differs("approvedPictures", name))
+			.map((name) => `${name}'s pictures`),
+		...usedByBoth(worldsInUse)
+			.filter((name) => differs("approvedWorldPictures", name))
+			.map((name) => `the pictures of world ${name}`),
+		...usedByBoth((post) => post.script?.spoken?.voices ?? [])
+			.filter((name) => differs("approvedVoices", name))
+			.map((name) => `the voice ${name}`),
+	]);
+
+	return changes.size === 0 ? "something its approval covers" : [...changes].join(", ");
+};
+
+/**
+ * Where the user sees what changed. The review page shows the script with its prompts and pictures,
+ * but lists it for sure only while it isn't approved.
+ */
+const whereToLook = (post: Post): string =>
+	isScriptApproved(post)
+		? `Look at what changed: ${typed(`post show --post ${post.slug} --json`)} gives the post as it is now`
+		: `See the script as it is now, with its image prompts and pictures, on the review page (${typed(`review serve --post ${post.slug}`)})`;
+
 export const scriptApprove = defineOperation({
 	name: "script_approve",
 	description:
@@ -314,26 +497,33 @@ export const scriptApprove = defineOperation({
 	spends: false,
 	hints: { readonly: false, destructive: false, idempotent: true, openWorld: false },
 	run: Effect.fn("script_approve")(function* (input, ctx) {
-		yield* requireUser(ctx, `script approve --post ${input.post}`);
+		const command = `script approve --post ${input.post}`;
+		yield* requireUser(ctx, command, undefined, { ask: false });
+
+		// What the user is asked about: compared under the lock with the post as it is then.
+		const before = yield* readPost(ctx, input.post);
+		const asked: ToApprove = { post: before, approval: yield* approvalNow(ctx, before) };
+		const askedVersion = yield* scriptVersionOf(ctx, before);
+		yield* confirmByUser(ctx, command);
+
 		const approvedAt = ctx.now().toISOString();
-		const post = yield* updatePost(ctx, input.post, "script approve", (post) =>
+		const post = yield* updatePost(ctx, input.post, "script approve", (current) =>
 			Effect.gen(function* () {
-				yield* refuseArchived(post, "script approve");
-				if (post.script === undefined) {
-					return yield* fail(
-						"not-found",
-						`${input.post} has no script yet.`,
-						`Save one first: script set --post ${input.post} --text <script>`,
-						[agentStep("script_set", { post: input.post, text: "<script>" })],
-					);
+				// The brand as it is now, since a voice can change while the question is open.
+				const currentCtx = yield* contextForPage(ctx, current.brand, false);
+				// Worked out before the versions are compared, and then recorded: a picture added in
+				// between, which the post's lock doesn't stop, is refused or left out, never approved.
+				const approval = yield* approvalNow(currentCtx, current);
+				if ((yield* scriptVersionOf(currentCtx, current)) !== askedVersion) {
+					return yield* changedWhileAsked({
+						changed: `${input.post} changed (${changedSinceAsked(asked, { post: current, approval })})`,
+						look: whereToLook(current),
+						command,
+					});
 				}
 				return {
-					...post,
-					script: {
-						...(yield* scriptApprovedNow(ctx, post, post.script)),
-						approvedAt,
-						...approvedVia(viaOf(ctx)),
-					},
+					...current,
+					script: { ...approval, approvedAt, ...approvedVia(viaOf(ctx)) },
 				};
 			}),
 		);

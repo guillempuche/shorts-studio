@@ -244,10 +244,11 @@ describe("post review, with notes from the review page", () => {
 		const events: Array<string> = [];
 		const ctx = testContext({
 			log: (line) => events.push(`log ${line}`),
-			confirmDecision: async (question, options) => {
-				events.push(`asked alone=${options?.alone === true}: ${question}`);
-				return "no";
-			},
+			confirmDecision: (question, options) =>
+				Effect.promise(async () => {
+					events.push(`asked alone=${options?.alone === true}: ${question}`);
+					return "no" as const;
+				}),
 		});
 		await seedDraft(ctx);
 		await note(ctx, 3, "cut sooner");
@@ -1248,10 +1249,11 @@ describe("a draft over someone else's sound", () => {
 		let saidBefore: boolean | undefined;
 		const ctx = testContext({
 			log: (line) => logged.push(line),
-			confirmDecision: async () => {
-				saidBefore = logged.some((line) => line.includes("someone else's sound"));
-				return "no";
-			},
+			confirmDecision: () =>
+				Effect.promise(async () => {
+					saidBefore = logged.some((line) => line.includes("someone else's sound"));
+					return "no" as const;
+				}),
 		});
 		await seedPost(ctx, SLUG, overReel());
 

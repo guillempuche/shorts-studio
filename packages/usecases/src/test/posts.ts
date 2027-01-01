@@ -121,10 +121,11 @@ export const lastingAudio = (fields: PostFields, durationSec: number): PostField
 /** `ctx` whose user says yes, once `change` has run while the question was open. */
 export const whileAsked = (ctx: Context, change: () => Promise<unknown>): Context => ({
 	...ctx,
-	confirmDecision: async () => {
-		await change();
-		return "yes";
-	},
+	confirmDecision: () =>
+		Effect.promise(async () => {
+			await change();
+			return "yes" as const;
+		}),
 });
 
 /** Writes `file` in the post's folder, empty unless `content` is given, so it counts as there. */

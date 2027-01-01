@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { commandPath, type ErrorCode, fail, hashBytes } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
-import { defineOperation, p, postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import {
+	defineOperation,
+	mapBeats,
+	p,
+	postDir,
+	readPost,
+	updatePost,
+} from "@shorts-studio/manifest";
 import { BROKEN_CONFIG, testContext } from "@shorts-studio/manifest/test";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
 import { readLedger, reserve, spent } from "@shorts-studio/usecases/ledger";
@@ -15,6 +22,7 @@ import {
 	readyForImages,
 	seedPost,
 	seedUpToDate,
+	seedWithScript,
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
 import { fakeRenderer } from "@shorts-studio/usecases/test/renderer";
@@ -1857,10 +1865,11 @@ describe("values that belong to one post", () => {
 		// GIVEN two drafts made today, and a person who confirms
 		const asked: Array<string> = [];
 		const ctx = testContext({
-			confirmDecision: async (question) => {
-				asked.push(question);
-				return "yes";
-			},
+			confirmDecision: (question) =>
+				Effect.promise(async () => {
+					asked.push(question);
+					return "yes" as const;
+				}),
 		});
 		await seedPost(ctx, "2026-11-04-a", withDraft());
 		await seedPost(ctx, "2026-11-04-b", withDraft());
@@ -1919,10 +1928,11 @@ describe("deciding on several posts at once", () => {
 		const lines: Array<string> = [];
 		const ctx = testContext({
 			log: (line) => lines.push(line),
-			confirmDecision: (question) => {
-				questions.push(question);
-				return answer(question);
-			},
+			confirmDecision: (question) =>
+				Effect.promise(() => {
+					questions.push(question);
+					return answer(question);
+				}),
 		});
 		return { ctx, questions, lines };
 	};
@@ -2044,6 +2054,72 @@ describe("deciding on several posts at once", () => {
 		expect(questions[1]).toContain("each of these 3 posts");
 		expect(questions[2]).toContain("too dark");
 		expect(most).toBe(1);
+	});
+
+	it("should approve only the scripts that are as they were when the user was asked", async () => {
+		// GIVEN four scripts: the first post has none, and the last one's prompt changes meanwhile
+		const beats = {
+			inputHash: "b",
+			items: [{ index: 0, start: 0, end: 2, text: "one", prompt: "a red door" }],
+		};
+		const D = "2026-11-04-d";
+		const { ctx, questions } = asked(async () => {
+			await Effect.runPromise(
+				updatePost(ctx, D, "test", (post) =>
+					Effect.succeed(mapBeats(post, (beat) => ({ ...beat, prompt: "a wolf" }))),
+				),
+			);
+			return "yes";
+		});
+		await seedPost(ctx, A);
+		for (const slug of [B, C, D]) await seedWithScript(ctx, slug, { beats });
+
+		// WHEN they approve the four
+		const run = await runCli(ctx, [
+			"script",
+			"approve",
+			"--post",
+			[A, B, C, D].join(","),
+			"--json",
+		]);
+
+		// THEN they're asked once, and only the two scripts they were asked about are approved
+		expect(questions).toHaveLength(1);
+		expect(outcomesOf(run.out)).toEqual([
+			[A, "not-found"],
+			[B, undefined],
+			[C, undefined],
+			[D, "stale"],
+		]);
+		expect(run.exitCode).toBe(1);
+		const approvedPrompts = async (slug: string) =>
+			(await Effect.runPromise(readPost(ctx, slug))).script?.approvedPrompts;
+		expect(await approvedPrompts(C)).toEqual(["a red door"]);
+		expect(await approvedPrompts(D)).toBeUndefined();
+	});
+
+	it("should record nothing after Ctrl-C at the one question for all", async () => {
+		// GIVEN two drafts, and the question about both left open
+		const answer = Promise.withResolvers<"yes">();
+		const { ctx, questions } = asked(() => answer.promise);
+		await seedPost(ctx, A, withDraft());
+		await seedPost(ctx, B, withDraft());
+
+		// WHEN the user presses Ctrl-C there, and the answer comes in after
+		const run = await interruptCli(
+			ctx,
+			["post", "review", "--post", `${A},${B}`, "--decision", "approve"],
+			fakePorts(),
+			() => questions.length === 1,
+		);
+		answer.resolve("yes");
+		await new Promise((resolve) => setImmediate(resolve));
+
+		// THEN the second post doesn't ask it again, and neither is recorded
+		expect(run.exitCode).toBe(130);
+		expect(questions).toHaveLength(1);
+		expect(await reviewOf(ctx, A)).toBeUndefined();
+		expect(await reviewOf(ctx, B)).toBeUndefined();
 	});
 
 	it("should ask nothing more after Ctrl-C at a question", async () => {
@@ -2268,10 +2344,11 @@ describe("a post named without its date", () => {
 		// GIVEN a draft to review, and a person at the terminal
 		const asked: Array<string> = [];
 		const ctx = testContext({
-			confirmDecision: async (question) => {
-				asked.push(question);
-				return "yes";
-			},
+			confirmDecision: (question) =>
+				Effect.promise(async () => {
+					asked.push(question);
+					return "yes" as const;
+				}),
 		});
 		await seedPost(ctx, A, withDraft());
 

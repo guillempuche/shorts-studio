@@ -3,6 +3,8 @@
 // which typing into a terminal can't answer; elsewhere, or over SSH, a typed "yes".
 
 import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import { Effect } from "effect";
 import type { Decision } from "../application/run-context.ts";
 import type { RunResult } from "./process.ts";
 
@@ -17,41 +19,55 @@ const DIALOG_SCRIPT = [
 	"end run",
 ];
 
-/** The dialog's answer, or undefined when it couldn't be shown (no screen, no osascript). */
-export const dialogAnswer = async (
-	run: (file: string, args: ReadonlyArray<string>) => Promise<RunResult>,
-	question: string,
-): Promise<Decision | undefined> => {
-	let result: RunResult;
-	try {
-		result = await run("osascript", [...DIALOG_SCRIPT.flatMap((line) => ["-e", line]), question]);
-	} catch {
-		return undefined;
-	}
-	// Cancel ends the script with error -128; giving up answers with no button.
-	if (result.code !== 0) return /-128/.test(result.stderr) ? "no" : undefined;
-	return /button returned:Confirm/.test(result.stdout) && !/gave up:true/.test(result.stdout)
-		? "yes"
-		: "no";
-};
+type Run = (
+	file: string,
+	args: ReadonlyArray<string>,
+	options: { readonly signal: AbortSignal },
+) => Promise<RunResult>;
 
-/** Asks on stderr and reads one line from stdin: only "yes" confirms. */
-export const terminalAnswer = (question: string): Promise<Decision> =>
-	new Promise((resolve) => {
-		const lines = createInterface({ input: process.stdin, terminal: false });
-		let answered = false;
-		const answer = (decision: Decision) => {
-			// Closing the reader below fires "close", which would answer a second time.
-			if (answered) return;
-			answered = true;
-			lines.close();
-			// Paused, stdin no longer keeps the process alive once the command is done.
-			process.stdin.pause();
-			resolve(decision);
-		};
-		process.stderr.write(`${question}\nType yes to confirm: `);
-		lines.once("line", (line) => answer(line.trim().toLowerCase() === "yes" ? "yes" : "no"));
-		lines.once("close", () => answer("no"));
+/** The dialog's answer, or undefined when it couldn't be shown (no screen, no osascript). */
+export const dialogAnswer = (run: Run, question: string): Effect.Effect<Decision | undefined> =>
+	Effect.tryPromise((signal) =>
+		run("osascript", [...DIALOG_SCRIPT.flatMap((line) => ["-e", line]), question], { signal }),
+	).pipe(
+		Effect.map((result): Decision | undefined => {
+			// Cancel ends the script with error -128; giving up answers with no button.
+			if (result.code !== 0) return /-128/.test(result.stderr) ? "no" : undefined;
+			return /button returned:Confirm/.test(result.stdout) && !/gave up:true/.test(result.stdout)
+				? "yes"
+				: "no";
+		}),
+		Effect.orElseSucceed(() => undefined),
+	);
+
+/** The streams a typed answer goes through: the terminal's own, except in tests. */
+interface Terminal {
+	readonly input: Readable;
+	readonly output: Writable;
+}
+
+/** Asks on stderr and reads one line from stdin: only "yes" confirms. Interrupted, it stops reading. */
+export const terminalAnswer = (
+	question: string,
+	{ input, output }: Terminal = { input: process.stdin, output: process.stderr },
+): Effect.Effect<Decision> =>
+	Effect.callback((resume) => {
+		output.write(`${question}\nType yes to confirm: `);
+		// An input that already ended (Ctrl-D at an earlier question) never says so again, so waiting
+		// for it would hang.
+		if (input.readableEnded) return resume(Effect.succeed("no"));
+
+		const lines = createInterface({ input, terminal: false });
+		let decision: Decision = "no";
+		// Closing also pauses the input, so it no longer keeps the process alive.
+		const stop = () => lines.close();
+		lines.once("line", (line) => {
+			if (line.trim().toLowerCase() === "yes") decision = "yes";
+			stop();
+		});
+		// Answered last, once the input is let go: the next question may start reading it at once.
+		lines.once("close", () => resume(Effect.succeed(decision)));
+		return Effect.sync(stop);
 	});
 
 /**
@@ -63,14 +79,13 @@ export const confirmDecisionWith =
 	(deps: {
 		readonly platform: NodeJS.Platform;
 		readonly env: NodeJS.ProcessEnv;
-		readonly run: (file: string, args: ReadonlyArray<string>) => Promise<RunResult>;
-		readonly ask: (question: string) => Promise<Decision>;
+		readonly run: Run;
+		readonly ask: (question: string) => Effect.Effect<Decision>;
 	}) =>
-	async (question: string): Promise<Decision> => {
+	(question: string): Effect.Effect<Decision> => {
 		const overSsh = Boolean(deps.env["SSH_CONNECTION"] || deps.env["SSH_TTY"]);
-		if (deps.platform === "darwin" && !overSsh) {
-			const answer = await dialogAnswer(deps.run, question);
-			if (answer !== undefined) return answer;
-		}
-		return deps.ask(question);
+		if (deps.platform !== "darwin" || overSsh) return deps.ask(question);
+		return Effect.flatMap(dialogAnswer(deps.run, question), (answer) =>
+			answer === undefined ? deps.ask(question) : Effect.succeed(answer),
+		);
 	};

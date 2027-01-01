@@ -3,11 +3,9 @@
 // entry carries the version of what it shows, which the page sends back with the user's choice,
 // so a choice made on something that changed since is refused (apply.ts).
 
-import { join } from "node:path";
-import { hashOf, readText, reportOf, type ShortsError } from "@shorts-studio/kernel";
+import { hashOf, reportOf, type ShortsError } from "@shorts-studio/kernel";
 import type { AttemptHistory, Context } from "@shorts-studio/manifest";
 import {
-	approvalOf,
 	attemptsOf,
 	type Beat,
 	draftSoundWarning,
@@ -18,14 +16,11 @@ import {
 	offersOf,
 	openingPrompt,
 	type Post,
-	picturesOf,
-	postDir,
 	readHistory,
 	readPost,
 	stageOf,
 	verdictsOf,
 	worldNameOf,
-	worldsOfPost,
 } from "@shorts-studio/manifest";
 import type {
 	AttemptShown,
@@ -34,12 +29,11 @@ import type {
 	DraftEntry,
 	InboxEntry,
 	LookEntry,
-	PictureSet,
 	ScriptEntry,
 } from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import { usd } from "../money.ts";
-import { approvedVoicesOf } from "../operations/script.ts";
+import { picturesInApproval, scriptOnDisk, scriptVersionOf } from "../operations/script.ts";
 import { contextForPage } from "../post-brand.ts";
 import { approvalAgainOf } from "./approval-gaps.ts";
 import { slidesOf } from "./slides.ts";
@@ -54,22 +48,6 @@ export interface Inbox {
 	readonly entries: ReadonlyArray<InboxEntry>;
 	readonly problems: ReadonlyArray<InboxProblem>;
 }
-
-/**
- * The version of everything the script's approval covers: what `approvalOf` records of the post,
- * so the two can't drift apart, with the hook, the characters' and worlds' pictures and the voices.
- * A change to any of them, by an edit, another audio or a picture added since, makes a choice on
- * the old one stale. `ctx` is the post's own (`contextForPage`), since the voices are its brand's.
- */
-export const scriptVersionOf = (ctx: Context, post: Post): Effect.Effect<string> =>
-	Effect.map(Effect.result(picturesToShow(ctx, post)), (pictures) =>
-		hashOf(
-			approvalOf(post),
-			post.script?.hook,
-			pictures._tag === "Success" ? pictures.success : pictures.failure.message,
-			approvedVoicesOf(ctx, post.script?.spoken?.voices ?? []),
-		).slice(0, 16),
-	);
 
 /** The attempt a beat's image shows now: what a pick or rejection on that beat was made against. */
 export const beatImageVersionOf = (beat: Beat | undefined): string =>
@@ -138,30 +116,6 @@ export const lookEntryOf = (
 	];
 };
 
-/** The characters' and worlds' pictures the approval would let go out with the beats. */
-const picturesToShow = Effect.fn("inbox.pictures")(function* (
-	ctx: Context,
-	post: Post,
-): Effect.fn.Return<ReadonlyArray<PictureSet>, ShortsError> {
-	const named = new Set((post.beats?.items ?? []).flatMap((b) => b.characters ?? []));
-	const characters = yield* Effect.forEach([...named], (name) =>
-		Effect.map(picturesOf(ctx, name), (pictures) => ({
-			kind: "character" as const,
-			name,
-			pictures: pictures.map((picture) => picture.hash),
-		})),
-	);
-	const worlds = yield* worldsOfPost(ctx, post);
-	return [
-		...characters,
-		...[...worlds].map(([name, world]) => ({
-			kind: "world" as const,
-			name,
-			pictures: world.pictures.map((picture) => picture.hash),
-		})),
-	];
-});
-
 /**
  * The script's text as the page shows it, and why it can't be approved: an approval counts for the
  * text that was saved, so one edited in the file since would be approved unseen. A file that can't
@@ -172,22 +126,22 @@ export const scriptToShow = (
 	post: Post,
 	script: NonNullable<Post["script"]>,
 ): Effect.Effect<{ readonly text: string; readonly problem?: string }> =>
-	readText(join(postDir(ctx, post.slug), script.file), "Save it again with script set.").pipe(
-		Effect.map((text) =>
-			hashOf(text) === script.hash
-				? { text }
-				: {
-						text,
-						problem: `${script.file} was changed since the script was saved. Ask your agent to save it again, then approve it.`,
-					},
-		),
-		Effect.catch(() =>
-			Effect.succeed({
-				text: "",
-				problem: `${script.file} can't be read. Ask your agent to save the script again, then approve it.`,
-			}),
-		),
-	);
+	Effect.map(scriptOnDisk(ctx, post.slug, script), ({ text, state }) => {
+		switch (state) {
+			case "saved":
+				return { text };
+			case "changed":
+				return {
+					text,
+					problem: `${script.file} was changed since the script was saved. Ask your agent to save it again, then approve it.`,
+				};
+			case "unreadable":
+				return {
+					text,
+					problem: `${script.file} can't be read. Ask your agent to save the script again, then approve it.`,
+				};
+		}
+	});
 
 const scriptEntryOf = Effect.fn("inbox.script")(function* (
 	ctx: Context,
@@ -195,7 +149,7 @@ const scriptEntryOf = Effect.fn("inbox.script")(function* (
 	script: NonNullable<Post["script"]>,
 ) {
 	const { text, problem: textProblem } = yield* scriptToShow(ctx, post, script);
-	const pictures = yield* Effect.result(picturesToShow(ctx, post));
+	const pictures = yield* Effect.result(picturesInApproval(ctx, post));
 	const shown = pictures._tag === "Success" ? pictures.success : [];
 	const unpictured = shown.find((set) => set.kind === "character" && set.pictures.length === 0);
 	const picturesProblem =

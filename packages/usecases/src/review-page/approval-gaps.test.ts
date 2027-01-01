@@ -20,7 +20,13 @@ import { fakeVoiceMaker } from "../test/audio-makers.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, leaveRequestSaved } from "../test/images.ts";
-import { type PostFields, readyForImages, seedPost, withDraft } from "../test/posts.ts";
+import {
+	type PostFields,
+	readyForImages,
+	seedPost,
+	seedWithScript,
+	withDraft,
+} from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { approvalAgainOf } from "./approval-gaps.ts";
 
@@ -41,7 +47,7 @@ const approvedWithPictures = async (fields: PostFields = readyForImages()) => {
 	seedWorld(ctx, "daylight", { style: "soft daylight" });
 	seedWorldPictures(ctx, "daylight", "window");
 	const maria = seedCharacter(ctx, "maria", "front", "side");
-	await seedPost(ctx, SLUG, { ...fields, world: "daylight" });
+	await seedWithScript(ctx, SLUG, { ...fields, world: "daylight" });
 	await change(ctx, (post) => ({
 		...post,
 		...(post.beats === undefined

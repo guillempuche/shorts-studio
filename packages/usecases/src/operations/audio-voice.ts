@@ -67,7 +67,7 @@ import {
 } from "./before-approval.ts";
 import { cameBackSilent, checkCanPay, checkScriptApproved, markFromScript } from "./paid-audio.ts";
 import { NextFields, nextAfterDryRun, nextOf } from "./post.ts";
-import { voiceChanged } from "./script.ts";
+import { saveScriptFile, voiceChanged } from "./script.ts";
 
 const PARTS_DIR = join("audio", "voice-parts");
 
@@ -121,10 +121,11 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 			`${post.slug}'s script.md changed since it was saved, so it isn't the script the user approved; nothing was spent.`,
 			`Save it with script set --post ${post.slug} --file <script.md>, then ask the user to approve it: ${typed(`script approve --post ${post.slug}`)}`,
 			[
-				agentStep(
-					"script_set",
-					{ post: post.slug, file: join(postDir(ctx, post.slug), script.file) },
-					{ note: "script.md was edited by hand: save it as it is now" },
+				saveScriptFile(
+					ctx,
+					post.slug,
+					script,
+					"script.md was edited by hand: save it as it is now",
 				),
 				scriptApprovalStep(post.slug, "the user's decision, once it's saved"),
 			],
@@ -156,10 +157,11 @@ const spokenOf = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 const saveScriptFirst = (ctx: Context, post: Post): NextStep | undefined =>
 	post.script === undefined || post.script.spoken !== undefined
 		? undefined
-		: agentStep(
-				"script_set",
-				{ post: post.slug, file: join(postDir(ctx, post.slug), post.script.file) },
-				{ note: "saves the script as it is, so the approval records its voices" },
+		: saveScriptFile(
+				ctx,
+				post.slug,
+				post.script,
+				"saves the script as it is, so the approval records its voices",
 			);
 
 /**

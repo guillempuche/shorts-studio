@@ -45,7 +45,7 @@ import { brandList } from "@shorts-studio/usecases/operations/brand";
 import { configCheck, configShow } from "@shorts-studio/usecases/operations/config";
 import type { AppOperation } from "@shorts-studio/usecases/operations/index";
 import { contextForInput } from "@shorts-studio/usecases/post-brand";
-import { Console, Effect, Layer, Option, Result, Schema } from "effect";
+import { Console, Deferred, Effect, Exit, Layer, Option, Result, Schema } from "effect";
 import {
 	CliConfig,
 	type CliError,
@@ -632,7 +632,7 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 		batch.posts = posts;
 		const decisions =
 			op.surface === "cli-only"
-				? askOnce(ctx, againFor(op, input, shared)(posts), posts.length)
+				? yield* askOnce(ctx, againFor(op, input, shared)(posts), posts.length)
 				: undefined;
 		let plannedUsd = 0;
 		let unconfirmed = 0;
@@ -641,7 +641,7 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 			(post, i) => {
 				// Every log line says which post it's about, since posts may run at once.
 				const postCtx: Context = {
-					...(decisions?.contextOf(i) ?? ctx),
+					...(decisions?.[i]?.ctx ?? ctx),
 					log: (line) => ctx.log(`${post}: ${line}`),
 				};
 				return op.run({ ...input, post }, postCtx, { ...mode, plannedUsd }).pipe(
@@ -663,10 +663,10 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
 					Effect.result,
 					Effect.tap((outcome) => {
 						batch.outcomes[i] = outcome;
-						decisions?.finished(i);
 						return shared.json ? Effect.void : printInOrder(batch, render);
 					}),
 					Effect.map((outcome) => ({ post, outcome })),
+					Effect.onExit((exit) => decisions?.[i]?.ended(Exit.asVoid(exit)) ?? Effect.void),
 				);
 			},
 			// Decisions all start at once, since their one question waits for every post.
@@ -740,42 +740,43 @@ const leaf = (op: AppOperation, ctx: Context, name?: string) => {
  * The user's decision on several posts asks the person once, with the command naming them all and
  * its flags, rather than once a post: their one answer stands for every post of the run. It asks
  * only when every post is at its question or has failed, so an operation that reads before it asks
- * can tell that its post changed meanwhile. Then the posts go one at a time, in order.
+ * can tell that its post changed meanwhile. Then the posts go one at a time, in order. Gives what
+ * each post runs in, and what to call with how it ended.
  */
-const askOnce = (ctx: Context, command: string, postCount: number) => {
-	let answer: ReturnType<Context["confirmDecision"]> | undefined;
-	const turns = Array.from({ length: postCount }, () => ({
-		/** The post is at its question, or ended without one. */
-		ready: Promise.withResolvers<void>(),
-		ended: Promise.withResolvers<void>(),
-	}));
-	return {
-		/** What the `i`th post runs in. */
-		contextOf: (i: number): Context => ({
-			...ctx,
-			confirmDecision: async (question, options) => {
-				turns[i]?.ready.resolve();
-				await Promise.all(turns.map((turn) => turn.ready.promise));
-				await Promise.all(turns.slice(0, i).map((turn) => turn.ended.promise));
-				// A post whose question shows its own notes is asked on its own: the batch's answer
-				// didn't see them.
-				if (options?.alone) return ctx.confirmDecision(question, options);
-				answer ??= ctx.confirmDecision(
-					`${command}\n\nThis records your decision on each of these ${postCount} posts. Confirm only if you ran it yourself.`,
-				);
-				return answer;
-			},
+const askOnce = Effect.fnUntraced(function* (ctx: Context, command: string, postCount: number) {
+	const turns = yield* Effect.replicateEffect(
+		Effect.all({
+			/** The post is at its question, or ended without one. */
+			ready: Deferred.make<void>(),
+			ended: Deferred.make<void>(),
 		}),
-		/**
-		 * The `i`th post has its outcome. Never called for one that Ctrl-C stopped: the next would
-		 * then ask its question.
-		 */
-		finished: (i: number): void => {
-			turns[i]?.ready.resolve();
-			turns[i]?.ended.resolve();
-		},
-	};
-};
+		postCount,
+	);
+	const batchAnswer = yield* Effect.cached(
+		ctx.confirmDecision(
+			`${command}\n\nThis records your decision on each of these ${postCount} posts. Confirm only if you ran it yourself.`,
+		),
+	);
+
+	return turns.map(({ ready, ended }, i) => ({
+		/** What this post runs in. */
+		ctx: {
+			...ctx,
+			confirmDecision: (question, options) =>
+				Effect.gen(function* () {
+					yield* Deferred.succeed(ready, undefined);
+					yield* Effect.forEach(turns, (turn) => Deferred.await(turn.ready));
+					yield* Effect.forEach(turns.slice(0, i), (turn) => Deferred.await(turn.ended));
+					// A post whose question shows its own notes is asked on its own: the batch's answer
+					// didn't see them.
+					return yield* options?.alone ? ctx.confirmDecision(question, options) : batchAnswer;
+				}),
+		} satisfies Context,
+		/** Lets the next post go on or, when Ctrl-C stopped this one, stops those waiting for it. */
+		ended: (exit: Exit.Exit<void>) =>
+			Effect.andThen(Deferred.done(ready, exit), Deferred.done(ended, exit)),
+	}));
+});
 
 /** Commands that list the settings' problems themselves, so a warning would say it twice. */
 const SHOWS_SETTINGS = new Set([configCheck.name, configShow.name, brandList.name]);

@@ -21,6 +21,7 @@ import {
 	readyForImages,
 	seedPost,
 	seedUpToDate,
+	seedWithScript,
 } from "../test/posts.ts";
 import { macThatSays } from "../test/signed.ts";
 import { pageThenTerminal } from "../test/steps.ts";
@@ -285,8 +286,7 @@ const beatsOf = (...fields: ReadonlyArray<Partial<Beat>>): NonNullable<Post["bea
 
 /** A post with this script and beats that the user never approved. */
 const unapproved = (ctx: Context, beats: Post["beats"], more: PostFields = {}) =>
-	seedPost(ctx, SLUG, {
-		script: { file: "script.md", hash: "s" },
+	seedWithScript(ctx, SLUG, {
 		...(beats === undefined ? {} : { beats }),
 		...more,
 	});

@@ -50,11 +50,12 @@ import {
 	scriptApprove,
 	scriptApprovedNow,
 	scriptSet,
+	scriptVersionOf,
 } from "../operations/script.ts";
 import { checkLookPick, worldPick } from "../operations/world-offer.ts";
 import { contextForPage } from "../post-brand.ts";
 import { appendEvent } from "./events.ts";
-import { beatImageVersionOf, lookVersionOf, scriptToShow, scriptVersionOf } from "./inbox.ts";
+import { beatImageVersionOf, lookVersionOf, scriptToShow } from "./inbox.ts";
 import { namesOf, promptWords } from "./prompt-words.ts";
 import {
 	COMPUTER,

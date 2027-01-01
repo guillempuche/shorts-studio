@@ -7,8 +7,8 @@ import { draftBeatsOf, postDir, readPost, updatePost } from "@shorts-studio/mani
 import { testContext } from "@shorts-studio/manifest/test";
 import type { PostView } from "@shorts-studio/review-contract";
 import { captionFix } from "@shorts-studio/usecases/operations/caption";
+import { scriptVersionOf } from "@shorts-studio/usecases/operations/script";
 import { worldOffer } from "@shorts-studio/usecases/operations/world-offer";
-import { scriptVersionOf } from "@shorts-studio/usecases/review-page/inbox";
 import { readPasskeys } from "@shorts-studio/usecases/review-page/passkeys";
 import { challengeOf, makeNonces, pageOrigin } from "@shorts-studio/usecases/review-page/signature";
 import {

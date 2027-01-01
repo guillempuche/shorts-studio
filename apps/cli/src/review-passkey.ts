@@ -103,11 +103,9 @@ const keepAsked = (ctx: Context, command: string, done: Enrolment["done"]) =>
 					),
 			}),
 		);
-		const answer = yield* Effect.promise(() =>
-			ctx.confirmDecision(
-				`${command}\n\nKeep ${describe(made)}?\n\nIt will confirm your decisions on the review page. Keep it only if you just created it yourself.`,
-				{ alone: true },
-			),
+		const answer = yield* ctx.confirmDecision(
+			`${command}\n\nKeep ${describe(made)}?\n\nIt will confirm your decisions on the review page. Keep it only if you just created it yourself.`,
+			{ alone: true },
 		);
 		if (answer !== "yes") {
 			return yield* fail(

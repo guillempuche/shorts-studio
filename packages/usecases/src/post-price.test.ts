@@ -350,6 +350,7 @@ describe("the price with the approval step", () => {
 		// GIVEN a post whose images the provider's safety checker flagged, then a new script
 		const ctx = studio();
 		await seedUpToDate(ctx, SLUG, recorded());
+		await saveScript(ctx, "A story told in pictures.");
 		await run(scriptApprove.run({ post: SLUG }, ctx, REAL));
 		const imageMaker = fakeImageMaker();
 		imageMaker.answer = "flagged";
@@ -571,6 +572,7 @@ describe("posts that get no price", () => {
 		// GIVEN a post whose price was shown
 		const ctx = studio();
 		await seedUpToDate(ctx, SLUG, recorded());
+		await saveScript(ctx, "A story told in pictures.");
 		await show(ctx);
 
 		// WHEN the user approves it

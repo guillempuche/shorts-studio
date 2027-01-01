@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { captionFix } from "../operations/caption.ts";
 import { postReview } from "../operations/post-review.ts";
 import { postShow } from "../operations/post-show.ts";
-import { scriptApprove } from "../operations/script.ts";
+import { scriptApprove, scriptVersionOf } from "../operations/script.ts";
 import { fakeBrands } from "../test/brands.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakePorts, run, runFailure } from "../test/fakes.ts";
@@ -36,7 +36,7 @@ import { seedWithTranscript, steadyWords } from "../test/transcript.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { applyBatch, recordOnComputer } from "./apply.ts";
 import { readEvents } from "./events.ts";
-import { beatImageVersionOf, readInbox, scriptVersionOf } from "./inbox.ts";
+import { beatImageVersionOf, readInbox } from "./inbox.ts";
 import { COMPUTER, makeNonces, type SignedBatch } from "./signature.ts";
 
 const SLUG = "2026-12-11-page";
@@ -326,10 +326,7 @@ describe("decisions from the page, as the rest of shorts-studio sees them", () =
 	it("should let post show say which decision came from the terminal and which from the page", async () => {
 		// GIVEN a script approved in the terminal, then its draft reviewed on the page
 		const ctx = testContext();
-		await seedPost(ctx, SLUG, withDraft("d1"));
-		await updatePost(ctx, SLUG, "test", (post) =>
-			Effect.succeed({ ...post, script: { file: "script.md", hash: "s" } }),
-		).pipe(Effect.runPromise);
+		await seedWithScript(ctx, SLUG, withDraft("d1"));
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
 		const signed = await signedBy(ctx, {
 			items: [{ kind: "review-draft", post: SLUG, version: "d1", decision: "approve", notes: [] }],
@@ -692,10 +689,11 @@ describe("recordOnComputer", () => {
 		let typed = 0;
 		const ctx = testContext({
 			ownerPrompt: mac.ownerPrompt,
-			confirmDecision: async () => {
-				typed += 1;
-				return "yes";
-			},
+			confirmDecision: () =>
+				Effect.promise(async () => {
+					typed += 1;
+					return "yes" as const;
+				}),
 		});
 		await scriptWaiting(ctx);
 
@@ -1317,6 +1315,33 @@ describe("a post with a brand of its own", () => {
 		// THEN it's refused as out of date, and nothing is recorded
 		expect(error.code).toBe("stale");
 		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+	});
+
+	it("should put the whole batch back when a voice changes while it's being recorded", async () => {
+		// GIVEN a script read by brand.json's narrator, who changes once the batch's first edit is saved
+		const promptSaved = (): boolean =>
+			readFileSync(join(postDir(ctx, OTHER), "post.json"), "utf8").includes("a green field");
+		const ctx: Context = testContext({
+			brand: { voices: voiceCalled("v1") },
+			brandNow: () => ({ brand: { voices: voiceCalled(promptSaved() ? "v2" : "v1") }, issues: [] }),
+		});
+		await scriptWaiting(ctx, OTHER);
+		await seedSpoken(ctx, SLUG);
+		const { version } = await approvalShown(ctx, OTHER);
+		const signed = await signedBy(ctx, {
+			items: [
+				{ kind: "edit-prompt", post: OTHER, version, beat: 1, prompt: "a green field" },
+				await approvalShown(ctx, SLUG),
+			],
+		});
+
+		// WHEN the batch runs
+		const error = await runFailure(applyBatch(ctx, signed, [SLUG, OTHER]));
+
+		// THEN the approval is refused, naming the voice, and the other post's edit is put back
+		expect(error.message).toContain("changed (the voice narrator) while you were asked");
+		expect(isScriptApproved(await postOf(ctx))).toBe(false);
+		expect((await postOf(ctx, OTHER)).beats?.items[1]?.prompt).toBe("a blue sky");
 	});
 
 	it.each(["approve-script", "review-draft"] as const)(

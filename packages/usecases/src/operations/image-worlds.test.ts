@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { readLedger } from "../ledger.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags, leaveRequestSaved } from "../test/images.ts";
-import { readyForImages, seedPost } from "../test/posts.ts";
+import { readyForImages, seedWithScript } from "../test/posts.ts";
 import { macThatSays } from "../test/signed.ts";
 import { expectValidStep, pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
@@ -69,9 +69,8 @@ const ready = async ({
 } = {}) => {
 	seedWorld(ctx, "daylight", { style: "soft daylight", avoid: ["text", "logos"] });
 	seedWorld(ctx, "dream", { style: "pastel haze", model: "fake-fine" });
-	const { script, beats } = readyForImages();
-	await seedPost(ctx, SLUG, {
-		...(script === undefined ? {} : { script }),
+	const { beats } = readyForImages();
+	await seedWithScript(ctx, SLUG, {
 		...(beats === undefined ? {} : { beats }),
 		world,
 	});
