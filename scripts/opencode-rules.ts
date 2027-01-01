@@ -16,6 +16,8 @@ export type Evaluation = {
 	readonly action: string;
 	readonly resources: readonly string[];
 	effect: Effect;
+	/** Why it asks. The auto-rules plugin, which comes after, leaves a question that has one. */
+	message?: string;
 };
 
 /** The part of OpenCode 2.x's plugin context this uses, written by hand from @opencode/plugin. */
@@ -96,8 +98,10 @@ export const keepRules = async (context: Context, file: string): Promise<void> =
 	const rules = rulesIn(await readFile(file, "utf8"));
 	await context.permission.hook("evaluate", async (event) => {
 		const decided = answer(rules, event);
-		if (decided === "deny" || (decided === "ask" && event.effect === "allow")) {
-			event.effect = decided;
+		if (decided === "deny") event.effect = "deny";
+		if (decided === "ask" && event.effect !== "deny") {
+			event.effect = "ask";
+			event.message ??= "This repository's opencode.jsonc asks before this.";
 		}
 	});
 };
