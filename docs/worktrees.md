@@ -44,6 +44,14 @@ In OpenCode they aren't refused, and don't need to be: `opencode.jsonc` starts t
 
 Nothing refuses them in Codex. Before using them in a Codex worktree, check that `bin/shorts-studio doctor` shows a data folder under `.sandbox/`.
 
+## Several sessions at once
+
+You can run several agent sessions at the same time, one for each change, with one session in charge of the others. Then:
+
+- **Only the session in charge asks the user for approval.** The others give it their plan or their finished work. It shows the user the plan or the commit, then commits and opens the pull request. This matters because a session can't accept a "yes" that another session passes on. If it asks in its own window, it waits until the user opens that window. Once, that cost half a day.
+- **Check before you say that two changes don't touch the same files.** Run `git diff --name-only` in each worktree. Plans often leave some files out, such as the helpers that many tests share.
+- **Check before you say that a session has started or finished.** Look at its worktree or its last message. Having sent it the task isn't enough.
+
 ## Files every branch touches
 
 Most of the planned changes edit these files, so rebasing one lane onto another often meets them. How to settle each:

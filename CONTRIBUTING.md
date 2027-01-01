@@ -11,7 +11,7 @@ Thanks for helping. People and AI agents follow the same rules, and they live in
 
 1. Run `nix develop` (or direnv), then `pnpm install`. Details are in [docs/getting-started.md](docs/getting-started.md).
 2. Write tests with the change ([how tests are written](AGENTS.md#how-to-work)).
-3. Before pushing, run `pnpm check && pnpm check-types && pnpm test && pnpm check-links`. The git hooks run part of this, and CI runs all of it.
+3. Before pushing, run the [checks](AGENTS.md#how-to-work). The git hooks run part of them, and CI runs them all.
 4. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…).
 5. For anything a user would notice, add a file named after the change to [changelog/](changelog/README.md). Leave [CHANGELOG.md](CHANGELOG.md) to the release.
 

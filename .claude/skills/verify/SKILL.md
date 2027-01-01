@@ -55,18 +55,7 @@ For each step: do it, look, and write down what you saw, not what you expected.
 - **States past the user's decision:** build the post in memory with `packages/usecases/src/test/{posts,fakes}.ts`, on a context from `makeContext` (`packages/manifest/src/infra/node.ts`), from a scratch `.ts` in `$SANDBOX` run with `node` in the sandbox's shell. `testContext` only works inside a test.
 - **Pictures and video:** look at every picture the change makes. For a video, extract a frame per beat (`ffmpeg -ss <t> -i draft.mp4 -frames:v 1 frame-<n>.png`) and check that the text is placed and readable, nothing is cut off, and the motion is the one expected. Pictures stay in `$SANDBOX`, never in a commit.
 - **The change's own path** too: the new flag, the fixed case, the error that now says something else.
-- **The `attempts` flow** has its own walk: [references/attempts.md](references/attempts.md). Read it when `pnpm verify:flows` prints `attempts`.
-- **The `brands` flow** has its own walk: [references/brands.md](references/brands.md). Read it when `pnpm verify:flows` prints `brands`.
-- **The `clips` flow** has its own walk: [references/clips.md](references/clips.md). Read it when `pnpm verify:flows` prints `clips`.
-- **The `cover` flow** has its own walk: [references/cover.md](references/cover.md). Read it when `pnpm verify:flows` prints `cover`.
-- **The `look` flow** has its own walk: [references/look.md](references/look.md). Read it when `pnpm verify:flows` prints `look`.
-- **The `notes` flow** has its own walk: [references/notes.md](references/notes.md). Read it when `pnpm verify:flows` prints `notes`.
-- **The `worlds` flow** has its own walk: [references/worlds.md](references/worlds.md). Read it when `pnpm verify:flows` prints `worlds`.
-- **The `outbox` flow** has its own walk: [references/outbox.md](references/outbox.md). Read it when `pnpm verify:flows` prints `outbox`.
-- **The `page` flow** has its own walk: [references/page.md](references/page.md). Read it when `pnpm verify:flows` prints `page`.
-- **The `preview` flow** has its own walk: [references/preview.md](references/preview.md). Read it when `pnpm verify:flows` prints `preview`.
-- **The `release` flow** has its own walk: [references/release.md](references/release.md). Read it when `pnpm verify:flows` prints `release`.
-- **The `slides` flow** has its own walk: [references/slides.md](references/slides.md). Read it when `pnpm verify:flows` prints `slides`.
+- **Some flows have their own guide.** When `pnpm verify:flows` prints one of these, read its guide first: [`attempts`](references/attempts.md), [`brands`](references/brands.md), [`clips`](references/clips.md), [`cover`](references/cover.md), [`look`](references/look.md), [`notes`](references/notes.md), [`outbox`](references/outbox.md), [`page`](references/page.md), [`preview`](references/preview.md), [`release`](references/release.md), [`slides`](references/slides.md), [`worlds`](references/worlds.md).
 
 ## 4. When a step fails
 
