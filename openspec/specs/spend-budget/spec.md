@@ -671,7 +671,7 @@ Once a FAL request's result has been read, the address of its media SHALL be sav
 - **WHEN** `image generate --dry-run` runs on a post with 10 beats and an unapproved script
 - **THEN** it gives the price of 10 images and exits 0
 - **AND** it says the real run waits for the approval
-- **AND** its first step is `shorts-studio script approve --post <slug>`, by `user`, with no tool
+- **AND** the first step is `review_serve` with the post, by `agent`, where the page can confirm, and then `shorts-studio script approve --post <slug>`, by `user`
 - **AND** the post and the ledger are as they were
 
 #### Scenario: A voice-over before the approval
@@ -699,7 +699,7 @@ Without the approval, a paid run SHALL fail with `needs-approval`, with or witho
 #### Scenario: No yes and no approval
 
 - **WHEN** a client calls `image_generate` with `{ post: <slug> }` on an unapproved post
-- **THEN** it fails with `needs-approval`, and its step is the user's `script approve`
+- **THEN** it fails with `needs-approval`, and its steps ask for the user's approval, on the review page first where that can confirm
 
 #### Scenario: A yes without the approval
 

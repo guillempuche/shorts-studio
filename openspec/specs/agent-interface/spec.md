@@ -113,7 +113,7 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 #### Scenario: A step that's the user's
 
 - **WHEN** `post show` runs on a post whose script waits for approval
-- **THEN** its first step is `shorts-studio script approve --post <slug>`, by `user`, with no tool
+- **THEN** the first step is `review_serve` with the post, by `agent`, where the page can confirm, and then `shorts-studio script approve --post <slug>`, by `user`
 
 #### Scenario: New audio after the beats
 
@@ -389,7 +389,7 @@ API keys SHALL come only from the environment or the OS's own key store (the mac
 
 ### Requirement: The user's decisions SHALL need a terminal or a passkey
 
-`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or an agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. Their fix SHALL name the command in the user's own terminal and, when `review.pageDecisions` is on and a passkey is enrolled or the computer can ask its owner, the review page (`review serve`).
+`script approve`, `post review`, `attempt pick`, `attempt reject` and `carousel review` SHALL refuse with code `needs-approval`, and record nothing, when stdin isn't an interactive terminal or an agent marker is set: `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` or `OPENCODE`. Their fix SHALL name the command in the user's own terminal and, when `review.pageDecisions` is on and a passkey is enrolled or the computer can ask its owner, the review page, except over SSH.
 
 #### Scenario: An agent runs an approval
 
@@ -636,7 +636,7 @@ When a post's or the ledger's lock stays busy, the error SHALL name the holding 
 
 ### Requirement: Steps after the draft SHALL go to who acts next
 
-`capcut export`, `post finalize` and `post publish` SHALL refuse a draft whose current review doesn't approve it, by who acts next. While it waits for the user's review: `needs-approval`, naming `post review --decision <decision>`. When the user rejected it: `needs-approval`, asking them to rework or archive the post. When the user asked for fixes: `conflict`, naming each note and `draft render`.
+`capcut export`, `post finalize` and `post publish` SHALL refuse a draft whose current review doesn't approve it, by who acts next. While it waits for the user's review: `needs-approval`, asking for it on the review page or with `post review --decision <decision>`. When the user rejected it: `needs-approval`, asking them to rework or archive the post. When the user asked for fixes: `conflict`, naming each note and `draft render`.
 
 #### Scenario: Exporting before the review
 
@@ -687,7 +687,7 @@ When a fix names a command to run or a step only the user can take, the error ob
 
 - **WHEN** `image_generate` runs on a post whose script isn't approved
 - **THEN** it fails with `needs-approval`
-- **AND** its first step is `shorts-studio script approve --post <slug>`, by `user`, with no tool
+- **AND** the first step is `review_serve` with the post, by `agent`, where the page can confirm, and then `shorts-studio script approve --post <slug>`, by `user`
 
 #### Scenario: A setting that can't be used
 
@@ -2121,7 +2121,7 @@ A command the user types SHALL start with the program's name, `shorts-studio`: i
 #### Scenario: Approving a script
 
 - **WHEN** `image generate` is refused because the script isn't approved
-- **THEN** its fix and its first step both give `shorts-studio script approve --post <slug>`
+- **THEN** its fix and the user's step both give `shorts-studio script approve --post <slug>`
 
 #### Scenario: Enrolling a passkey
 
@@ -2399,7 +2399,7 @@ When the user's approval of the script is the next step, `post show`, `script se
 #### Scenario: Looks offered before the approval
 
 - **WHEN** `world offer` draws looks for a post whose next step is the approval
-- **THEN** its steps are the user's pick, then `post show`, which says the price in the look they picked
+- **THEN** its steps are those for the user's pick, then `post show`, which says the price in the look they picked
 
 ### Requirement: A price that can't be worked out SHALL NOT stop a post
 
@@ -2605,7 +2605,7 @@ Claude Code's and OpenCode's settings in this repository SHALL ask before every 
 
 - **WHEN** script.md is edited by hand and the user runs `script approve`
 - **THEN** it exits 1 with `stale` without asking them
-- **AND** its steps are `script_set` with that file, then the user's `script approve`
+- **AND** its steps are `script_set` with that file, then those that ask for the approval, on the review page first where that can confirm
 
 #### Scenario: The file is edited while the terminal asks
 
@@ -2625,3 +2625,108 @@ Claude Code's and OpenCode's settings in this repository SHALL ask before every 
 
 - **WHEN** the user runs `script approve` on three posts and the first has no script
 - **THEN** the first fails with `not-found`, and they are asked once about the others
+
+### Requirement: A decision SHALL be asked for on the review page first
+
+When an answer or a refusal asks for a script's approval, a draft's review, a slide review or a look's pick, its steps SHALL be `review_serve` with the post, by `agent`, then the user's terminal command, marked `or`. Where the page can't take or can't confirm it, only the terminal's step SHALL be there. A refusal's fix SHALL say the same, and SHALL ask for the user's decision, never say that the agent may make it.
+
+#### Scenario: A first approval
+
+- **WHEN** `post_show` runs on a post whose script waits, on a Mac that can ask its owner
+- **THEN** its first step is `review_serve` with the post, and the second is `shorts-studio script approve --post <slug>`, by `user`, marked `or`
+
+#### Scenario: A paid run before the approval
+
+- **WHEN** `image_generate`, `audio_voice` or `audio_music` refuses since the script isn't approved, and a passkey is enrolled
+- **THEN** it gives the same two steps, and its fix names the page before the terminal
+
+#### Scenario: No script yet
+
+- **WHEN** one of those runs is tried on a post with no script
+- **THEN** its only step is `script_set`, and nobody is asked to approve anything
+
+#### Scenario: A draft to review
+
+- **WHEN** `draft_render` ends, or `capcut_export` refuses a draft nobody reviewed, where the page can confirm
+- **THEN** the steps are `review_serve` with the post, or the user's `post review`, whose note names the file to watch
+
+#### Scenario: Slides beside a final video
+
+- **WHEN** a post's video is final and its TikTok slides wait for a review, where the page can confirm
+- **THEN** the slides' steps are `review_serve`, or the user's `carousel review` with the render's id
+
+#### Scenario: A look to pick
+
+- **WHEN** `world_offer` showed looks and none was picked, where the page can confirm
+- **THEN** the steps are `review_serve`, or the user's `world pick`, and the first says what a pick undoes
+
+#### Scenario: Another look, once one was picked
+
+- **WHEN** looks are offered for a post whose look was picked already
+- **THEN** the only step to pick is the user's `world pick`, since the page lists none
+
+#### Scenario: A script changed after the video is final
+
+- **WHEN** a picture the script was approved with changed, and the post's video is final
+- **THEN** the only step to approve is the user's `script approve`
+
+#### Scenario: Nothing can confirm on the page
+
+- **WHEN** there's no passkey and the computer can't ask its owner, or `review.pageDecisions` is off
+- **THEN** the only step is the user's terminal command, and the page isn't named
+
+### Requirement: A script edited by hand SHALL be saved before its approval
+
+While `script.md` isn't the text the post saved, the steps that ask for the script's approval SHALL start with the one that saves it, once, since neither the review page nor the terminal approves any other text.
+
+#### Scenario: An edit in a text editor
+
+- **WHEN** the user changed `script.md` in an editor and `post_show` runs on the post, whose script waits
+- **THEN** the first step is `script_set` with that file, and the page's step comes after it
+
+### Requirement: The page SHALL NOT be named over SSH
+
+When shorts-studio runs in an SSH session, the steps that ask for a decision SHALL name only the user's terminal, also with a passkey enrolled: the page's address opens only on the machine that serves it.
+
+#### Scenario: From a phone
+
+- **WHEN** `post show` runs over SSH on a post whose draft waits, on a machine with a passkey
+- **THEN** the step is the user's `post review`, in their own terminal
+
+### Requirement: A step SHALL say which decision it asks for
+
+A step that asks for one of the user's decisions SHALL carry it as `decision`, the command that records it, such as `script approve`. The page's step and the terminal's SHALL carry the same one. What belongs to one decision, such as the price of a script's approval, SHALL go only with it.
+
+#### Scenario: A draft's review on the page
+
+- **WHEN** a step sends the user to the page to review a draft
+- **THEN** its `decision` is `post review`
+- **AND** its note says nothing of a price or of approving a script
+
+#### Scenario: A script's approval on the page
+
+- **WHEN** `post show` asks for a script's approval where the page can confirm
+- **THEN** the price is in the first step's note, and the terminal's doesn't repeat it
+
+### Requirement: Post history SHALL say how to pick another image
+
+`post history` SHALL give `pickSteps`, the steps by which the user picks another attempt. The review page SHALL come first while it lists an image nobody judged or a look on offer and can confirm; the terminal's command SHALL follow. Clips, voice-overs, music and images judged before SHALL name only the terminal.
+
+#### Scenario: Two tries of a beat
+
+- **WHEN** beat 1 has two tries nobody judged, where the page can confirm
+- **THEN** the first step is `review_serve` with the post, and the next is the user's `attempt pick`
+
+#### Scenario: Another voice-over
+
+- **WHEN** the post's only other attempt is a voice-over
+- **THEN** the only step is the user's `attempt pick`
+
+### Requirement: The server SHALL say how to ask for a decision
+
+The server's instructions SHALL say that no tool makes the user's decisions, that a `review_serve` step means to send the user its address and follow its next step until they decided, and that a step marked `or` is another way to do the one before.
+
+#### Scenario: Someone with no terminal
+
+- **WHEN** a client reads the instructions and then gets a `review_serve` step with a terminal command after it
+- **THEN** they tell it to send the page's address, and to give the command only if the user prefers it

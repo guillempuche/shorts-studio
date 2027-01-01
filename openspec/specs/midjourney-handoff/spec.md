@@ -283,7 +283,7 @@ On a post exported for Midjourney, with its script approved and no AI clip being
 #### Scenario: The script changed since its approval
 
 - **WHEN** an import runs after a prompt was edited and not approved again
-- **THEN** its next step is the user's `script approve`, not an export that would be refused
+- **THEN** its next steps ask for the user's approval, on the review page first where that can confirm, not for an export that would be refused
 
 #### Scenario: A near-miss placed by hand
 
