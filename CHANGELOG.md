@@ -4,6 +4,57 @@ Notable changes, newest first. Entries for the next release wait in [changelog/]
 
 ## [Unreleased]
 
+## [2027.1.1-0] - 2027-01-01
+
+### Added
+
+- A video made over someone else's sound says so before you approve it, on the review page and in the terminal, and again when you post it: an app may mute it or take it down. It also says what you can do about it.
+
+### Changed
+
+- The review page takes your approval again when a character's or world's picture, or a voice, changed after you approved a script. It shows what changed and which images would be made again, at a new cost. Before, this needed a terminal, and the page showed nothing to approve. When nothing waits for it, it's only a line at the end of the post's card.
+- An agent stopped by such a change sends you to the review page, when your Mac or your passkey can confirm there.
+- An open review page notices a changed picture, world or voice by itself.
+- Imported audio is kept in a file of its own (`audio/audio-….m4a`) instead of always `audio/audio.m4a`, and AI voice-overs and music get names of the same kind. New audio no longer deletes the earlier one. Posts you already have work as they are.
+- When a decision is yours, your agent now sends you to the review page first: to approve a script, review a draft or slides, or pick a look or another image. Before, it mostly gave you a terminal command, which left you stuck if you only chat with it. The command still comes along as the other way. Where the page can't confirm with Touch ID, your Mac's password or a passkey, and over SSH, you still get only the command.
+- Your agent hears of your decision even when you're quicker than it is, and knows to look again when you decided in the terminal instead. `review serve` and a `review wait` that runs out now say what to do next.
+- `post history` says how to pick another image (`pickSteps`).
+- An agent's next steps say which decision they ask for (`decision`).
+
+### Fixed
+
+- The review page no longer takes the approval of a script whose file was changed after it was saved. It showed the changed text, but the approval counted for the saved one.
+- When a character's picture is missing, `image export` for Midjourney gives your agent the next step, so you no longer need a terminal.
+- Trying an image in a world that has pictures, but that no beat uses, no longer asks you to approve the script over and over. It says that approving can't cover that world, and offers to move a beat there.
+- `post review`, `carousel review` and `attempt pick` record your decision only on what you were asked about. When the agent renders the draft or the slides again while the question is open, nothing is recorded, and you're told to look at the new one and decide again. Before, `post review` approved the new draft unseen.
+- `post review` on several posts reads every draft before it asks, so each post's warnings come before your answer, and a draft rendered again meanwhile isn't approved.
+- `post review` refuses a post with no draft, and a beat that doesn't exist, before it asks you to confirm.
+- `post review` refuses a draft whose video isn't the one recorded, as when a render was stopped halfway, and says how to render it again. Before, it approved that video as the old draft.
+- `carousel review` says so when it refuses and the notes you typed weren't kept.
+- `attempt reject` says whether the beat shows the attempt now, not before the question.
+- `source download --url` passes on what the import warns about, such as audio longer than a platform allows.
+- A draft always plays the audio it says it plays, also when you bring in new audio while it's being made. The answer then says that the draft has the earlier audio, and what to do for the new one.
+- A new draft that fails leaves the one you had as it was, with its captions and your approval.
+- Transcribing no longer mixes up two recordings when the second comes in while the first is transcribed.
+- Two audio files imported at the same time no longer get swapped.
+- A voice-over or music you paid to make again is the one your post plays. `post history` shows its latest version, and `attempt pick` finds it.
+- `post archive` removes every version of a voice-over or music you didn't keep, and never one your post still uses.
+- A new final video that can't be recorded leaves the one you had in place, so `final.mp4` is always the video the post says it is.
+- In this repository, Claude Code, Codex and OpenCode ask before `world sample` and `world offer`, which spend money, and refuse `world pick`, `carousel review` and `review passkey add`, which are yours.
+- In this repository, OpenCode 2.x asks before a paid step and refuses your decisions in every mode. A client that allows everything, such as T3 Code in Full access, no longer skips that.
+- A run on a post with no script asks your agent to save one. It used to ask you to approve a script that wasn't there.
+- `review serve` refuses a post that doesn't exist. It used to open an empty page.
+- When you edited `script.md` by hand, your agent now saves it before it asks you to approve it. Neither the review page nor `script approve` takes it until then.
+- When an approved script is too long for a platform, the warning asks whether you want it shorter. It used to give a command that approved the same script again.
+- On a Mac that can't ask for Touch ID or a password, one command no longer checks that several times.
+- On the review page, approving a script and picking an image from another world in one confirmation is now refused, before you confirm. Picking such an image moves its scene to that world. So the page could say "script approved" when the script still needed it, or approve the scene in a world you hadn't seen in the script. Confirm the image first, then approve the script.
+- The review page no longer says your choices are recorded when `review serve` dies half way through its answer. It says they may be recorded or not, and keeps them.
+- `script approve` records your approval only of what you were asked about. When the script, a prompt, the audio, a picture or a voice changes while the question is open, nothing is approved, and you're told what changed. Before, it approved the new version unseen, and paid images could be made from it.
+- `script approve` refuses a script whose `script.md` isn't the saved text, and says how to save it. Before, you could read one text and approve another.
+- `script approve` refuses what it can't approve before it asks you to confirm: a post with no script, or a beat that names a character without pictures.
+- Pressing Ctrl-C at a question that confirms a decision also closes its dialog.
+- `script set` saves the script and its record together, or neither. Before, a save that failed halfway left the new text under the approval of the old one.
+
 ## [2026.12.30-0] - 2026-12-30
 
 ### Added
