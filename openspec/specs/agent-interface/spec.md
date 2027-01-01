@@ -2495,7 +2495,23 @@ An approval covers only the pictures of worlds that the post's beats are in. A t
 
 ### Requirement: A decision in the terminal SHALL be recorded only on what the user was asked about
 
-When what a decision is about changes while the terminal asks, `post review`, `carousel review`, `attempt pick` and `world pick` SHALL record nothing and fail with `stale`, saying what changed, what to look at and the command to decide again. A post archived meanwhile SHALL be refused too. A change to anything else, such as a note or the copy, SHALL NOT stop the decision.
+When what a decision is about changes while the terminal asks, `script approve`, `post review`, `carousel review`, `attempt pick` and `world pick` SHALL record nothing and fail with `stale`, saying what changed, what to look at and the command to decide again. A post archived meanwhile SHALL be refused too. A change to anything else, such as a note or the copy, SHALL NOT stop the decision.
+
+#### Scenario: A prompt changes while the script's approval is asked
+
+- **WHEN** the user runs `script approve`, the agent changes beat 3's prompt, and the user then says yes
+- **THEN** nothing is approved, and it exits 1 with `stale`
+- **AND** it says that the prompt of beat 3 changed, and where to read the script as it is now
+
+#### Scenario: A picture or a voice changes while the script's approval is asked
+
+- **WHEN** a character or a world of the post gets another picture, or a voice the script names changes in its brand, before the user says yes
+- **THEN** nothing is approved, and it names that character, world or voice
+
+#### Scenario: A change from before the question
+
+- **WHEN** beat 1's prompt changed after the last approval, and beat 3's changes while the user is asked to approve again
+- **THEN** the refusal names beat 3 only
 
 #### Scenario: The draft is rendered again while the terminal asks
 
@@ -2580,3 +2596,32 @@ Claude Code's and OpenCode's settings in this repository SHALL ask before every 
 
 - **WHEN** a command that spends is added and isn't in one of the lists
 - **THEN** `pnpm test` fails and names it
+
+### Requirement: The terminal SHALL approve only the saved script
+
+`script approve` SHALL refuse with `stale`, and record nothing, when the post's script file isn't the saved text or can't be read: before it asks the user, and again before it records. Its steps SHALL save the script first, then ask the user to approve it.
+
+#### Scenario: The file was edited since it was saved
+
+- **WHEN** script.md is edited by hand and the user runs `script approve`
+- **THEN** it exits 1 with `stale` without asking them
+- **AND** its steps are `script_set` with that file, then the user's `script approve`
+
+#### Scenario: The file is edited while the terminal asks
+
+- **WHEN** script.md is edited after the question opens, and the user says yes
+- **THEN** nothing is recorded, and it exits 1 with `stale`
+
+### Requirement: A script that can't be approved SHALL be refused before the question
+
+`script approve` SHALL refuse a post with no script, an archived post, and a script whose characters' or worlds' pictures can't be approved, without asking the user.
+
+#### Scenario: A character without pictures
+
+- **WHEN** a beat names a character who has no pictures, and the user runs `script approve`
+- **THEN** it exits 2 with `usage` without asking them
+
+#### Scenario: One of several posts has no script
+
+- **WHEN** the user runs `script approve` on three posts and the first has no script
+- **THEN** the first fails with `not-found`, and they are asked once about the others
