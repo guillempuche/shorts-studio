@@ -50,12 +50,14 @@ shorts_sandbox_declared() {
 		shorts_sandbox_refuse "there's no packages/*/src or apps/*/src folder in $checkout."
 		return 2
 	fi
-	# `command`, because agents' shells wrap grep in a function that skips files git ignores. macOS's
-	# grep obeys GREP_OPTIONS, which could colour the lines; this runs in a subshell, so the
-	# caller keeps theirs. In the C locale, bytes that aren't valid text don't hide a line.
+	# `env` finds the real grep: agents' shells wrap it in a function that skips files git ignores.
+	# macOS's grep obeys GREP_OPTIONS, which could colour the lines; this runs in a subshell, so the
+	# caller keeps theirs. In the C locale, bytes that aren't valid text don't hide a line. `env` sets
+	# it for grep alone: as `LC_ALL=C command grep`, the shell switches its own locale and back, and
+	# Nix's Bash on macOS sometimes crashes there when LANG isn't set.
 	unset GREP_OPTIONS
 	shorts_sandbox_status=0
-	LC_ALL=C command grep -rahF --include='*.ts' --exclude='*.test.ts' --exclude='*.generated.ts' \
+	env LC_ALL=C grep -rahF --include='*.ts' --exclude='*.test.ts' --exclude='*.generated.ts' \
 		--exclude-dir=test -e 'Service = {' -e 'KeySpec = {' -- "$@" || shorts_sandbox_status=$?
 	# 1 means no line matched, which the caller refuses in its own words.
 	if [ "$shorts_sandbox_status" -gt 1 ]; then
