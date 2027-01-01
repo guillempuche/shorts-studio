@@ -4,20 +4,24 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { parseBeatList, typed } from "@shorts-studio/kernel";
-import type { Beat } from "@shorts-studio/manifest";
+import { NextStep, parseBeatList, typed } from "@shorts-studio/kernel";
+import type { Beat, Context, HistoryLine, Post } from "@shorts-studio/manifest";
 import {
 	AttemptJob,
 	type AttemptLine,
 	attemptsOf,
+	decisionStep,
 	defineOperation,
+	imagesToJudge,
 	isLook,
 	offersOf,
 	openingPrompt,
 	p,
+	pageFirst,
 	postDir,
 	readHistory,
 	readPost,
+	unknownKeysOf,
 	verdictsOf,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
@@ -84,10 +88,48 @@ const BeatAttempts = Schema.Struct({
 	earlier: Schema.optionalKey(Schema.Struct({ file: Schema.String, model: Schema.String })),
 });
 
+/**
+ * How the user picks another of the attempts shown. The review page lists the looks on offer and
+ * the images nobody judged; an AI clip, a voice-over, music or an image judged before is picked
+ * only in the terminal.
+ */
+const pickStepsOf = Effect.fnUntraced(function* (
+	ctx: Context,
+	post: Post,
+	lines: ReadonlyArray<HistoryLine>,
+	shown: {
+		readonly beats: ReadonlyArray<typeof BeatAttempts.Type>;
+		readonly audio: ReadonlyArray<typeof Attempt.Type>;
+	},
+) {
+	// An archived post takes no pick, and unknown keys in post.json stop every command on a post.
+	if (post.archivedAt !== undefined || unknownKeysOf(post).length > 0) return [];
+
+	const attempts = [...shown.beats.flatMap((beat) => beat.attempts), ...shown.audio];
+	const idsOnPage = new Set(
+		(post.beats?.items ?? []).flatMap(imagesToJudge(post, lines)).map(({ id }) => id),
+	);
+	const pick = `attempt pick --post ${post.slug} --attempt <id>` as const;
+	const lookSteps = attempts.some(({ onOffer }) => onOffer)
+		? [decisionStep(`world pick --post ${post.slug} --name <world>`)]
+		: [];
+	if (attempts.some(({ id }) => idsOnPage.has(id))) {
+		return yield* pageFirst(ctx, post, [...lookSteps, decisionStep(pick)]);
+	}
+
+	const placedLookSteps = yield* pageFirst(ctx, post, lookSteps);
+	const canPickAnother = attempts.some(
+		({ current, fileThere, offeredIn }) => !current && fileThere && offeredIn === undefined,
+	);
+	return canPickAnother
+		? [...placedLookSteps, decisionStep(pick, "the user's decision, in their own terminal")]
+		: placedLookSteps;
+});
+
 export const postHistory = defineOperation({
 	name: "post_history",
 	description:
-		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, world, style, avoid list, cost, experiment, the user's verdict, and which is current. The user picks one with attempt pick, or a look offered for the opening (onOffer: the last shown in its world) with world pick.",
+		"Show every attempt at each beat's image and AI clip, and at the post's voice-over and music: model, seed, prompt, world, style, avoid list, cost, experiment, the user's verdict, and which is current. The user picks another as pickSteps say: on the review page, or with attempt pick, or world pick for a look offered for the opening (onOffer: the last shown in its world).",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.string("Only these beats, comma-separated (e.g. 0,3)")),
@@ -97,6 +139,8 @@ export const postHistory = defineOperation({
 		beats: Schema.Array(BeatAttempts),
 		/** Every voice-over and music track the post was given, which belong to no beat. */
 		audio: Schema.Array(Attempt),
+		/** How the user picks another attempt: on the review page first, while it lists one. */
+		pickSteps: Schema.Array(NextStep),
 		/** The command the user runs to make an attempt the beat's image again. */
 		pick: Schema.String,
 		/** The command the user runs to pick a look that's `onOffer`, when any listed is. */
@@ -172,14 +216,16 @@ export const postHistory = defineOperation({
 					: { earlier: { file: join(dir, image.file), model: image.model } }),
 			};
 		});
+		// Asked for some beats, it shows only theirs.
+		const audio =
+			only.length > 0
+				? []
+				: made.filter((a) => a.beat === undefined).map((a) => viewOf(a, undefined));
 		return {
 			slug: post.slug,
 			beats,
-			// Asked for some beats, it shows only theirs.
-			audio:
-				only.length > 0
-					? []
-					: made.filter((a) => a.beat === undefined).map((a) => viewOf(a, undefined)),
+			audio,
+			pickSteps: yield* pickStepsOf(ctx, post, lines, { beats, audio }),
 			pick: typed(`attempt pick --post ${post.slug} --attempt <id>`),
 			...(beats.some((beat) => beat.attempts.some((attempt) => attempt.onOffer))
 				? { pickLook: typed(`world pick --post ${post.slug} --name <world>`) }

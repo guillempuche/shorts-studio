@@ -41,20 +41,20 @@ export const PRICE_ONLY: RunMode = { dryRun: true, confirmed: false, beforeAppro
  * with stand-ins for what isn't written yet, or `post` itself. The approved copy reaches only `plan`,
  * and only the plan comes back, so nothing can write the copy or pay from it.
  */
-export const planBeforeApproval = Effect.fn("planBeforeApproval")(function* <A, R>(
+export const planBeforeApproval = Effect.fn("planBeforeApproval")(function* <A, R, R2 = never>(
 	ctx: Context,
 	post: Post,
 	mode: RunMode,
 	plan: (post: Post) => Effect.Effect<A, ShortsError, R>,
 	{
 		withStandIns = post,
-		onApprovedCopy = (error) => error,
+		onApprovedCopy = Effect.fail,
 	}: {
 		readonly withStandIns?: Post;
-		/** Turns a failure to plan the approved copy into what it means before the approval. */
-		readonly onApprovedCopy?: (error: ShortsError) => ShortsError;
+		/** Fails with what a failure to plan the approved copy means before the approval. */
+		readonly onApprovedCopy?: (error: ShortsError) => Effect.Effect<never, ShortsError, R2>;
 	} = {},
-): Effect.fn.Return<{ readonly plan: A; readonly refused?: ShortsError }, ShortsError, R> {
+): Effect.fn.Return<{ readonly plan: A; readonly refused?: ShortsError }, ShortsError, R | R2> {
 	const planAsItIs = yield* Effect.result(plan(post));
 	if (Result.isSuccess(planAsItIs)) return { plan: planAsItIs.success };
 	const refused = planAsItIs.failure;
@@ -69,7 +69,7 @@ export const planBeforeApproval = Effect.fn("planBeforeApproval")(function* <A, 
 
 	const planned = yield* scriptApprovedNow(ctx, withStandIns, script).pipe(
 		Effect.flatMap((approved) => plan({ ...withStandIns, script: approved })),
-		Effect.mapError(onApprovedCopy),
+		Effect.catch(onApprovedCopy),
 	);
 	return { plan: planned, refused };
 });

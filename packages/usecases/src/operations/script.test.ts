@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { hashOf } from "@shorts-studio/kernel";
 import type { Beat, Brand, Context, Post } from "@shorts-studio/manifest";
 import {
 	mapBeats,
@@ -23,8 +22,8 @@ import {
 	approveAsIs,
 	blockManifest,
 	type PostFields,
+	SAVED_SCRIPT,
 	seedPost,
-	seedWithScript,
 	whileAsked,
 } from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";
@@ -36,7 +35,8 @@ const MODE = { dryRun: false, confirmed: true } as const;
 
 /** A post with audio, a script and two prompted beats, waiting for the user's approval. */
 const waitingForApproval = (ctx: Context, more: PostFields = {}) =>
-	seedWithScript(ctx, SLUG, {
+	seedPost(ctx, SLUG, {
+		script: SAVED_SCRIPT,
 		audio: {
 			file: "audio/audio.m4a",
 			hash: "a",
@@ -68,7 +68,7 @@ describe("script approve", () => {
 
 		// THEN the approval names what images will be made from
 		const script = (await postOf(ctx)).script;
-		expect(script?.approvedHash).toBe(hashOf("The story.\n"));
+		expect(script?.approvedHash).toBe(SAVED_SCRIPT.hash);
 		expect(script?.approvedAudio).toBe("a");
 		expect(script?.approvedPrompts).toEqual(["a red door", "a blue sky"]);
 		expect(stageOf(await postOf(ctx))).toBe("assets");
@@ -638,12 +638,11 @@ describe("script set, against the platforms' limits", () => {
 		// WHEN the same script is saved again
 		const result = await set(ctx, text);
 
-		// THEN it stays approved, and the fix is the user's: a shorter script needs approving again
+		// THEN it stays approved, and the fix is to ask the user: there's nothing new to approve yet
 		expect(result.approved).toBe(true);
-		expect(result.lengthWarnings?.[0]?.fix).toMatchObject({
-			by: "user",
-			cli: `shorts-studio script approve --post ${SLUG}`,
-		});
+		const fix = result.lengthWarnings?.[0]?.fix;
+		expect(fix).toMatchObject({ by: "user", note: expect.stringContaining("approve it again") });
+		expect(fix?.cli).toBeUndefined();
 	});
 
 	it("should give no length warning to a short voice-over", async () => {

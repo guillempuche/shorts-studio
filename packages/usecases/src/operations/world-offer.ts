@@ -15,13 +15,21 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { LOOK_COPY_MAX } from "@shorts-studio/domain/images/numbers";
-import { agentStep, fail, type NextStep, typed, userStep } from "@shorts-studio/kernel";
-import type { Beat, Context, Post, WorldName, WorldReference } from "@shorts-studio/manifest";
+import { agentStep, fail, type NextStep, typed } from "@shorts-studio/kernel";
+import type {
+	Beat,
+	Context,
+	PasskeyStatus,
+	Post,
+	WorldName,
+	WorldReference,
+} from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
 	attemptsOf,
 	changedWhileAsked,
 	confirmByUser,
+	decisionStep,
 	defineOperation,
 	type HistoryLine,
 	inWorldOf,
@@ -33,6 +41,7 @@ import {
 	offersOf,
 	openingPrompt,
 	p,
+	pageFirst,
 	postDir,
 	type RunMode,
 	readHistory,
@@ -209,12 +218,9 @@ const offerOthersStep = (slug: string): NextStep =>
 		{ note: "other worlds, or the same ones with another model" },
 	);
 
-const asksToApprove = (post: Post, next: ReadonlyArray<NextStep>): boolean =>
-	next.some((step) => isScriptApproval(step, post.slug));
-
 /** `next`, or `post show` when it asks for the script's approval, which goes with its price there. */
 const nextWithPrice = (post: Post, next: ReadonlyArray<NextStep>): ReadonlyArray<NextStep> =>
-	asksToApprove(post, next)
+	next.some(isScriptApproval)
 		? [
 				agentStep(
 					"post_show",
@@ -230,27 +236,28 @@ const nextWithPrice = (post: Post, next: ReadonlyArray<NextStep>): ReadonlyArray
  * again instead when `next` may no longer hold: the pick may undo the script's approval, or change
  * the price that goes with asking for it.
  */
-const stepsAfterOffer = (
+const stepsAfterOffer = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	shown: ReadonlyArray<string>,
 	lines: ReadonlyArray<HistoryLine>,
 	next: ReadonlyArray<NextStep>,
-): ReadonlyArray<NextStep> => {
+): Effect.fn.Return<ReadonlyArray<NextStep>, never, PasskeyStatus> {
 	const looks = offersOf(lines, openingPrompt(post));
 	const pickable = looks.flatMap((look) => look.world ?? []);
 	if (pickable.length === 0) return [offerOthersStep(post.slug), ...nextWithPrice(post, next)];
 	const effects = pickEffects(ctx, post, looks);
-	const first = pickLookStep(
+	const pick = pickLookStep(
 		post,
 		effects,
 		shown.filter((world) => pickable.includes(world)),
 		pickable.filter((world) => !shown.includes(world)),
 	);
-	return effects.unapproves.length > 0 || asksToApprove(post, next)
-		? [first, agentStep("post_show", { post: post.slug }, { note: "once they've picked" })]
-		: [first, ...next.filter((step) => step.cli !== first.cli)];
-};
+	const picking = yield* pageFirst(ctx, post, [pick]);
+	return effects.unapproves.length > 0 || next.some(isScriptApproval)
+		? [...picking, agentStep("post_show", { post: post.slug }, { note: "once they've picked" })]
+		: [...picking, ...next.filter((step) => step.decision !== pick.decision)];
+});
 
 /** What the user should hear before they accept the price of these looks, after the step's note. */
 const beforePaying = (ctx: Context, post: Post, looks: ReadonlyArray<LookShown>): string => {
@@ -429,7 +436,13 @@ export const worldOffer = defineOperation({
 			...(charactersNote === undefined ? {} : { charactersNote }),
 			...(budget === undefined
 				? nextFields(
-						stepsAfterOffer(ctx, after, names, yield* readHistory(ctx, input.post), next.nextSteps),
+						yield* stepsAfterOffer(
+							ctx,
+							after,
+							names,
+							yield* readHistory(ctx, input.post),
+							next.nextSteps,
+						),
 					)
 				: plan.some(callsProvider)
 					? nextAfterDryRun(
@@ -620,12 +633,12 @@ const lookToPick = Effect.fnUntraced(function* (
 	const others = pickable.flatMap((offer) => offer.world ?? []);
 	const [first] = others;
 	const pickInstead = (why: string, other: string) => {
-		const command = `world pick --post ${slug} --name ${other}`;
+		const command = `world pick --post ${slug} --name ${other}` as const;
 		return fail(
 			"usage",
 			why,
 			`Pick one that was offered (${others.join(", ")}): ${typed(command)}`,
-			[userStep(command, "the user's decision")],
+			[decisionStep(command, "the user's decision")],
 		);
 	};
 	if (last !== undefined) {

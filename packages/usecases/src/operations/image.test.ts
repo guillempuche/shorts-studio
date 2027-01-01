@@ -31,7 +31,13 @@ import {
 	type ImageFlags,
 	leaveRequestSaved as leaveSaved,
 } from "../test/images.ts";
-import { approveAsIs, approvedAsIs, readyForImages, seedPost } from "../test/posts.ts";
+import {
+	approveAsIs,
+	approvedAsIs,
+	readyForImages,
+	SAVED_SCRIPT,
+	seedPost,
+} from "../test/posts.ts";
 import { expectValidStep } from "../test/steps.ts";
 import { imageGenerate } from "./image.ts";
 import { imageImport } from "./image-import.ts";
@@ -119,7 +125,7 @@ const changeFirstPrompt = async (ctx: Context, prompt: string) => {
 /** An approved script and four beats with prompts and no images. */
 const fourBeats = () =>
 	approvedAsIs({
-		script: { file: "script.md", hash: "s" },
+		script: SAVED_SCRIPT,
 		beats: {
 			inputHash: "b",
 			items: ["a red door", "a blue sky", "a green field", "a grey wall"].map((prompt, index) => ({
@@ -696,7 +702,7 @@ describe("image generate", () => {
 		const { ctx, maker, ports } = await ready();
 		await Effect.runPromise(
 			updatePost(ctx, SLUG, "test", (post) =>
-				Effect.succeed({ ...post, script: { file: "script.md", hash: "new", approvedHash: "s" } }),
+				Effect.succeed({ ...post, script: { ...SAVED_SCRIPT, approvedHash: "before" } }),
 			),
 		);
 
@@ -1325,7 +1331,7 @@ describe("image generate after a failure, and its provider's request limit", () 
 			ctx,
 			slug,
 			approvedAsIs({
-				script: { file: "script.md", hash: "s" },
+				script: SAVED_SCRIPT,
 				beats: {
 					inputHash: "b",
 					items: Array.from({ length: count }, (_, index) => ({

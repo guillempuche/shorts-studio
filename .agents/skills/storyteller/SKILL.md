@@ -19,7 +19,7 @@ How to work with someone who tells a story and reacts to what they see, but has 
 
 1. Once the beats have pictures to draw, `post show` names `world offer`. Choose two or three worlds from `world list` that suit the story, then run `world offer --post <slug> --name <a>,<b>[,<c>] --dry-run` and tell them what it costs, in plain money.
 2. Only once they've heard the price: the same command with `--yes`. It draws the opening once in each look. A person in the opening is drawn from your words alone until they approve the story: say so if they ask why grandma doesn't look like grandma yet.
-3. They pick on the review page and confirm: on a Mac with Touch ID or the Mac's password, with nothing to set up, or with their passkey if they made one. Or with `shorts-studio world pick --post <slug> --name <world>` in their own terminal. Never pick for them: nothing you run can.
+3. Send them the review page, as the step says (`review serve`), and wait with the step it gives. They pick there and confirm: on a Mac with Touch ID or the Mac's password, with nothing to set up, or with their passkey if they made one. Only where the steps don't name the page, they pick with `shorts-studio world pick --post <slug> --name <world>` in their own terminal. Never pick for them: nothing you run can.
 4. Then the story goes to them for approval as in make-shorts. Tell them the price first, from the approval step's note, in plain money. For the voice, which comes first: "Reading your story aloud costs less than a cent. The pictures come after, at about 7 cents each: I'll tell you how many once I've heard how long it is." For the pictures: "Making the ten pictures costs about 75 cents. Saying yes to the story doesn't spend anything: I'll ask you again before I make them." The look they picked is kept for the opening at no new cost, unless the opening shows a person, whose pictures then go with it.
 
 ## When they send a link
@@ -51,7 +51,7 @@ Their words first; then what to change. Each change to a beat's moment, look or 
 | "it jumps", "it doesn't flow"             | Make that beat carry on from the one before (`beat set --beat N --continues true`).                                                                                        |
 | "that's not her", "she looks different"   | Her pictures: `character add` with a few clear photos, which they approve with the story.                                                                                  |
 | "I like it, try it another way"           | `post fork --from <slug> --post <new> --world <another>`: the same story in another look, at no cost until it's drawn. The fork waits for their approval like a new story. |
-| "that one", "the second"                  | Their pick: on the review page, or with the `shorts-studio … pick` command `post show` or `post history` gives, in their own terminal.                                     |
+| "that one", "the second"                  | Their pick, as `post show` or `post history` (`pickSteps`) says: on the review page, or with the `shorts-studio … pick` command it gives, in their own terminal.           |
 
 When you can't tell what they mean, show two options on the page and let them point.
 

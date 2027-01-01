@@ -307,6 +307,57 @@ describe("whether this computer can ask", () => {
 		expect(mac.started).toEqual([]);
 	});
 
+	it.each([
+		["Linux over SSH", { platform: "linux", env: { SSH_CONNECTION: "1.2.3.4" } }, true],
+		["a Mac over SSH", { env: { SSH_TTY: "/dev/ttys1" } }, true],
+		["a Mac at its screen", {}, false],
+	] as const)("should say of %s whether its person sits elsewhere", (_, overrides, overSsh) => {
+		// GIVEN such a server
+		// THEN it says so, whether or not it can ask its owner
+		expect(fakeMac().server(overrides).overSsh).toBe(overSsh);
+	});
+
+	it.skipIf(WINDOWS)("should start one check for everyone who asks at the same time", async () => {
+		// GIVEN a Mac that can ask
+		const mac = fakeMac();
+		const server = mac.server();
+
+		// WHEN the page and a command look at once
+		await onTestClock(
+			Effect.all([server.available, server.available, server.available], { concurrency: 3 }),
+		);
+
+		// THEN one program answered them all
+		expect(mac.started).toHaveLength(1);
+	});
+
+	it.skipIf(WINDOWS)("should keep a no for ten seconds, so one command checks once", async () => {
+		// GIVEN a Mac whose account has no password
+		const mac = fakeMac();
+		let checks = 0;
+		const server = mac.server({
+			run: async (file, args, options) => {
+				if (!args.includes("check")) return mac.run(file, args, options);
+				checks += 1;
+				return printed("cannot -5\n");
+			},
+		});
+
+		// WHEN one command looks three times, and another comes eleven seconds later
+		const counted = await onTestClock(
+			Effect.gen(function* () {
+				for (let look = 0; look < 3; look += 1) yield* server.available;
+				const first = checks;
+				yield* TestClock.adjust("11 seconds");
+				return { first, last: yield* server.available, checks };
+			}),
+		);
+
+		// THEN each checked once, and both heard why
+		expect(counted).toMatchObject({ first: 1, last: { available: false, reason: "no-password" } });
+		expect(checks).toBe(2);
+	});
+
 	it.skipIf(WINDOWS).each([
 		["cannot -5\n", "no-password"],
 		["cannot -1004\n", "cannot-ask"],

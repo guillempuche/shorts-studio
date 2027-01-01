@@ -6,7 +6,7 @@ import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { seedCharacter } from "../test/characters.ts";
 import { run, runFailure } from "../test/fakes.ts";
-import { approveAsIs, approvedAsIs, handEdit, seedPost } from "../test/posts.ts";
+import { approveAsIs, approvedAsIs, handEdit, SAVED_SCRIPT, seedPost } from "../test/posts.ts";
 import { macThatSays } from "../test/signed.ts";
 import { pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
@@ -34,7 +34,7 @@ const beat = (
 /** A post in world `film`, its script approved with `items` as they are. */
 const approvedPost = (items: Beats, fields: Fields = {}): Fields =>
 	approvedAsIs({
-		script: { file: "script.md", hash: "s" },
+		script: SAVED_SCRIPT,
 		world: "film",
 		beats: { inputHash: "b", items },
 		...fields,
@@ -132,8 +132,7 @@ describe("image export", () => {
 			SLUG,
 			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
 				script: {
-					file: "script.md",
-					hash: "s",
+					...SAVED_SCRIPT,
 					approvedPictures: { maria: [...maria].sort() },
 					approvedWorldPictures: { film: [...world] },
 				},
@@ -161,8 +160,7 @@ describe("image export", () => {
 		handEdit(ctx, SLUG, (post) => ({
 			...post,
 			script: {
-				file: "script.md",
-				hash: "s",
+				...SAVED_SCRIPT,
 				...(post["script"] as object),
 				approvedPictures: { maria: [...pictures].sort() },
 			},
@@ -194,8 +192,7 @@ describe("image export", () => {
 		handEdit(ctx, SLUG, (post) => ({
 			...post,
 			script: {
-				file: "script.md",
-				hash: "s",
+				...SAVED_SCRIPT,
 				...(post["script"] as object),
 				approvedWorldPictures: { film: [...world] },
 			},
@@ -230,8 +227,7 @@ describe("image export", () => {
 				],
 				{
 					script: {
-						file: "script.md",
-						hash: "s",
+						...SAVED_SCRIPT,
 						approvedPictures: { maria: [...maria], pedro: ["0".repeat(64)] },
 					},
 				},
@@ -289,8 +285,7 @@ describe("image export", () => {
 			SLUG,
 			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
 				script: {
-					file: "script.md",
-					hash: "s",
+					...SAVED_SCRIPT,
 					approvedPictures: { maria: [...maria] },
 					approvedWorldPictures: { film: [...world] },
 				},
@@ -382,7 +377,7 @@ describe("image export", () => {
 			ctx,
 			SLUG,
 			approvedPost([beat(0, "maria waves from the pier", { characters: ["maria"] })], {
-				script: { file: "script.md", hash: "s", approvedPictures: { maria: [...maria] } },
+				script: { ...SAVED_SCRIPT, approvedPictures: { maria: [...maria] } },
 			}),
 		);
 

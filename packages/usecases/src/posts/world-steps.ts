@@ -65,7 +65,7 @@ const worldsInTheWay = (
 		case "image_generate":
 			return worldsForImages(fresh, beatsOfStep(post, step));
 		default:
-			return isScriptApproval(step, post.slug) ? fresh.unreadableWorlds : [];
+			return isScriptApproval(step) ? fresh.unreadableWorlds : [];
 	}
 };
 

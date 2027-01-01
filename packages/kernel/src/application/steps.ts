@@ -49,13 +49,15 @@ interface StepOptions {
 	 * confirms it and the command ends in `--yes`.
 	 */
 	readonly yes?: boolean;
+	/** The user's decision it asks for, as the command that records it. */
+	readonly decision?: string;
 }
 
 /** An agent's step: an MCP tool call and the same command for the terminal. */
 export const agentStep = (
 	tool: string,
 	args: Readonly<Record<string, Arg>>,
-	{ note, or, yes = false }: StepOptions = {},
+	{ note, or, yes = false, decision }: StepOptions = {},
 ): NextStep => {
 	const callArgs = yes ? { ...args, yes: true } : args;
 	const fill = Object.entries(args)
@@ -69,6 +71,7 @@ export const agentStep = (
 		args: { ...callArgs },
 		...(fill.length === 0 ? {} : { fill }),
 		...(note === undefined ? {} : { note }),
+		...(decision === undefined ? {} : { decision }),
 	};
 };
 

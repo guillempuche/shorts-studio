@@ -122,7 +122,7 @@ const planApproved = Effect.fnUntraced(function* (
 		readonly model?: string | undefined;
 	},
 ) {
-	yield* checkScriptApproved(post, "audio music");
+	yield* checkScriptApproved(ctx, post, "audio music");
 	const prompt = post.script?.spoken?.music;
 	if (prompt === undefined) {
 		return yield* fail(

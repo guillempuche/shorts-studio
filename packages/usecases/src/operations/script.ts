@@ -15,7 +15,6 @@ import {
 	fileStep,
 	hashOf,
 	inputFile,
-	type NextStep,
 	RELATIVE_PATH,
 	readText,
 	type ShortsError,
@@ -24,6 +23,7 @@ import {
 import type { Context, ViaRecord } from "@shorts-studio/manifest";
 import {
 	approvalOf,
+	askToApprove,
 	changedWhileAsked,
 	changesSinceApproval,
 	confirmByUser,
@@ -37,7 +37,7 @@ import {
 	readPost,
 	refuseArchived,
 	requireUser,
-	scriptApprovalStep,
+	scriptTextOf,
 	updatePost,
 	viaOf,
 	worldsInUse,
@@ -55,6 +55,8 @@ import { contextForPage } from "../post-brand.ts";
 import { NextFields, nextOf, PricedNextFields, withPrice } from "./post.ts";
 
 const SCRIPT_FILE = "script.md";
+
+type Script = NonNullable<Post["script"]>;
 
 const BOTH_FORMS =
 	"Pass the script inline with --text <script>, or as a Markdown file with --file <script.md>.";
@@ -145,7 +147,7 @@ const spokenSummary = (spoken: Spoken) => {
  */
 const scriptLengthWarnings = (post: Post, spoken: Spoken) => {
 	if (spoken.voice === undefined) return {};
-	const fix = isScriptApproved(post) ? shortenApprovedScript(post.slug) : shortenScript(post.slug);
+	const fix = isScriptApproved(post) ? shortenApprovedScript : shortenScript(post.slug);
 	return lengthWarningsOf(post, spokenSeconds(spoken), fix, { estimated: true });
 };
 
@@ -279,25 +281,6 @@ export const scriptVersionOf = (ctx: Context, post: Post): Effect.Effect<string>
 		).slice(0, 16),
 	);
 
-/** The script's file, and whether it holds the saved text: an approval counts only for that one. */
-export const scriptOnDisk = (ctx: Context, slug: string, script: NonNullable<Post["script"]>) =>
-	readText(join(postDir(ctx, slug), script.file), "Save it again with script set.").pipe(
-		Effect.map((text) => ({
-			text,
-			state: hashOf(text) === script.hash ? ("saved" as const) : ("changed" as const),
-		})),
-		Effect.orElseSucceed(() => ({ text: "", state: "unreadable" as const })),
-	);
-
-/** The step that saves the script's file as it is now; `note` says why. */
-export const saveScriptFile = (
-	ctx: Context,
-	slug: string,
-	script: NonNullable<Post["script"]>,
-	note: string,
-): NextStep =>
-	agentStep("script_set", { post: slug, file: join(postDir(ctx, slug), script.file) }, { note });
-
 export const scriptSet = defineOperation({
 	name: "script_set",
 	description:
@@ -386,29 +369,33 @@ const approvedVia = (via: ViaRecord) =>
  * Before the question the post isn't locked, so a `script set` can land between reading the post
  * and its file: hence "being saved right now".
  */
-const refuseOtherText = Effect.fnUntraced(function* (
-	ctx: Context,
-	slug: string,
-	script: NonNullable<Post["script"]>,
-) {
-	const { state } = yield* scriptOnDisk(ctx, slug, script);
+const refuseOtherText = Effect.fnUntraced(function* (ctx: Context, post: Post, script: Script) {
+	const { state } = yield* scriptTextOf(ctx, post.slug, script);
 	if (state === "saved") return;
-	const approve = scriptApprovalStep(slug, "the user's decision, once it's saved");
-	if (state === "unreadable") {
-		const save = agentStep("script_set", { post: slug, text: "<script>" });
-		return yield* fail(
-			"stale",
-			`${slug}'s ${script.file} can't be read, so nothing was approved.`,
-			`Save the script again (${save.cli}), then approve it: ${approve.cli}`,
-			[save, approve],
-		);
-	}
-	const save = saveScriptFile(ctx, slug, script, `saves ${script.file} as it is now`);
+	// The steps are any approval's. The words are for the person who ran the command.
+	const { nextSteps } = yield* askToApprove(ctx, post);
+	const cliOfStep = (tool: string) => nextSteps.find((step) => step.tool === tool)?.cli;
+	const save = cliOfStep("script_set");
+	const page = cliOfStep("review_serve");
+	const approve = typed(`script approve --post ${post.slug}`);
+	const file = `${post.slug}'s ${script.file}`;
 	return yield* fail(
 		"stale",
-		`${slug}'s ${script.file} isn't the saved text: it was edited, or is being saved right now. Nothing was approved.`,
-		`Save it as it is now (${save.cli}), then read it and approve it: ${approve.cli}`,
-		[save, approve],
+		state === "unreadable"
+			? `${file} can't be read, so nothing was approved.`
+			: `${file} isn't the saved text: it was edited, or is being saved right now. Nothing was approved.`,
+		[
+			// Saved meanwhile, it needs no saving again.
+			save === undefined
+				? "Read it again"
+				: state === "unreadable"
+					? `Save the script again (${save}), then read it`
+					: `Save it as it is now (${save}), then read it`,
+			page === undefined
+				? ` and approve it: ${approve}`
+				: ` and approve it on the review page (${typed(page)}), or here: ${approve}`,
+		].join(""),
+		nextSteps,
 	);
 });
 
@@ -424,7 +411,7 @@ const approvalNow = Effect.fnUntraced(function* (ctx: Context, post: Post) {
 			[agentStep("script_set", { post: slug, text: "<script>" })],
 		);
 	}
-	yield* refuseOtherText(ctx, slug, script);
+	yield* refuseOtherText(ctx, post, script);
 	return yield* scriptApprovedNow(ctx, post, script);
 });
 
@@ -473,10 +460,10 @@ const changedSinceAsked = (asked: ToApprove, now: ToApprove): string => {
 
 /**
  * Where the user sees what changed. The review page shows the script with its prompts and pictures,
- * but lists it for sure only while it isn't approved.
+ * but lists it for sure only while it isn't approved, and over SSH it opens on another computer.
  */
-const whereToLook = (post: Post): string =>
-	isScriptApproved(post)
+const whereToLook = (ctx: Context, post: Post): string =>
+	isScriptApproved(post) || ctx.ownerPrompt.overSsh
 		? `Look at what changed: ${typed(`post show --post ${post.slug} --json`)} gives the post as it is now`
 		: `See the script as it is now, with its image prompts and pictures, on the review page (${typed(`review serve --post ${post.slug}`)})`;
 
@@ -517,7 +504,7 @@ export const scriptApprove = defineOperation({
 				if ((yield* scriptVersionOf(currentCtx, current)) !== askedVersion) {
 					return yield* changedWhileAsked({
 						changed: `${input.post} changed (${changedSinceAsked(asked, { post: current, approval })})`,
-						look: whereToLook(current),
+						look: whereToLook(currentCtx, current),
 						command,
 					});
 				}

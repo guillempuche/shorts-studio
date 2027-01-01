@@ -3,6 +3,7 @@
 
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import type { Context } from "@shorts-studio/manifest";
 import {
 	attemptsOf,
@@ -18,12 +19,14 @@ import { Effect, Fiber } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { readLedger } from "../ledger.ts";
 import { readPostView } from "../review-page/view.ts";
+import { setSlides, slideInputs } from "../test/carousel.ts";
 import { seedCharacter } from "../test/characters.ts";
 import { fakeImageBytes, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages } from "../test/images.ts";
-import { seedWithScript } from "../test/posts.ts";
+import { SAVED_SCRIPT, seedPost } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { attemptPick } from "./attempt.ts";
+import { carouselRender } from "./carousel-render.ts";
 import { fetchSavedFix } from "./image-requests.ts";
 import { postArchive } from "./lifecycle.ts";
 import { postHistory } from "./post-history.ts";
@@ -51,7 +54,8 @@ const ready = async ({
 	seedWorld(ctx, "ink", { style: "ink wash" });
 	seedWorldPictures(ctx, "dream", "cloud", "moon");
 	seedWorldPictures(ctx, "ink", "brush");
-	await seedWithScript(ctx, SLUG, {
+	await seedPost(ctx, SLUG, {
+		script: SAVED_SCRIPT,
 		mode: "storyteller",
 		world: "daylight",
 		beats: {
@@ -362,6 +366,38 @@ describe("world offer", () => {
 		expect(estimate.nextSteps[0]?.tool).toBe("world_offer");
 	});
 
+	it("should keep the slides' own steps beside the pick, both on the review page", async () => {
+		// GIVEN a Mac that can ask its owner, and a story with no look yet whose slides wait
+		const { ctx, ports } = await ready();
+		const onMac: Context = {
+			...ctx,
+			ownerPrompt: { ...noOwnerPrompt, available: Effect.succeed({ available: true }) },
+		};
+		await setSlides(
+			onMac,
+			SLUG,
+			slideInputs().map(({ image: _, ...slide }) => slide),
+			ports,
+			"tiktok",
+		);
+		const slides = { post: SLUG, platform: "tiktok", aspect: undefined, force: false } as const;
+		await run(carouselRender.run(slides, onMac, MODE), ports);
+
+		// WHEN looks are offered
+		const { nextSteps } = await offer(onMac, ports, "daylight,dream");
+
+		// THEN each decision has its page step with its own command after it, and no pick comes twice
+		const decisions = nextSteps.flatMap(({ by, decision }) =>
+			decision === undefined ? [] : [[by, decision]],
+		);
+		expect(decisions).toEqual([
+			["agent", "world pick"],
+			["user", "world pick"],
+			["agent", "carousel review"],
+			["user", "carousel review"],
+		]);
+	});
+
 	it("should lead to the user's pick when the opening already has an image", async () => {
 		// GIVEN the opening drawn by image generate
 		const { ctx, ports } = await ready();
@@ -375,7 +411,7 @@ describe("world offer", () => {
 		expect(nextSteps[0]).toMatchObject({
 			by: "user",
 			cli: expect.stringContaining(`world pick --post ${SLUG}`),
-			note: expect.stringContaining("(daylight, dream)"),
+			note: expect.stringContaining("daylight, dream"),
 		});
 		// AND it says what picking the other look costs them: the approval they gave
 		expect(nextSteps[0]?.note).toContain("Picking dream needs the script approved again.");
@@ -425,7 +461,7 @@ describe("world offer", () => {
 			`once the user has seen the estimate. Tell them first: ${costs}`,
 		);
 		expect(offered.nextSteps[0]?.note).toBe(
-			`the user picks the look of the opening (dream, ink) on the review page or in their own terminal. ${costs}`,
+			`the user's decision, in their own terminal; the looks for the opening are dream, ink. ${costs}`,
 		);
 	});
 
@@ -513,7 +549,7 @@ describe("world offer", () => {
 		const { nextSteps } = await offer(ctx, ports, "ink,dream");
 
 		// THEN "the second one" is the second shown, and daylight is named as an earlier one
-		expect(nextSteps[0]?.note).toContain("(ink, dream; from before: daylight)");
+		expect(nextSteps[0]?.note).toContain("ink, dream; from before: daylight");
 	});
 
 	it("should name the pick once when it's the post's own next step", async () => {
@@ -812,7 +848,7 @@ describe("world pick", () => {
 
 		// THEN all three name daylight and dream only
 		expect(listed).toEqual(["daylight", "dream"]);
-		expect(step?.note).toContain("(daylight, dream)");
+		expect(step?.note).toContain("daylight, dream");
 		expect(error.fix).toContain("--name daylight");
 	});
 

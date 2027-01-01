@@ -58,7 +58,7 @@ export const postExists = (ctx: Context, slug: string): boolean =>
  * A valid slug whose post exists; checked before taking its lock, which needs the folder. What
  * isn't a slug, such as a path, is never looked up on disk.
  */
-const existingPost = (ctx: Context, slug: string): Effect.Effect<string, ShortsError> =>
+export const existingPost = (ctx: Context, slug: string): Effect.Effect<string, ShortsError> =>
 	// Suspended so the disk is read when this runs: an earlier step may have just made the post.
 	Effect.suspend(() =>
 		isSlug(slug) && postExists(ctx, slug) ? Effect.succeed(slug) : notFound(ctx, slug),

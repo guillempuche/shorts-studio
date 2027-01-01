@@ -10,8 +10,11 @@ import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { fail, type ShortsError } from "@shorts-studio/kernel";
 import type { Context, PostMemo } from "@shorts-studio/manifest";
-import { defineOperation, p, Stage, withPostNames } from "@shorts-studio/manifest";
+import { defineOperation, existingPost, p, Stage, withPostNames } from "@shorts-studio/manifest";
 import type { Ports } from "@shorts-studio/usecases/app-ports";
+import { NextFields, nextFields } from "@shorts-studio/usecases/operations/post";
+import { waitSteps } from "@shorts-studio/usecases/operations/review";
+import { lastSeq } from "@shorts-studio/usecases/review-page/events";
 import { readInbox } from "@shorts-studio/usecases/review-page/inbox";
 import { makeNonces, RP_ID } from "@shorts-studio/usecases/review-page/signature";
 import { Console, Deferred, Effect, Exit, Layer, Ref, Schema, Scope, Semaphore } from "effect";
@@ -30,6 +33,8 @@ const selectionOf = (ctx: Context, input: Selection) =>
 		const byGroup = input.day !== undefined || input.inStage !== undefined;
 		if (input.post !== undefined || !byGroup) {
 			const fixed = yield* selectPosts(ctx, input);
+			// Nothing would ever be decided about a post that isn't there.
+			yield* Effect.forEach(fixed, (slug) => existingPost(ctx, slug), { discard: true });
 			return { describe: fixed.join(", "), selected: Effect.succeed(fixed) };
 		}
 		// Checked once now, so a day that doesn't exist fails here rather than on the page.
@@ -203,12 +208,14 @@ const startedLines = (o: {
 	readonly address: string;
 	readonly waiting: number;
 	readonly showing: string;
+	readonly next: string;
 }) =>
 	[
 		`Review page: ${o.address}`,
 		`Showing ${o.showing}: ${o.waiting} ${o.waiting === 1 ? "decision waits" : "decisions wait"} for you.`,
 		"Open it in a browser on this machine. Ctrl-C stops it.",
 		"You confirm your decisions there with Touch ID or your Mac's password, or with a passkey if you enrolled one. Where neither works, the page shows the terminal commands.",
+		`Next: ${o.next}`,
 	].join("\n");
 
 /** `review serve`, for both the CLI and MCP: the page's address and how many decisions wait. */
@@ -217,7 +224,7 @@ export const reviewServe = (ports: Layer.Layer<Ports>) =>
 		defineOperation({
 			name: "review_serve",
 			description:
-				"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit. They confirm it themselves with Touch ID or their Mac's password, or a passkey; nothing is recorded without that, so never press its buttons for them. An agent may start it; over MCP it keeps running with the server, and calling again adds posts.",
+				"Serve the review page on this machine and give its address, for the user to open: an inbox of everything waiting on them (scripts with their prompts and pictures, attempts, drafts, carousels), where they decide and edit. They confirm it themselves with Touch ID or their Mac's password, or a passkey; nothing is recorded without that, so never press its buttons for them. An agent may start it, from a shell in the background; over MCP it keeps running with the server, and calling again adds posts. Send the user the address, then follow its next step.",
 			params: {
 				post: p.optional(p.string("Post slugs to show, comma-separated")),
 				day: p.optional(p.string("Show the posts of this day as they come: today or YYYY-MM-DD")),
@@ -231,6 +238,9 @@ export const reviewServe = (ports: Layer.Layer<Ports>) =>
 				/** Decisions waiting across the posts shown. */
 				waiting: Schema.Int,
 				showing: Schema.String,
+				/** The last submission before the page opened: `review_wait` counts from it. */
+				since: Schema.Int,
+				...NextFields,
 			}),
 			surface: "cli-and-mcp",
 			spends: false,
@@ -239,11 +249,22 @@ export const reviewServe = (ports: Layer.Layer<Ports>) =>
 			run: Effect.fn("review_serve")(function* (input, commandCtx) {
 				const ctx: Context = { ...commandCtx, postMemo: pagePostMemo };
 				const { describe, selected } = yield* selectionOf(ctx, input);
+				// Before the address is out, so nothing the user submits falls between the two.
+				const since = yield* lastSeq(ctx);
 				const page = yield* openPage(ctx, ports, selected, input.port ?? 0);
-				const inbox = yield* readInbox(ctx, yield* selected);
-				return { address: page.address, waiting: inbox.entries.length, showing: describe };
+				const slugs = yield* selected;
+				const inbox = yield* readInbox(ctx, slugs);
+				// review_wait can name one post only: for several, or a stage, it hears every submission.
+				const [post] = input.post !== undefined && slugs.length === 1 ? slugs : [];
+				return {
+					address: page.address,
+					waiting: inbox.entries.length,
+					showing: describe,
+					since,
+					...nextFields(waitSteps({ post, day: input.day, since })),
+				};
 			}),
-			render: startedLines,
+			render: (o) => startedLines(o),
 		}),
 	);
 

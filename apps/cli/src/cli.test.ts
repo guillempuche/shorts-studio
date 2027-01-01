@@ -20,9 +20,9 @@ import { fakeBrands } from "@shorts-studio/usecases/test/brands";
 import { fakeImageMaker, fakePorts } from "@shorts-studio/usecases/test/fakes";
 import {
 	readyForImages,
+	SAVED_SCRIPT,
 	seedPost,
 	seedUpToDate,
-	seedWithScript,
 	withDraft,
 } from "@shorts-studio/usecases/test/posts";
 import { fakeRenderer } from "@shorts-studio/usecases/test/renderer";
@@ -2072,7 +2072,7 @@ describe("deciding on several posts at once", () => {
 			return "yes";
 		});
 		await seedPost(ctx, A);
-		for (const slug of [B, C, D]) await seedWithScript(ctx, slug, { beats });
+		for (const slug of [B, C, D]) await seedPost(ctx, slug, { script: SAVED_SCRIPT, beats });
 
 		// WHEN they approve the four
 		const run = await runCli(ctx, [

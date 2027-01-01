@@ -5,7 +5,7 @@ import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { scriptApprove } from "../operations/script.ts";
 import { run } from "../test/fakes.ts";
-import { approveAsIs, readyForImages, seedPost, seedWithScript, withDraft } from "../test/posts.ts";
+import { approveAsIs, readyForImages, SAVED_SCRIPT, seedPost, withDraft } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
 import { readInbox } from "./inbox.ts";
 import { readPostView } from "./view.ts";
@@ -67,7 +67,7 @@ describe("a script to approve again", () => {
 		const ctx = testContext();
 		const slug = `${DAY}-again`;
 		seedWorld(ctx, "daylight", { style: "soft daylight" });
-		await seedWithScript(ctx, slug, { ...fields, world: "daylight" });
+		await seedPost(ctx, slug, { script: SAVED_SCRIPT, ...fields, world: "daylight" });
 		await run(scriptApprove.run({ post: slug }, ctx, { dryRun: false, confirmed: true }));
 		const before = await run(readPostView(ctx, slug));
 		const [hash] = seedWorldPictures(ctx, "daylight", "window");

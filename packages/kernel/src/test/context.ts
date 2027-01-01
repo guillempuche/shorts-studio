@@ -31,6 +31,7 @@ export const foldersIn = (root: string): Paths => ({
 export const noOwnerPrompt: OwnerPrompt = {
 	asksAs: "osascript",
 	available: Effect.succeed({ available: false, reason: "not-a-mac" }),
+	overSsh: false,
 	ask: () => Effect.succeed({ answer: "unavailable", reason: "not-a-mac" }),
 	open: Effect.succeed(undefined),
 	closeOpen: Effect.succeed(false),

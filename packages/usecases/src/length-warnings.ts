@@ -47,7 +47,7 @@ export const lengthWarningsOf = (
 
 /** The fix for audio that's too long, by where it came from: only a recording can be trimmed. */
 const audioFix = (post: Post): Fix => {
-	if (post.audio?.source === "audio voice") return shortenApprovedScript(post.slug);
+	if (post.audio?.source === "audio voice") return shortenApprovedScript;
 	if (post.audio?.source === "audio music") return remakeMusic(post.slug);
 	return trimAudio;
 };
@@ -106,14 +106,12 @@ export const shortenScript =
 			{ note: `Cut about ${wordsIn(overSec)} words, so it reads in ${limitSec} s or less.` },
 		);
 
-/** An approved script: shortening it needs the user's approval again. */
-export const shortenApprovedScript =
-	(slug: string): Fix =>
-	({ limitSec, overSec }) =>
-		userStep(
-			`script approve --post ${slug}`,
-			`Shorten the script by about ${wordsIn(overSec)} words to read in ${limitSec} s or less (script set), then approve it again.`,
-		);
+/** An approved script: the user says whether to shorten it, since they'd approve it again. */
+export const shortenApprovedScript: Fix = ({ limitSec, overSec }) =>
+	userStep(
+		undefined,
+		`Ask the user whether to shorten the script by about ${wordsIn(overSec)} words, to read in ${limitSec} s or less (script set). They would then approve it again.`,
+	);
 
 /** Music already paid for: more music costs again, so the user chooses before the dry run. */
 export const remakeMusic =

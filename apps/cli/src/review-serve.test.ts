@@ -4,14 +4,10 @@ import { join } from "node:path";
 import type { Context } from "@shorts-studio/manifest";
 import { draftBeatsOf, postDir, readPost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
+import { appendEvent } from "@shorts-studio/usecases/review-page/events";
 import { readPostView } from "@shorts-studio/usecases/review-page/view";
 import { fakePorts } from "@shorts-studio/usecases/test/fakes";
-import {
-	approveAsIs,
-	seedPost,
-	seedWithScript,
-	withDraft,
-} from "@shorts-studio/usecases/test/posts";
+import { approveAsIs, seedPost, withDraft } from "@shorts-studio/usecases/test/posts";
 import { macThatSays } from "@shorts-studio/usecases/test/signed";
 import { seedWorld, seedWorldPictures } from "@shorts-studio/usecases/test/worlds";
 import { Deferred, Effect, Fiber } from "effect";
@@ -165,6 +161,13 @@ describe("review serve", () => {
 		expect(new URL(first.address).hostname).toBe("localhost");
 		expect(first.waiting).toBe(1);
 		expect(second.address).toBe(first.address);
+		// AND each leads the agent to wait for that post, from before the page was given, or to look
+		expect(first.nextSteps).toEqual([
+			expect.objectContaining({ tool: "review_wait", args: { post: SLUG, since: first.since } }),
+			expect.objectContaining({ tool: "post_show", args: { post: SLUG }, or: true }),
+		]);
+		// AND a name without its date is waited for in full
+		expect(second.nextSteps[0]?.args).toMatchObject({ post: "2026-12-06-other" });
 		const posts = (await (await fetch(`${first.address}api/posts`)).json()) as {
 			posts: Array<{ slug: string }>;
 		};
@@ -175,12 +178,77 @@ describe("review serve", () => {
 		}
 	});
 
+	it.each([
+		["a misspelt name", "2026-12-06-dmeo"],
+		["a pasted link", "https://www.instagram.com/reel/abc/"],
+	])("should refuse %s, since nothing would ever be decided there", async (_, post) => {
+		// GIVEN one post
+		const ctx = testContext({ agentShell: "CLAUDECODE" });
+		await seedPost(ctx, "2026-12-06-demo", {});
+
+		// WHEN the page is asked for another
+		const input = { post, day: undefined, inStage: undefined, port: undefined };
+		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
+		const error = await Effect.runPromise(
+			reviewServe(fakePorts()).run(input, ctx, mode).pipe(Effect.flip, Effect.provide(fakePorts())),
+		);
+
+		// THEN it isn't found, and the next step is one the agent can take
+		expect(error.code).toBe("not-found");
+		expect(error.nextSteps[0]).toMatchObject({ by: "agent" });
+	});
+
+	it("should lead to a wait for the day it serves, from the last thing submitted", async () => {
+		// GIVEN a post of one day, and a submission on the page from before
+		const ctx = testContext({ agentShell: "CLAUDECODE" });
+		await seedPost(ctx, "2026-12-06-one", {});
+		const before = { batch: "b1", passkey: "computer", posts: ["2026-12-06-one"] };
+		await Effect.runPromise(appendEvent(ctx, before));
+		await Effect.runPromise(appendEvent(ctx, { ...before, batch: "b2" }));
+
+		// WHEN the page is asked for that day's posts
+		const input = { post: undefined, day: "2026-12-06", inStage: undefined, port: undefined };
+		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
+		const op = reviewServe(fakePorts());
+		const served = await Effect.runPromise(
+			op.run(input, ctx, mode).pipe(Effect.provide(fakePorts())),
+		);
+
+		// THEN the wait is for that day, and counts from the second submission
+		expect(served.nextSteps[0]).toMatchObject({
+			tool: "review_wait",
+			args: { day: "2026-12-06", since: 2 },
+		});
+		// AND someone who reads the text gets the same step
+		expect(op.render?.(served)).toContain("Next: review wait --day 2026-12-06 --since 2");
+	});
+
+	it("should lead to one wait for several posts, which review_wait can't name", async () => {
+		// GIVEN two posts
+		const ctx = testContext({ agentShell: "CLAUDECODE" });
+		const posts = ["2026-12-06-one", "2026-12-06-two"];
+		for (const slug of posts) await seedPost(ctx, slug, {});
+
+		// WHEN the page is asked for both
+		const input = { post: posts.join(","), day: undefined, inStage: undefined, port: undefined };
+		const mode = { dryRun: false, confirmed: true, via: "mcp" } as const;
+		const { since, nextSteps } = await Effect.runPromise(
+			reviewServe(fakePorts()).run(input, ctx, mode).pipe(Effect.provide(fakePorts())),
+		);
+
+		// THEN the wait names no post, and looking lists them all
+		expect(nextSteps).toEqual([
+			expect.objectContaining({ tool: "review_wait", args: { since } }),
+			expect.objectContaining({ tool: "post_list", or: true }),
+		]);
+	});
+
 	it("should count nothing for a script the user may approve again when no step needs it", async () => {
 		// GIVEN a post whose draft the user approved, and a picture its world got since
 		const ctx = testContext({ agentShell: "CLAUDECODE" });
 		const slug = "2026-12-06-again";
 		seedWorld(ctx, "daylight", { style: "soft daylight" });
-		await seedWithScript(ctx, slug, {
+		await seedPost(ctx, slug, {
 			...withDraft(),
 			world: "daylight",
 			review: { decision: "approve", draftHash: "d1", at: "2026-12-06T10:00:00.000Z" },

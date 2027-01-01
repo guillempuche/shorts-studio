@@ -27,6 +27,7 @@ import {
 	DATED,
 	DEFAULT_MODE,
 	dateNote,
+	decisionStep,
 	defineOperation,
 	hasAiParts,
 	isScriptApproval,
@@ -41,6 +42,7 @@ import {
 	type PostStatus,
 	type Priced,
 	p,
+	pageFirst,
 	postDir,
 	postStatusOf,
 	publishSoundNote,
@@ -52,7 +54,7 @@ import {
 	worldNames,
 	worldsFolder,
 } from "@shorts-studio/manifest";
-import { Effect, Result, Schema } from "effect";
+import { Array as Arr, Effect, Result, Schema } from "effect";
 import { Brands } from "../brand/ports.ts";
 import type { Budget } from "../ledger.ts";
 import { usd } from "../money.ts";
@@ -298,12 +300,7 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 	if (madeFromAnotherScript(post, audio)) {
 		return post.script?.approvedHash === post.script?.hash
 			? audioSteps(post)
-			: [
-					scriptApprovalStep(
-						post.slug,
-						"the user's check of the changed script, in their terminal",
-					),
-				];
+			: [scriptApprovalStep(post.slug, "it changed since its audio was made")];
 	}
 	if (audio !== undefined) {
 		// Music skips transcription: neither its beats nor its captions use words.
@@ -368,8 +365,8 @@ const stepsBeforeDraft = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep
 		return [agentStep("script_set", { ...thisPost, text: "<script>" })];
 	if (!isScriptApproved(post)) {
 		const changed = changesSinceApproval(post);
-		const why = changed.length === 0 ? "" : `; changed since approval: ${changed.join(", ")}`;
-		return [scriptApprovalStep(post.slug, `the user's morning check, in their terminal${why}`)];
+		const why = changed.length === 0 ? undefined : `changed since approval: ${changed.join(", ")}`;
+		return [scriptApprovalStep(post.slug, why)];
 	}
 	if (audio === undefined) return audioSteps(post);
 	if (fresh.clipRequests.length > 0) {
@@ -526,7 +523,7 @@ export const pickCosts = (
 
 /**
  * The user's pick among the looks of `worlds`, in the order they were shown, or of `earlier`, still
- * on offer from before. The page lists none once a look was picked, so the step says where to pick.
+ * on offer from before.
  */
 export const pickLookStep = (
 	post: Post,
@@ -534,18 +531,14 @@ export const pickLookStep = (
 	worlds: ReadonlyArray<string>,
 	earlier: ReadonlyArray<string> = [],
 ): NextStep => {
-	const where =
-		post.lookPicked === undefined
-			? "on the review page or in their own terminal"
-			: "in their own terminal";
 	const looks = [
 		...(worlds.length === 0 ? [] : [worlds.join(", ")]),
 		...(earlier.length === 0 ? [] : [`from before: ${earlier.join(", ")}`]),
 	].join("; ");
 	const costs = pickCosts(post, effects);
-	return userStep(
+	return decisionStep(
 		`world pick --post ${post.slug} --name <world>`,
-		`the user picks the look of the opening (${looks}) ${where}${costs.length === 0 ? "" : `. ${costs.join(" ")}`}`,
+		`the looks for the opening are ${looks}${costs.length === 0 ? "" : `. ${costs.join(" ")}`}`,
 	);
 };
 
@@ -562,16 +555,8 @@ const rejectedSteps = (slug: string, carouselInProgress: boolean): ReadonlyArray
 ];
 
 /** The user's evening check of the draft. */
-const reviewSteps = (post: Post): ReadonlyArray<NextStep> => [
-	userStep(
-		undefined,
-		`watch ${join("<posts>", "mine", post.slug, post.draft?.file ?? "draft.mp4")}`,
-	),
-	userStep(
-		`post review --post ${post.slug} --decision <decision>`,
-		"approve, fix or reject: the user's evening check, CLI only",
-	),
-];
+const reviewStep = (post: Post): NextStep =>
+	decisionStep(`post review --post ${post.slug} --decision <decision>`);
 
 /**
  * What to do next, given what's recorded and `fresh`, whether each output still matches the
@@ -604,8 +589,8 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 		// the fix); otherwise a render would clear the user's decision.
 		case "draft":
 			return fresh.draft === "stale" || fresh.draft === "look"
-				? [agentStep("draft_render", thisPost), ...reviewSteps(post)]
-				: reviewSteps(post);
+				? [agentStep("draft_render", thisPost), reviewStep(post)]
+				: [reviewStep(post)];
 		// Until a fix changes the draft's inputs, rendering would do nothing: the notes come first.
 		case "needs-fix":
 			return fresh.draft === "stale" || (fresh.draft === "look" && !fresh.keepsReviewedDraft)
@@ -618,7 +603,7 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 					];
 		case "rejected":
 			return fresh.draft === "stale" && fresh.canJudgeDraft
-				? [agentStep("draft_render", thisPost), ...reviewSteps(post)]
+				? [agentStep("draft_render", thisPost), reviewStep(post)]
 				: rejectedSteps(post.slug, fresh.carouselInProgress);
 		case "approved": {
 			// The user approved it, so it isn't rendered and reviewed again while a world can't be read.
@@ -641,7 +626,7 @@ const videoStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> =>
 						polishStep(post),
 						agentStep("post_finalize", { ...thisPost, file: "<final.mp4>" }),
 					]
-				: [agentStep("draft_render", thisPost), ...reviewSteps(post)];
+				: [agentStep("draft_render", thisPost), reviewStep(post)];
 		}
 		default:
 			return [agentStep("draft_render", thisPost)];
@@ -672,24 +657,27 @@ export const nextFields = (
 	nextSteps,
 });
 
-/**
- * `next` and `nextSteps` for a post, as every output that moves a post on returns them. After the
- * CapCut export (`exported`), the steps start at polishing: exporting again isn't a step; after the
- * note export (`noted`), the note is current, so writing it again isn't either.
- */
-export const nextOf = (
-	ctx: Context,
-	post: Post,
-	options: { readonly exported?: boolean; readonly noted?: boolean } = {},
-) => Effect.map(postStatusOf(ctx, post), (status) => nextOfFresh(ctx, post, status, options));
+/** What a post's next steps leave out. */
+interface NextOptions {
+	/** After the CapCut export the steps start at polishing: exporting again isn't a step. */
+	readonly exported?: boolean;
+	/** After the note export the note is current, so writing it again isn't a step. */
+	readonly noted?: boolean;
+	/** The review page shows them, so they don't send its reader to the review page. */
+	readonly onPage?: boolean;
+}
+
+/** `next` and `nextSteps` for a post, as every output that moves a post on returns them. */
+export const nextOf = (ctx: Context, post: Post, options: NextOptions = {}) =>
+	Effect.flatMap(postStatusOf(ctx, post), (status) => nextOfFresh(ctx, post, status, options));
 
 /** `nextOf` with the post's freshness already worked out, for a command that shows it too. */
-export const nextOfFresh = (
+export const nextOfFresh = Effect.fnUntraced(function* (
 	ctx: Context,
 	post: Post,
 	fresh: PostStatus,
-	options: { readonly exported?: boolean; readonly noted?: boolean } = {},
-) => {
+	options: NextOptions = {},
+) {
 	const done = [
 		...(options.exported ? ["capcut_export"] : []),
 		...(options.noted ? ["note_export"] : []),
@@ -708,8 +696,9 @@ export const nextOfFresh = (
 		]);
 	}
 	const steps = withNoteStep(ctx, post, nextStepsOf(post, fresh));
-	return nextFields(steps.filter((step) => !done.includes(step.tool ?? "")));
-};
+	const left = steps.filter((step) => !done.includes(step.tool ?? ""));
+	return nextFields(options.onPage ? left : yield* pageFirst(ctx, post, left));
+});
 
 /**
  * Once a post is published, its note is worth writing, when the user keeps notes: before
@@ -771,16 +760,13 @@ const APPROVING_IS_FREE =
 	"Approving spends nothing: before each payment, show its price again and ask, since the story may have changed.";
 
 /**
- * `steps` with `said`, if anything, in those that ask the user to approve the script, in their
- * terminal or on the review page. Approving isn't a yes to paying, so they say that too.
+ * `steps` with `said`, if anything, in the first that asks the user to approve the script: the
+ * terminal's step after the review page's is the same request. Approving isn't a yes to paying, so
+ * it says that too.
  */
-const sayWithApproval = (
-	steps: ReadonlyArray<NextStep>,
-	slug: string,
-	said?: string,
-): ReadonlyArray<NextStep> =>
+const sayWithApproval = (steps: ReadonlyArray<NextStep>, said?: string): ReadonlyArray<NextStep> =>
 	steps.map((step) =>
-		isScriptApproval(step, slug)
+		isScriptApproval(step) && step.or !== true
 			? {
 					...step,
 					note: [`${step.note ?? "the user's decision"}.`, said, APPROVING_IS_FREE]
@@ -800,12 +786,18 @@ export const withPrice = Effect.fnUntraced(function* (
 	post: Post,
 	next: { readonly next: string; readonly nextSteps: ReadonlyArray<NextStep> },
 ) {
-	if (!next.nextSteps.some((step) => isScriptApproval(step, post.slug))) return next;
+	if (!next.nextSteps.some(isScriptApproval)) return next;
 	const { price, stepsBefore } = yield* PostPrices.use((prices) => prices.of(ctx, post));
 	const said = priceWords(price, stepsBefore.length > 0);
 	return {
 		price,
-		...nextFields([...stepsBefore, ...sayWithApproval(next.nextSteps, post.slug, said)]),
+		...nextFields(
+			// What stops the price may be what stops the approval too: a script.md to save again.
+			Arr.dedupeWith(
+				[...stepsBefore, ...sayWithApproval(next.nextSteps, said)],
+				(a, b) => a.by === "agent" && a.tool === "script_set" && a.cli === b.cli,
+			),
+		),
 	};
 });
 
@@ -870,7 +862,7 @@ export const nextBeforeApproval = Effect.fnUntraced(function* (
 		: (yield* nextOf(ctx, post)).nextSteps;
 	return nextFields([
 		...(budget === undefined || budget.fits ? [] : clearTheWay(budget)),
-		...sayWithApproval(ownSteps, post.slug),
+		...sayWithApproval(ownSteps),
 	]);
 });
 
@@ -900,11 +892,16 @@ export const refuseUnapproved = Effect.fn("refuseUnapproved")(function* (
 		);
 	}
 	if (review === undefined) {
+		const nextSteps = yield* pageFirst(ctx, post, [reviewStep(post)]);
+		const [first] = nextSteps;
+		const reviewCommand = typed(`post review --post ${slug} --decision <decision>`);
 		return yield* fail(
 			"needs-approval",
 			`${slug}'s draft waits for the user's review, so ${command} can't run yet.`,
-			`Ask the user to watch the draft, then decide in their terminal: ${typed(`post review --post ${slug} --decision <decision>`)}`,
-			reviewSteps(post),
+			first?.by === "agent"
+				? `Ask the user to watch the draft and decide. Start the review page and send them its address (${first.cli}), or they decide in their own terminal: ${reviewCommand}`
+				: `Ask the user to watch the draft, then decide in their own terminal: ${reviewCommand}`,
+			nextSteps,
 		);
 	}
 	if (review.decision === "reject") {

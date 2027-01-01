@@ -24,7 +24,6 @@ import {
 	fail,
 	fileStep,
 	hashBytes,
-	typed,
 	userStep,
 	writeFileAtomic,
 	writeJsonFile,
@@ -36,6 +35,7 @@ import type {
 	WorldReference,
 } from "@shorts-studio/manifest";
 import {
+	askToApprove,
 	askToApprovePictures,
 	type Beat,
 	changesSinceApproval,
@@ -217,7 +217,7 @@ export const imageExport = defineOperation({
 	run: Effect.fn("image_export")(function* (input, ctx) {
 		const post = yield* readPost(ctx, input.post);
 		yield* refuseArchived(post, "image export");
-		yield* refuseUnapproved(post);
+		yield* refuseUnapproved(ctx, post);
 		const all = post.beats?.items ?? [];
 		const chosen =
 			input.beat === undefined
@@ -378,25 +378,19 @@ const uploadLines = (attach: typeof Attach.Type): ReadonlyArray<string> => [
 ];
 
 /** Refuses a post whose script the user hasn't approved as it stands, as `image generate` does. */
-const refuseUnapproved = (post: Post) => {
-	if (isScriptApproved(post)) return Effect.void;
+const refuseUnapproved = Effect.fnUntraced(function* (ctx: Context, post: Post) {
+	if (isScriptApproved(post)) return;
 	const changed = changesSinceApproval(post);
-	return Effect.fail(
-		fail(
-			"needs-approval",
-			changed.length === 0
-				? `${post.slug}'s script isn't approved, so there are no lines to make images from yet.`
-				: `${post.slug} changed since the user approved it (${changed.join(", ")}), so there are no lines to make images from yet.`,
-			`Ask the user to read it and approve it in their own terminal: ${typed(`script approve --post ${post.slug}`)}`,
-			[
-				userStep(
-					`script approve --post ${post.slug}`,
-					"the user's decision, in their own terminal",
-				),
-			],
-		),
+	const { fix, nextSteps } = yield* askToApprove(ctx, post);
+	return yield* fail(
+		"needs-approval",
+		changed.length === 0
+			? `${post.slug}'s script isn't approved, so there are no lines to make images from yet.`
+			: `${post.slug} changed since the user approved it (${changed.join(", ")}), so there are no lines to make images from yet.`,
+		fix,
+		nextSteps,
 	);
-};
+});
 
 /** A picture to upload: where it is, and whose it is, which names its copy. */
 interface PictureToCopy {

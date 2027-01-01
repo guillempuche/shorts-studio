@@ -230,7 +230,7 @@ You are responsible for following each platform's terms when you download and re
 
 ## Reviewing on the page
 
-Your decisions (approving a script, reviewing a draft, picking attempts, reviewing slides) are yours alone. You make them in your own terminal, or on the review page, where you confirm your choices with Touch ID, your Mac's password or a passkey. The agent can open the page for you, but it can't decide there.
+Your decisions (approving a script, reviewing a draft, picking attempts, reviewing slides) are yours alone. You make them in your own terminal, or on the review page, where you confirm your choices with Touch ID, your Mac's password or a passkey. The agent opens the page for you whenever a decision is yours and the page can take it, but it can't decide there. Over SSH it names only your terminal, since the page opens only on the computer that serves it.
 
 **Each day,** the agent runs `review serve --day today` (or you do; `--post <slug>` and `--in-stage <stage>` pick posts too) and sends you the address it prints: `http://localhost:<port>/<token>/`. Open it in a browser on this machine, or in the Claude app's browser pane.
 
@@ -267,7 +267,7 @@ To note a moment, pause and press <kbd>N</kbd>. The note records the frame, the 
 - `carousel review` does the same with that platform's slide notes.
 - `post review --note-at "0:12 too dark;0:20.5 cut sooner"` takes notes from the terminal instead.
 
-The page never decides. It shows the review commands to run in your terminal. Ctrl-C stops it. Anyone who has the address can add notes on this machine, so keep it to yourself.
+Ctrl-C stops the page. Anyone who has the address can add notes on this machine, so keep it to yourself; recording a decision takes your touch, password or passkey.
 
 ## Agents
 

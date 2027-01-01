@@ -3,14 +3,12 @@
 
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { hashOf } from "@shorts-studio/kernel";
 import type { Context } from "@shorts-studio/manifest";
 import {
 	characterFolder,
 	freshnessOf,
 	mapBeats,
 	pictureFileName,
-	postDir,
 	readPost,
 	stageOf,
 	updatePost,
@@ -22,7 +20,7 @@ import { readLedger } from "../ledger.ts";
 import { fakeJpeg, seedCharacter } from "../test/characters.ts";
 import { type FakeImageMaker, fakeImageMaker, fakePorts, run, runFailure } from "../test/fakes.ts";
 import { generateImages, type ImageFlags } from "../test/images.ts";
-import { seedUpToDate, seedWithScript } from "../test/posts.ts";
+import { SAVED_SCRIPT, seedPost, seedUpToDate } from "../test/posts.ts";
 import { macThatSays } from "../test/signed.ts";
 import { pageThenTerminal } from "../test/steps.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
@@ -34,11 +32,9 @@ import { scriptApprove } from "./script.ts";
 const SLUG = "2026-12-06-maria";
 const MODE = { dryRun: false, confirmed: true } as const;
 
-const SCRIPT = "The story.\n";
-
 /** Two beats with prompts, beat 1 showing maria, and a script waiting for the user's approval. */
 const castPost = () => ({
-	script: { file: "script.md", hash: hashOf(SCRIPT) },
+	script: SAVED_SCRIPT,
 	beats: {
 		inputHash: "b",
 		items: [
@@ -59,7 +55,7 @@ const castPost = () => ({
 const approvedWithMaria = async (maker: FakeImageMaker = fakeImageMaker()) => {
 	const ctx = testContext();
 	const hashes = seedCharacter(ctx, "maria", "front", "side");
-	await seedWithScript(ctx, SLUG, castPost());
+	await seedPost(ctx, SLUG, castPost());
 	const ports = fakePorts({ imageMaker: maker });
 	await run(scriptApprove.run({ post: SLUG }, ctx, MODE), ports);
 	return { ctx, maker, ports, hashes };
@@ -157,7 +153,7 @@ describe("image generate with characters", () => {
 		);
 		seedWorld(ctx, "dusk", { style: "warm low sun" });
 		seedWorldPictures(ctx, "dusk", "sky");
-		await seedWithScript(ctx, SLUG, { ...castPost(), world: "dusk" });
+		await seedPost(ctx, SLUG, { ...castPost(), world: "dusk" });
 		const maker = fakeImageMaker();
 		const ports = fakePorts({ imageMaker: maker });
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE), ports);
@@ -319,7 +315,7 @@ describe("image generate with more pictures than the model takes", () => {
 		// GIVEN maria with four approved pictures, and fake-cast, which takes at most 3
 		const ctx = testContext();
 		seedCharacter(ctx, "maria", "a", "b", "c", "d");
-		await seedWithScript(ctx, SLUG, castPost());
+		await seedPost(ctx, SLUG, castPost());
 		const maker = fakeImageMaker();
 		const ports = fakePorts({ imageMaker: maker });
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE), ports);
@@ -342,7 +338,6 @@ describe("post show with characters", () => {
 		const ctx = testContext();
 		seedCharacter(ctx, "maria", "front");
 		await seedUpToDate(ctx, SLUG, { ...castPost(), audio: SPEECH, transcript: TRANSCRIPT });
-		writeFileSync(join(postDir(ctx, SLUG), "script.md"), SCRIPT);
 		const ports = fakePorts();
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE), ports);
 
@@ -386,7 +381,7 @@ describe("script approve with characters", () => {
 		// GIVEN a post whose beat 1 shows maria, whose pictures were all deleted
 		const ctx = testContext();
 		seedCharacter(ctx, "maria", "front");
-		await seedWithScript(ctx, SLUG, castPost());
+		await seedPost(ctx, SLUG, castPost());
 		rmSync(characterFolder(ctx, "maria"), { recursive: true });
 
 		// WHEN the user approves it

@@ -23,8 +23,8 @@ import { generateImages, leaveRequestSaved } from "../test/images.ts";
 import {
 	type PostFields,
 	readyForImages,
+	SAVED_SCRIPT,
 	seedPost,
-	seedWithScript,
 	withDraft,
 } from "../test/posts.ts";
 import { seedWorld, seedWorldPictures } from "../test/worlds.ts";
@@ -47,7 +47,7 @@ const approvedWithPictures = async (fields: PostFields = readyForImages()) => {
 	seedWorld(ctx, "daylight", { style: "soft daylight" });
 	seedWorldPictures(ctx, "daylight", "window");
 	const maria = seedCharacter(ctx, "maria", "front", "side");
-	await seedWithScript(ctx, SLUG, { ...fields, world: "daylight" });
+	await seedPost(ctx, SLUG, { script: SAVED_SCRIPT, ...fields, world: "daylight" });
 	await change(ctx, (post) => ({
 		...post,
 		...(post.beats === undefined

@@ -1,11 +1,23 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type NextStep, typed } from "@shorts-studio/kernel";
 import { noOwnerPrompt } from "@shorts-studio/kernel/test";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import type { Post } from "../domain/post.ts";
+import type { WorldName } from "../domain/world.ts";
 import { testContext } from "../test/context.ts";
+import { type PostFields, SAVED_SCRIPT, seedPost } from "../test/posts.ts";
 import type { Context } from "./context.ts";
-import { askToApproveAgain, PasskeyStatus, requireUser } from "./user-decisions.ts";
+import { postDir } from "./post-store.ts";
+import {
+	askToApproveAgain,
+	decisionStep,
+	PasskeyStatus,
+	pageFirst,
+	requireUser,
+	scriptApprovalStep,
+} from "./user-decisions.ts";
 
 const passkeys = (confirmed: boolean) =>
 	Layer.succeed(PasskeyStatus, PasskeyStatus.of({ confirmed: () => Effect.succeed(confirmed) }));
@@ -69,18 +81,12 @@ describe("requireUser", () => {
 });
 
 describe("askToApproveAgain", () => {
-	const DEMO: Post = {
-		manifestVersion: 1,
-		slug: "demo",
-		createdAt: "2026-12-30T09:00:00.000Z",
-		revision: 1,
-	};
-	const ask = (ctx: Context, confirmed = false, fields: Partial<Post> = {}) =>
-		Effect.runPromise(
-			askToApproveAgain(ctx, { ...DEMO, ...fields }, "look at them").pipe(
-				Effect.provide(passkeys(confirmed)),
-			),
+	const ask = async (ctx: Context, confirmed = false, fields: PostFields = {}) => {
+		const post = await seedPost(ctx, "demo", { script: SAVED_SCRIPT, ...fields });
+		return Effect.runPromise(
+			askToApproveAgain(ctx, post, "look at them").pipe(Effect.provide(passkeys(confirmed))),
 		);
+	};
 	const short = (steps: ReadonlyArray<NextStep>) =>
 		steps.map(({ by, tool, args, cli, or }) => ({ by, tool, args, cli, or }));
 	const IN_TERMINAL = { by: "user", cli: typed("script approve --post demo") };
@@ -108,6 +114,7 @@ describe("askToApproveAgain", () => {
 
 	it.each([
 		["nothing can confirm there", {}],
+		["it runs over SSH", { ownerPrompt: { ...CAN_ASK, overSsh: true } }],
 		[
 			"the page may record no decision",
 			{ ownerPrompt: CAN_ASK, config: { review: { pageDecisions: false } } },
@@ -133,5 +140,125 @@ describe("askToApproveAgain", () => {
 
 		// THEN only the terminal is named
 		expect(short(again.nextSteps)).toEqual([expect.objectContaining(IN_TERMINAL)]);
+	});
+});
+
+describe("pageFirst", () => {
+	const POST: Post = {
+		manifestVersion: 1,
+		slug: "demo",
+		createdAt: "2026-12-30T09:00:00.000Z",
+		revision: 1,
+	};
+	const FINAL = { final: { file: "final.mp4", hash: "f1", at: "2026-12-30T10:00:00.000Z" } };
+	const PICKED = {
+		lookPicked: {
+			world: "dream" as WorldName,
+			attempt: "0123456789ab",
+			at: "2026-12-30T10:00:00.000Z",
+		},
+	};
+	const STEPS = {
+		draft: decisionStep("post review --post demo --decision <decision>"),
+		slides: decisionStep(
+			"carousel review --post demo --platform tiktok --render r1 --decision <decision>",
+		),
+		look: decisionStep("world pick --post demo --name <world>", "the looks are ink, dream"),
+	};
+	const place = (ctx: Context, post: Post, step: NextStep, confirmed = false) =>
+		Effect.runPromise(pageFirst(ctx, post, [step]).pipe(Effect.provide(passkeys(confirmed))));
+	const onMac = () => testContext({ ownerPrompt: CAN_ASK });
+
+	it.each([
+		["a draft", STEPS.draft, {}],
+		["slides", STEPS.slides, {}],
+		["slides beside a final video", STEPS.slides, FINAL],
+		["a look", STEPS.look, {}],
+	] as const)("should put the page before the terminal for %s", async (_, step, fields) => {
+		// GIVEN a Mac that can ask its owner
+		// WHEN the step is placed
+		const steps = await place(onMac(), { ...POST, ...fields }, step);
+
+		// THEN the agent opens the page on that post, or the user runs the command, for one decision
+		expect(steps).toEqual([
+			expect.objectContaining({
+				by: "agent",
+				tool: "review_serve",
+				args: { post: "demo" },
+				decision: step.decision,
+			}),
+			expect.objectContaining({ by: "user", cli: step.cli, or: true, decision: step.decision }),
+		]);
+		// AND the decision stays theirs, and nothing speaks of approving a script
+		expect(steps[0]?.note).toContain("their decision, never yours");
+		expect(steps[0]?.note).not.toContain("script");
+	});
+
+	it.each([
+		["a draft, once the video is final", STEPS.draft, FINAL],
+		["another look, once one was picked", STEPS.look, PICKED],
+		["slides of an archived post", STEPS.slides, { archivedAt: "2026-12-31T10:00:00.000Z" }],
+	] as const)(
+		"should name only the terminal for %s, which the page doesn't offer",
+		async (_, step, fields) => {
+			// GIVEN a Mac that can ask its owner, and such a post
+			// WHEN the step is placed
+			const steps = await place(onMac(), { ...POST, ...fields }, step);
+
+			// THEN it's the user's command alone
+			expect(steps).toEqual([expect.objectContaining({ by: "user", cli: step.cli })]);
+			expect(steps[0]?.or).toBeUndefined();
+		},
+	);
+
+	it("should name only the terminal over SSH, also with a passkey", async () => {
+		// GIVEN a computer far away, with a passkey
+		const ctx = testContext({ ownerPrompt: { ...noOwnerPrompt, overSsh: true } });
+
+		// WHEN a draft waits for its review
+		const steps = await place(ctx, POST, STEPS.draft, true);
+
+		// THEN the page, whose address opens only there, isn't named
+		expect(steps).toEqual([expect.objectContaining({ by: "user", cli: STEPS.draft.cli })]);
+	});
+
+	it("should not look whether the page can confirm when no step asks for a decision", async () => {
+		// GIVEN a Mac that counts the checks
+		let checks = 0;
+		const available = Effect.sync(() => {
+			checks += 1;
+			return { available: true as const };
+		});
+		const ctx = testContext({ ownerPrompt: { ...noOwnerPrompt, available } });
+		const render: NextStep = { by: "agent", tool: "draft_render", args: { post: "demo" } };
+
+		// WHEN an agent's own step is placed, then a decision
+		const untouched = await place(ctx, POST, render);
+		const before = checks;
+		await place(ctx, POST, STEPS.draft);
+
+		// THEN only the decision started the check
+		expect(untouched).toEqual([render]);
+		expect([before, checks]).toEqual([0, 1]);
+	});
+
+	it("should save a script.md edited by hand before asking for its approval", async () => {
+		// GIVEN a saved script, edited in a text editor since
+		const ctx = onMac();
+		const post = await seedPost(ctx, "demo", { script: SAVED_SCRIPT });
+		const file = join(postDir(ctx, "demo"), "script.md");
+		const step = scriptApprovalStep("demo");
+		const before = await place(ctx, post, step);
+		writeFileSync(file, "The story, better.\n");
+
+		// WHEN its approval is asked for
+		const steps = await place(ctx, post, step);
+
+		// THEN saving it comes first, once, then the same two steps
+		expect(before.map(({ tool }) => tool)).toEqual(["review_serve", undefined]);
+		expect(steps).toEqual([
+			expect.objectContaining({ tool: "script_set", args: { post: "demo", file } }),
+			...before,
+		]);
 	});
 });

@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sameReferences } from "@shorts-studio/domain/characters";
 import { referencesFor } from "@shorts-studio/domain/continuity";
-import { agentStep, fail, type ShortsError, typed, userStep } from "@shorts-studio/kernel";
+import { agentStep, fail, type ShortsError, typed } from "@shorts-studio/kernel";
 import type { Beat, Context, Post } from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
@@ -20,6 +20,7 @@ import {
 	changedWhileAsked,
 	clipRequestHeld,
 	confirmByUser,
+	decisionStep,
 	defineOperation,
 	type HistoryLine,
 	isLook,
@@ -85,13 +86,18 @@ const checkPickable = (
 	const slug = post.slug;
 	// A look offered for the opening sets the post's world when picked: that's world pick's.
 	if (isLook(post, lines)(attempt)) {
+		// The page lists no look once one was picked.
+		const where =
+			post.lookPicked === undefined
+				? "on the review page or in their own terminal"
+				: "in their own terminal";
 		return Effect.fail(
 			fail(
 				"conflict",
 				`Attempt ${attempt.id} is a look offered for ${slug}'s opening, so attempt pick doesn't take it: picking it puts the whole video in that look.`,
-				`Ask the user to pick the look on the review page or in their own terminal: ${typed(`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`)}`,
+				`Ask the user to pick the look ${where}: ${typed(`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`)}`,
 				[
-					userStep(
+					decisionStep(
 						`world pick --post ${slug} --name ${attempt.world ?? "<world>"}`,
 						"the user's decision",
 					),

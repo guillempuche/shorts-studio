@@ -10,7 +10,7 @@ import {
 	type Beat,
 	draftSoundWarning,
 	type HistoryLine,
-	isLook,
+	imagesToJudge,
 	isScriptApproved,
 	looksWaiting,
 	offersOf,
@@ -18,8 +18,8 @@ import {
 	type Post,
 	readHistory,
 	readPost,
+	scriptTextOf,
 	stageOf,
-	verdictsOf,
 	worldNameOf,
 } from "@shorts-studio/manifest";
 import type {
@@ -33,7 +33,7 @@ import type {
 } from "@shorts-studio/review-contract";
 import { Effect } from "effect";
 import { usd } from "../money.ts";
-import { picturesInApproval, scriptOnDisk, scriptVersionOf } from "../operations/script.ts";
+import { picturesInApproval, scriptVersionOf } from "../operations/script.ts";
 import { contextForPage } from "../post-brand.ts";
 import { approvalAgainOf } from "./approval-gaps.ts";
 import { slidesOf } from "./slides.ts";
@@ -66,17 +66,11 @@ export const attemptEntriesOf = (
 	post: Post,
 	lines: ReadonlyArray<HistoryLine>,
 ): ReadonlyArray<AttemptsEntry> => {
-	const verdicts = verdictsOf(lines);
-	const images = attemptsOf(lines).filter((a) => a.job === "image" && a.beat !== undefined);
-	const pickedAsLook = isLook(post, lines);
+	const attempts = attemptsOf(lines);
+	const toJudge = imagesToJudge(post, lines);
 	return (post.beats?.items ?? []).flatMap((beat) => {
-		// A picked look is the opening's image; offered looks are picked with world pick, never
-		// judged as the opening's attempts.
-		const current = images.find((a) => a.id === beat.image?.attempt);
-		const candidates = images.filter(
-			(a) =>
-				a.beat === beat.index && a.id !== current?.id && !verdicts.has(a.id) && !pickedAsLook(a),
-		);
+		const current = attempts.find((a) => a.id === beat.image?.attempt);
+		const candidates = toJudge(beat);
 		if (candidates.length === 0) return [];
 		return [
 			{
@@ -126,7 +120,7 @@ export const scriptToShow = (
 	post: Post,
 	script: NonNullable<Post["script"]>,
 ): Effect.Effect<{ readonly text: string; readonly problem?: string }> =>
-	Effect.map(scriptOnDisk(ctx, post.slug, script), ({ text, state }) => {
+	Effect.map(scriptTextOf(ctx, post.slug, script), ({ text, state }) => {
 		switch (state) {
 			case "saved":
 				return { text };

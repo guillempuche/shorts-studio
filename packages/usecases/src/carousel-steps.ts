@@ -10,7 +10,12 @@ import {
 import type { NextStep, Problem } from "@shorts-studio/kernel";
 import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
 import type { Carousel, CarouselFreshness, CarouselPlatform, Post } from "@shorts-studio/manifest";
-import { AI_LABEL_REMINDER, aiPartsOf, type CarouselStatus } from "@shorts-studio/manifest";
+import {
+	AI_LABEL_REMINDER,
+	aiPartsOf,
+	type CarouselStatus,
+	decisionStep,
+} from "@shorts-studio/manifest";
 
 /** A post that's only a carousel: no script, audio or beats, so no video steps either. */
 export const isCarouselOnly = (post: Post): boolean =>
@@ -107,9 +112,9 @@ export const cutWordSteps = (
 /** The user's review of the render they look at, named so a newer render can't be approved unseen. */
 const reviewStep = (post: Post, carousel: Carousel, platform: CarouselPlatform): NextStep => {
 	const render = carousel[platform]?.render?.id ?? "<render>";
-	return userStep(
+	return decisionStep(
 		`carousel review --post ${post.slug} --platform ${platform} --render ${render} --decision <decision>`,
-		`the user looks at carousel/${platform}/ and decides in their own terminal`,
+		`these are the ${platform} slides, in carousel/${platform}/`,
 	);
 };
 

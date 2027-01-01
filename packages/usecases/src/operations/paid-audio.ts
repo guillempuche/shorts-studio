@@ -4,7 +4,7 @@
 import type { KeySpec } from "@shorts-studio/kernel";
 import { fail, requireKey, type ShortsError } from "@shorts-studio/kernel";
 import type { Context, Post, RunMode } from "@shorts-studio/manifest";
-import { approvalBeforePaying, updatePost } from "@shorts-studio/manifest";
+import { askToApprove, ONCE_PRICED, updatePost } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { settingsRefusal } from "../ledger.ts";
 import { isScriptTextApproved } from "./post.ts";
@@ -13,23 +13,22 @@ import { isScriptTextApproved } from "./post.ts";
  * Fails unless the user approved the script as it is now. Only its text counts: the audio and
  * the image prompts come after it, and the user approves them again before images.
  */
-export const checkScriptApproved = (
+export const checkScriptApproved = Effect.fnUntraced(function* (
+	ctx: Context,
 	post: Post,
 	command: string,
-): Effect.Effect<void, ShortsError> => {
-	if (isScriptTextApproved(post)) return Effect.void;
-	const { fix, nextSteps } = approvalBeforePaying(post.slug);
-	return Effect.fail(
-		fail(
-			"needs-approval",
-			post.script?.approvedHash === undefined
-				? `${post.slug}'s script isn't approved, so ${command} spent nothing.`
-				: `${post.slug}'s script changed since the user approved it, so ${command} spent nothing.`,
-			fix,
-			nextSteps,
-		),
+) {
+	if (isScriptTextApproved(post)) return;
+	const { fix, nextSteps } = yield* askToApprove(ctx, post, ONCE_PRICED);
+	return yield* fail(
+		"needs-approval",
+		post.script?.approvedHash === undefined
+			? `${post.slug}'s script isn't approved, so ${command} spent nothing.`
+			: `${post.slug}'s script changed since the user approved it, so ${command} spent nothing.`,
+		fix,
+		nextSteps,
 	);
-};
+});
 
 /**
  * Fails before anything is sent when the real run can't go ahead: a setting that can't be used or

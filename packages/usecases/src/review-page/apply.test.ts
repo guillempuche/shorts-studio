@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { takeLock } from "@shorts-studio/kernel";
+import { hashOf, takeLock } from "@shorts-studio/kernel";
 import type { AttemptLine, Context } from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
@@ -27,8 +27,8 @@ import {
 	approveAsIs,
 	placeDraft,
 	readyForImages,
+	SAVED_SCRIPT,
 	seedPost,
-	seedWithScript,
 	withDraft,
 } from "../test/posts.ts";
 import { enrolledKey, macThatSays, passkeysFileOf, signedBy } from "../test/signed.ts";
@@ -45,7 +45,8 @@ const MODE = { dryRun: false, confirmed: true } as const;
 
 /** A post with a script and two prompted beats, waiting for the user's approval. */
 const scriptWaiting = (ctx: Context, slug = SLUG) =>
-	seedWithScript(ctx, slug, {
+	seedPost(ctx, slug, {
+		script: SAVED_SCRIPT,
 		beats: {
 			inputHash: "b",
 			items: [
@@ -326,7 +327,7 @@ describe("decisions from the page, as the rest of shorts-studio sees them", () =
 	it("should let post show say which decision came from the terminal and which from the page", async () => {
 		// GIVEN a script approved in the terminal, then its draft reviewed on the page
 		const ctx = testContext();
-		await seedWithScript(ctx, SLUG, withDraft("d1"));
+		await seedPost(ctx, SLUG, withDraft("d1"));
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
 		const signed = await signedBy(ctx, {
 			items: [{ kind: "review-draft", post: SLUG, version: "d1", decision: "approve", notes: [] }],
@@ -855,7 +856,7 @@ describe("recordOnComputer", () => {
 		const mac = macThatSays({ answer: "yes" });
 		const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
 		seedWorld(ctx, "daylight", { style: "soft daylight" });
-		await seedWithScript(ctx, SLUG, { ...withDraft(), world: "daylight" });
+		await seedPost(ctx, SLUG, { ...withDraft(), world: "daylight" });
 		await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
 		const shown = await approval(ctx);
 		const [added] = seedWorldPictures(ctx, "daylight", "window");
@@ -884,7 +885,7 @@ describe("recordOnComputer", () => {
 			const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
 			seedWorld(ctx, "daylight", { style: "soft daylight" });
 			const [first] = seedWorldPictures(ctx, "daylight", "window");
-			await seedWithScript(ctx, SLUG, { ...withDraft(), world: "daylight" });
+			await seedPost(ctx, SLUG, { ...withDraft(), world: "daylight" });
 			await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
 			const attempt = (id: string, fields: Partial<AttemptLine>): AttemptLine => ({
 				type: "attempt",
@@ -948,7 +949,7 @@ describe("recordOnComputer", () => {
 			const ctx = testContext({ ownerPrompt: mac.ownerPrompt });
 			seedWorld(ctx, "paper", { style: "paper" });
 			seedWorld(ctx, "ink", { style: "ink" });
-			await seedWithScript(ctx, SLUG, { ...withDraft(), world: "paper" });
+			await seedPost(ctx, SLUG, { ...withDraft(), world: "paper" });
 			await run(scriptApprove.run({ post: SLUG }, ctx, MODE));
 			const tried: AttemptLine = {
 				type: "attempt",
@@ -1263,16 +1264,17 @@ describe("a post with a brand of its own", () => {
 	const north = fakePorts({
 		brands: fakeBrands({ north: { brand: { voices: voiceCalled("v-north") } } }),
 	});
-	const spoken = { file: "", hash: "", spoken: { characters: 10, voices: ["narrator"] } };
+	const spoken = { spoken: { characters: 10, voices: ["narrator"] } };
 
 	/** A post whose saved script waits for approval. */
-	const seedSpoken = (ctx: Context, slug: string, brand?: string) =>
-		seedWithScript(
-			ctx,
-			slug,
-			{ ...(brand === undefined ? {} : { brand }), script: spoken },
-			"[voice: narrator]\nHello.\n",
-		);
+	const seedSpoken = async (ctx: Context, slug: string, brand?: string) => {
+		const text = "[voice: narrator]\nHello.\n";
+		await seedPost(ctx, slug, {
+			...(brand === undefined ? {} : { brand }),
+			script: { ...spoken, file: "script.md", hash: hashOf(text) },
+		});
+		writeFileSync(join(postDir(ctx, slug), "script.md"), text);
+	};
 
 	/** The approval of `slug`'s script, at the version the page lists. */
 	const approvalShown = async (ctx: Context, slug: string, ports = north) => {
