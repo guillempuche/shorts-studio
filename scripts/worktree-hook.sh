@@ -184,16 +184,16 @@ install_packages() {
 	}
 	needed || return 0
 
-	# mkdir either makes the folder or fails at once, so only one session gets the lock. A lock
-	# whose process is gone, or still without a process id after 10 seconds, is taken over by
-	# renaming it first: only one session's rename succeeds, so two can't both clear it and both
-	# install.
-	lock="$own/shorts-session.lock"
+	# With `set -C` the shell itself makes the file or fails, so only one session gets the lock. Not
+	# mkdir: Ubuntu 26.04's can tell two sessions at once that each made the folder. A lock whose
+	# process is gone, or still without a process id after 10 seconds, is taken over by renaming it
+	# first: only one session's rename succeeds, so two can't both clear it and both install.
+	lock="$own/shorts-install.lock"
 	waited_seconds=0
-	until mkdir "$lock" 2>/dev/null; do
-		holder=$(cat "$lock/pid" 2>/dev/null)
+	until (set -C && echo $$ >"$lock") 2>/dev/null; do
+		holder=$(cat "$lock" 2>/dev/null)
 		if { [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; } || { [ -z "$holder" ] && [ "$waited_seconds" -ge 10 ]; }; then
-			mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
+			mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -f "$lock.stale.$$"
 			continue
 		fi
 		waited_seconds=$((waited_seconds + 1))
@@ -204,8 +204,7 @@ install_packages() {
 		fi
 		sleep 1
 	done
-	echo $$ >"$lock/pid"
-	trap 'rm -rf "$lock"' EXIT
+	trap 'rm -f "$lock"' EXIT
 
 	# The other session may have installed while this one waited.
 	if needed; then
@@ -218,7 +217,7 @@ install_packages() {
 			installed=failed
 		fi
 	fi
-	rm -rf "$lock"
+	rm -f "$lock"
 	trap - EXIT
 }
 

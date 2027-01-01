@@ -1,10 +1,11 @@
 // worktree-hook.sh: installing a new worktree's packages, and finding the tools for the session.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { addWorktree, committedRepos, git } from "./test/git.ts";
+import { placeProgram } from "./test/programs.ts";
 import {
 	CHECKOUT,
 	type HookRun,
@@ -72,13 +73,32 @@ describe("worktree-hook.sh session-start: packages and tools", () => {
 		expect(f.calls().filter((call) => call.startsWith("pnpm"))).toHaveLength(1);
 	}, 15_000);
 
+	it("should install once where mkdir says yes to both sessions", async () => {
+		// GIVEN a new worktree, a slow install, and a mkdir that takes a folder that's there for a new
+		// one, as Ubuntu 26.04's does when two run at once
+		const { lane, fakes: f } = freshLane();
+		const bin = join(f.root, "bin");
+		placeProgram(join(bin, "mkdir"), '#!/bin/sh\nexec /bin/mkdir -p "$@"\n');
+		const run: HookRun = {
+			from: lane,
+			input: { cwd: lane, source: "startup" },
+			fakes: f,
+			env: { PATH: [bin, nodeIs26(f).PATH].join(":"), FAKE_PNPM_SLEEP: "1" },
+		};
+
+		// WHEN two sessions open at the same moment
+		await Promise.all([runHookInBackground(run), runHookInBackground(run)]);
+
+		// THEN pnpm ran once
+		expect(f.calls().filter((call) => call.startsWith("pnpm"))).toHaveLength(1);
+	}, 15_000);
+
 	it("should take over a lock left by a session that's gone", () => {
 		// GIVEN a lock held by a process that no longer runs
 		const { lane, fakes: f } = freshLane();
-		const lock = join(git(lane, "rev-parse", "--absolute-git-dir"), "shorts-session.lock");
-		mkdirSync(lock);
+		const lock = join(git(lane, "rev-parse", "--absolute-git-dir"), "shorts-install.lock");
 		const gone = spawnSync("sh", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
-		writeFileSync(join(lock, "pid"), `${gone}\n`);
+		writeFileSync(lock, `${gone}\n`);
 
 		// WHEN a session opens
 		runHook({ from: lane, input: { cwd: lane, source: "startup" }, fakes: f });
