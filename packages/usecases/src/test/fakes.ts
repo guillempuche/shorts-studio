@@ -2,8 +2,9 @@
 // keys, ffmpeg or the network. The contracts in this folder check the fakes behave like the real
 // providers.
 
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { VOICE } from "@shorts-studio/domain/audio/numbers";
 import type { Model } from "@shorts-studio/domain/models";
 import { pngChunk, pngFile } from "@shorts-studio/domain/test/image-files";
 import type { Check, KeySpec } from "@shorts-studio/kernel";
@@ -18,6 +19,7 @@ import {
 	RequestEnded,
 	RequestGone,
 	RhythmFinder,
+	type VoiceLevel,
 } from "@shorts-studio/kernel";
 import type { Transcript } from "@shorts-studio/manifest";
 import { AttemptHistory } from "@shorts-studio/manifest";
@@ -329,6 +331,8 @@ export const fakeMediaTools = (
 		readonly audioStreams?: Readonly<Record<string, number | undefined>>;
 		/** Peak level in dBFS by file name, before or after conversion. */
 		readonly peakDb?: Readonly<Record<string, number>>;
+		/** How loud speech is by file name. Loud enough and clean unless set. */
+		readonly voiceLevel?: Readonly<Record<string, VoiceLevel>>;
 		/** Names of files whose length can't be read. */
 		readonly unreadable?: ReadonlyArray<string>;
 	} = {},
@@ -338,7 +342,7 @@ export const fakeMediaTools = (
 		table !== undefined && Object.hasOwn(table, basename(file))
 			? (table[basename(file)] as A)
 			: fallback;
-	/** A converted file keeps the level of the file it came from. */
+	/** A converted file keeps the level of the file it came from, and its raise. */
 	const levels = new Map<string, number>();
 	// An address, as ffmpeg reads one, comes down as a placeholder.
 	const copy = (from: string, to: string) =>
@@ -364,9 +368,22 @@ export const fakeMediaTools = (
 				: Effect.succeed(options.durationSec ?? 4),
 		audioStreams: (file) => Effect.succeed(byName(options.audioStreams, file, 1)),
 		peakDb: (file) => Effect.succeed(levels.get(file) ?? byName(options.peakDb, file, -3)),
-		extractAudio: (from, to) =>
+		voiceLevel: (file) =>
+			Effect.succeed(
+				byName(options.voiceLevel, file, {
+					lufs: VOICE.lufs,
+					backgroundLufs: Number.NEGATIVE_INFINITY,
+				}),
+			),
+		// A raise is written after the sound, so a test can read how far it went.
+		extractAudio: (from, to, raiseDb = 0) =>
 			copy(from, to).pipe(
-				Effect.tap(() => Effect.sync(() => levels.set(to, byName(options.peakDb, from, -3)))),
+				Effect.tap(() =>
+					Effect.sync(() => raiseDb !== 0 && appendFileSync(to, ` raised ${raiseDb} dB`)),
+				),
+				Effect.tap(() =>
+					Effect.sync(() => levels.set(to, byName(options.peakDb, from, -3) + raiseDb)),
+				),
 			),
 		copyAudio: (cwd, input, output) => copy(join(cwd, input), join(cwd, output)),
 		joinAudio: (job) =>

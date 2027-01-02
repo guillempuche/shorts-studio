@@ -15,6 +15,10 @@ How to work with someone who tells a story and reacts to what they see, but has 
 - Show, don't describe: send the review page's address (`review serve`), where the board shows every beat in the same plain words, with its pictures.
 - One question at a time, with choices they can answer by pointing: "the first or the second?", not "which style?".
 
+## Their own voice
+
+Import what they recorded, however softly they spoke: it's made loud enough by itself, so never ask about volume. When the result has a `recordingWarning`, tell them what it says before you go on. For a noisy room: "I can hear the room almost as loudly as you. Could you record it again somewhere quieter, with the phone about a hand's width from your mouth? Or I can use this one." Then do what they choose.
+
 ## Offer looks, don't ask for styles
 
 1. Once the beats have pictures to draw, `post show` names `world offer`. Choose two or three worlds from `world list` that suit the story, then run `world offer --post <slug> --name <a>,<b>[,<c>] --dry-run` and tell them what it costs, in plain money.

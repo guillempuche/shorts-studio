@@ -41,6 +41,14 @@ export interface AudioJoin {
 	readonly lufs: number;
 }
 
+/** How loud a recording of speech is, and what is heard behind it. */
+export interface VoiceLevel {
+	/** The voice's loudness, in LUFS, whatever knocks there are; -Infinity when too faint to measure. */
+	readonly lufs: number;
+	/** Its background's, heard in the pauses; -Infinity when there's none, or no pause to hear it. */
+	readonly backgroundLufs: number;
+}
+
 export class MediaTools extends Context.Service<
 	MediaTools,
 	ProviderInfo & {
@@ -50,8 +58,13 @@ export class MediaTools extends Context.Service<
 		audioStreams(file: string): Effect.Effect<number | undefined, ShortsError>;
 		/** The loudest point of `file`'s audio, in dBFS: 0 at full scale, about −91 for silence. */
 		peakDb(file: string): Effect.Effect<number, ShortsError>;
-		/** Converts any audio or video file to AAC audio in an .m4a file. Takes absolute paths. */
-		extractAudio(input: string, output: string): Effect.Effect<void, ShortsError>;
+		/** How loud the speech in `file` is. */
+		voiceLevel(file: string): Effect.Effect<VoiceLevel, ShortsError>;
+		/**
+		 * Converts any audio or video file to AAC audio in an .m4a file, louder by `raiseDb` when
+		 * given, with its peaks held. No sound in it moves against another. Takes absolute paths.
+		 */
+		extractAudio(input: string, output: string, raiseDb?: number): Effect.Effect<void, ShortsError>;
 		/** Copies the audio as is, without encoding it again. Paths are relative to `cwd`. */
 		copyAudio(cwd: string, input: string, output: string): Effect.Effect<void, ShortsError>;
 		/** Joins audio files and silences into one AAC file at one loudness. */

@@ -45,6 +45,7 @@ import {
 	stillArgs,
 	type TextInput,
 } from "./ffmpeg-render.ts";
+import { raiseFilter, voiceLevelArgs, voiceLevelOf } from "./ffmpeg-voice-level.ts";
 import { shippedFontsLayer } from "./shipped-fonts.ts";
 import { MISSING_TAKUMI_FIX, TextLayers, takumiLayer } from "./takumi.ts";
 
@@ -233,7 +234,20 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 		return peak;
 	}),
 
-	extractAudio: (input, output) =>
+	voiceLevel: Effect.fn("ffmpeg.voiceLevel")(function* (file: string) {
+		const result = yield* runTool(ctx, "ffmpeg", voiceLevelArgs(file));
+		const level = voiceLevelOf(result);
+		if (result.code !== 0 || level === undefined) {
+			return yield* fail(
+				"failed",
+				`ffmpeg couldn't measure how loud ${file} is: ${refusalOf(result.stderr, result.code)}`,
+				"Check that the file is audio ffmpeg can read.",
+			);
+		}
+		return level;
+	}),
+
+	extractAudio: (input, output, raiseDb = 0) =>
 		runFfmpeg(
 			ctx,
 			undefined,
@@ -245,6 +259,7 @@ const mediaTools = (ctx: ProviderContext): MediaTools["Service"] => ({
 				"-i",
 				input,
 				"-vn",
+				...(raiseDb === 0 ? [] : ["-af", raiseFilter(raiseDb)]),
 				"-c:a",
 				"aac",
 				"-b:a",

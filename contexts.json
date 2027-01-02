@@ -72,6 +72,7 @@
     "packages/providers/src/ffmpeg-looks.ts": "render",
     "packages/providers/src/ffmpeg-render.ts": "render",
     "packages/providers/src/ffmpeg-stills.ts": "render",
+    "packages/providers/src/ffmpeg-voice-level.ts": "audio",
     "packages/providers/src/ffmpeg.ts": "render",
     "packages/providers/src/fish.ts": "audio",
     "packages/providers/src/google-fonts.ts": "render",

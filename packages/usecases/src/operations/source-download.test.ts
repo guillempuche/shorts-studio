@@ -281,14 +281,14 @@ describe("source transcribe, saying what's next", () => {
 describe("source download", () => {
 	const download = (
 		ctx: Context,
-		input: Partial<{ collection: string; url: string; post: string }>,
+		input: Partial<{ collection: string; url: string; post: string; origin: "mine" }>,
 	) =>
 		sourceDownload.run(
 			{
 				collection: input.collection,
 				url: input.url,
 				post: input.post,
-				origin: undefined,
+				origin: input.origin,
 				kind: undefined,
 			},
 			ctx,
@@ -394,6 +394,31 @@ describe("source download", () => {
 		expect(result.soundWarning).toContain("someone else's sound");
 		expect(sourceDownload.render?.(result)).toContain("Warning: YouTube");
 		expect(sourceDownload.render?.(result)).toContain("Warning: This video plays someone else");
+	});
+
+	it("should pass on that the user's own video would be better recorded again", async () => {
+		// GIVEN a post, and a link to the user's own video, as noisy as it is loud
+		const ctx = testContext();
+		await seedPost(ctx, "2026-11-04-reel");
+		const downloader = fakeDownloader({ ok: true, errors: "" }, "mine.mp3");
+		const mediaTools = fakeMediaTools({
+			voiceLevel: { "mine.mp3": { lufs: -30, backgroundLufs: -35 } },
+		});
+
+		// WHEN it is downloaded into the post as theirs
+		const result = await run(
+			download(ctx, {
+				url: "https://example.com/p/1",
+				post: "2026-11-04-reel",
+				origin: "mine",
+			}),
+			fakePorts({ downloader, mediaTools }),
+		);
+
+		// THEN the import's warning and its question come through
+		expect(result.recordingWarning).toContain("hard to follow");
+		expect(sourceDownload.render?.(result)).toContain("Warning: The sound behind your voice");
+		expect(result.nextSteps?.[0]).toMatchObject({ by: "user" });
 	});
 
 	it("should not pass off a warning as the reason when a finished download left no audio", async () => {
