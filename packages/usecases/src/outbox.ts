@@ -4,7 +4,6 @@
 // of that post, by any of those commands or `outbox sync`, puts it right.
 
 import { join } from "node:path";
-import { carouselStatusOf } from "@shorts-studio/domain/carousel";
 import {
 	OUTBOX_FOLDERS,
 	type OutboxContents,
@@ -16,7 +15,7 @@ import { busyPost, hashBytes, MCP_WAIT_MS, withLock } from "@shorts-studio/kerne
 import type { Context, Post } from "@shorts-studio/manifest";
 import { CarouselPlatform, OutboxSync, postDir, readPost } from "@shorts-studio/manifest";
 import { Effect, Layer, Option, Result } from "effect";
-import { carouselInputHash } from "./carousel-checks.ts";
+import { recordedStatusOf } from "./carousel-checks.ts";
 import { outboxDirOf } from "./outbox-dir.ts";
 import { type MirroredFile, Outbox } from "./publishing/ports.ts";
 
@@ -24,12 +23,9 @@ import { type MirroredFile, Outbox } from "./publishing/ports.ts";
 const approvedCarousels = (post: Post): ReadonlyArray<CarouselPlatform> => {
 	const carousel = post.carousel;
 	if (carousel === undefined) return [];
-	return CarouselPlatform.literals.filter((platform) => {
-		const render = carousel[platform]?.render;
-		const matches =
-			render !== undefined && render.inputHash === carouselInputHash(carousel.slides, render);
-		return carouselStatusOf(carousel, platform, matches) === "approved";
-	});
+	return CarouselPlatform.literals.filter(
+		(platform) => recordedStatusOf(carousel, platform) === "approved",
+	);
 };
 
 const encoder = new TextEncoder();

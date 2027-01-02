@@ -27,10 +27,12 @@ import {
 	frameOf,
 	framesOf,
 	type HistoryLine,
+	isAiImage,
 	postDir,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { headOf, imageFormatOf } from "./image-format.ts";
+import { inspectFile } from "./operations/image-import-folder.ts";
 
 /** Where the agent wants a slide's picture from: exactly one of a beat, an attempt or a file. */
 export const SlideImage = closedStruct(
@@ -53,6 +55,12 @@ export const SlideImage = closedStruct(
 				description: `A JPEG, PNG or WebP of your own, copied into the post; ${RELATIVE_PATH}.`,
 			}),
 		),
+		ai: Schema.optionalKey(
+			Schema.Boolean.annotate({
+				description:
+					"With file: whether AI made the picture, as the user says; leave it out if they haven't. Midjourney downloads are recognised.",
+			}),
+		),
 	},
 	"A slide's image",
 );
@@ -68,7 +76,7 @@ export interface ResolvedPhoto {
 interface Source {
 	readonly file: string;
 	readonly hash: string;
-	readonly fields: Pick<SlidePhoto, "source" | "beat" | "attempt" | "frame" | "origin">;
+	readonly fields: Pick<SlidePhoto, "source" | "beat" | "attempt" | "frame" | "origin" | "ai">;
 	readonly extension: ".jpg" | ".png";
 	/** The clip frame to take, for a clip. */
 	readonly frame?: number;
@@ -125,7 +133,13 @@ const beatSource = (ctx: Context, post: Post, index: number, at: number | undefi
 			const source: Source = {
 				file: join(dir, beat.clip.file),
 				hash: beat.clip.hash,
-				fields: { source: "clip", beat: index, frame, origin: beat.clip.origin },
+				fields: {
+					source: "clip",
+					beat: index,
+					frame,
+					origin: beat.clip.origin,
+					ai: beat.clip.origin === "ai",
+				},
 				extension: ".jpg",
 				frame,
 				focus: beat.clip.focus,
@@ -149,7 +163,7 @@ const beatSource = (ctx: Context, post: Post, index: number, at: number | undefi
 		const source: Source = {
 			file: join(dir, beat.image.file),
 			hash: beat.image.hash,
-			fields: { source: "beat", beat: index },
+			fields: { source: "beat", beat: index, ai: isAiImage(beat.image) },
 			extension: extensionOf(beat.image.file),
 		};
 		return source;
@@ -179,13 +193,14 @@ const attemptSource = (
 			source: "attempt",
 			attempt: id,
 			...(line.beat === undefined ? {} : { beat: line.beat }),
+			ai: isAiImage(line),
 		},
 		extension: extensionOf(line.file),
 	});
 };
 
 /** A picture of the agent's own, checked by its first bytes, whatever its name says. */
-const fileSource = (path: string) =>
+const fileSource = (path: string, saidAi: boolean | undefined) =>
 	Effect.gen(function* () {
 		const file = yield* inputFile(path, "Check the path and try again.");
 		const format = imageFormatOf(
@@ -198,10 +213,12 @@ const fileSource = (path: string) =>
 				"Export it as JPEG, PNG or WebP (an iPhone's HEIC photo: share it as JPEG).",
 			);
 		}
+		// A Midjourney download's own marks win over what the agent was told.
+		const ai = inspectFile(file).jobId === undefined ? saidAi : true;
 		const source: Source = {
 			file,
 			hash: yield* fileHash(file),
-			fields: { source: "file" },
+			fields: { source: "file", ...(ai === undefined ? {} : { ai }) },
 			extension: format === ".png" ? ".png" : ".jpg",
 		};
 		return source;
@@ -229,9 +246,18 @@ const sourceOf = (
 			fail("usage", "at goes with beat", 'Give both, e.g. {"beat": 3, "at": 12.4}.'),
 		);
 	}
+	if (image.ai !== undefined && image.file === undefined) {
+		return Effect.fail(
+			fail(
+				"usage",
+				"ai goes with file: the post knows who made its own pictures",
+				'Leave out ai, or give a file, e.g. {"file": "photo.jpg", "ai": false}.',
+			),
+		);
+	}
 	if (image.beat !== undefined) return beatSource(ctx, post, image.beat, image.at);
 	if (image.attempt !== undefined) return attemptSource(ctx, post, lines, image.attempt);
-	return fileSource(image.file as string);
+	return fileSource(image.file as string, image.ai);
 };
 
 /** `images/slide-<source>[-f<frame>].<ext>`: what the copy came from names it. */
@@ -302,6 +328,11 @@ export const resolveSlidePhoto = (
 			reused === undefined
 				? yield* makeCopy(ctx, post.slug, source, name)
 				: { size: { width: reused.width, height: reused.height }, hash: reused.hash };
+		// Kept when the slides are set again without it, so the user isn't asked twice. An answer
+		// given now is in `source.fields`, spread last, and wins.
+		const saidBefore = known.find(
+			(photo) => photo.sourceHash === source.hash && photo.ai !== undefined,
+		)?.ai;
 		return {
 			photo: {
 				file: name,
@@ -309,6 +340,7 @@ export const resolveSlidePhoto = (
 				width: made.size.width,
 				height: made.size.height,
 				sourceHash: source.hash,
+				...(saidBefore === undefined ? {} : { ai: saidBefore }),
 				...source.fields,
 			},
 			focus: source.focus,

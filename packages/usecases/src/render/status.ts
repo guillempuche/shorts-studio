@@ -2,7 +2,8 @@
 // the post's freshness.
 
 import type { Freshness, Post, RenderStatus } from "@shorts-studio/manifest";
-import { carouselInProgress, carouselStepsOf, isCarouselOnly } from "../carousel-steps.ts";
+import { isCarouselOnly } from "@shorts-studio/manifest";
+import { carouselInProgress, carouselStepsOf } from "../carousel-steps.ts";
 import { clipProblems } from "../clip-problems.ts";
 import { keepsReviewedDraft } from "./freshness.ts";
 

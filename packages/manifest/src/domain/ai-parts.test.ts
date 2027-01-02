@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aiPartsOf, describeAiParts, hasAiParts } from "./ai-parts.ts";
+import { aiPartsOf, describeAiParts, hasAiParts, slidesByAi } from "./ai-parts.ts";
+import type { Slide, SlidePhoto } from "./carousel.ts";
 import type { Origin } from "./origin.ts";
 import type { Beat, Post } from "./post.ts";
 
@@ -152,5 +153,58 @@ describe("describeAiParts", () => {
 
 		// THEN runs read as ranges
 		expect(text).toBe("generated images on beats 0–2, 5, AI clips on beats 7–8");
+	});
+});
+
+describe("slidesByAi", () => {
+	const slide = (photo?: Partial<SlidePhoto>): Slide => ({
+		role: "point",
+		title: "One",
+		layout: "photo-bottom",
+		...(photo === undefined
+			? {}
+			: {
+					photo: {
+						file: "images/slide-a.jpg",
+						hash: "p",
+						width: 10,
+						height: 10,
+						source: "file",
+						sourceHash: "s",
+						...photo,
+					},
+				}),
+	});
+
+	it("should go by what each picture records, and count no text-only slide", () => {
+		// GIVEN slides that say yes, no and nothing, and one with no picture
+		const slides = [slide({ ai: true }), slide({ ai: false }), slide({}), slide()];
+
+		// WHEN they're sorted
+		// THEN only the one that says nothing is unknown
+		expect(slidesByAi(post({ carousel: { platforms: [], slides } }))).toEqual({
+			made: [1],
+			unknown: [3],
+		});
+	});
+
+	it("should work out older slides from their source, while it still tells", () => {
+		// GIVEN slides from before it was recorded: clip frames, a beat's image and the same beat's
+		// earlier image, and an attempt
+		const slides = [
+			slide({ source: "clip", origin: "ai" }),
+			slide({ source: "clip", origin: "mine" }),
+			slide({ source: "beat", beat: 0, sourceHash: "i" }),
+			slide({ source: "beat", beat: 0, sourceHash: "earlier" }),
+			slide({ source: "attempt", attempt: "a" }),
+		];
+
+		// WHEN they're sorted
+		const given = withBeats([beat(0, { image: image("generated") })], {
+			carousel: { platforms: [], slides },
+		});
+
+		// THEN what can't be told is unknown, never taken for the user's own
+		expect(slidesByAi(given)).toEqual({ made: [1, 3], unknown: [4, 5] });
 	});
 });

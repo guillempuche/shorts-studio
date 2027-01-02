@@ -1,14 +1,18 @@
 // What `post report` lists and `note export` writes about a post: one row of facts, the same in
-// a table, a spreadsheet or a note, so the user can compare posts by stage and experiment.
+// a table, a spreadsheet or a note, so the user can compare posts by stage and experiment. A
+// carousel has a row of its own, so its numbers are never added to a video's.
 
 import {
 	AiLabel,
 	COUNTS,
 	isAiImage,
+	isCarouselOnly,
 	METRICS,
 	type Metric,
 	Platform,
 	type Post,
+	Publishable,
+	type PublishedEntry,
 	type Reading,
 	ReadingDay,
 	ReadingNumbers,
@@ -26,6 +30,8 @@ export interface PostFacts {
 	readonly spentUsd: number;
 	/** Days from each platform's publish day to its latest reading, in the machine's time zone. */
 	readonly daysAfter: Partial<Record<Platform, number>>;
+	/** The same for the carousel's platforms. */
+	readonly carouselDaysAfter: Partial<Record<Platform, number>>;
 }
 
 /** A platform's latest numbers, the day they were read, and how long after publishing. */
@@ -43,14 +49,17 @@ const optionalReading = Schema.optionalKey(LatestReading);
 
 export const ReportRow = Schema.Struct({
 	post: Schema.String,
+	/** Whose row it is: a post with a video and a posted carousel has one for each. */
+	what: Publishable,
 	title: Schema.optionalKey(Schema.String),
 	created: Schema.String,
 	stage: Stage,
 	experiments: Schema.Array(Schema.String),
-	/** The title shown on the draft. */
+	/** The title shown on the draft; for a carousel, its first slide's. */
 	hook: Schema.optionalKey(Schema.String),
-	attempts: Schema.Int,
-	spentUsd: Schema.Finite,
+	/** The whole post's. Left out of a carousel's row beside its video's, so a sum counts them once. */
+	attempts: Schema.optionalKey(Schema.Int),
+	spentUsd: Schema.optionalKey(Schema.Finite),
 	/** Where it was published, by platform. */
 	urls: Schema.Struct({
 		instagram: optionalUrl,
@@ -67,7 +76,10 @@ export const ReportRow = Schema.Struct({
 	}),
 	/** What was published: the final video's length, else the draft's. */
 	lengthSec: Schema.optionalKey(Schema.Finite),
-	beats: Schema.Int,
+	/** None for a carousel. */
+	beats: Schema.optionalKey(Schema.Int),
+	/** How many slides a carousel has: as posted, once it is. */
+	slides: Schema.optionalKey(Schema.Int),
 	/** The models of the generated images and AI clips the post shows, each once. */
 	models: Schema.Array(Schema.String),
 	/** How it did, by platform: absent until `post stats` records a reading there. */
@@ -102,37 +114,88 @@ export const modelsOf = (post: Post): ReadonlyArray<string> => {
 const withDaysAfter = (reading: Reading, daysAfter: number | undefined): LatestReading =>
 	daysAfter === undefined ? reading : { ...reading, daysAfter };
 
-/** Each platform's latest reading, with how long after publishing it was taken. */
-const statsOf = (post: Post, facts: PostFacts): ReportRow["stats"] =>
-	Object.fromEntries(
-		(post.published ?? []).flatMap((entry) => {
+/** Where it went up, each platform's label, and its latest reading with that reading's age. */
+const publishedFacts = (
+	entries: ReadonlyArray<PublishedEntry>,
+	daysAfter: PostFacts["daysAfter"],
+): Pick<ReportRow, "urls" | "aiLabels" | "stats"> => ({
+	urls: Object.fromEntries(entries.map((entry) => [entry.platform, entry.url])),
+	aiLabels: Object.fromEntries(
+		entries.flatMap((entry) =>
+			entry.aiLabel === undefined ? [] : [[entry.platform, entry.aiLabel]],
+		),
+	),
+	stats: Object.fromEntries(
+		entries.flatMap((entry) => {
 			const latest = latestReading(entry.stats ?? []);
 			return latest === undefined
 				? []
-				: [[entry.platform, withDaysAfter(latest, facts.daysAfter[entry.platform])]];
+				: [[entry.platform, withDaysAfter(latest, daysAfter[entry.platform])]];
 		}),
-	);
+	),
+});
 
-export const reportRowOf = (post: Post, facts: PostFacts): ReportRow => ({
+/** What both of a post's rows say. */
+const postFacts = (post: Post, facts: PostFacts) => ({
 	post: post.slug,
 	...(post.brief?.title === undefined ? {} : { title: post.brief.title }),
 	created: post.createdAt,
 	stage: facts.stage,
 	experiments: facts.experiments,
-	...(post.script?.hook === undefined ? {} : { hook: post.script.hook }),
 	attempts: facts.attempts,
 	spentUsd: roundedUsd(facts.spentUsd),
-	urls: Object.fromEntries((post.published ?? []).map((entry) => [entry.platform, entry.url])),
-	aiLabels: Object.fromEntries(
-		(post.published ?? []).flatMap((entry) =>
-			entry.aiLabel === undefined ? [] : [[entry.platform, entry.aiLabel]],
-		),
-	),
+});
+
+const videoRowOf = (post: Post, facts: PostFacts): ReportRow => ({
+	...postFacts(post, facts),
+	what: "video",
+	...(post.script?.hook === undefined ? {} : { hook: post.script.hook }),
 	...lengthOf(post),
 	beats: post.beats?.items.length ?? 0,
 	models: modelsOf(post),
-	stats: statsOf(post, facts),
+	...publishedFacts(post.published ?? [], facts.daysAfter),
 });
+
+const carouselRowOf = (post: Post, facts: PostFacts): ReportRow => {
+	const published = post.publishedCarousels ?? [];
+	// As it went up, whatever happened to the slides since. The last one, if platforms differ.
+	const posted = published.at(-1);
+	const hook = posted?.hook ?? post.carousel?.slides[0]?.title;
+	return {
+		...postFacts(post, facts),
+		what: "carousel",
+		...(hook === undefined ? {} : { hook }),
+		slides: posted?.slides ?? post.carousel?.slides.length ?? 0,
+		models: [],
+		...publishedFacts(published, facts.carouselDaysAfter),
+	};
+};
+
+/** One post's rows: there's always one. */
+export type ReportRows = readonly [ReportRow, ...ReadonlyArray<ReportRow>];
+
+/**
+ * A post's rows: its video's, unless it's only a carousel, then its carousel's, once posted. Each
+ * has the post's attempts and spend, which `countedOnce` leaves on one of them.
+ */
+export const reportRowsOf = (post: Post, facts: PostFacts): ReportRows => {
+	if (isCarouselOnly(post)) return [carouselRowOf(post, facts)];
+	const posted = (post.publishedCarousels ?? []).length > 0;
+	return [videoRowOf(post, facts), ...(posted ? [carouselRowOf(post, facts)] : [])];
+};
+
+/**
+ * `rows` with each post's attempts and spend on one row, so a column's sum is right: a carousel's
+ * row leaves them out while its post's video is listed too. Filter first, or the spend is lost.
+ */
+export const countedOnce = (rows: ReadonlyArray<ReportRow>): ReadonlyArray<ReportRow> => {
+	const videos = new Set(rows.filter((row) => row.what === "video").map((row) => row.post));
+	return rows.map((row) => {
+		if (row.what === "video" || !videos.has(row.post)) return row;
+		const { attempts: _, spentUsd: __, ...rest } = row;
+		return rest;
+	});
+};
 
 const lengthOf = (post: Post): { readonly lengthSec?: number } => {
 	const seconds = post.final?.durationSec ?? post.draft?.durationSec;
@@ -169,16 +232,19 @@ type Column = readonly [string, (row: ReportRow) => string];
 
 const cellOf = (value: number | undefined): string => (value === undefined ? "" : String(value));
 
-/** The columns every format starts with: how the post was made, and where it went. */
+const POST: Column = ["post", (row) => row.post];
+const WHAT: Column = ["what", (row) => row.what];
+const SLIDES: Column = ["slides", (row) => cellOf(row.slides)];
+
+/** The columns every format has after the post: how it was made, and where it went. */
 const MADE_COLUMNS: ReadonlyArray<Column> = [
-	["post", (row) => row.post],
 	["title", (row) => row.title ?? ""],
 	["created", (row) => row.created],
 	["stage", (row) => row.stage],
 	["experiments", (row) => row.experiments.join("; ")],
 	["hook", (row) => row.hook ?? ""],
-	["attempts", (row) => String(row.attempts)],
-	["spent_usd", (row) => String(row.spentUsd)],
+	["attempts", (row) => cellOf(row.attempts)],
+	["spent_usd", (row) => cellOf(row.spentUsd)],
 	...URL_PLATFORMS.map(
 		(platform) => [platform, (row: ReportRow) => row.urls[platform] ?? ""] as const,
 	),
@@ -188,7 +254,7 @@ const MADE_COLUMNS: ReadonlyArray<Column> = [
 			[`${platform}_ai_label`, (row: ReportRow) => row.aiLabels[platform] ?? ""] as const,
 	),
 	["length_sec", (row) => cellOf(row.lengthSec)],
-	["beats", (row) => String(row.beats)],
+	["beats", (row) => cellOf(row.beats)],
 	["models", (row) => row.models.join("; ")],
 ];
 
@@ -207,13 +273,20 @@ const readingColumns = (platform: Platform, prefix: string): ReadonlyArray<Colum
 
 /** CSV: every platform's every number, so a spreadsheet can compare any of them. */
 const CSV_COLUMNS: ReadonlyArray<Column> = [
+	POST,
 	...MADE_COLUMNS,
 	...URL_PLATFORMS.flatMap((platform) => readingColumns(platform, `${platform}_`)),
+	// Last, so the columns before them keep their places.
+	WHAT,
+	SLIDES,
 ];
 
 /** Markdown, read on screen: the counts summed over platforms, or one platform's reading. */
 const markdownColumns = (platform: Platform | undefined): ReadonlyArray<Column> => [
+	POST,
+	WHAT,
 	...MADE_COLUMNS,
+	SLIDES,
 	...(platform === undefined
 		? COUNTS.map((count) => [count, (row: ReportRow) => cellOf(metricOf(row, count))] as const)
 		: readingColumns(platform, `${platform}_`)),

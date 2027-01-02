@@ -23,6 +23,7 @@ const PUBLISHED = {
 };
 
 const NO_NUMBERS = {
+	what: undefined,
 	readOn: undefined,
 	views: undefined,
 	likes: undefined,
@@ -183,7 +184,13 @@ describe("post publish again", () => {
 		// WHEN Instagram is recorded again with a corrected URL
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://instagram.com/p/y", aiLabel: undefined },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://instagram.com/p/y",
+					aiLabel: undefined,
+				},
 				ctx,
 				MODE,
 			),

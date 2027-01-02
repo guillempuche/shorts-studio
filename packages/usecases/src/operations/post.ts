@@ -30,6 +30,7 @@ import {
 	decisionStep,
 	defineOperation,
 	hasAiParts,
+	hasCarousel,
 	isScriptApproval,
 	isScriptApproved,
 	knownWorld,
@@ -215,13 +216,17 @@ const flaggedSteps = (slug: string, beats: ReadonlyArray<number>): ReadonlyArray
 				),
 			];
 
+/** Says a step is about the video, in a post whose carousel could be meant too. */
+const asVideo = (post: Post): { readonly what?: "video" } =>
+	hasCarousel(post) ? { what: "video" } : {};
+
 /**
  * A `post_publish` step for `platform`. A post with parts made by AI also needs the user's label
  * decision, so the step asks for it and says why. It also says when the video plays someone else's
  * sound: this is the last step before the user posts it.
  */
 const publishStep = (post: Post, platform: string, note: string): NextStep => {
-	const publishArgs = { post: post.slug, platform, url: "<url>" };
+	const publishArgs = { post: post.slug, platform, ...asVideo(post), url: "<url>" };
 	const soundNote = publishSoundNote(post);
 	const withSound = soundNote === undefined ? note : `${note}; ${soundNote}`;
 	return hasAiParts(aiPartsOf(post))
@@ -258,7 +263,7 @@ const finishedSteps = (
 const statsStep = (post: Post): NextStep =>
 	agentStep(
 		"post_stats",
-		{ post: post.slug, platform: "<platform>", views: "<views>" },
+		{ post: post.slug, platform: "<platform>", ...asVideo(post), views: "<views>" },
 		{
 			or: true,
 			note: "once the platform's insights show numbers; any of likes, comments, shares, saves, follows, avgWatchSec, completedPct, stayedPct too",
@@ -559,16 +564,44 @@ const reviewStep = (post: Post): NextStep =>
 	decisionStep(`post review --post ${post.slug} --decision <decision>`);
 
 /**
+ * Whether the post may be done with its carousel: it's up everywhere it's for, and no video was
+ * made. Pictures made here need a script and beats, so having those doesn't mean a video is wanted.
+ */
+const mayEndWithCarousel = (post: Post, fresh: PostStatus): boolean =>
+	(post.publishedCarousels ?? []).length > 0 &&
+	!fresh.carouselInProgress &&
+	post.draft === undefined &&
+	post.final === undefined &&
+	(post.published ?? []).length === 0;
+
+/**
  * What to do next, given what's recorded and `fresh`, whether each output still matches the
  * post's own inputs: the video's steps, then each platform's carousel steps. A post that's only a
- * carousel gets only those. A finished video isn't offered for archiving while a carousel is still
- * in progress.
+ * carousel gets only those. Nothing finished is offered for archiving while a carousel is still in
+ * progress.
  */
 export const nextStepsOf = (post: Post, fresh: PostStatus): ReadonlyArray<NextStep> => {
 	if (stageOf(post) === "archived") return [];
 	const carousel = fresh.carouselSteps;
-	if (fresh.carouselOnly) return carousel;
-	return [...withWorldSteps(post, fresh, videoStepsOf(post, fresh)), ...carousel];
+	if (fresh.carouselOnly) {
+		return stageOf(post) === "posted" && !fresh.carouselInProgress
+			? [...carousel, agentStep("post_archive", { post: post.slug }, { or: true })]
+			: carousel;
+	}
+	const steps = [...withWorldSteps(post, fresh, videoStepsOf(post, fresh)), ...carousel];
+	if (!mayEndWithCarousel(post, fresh)) return steps;
+	return [
+		userStep(
+			undefined,
+			"the carousel is posted: ask the user whether they want a video of it too, unless they've already said. The video's steps below are only for a yes",
+		),
+		...steps,
+		agentStep(
+			"post_archive",
+			{ post: post.slug },
+			{ note: "only if the user doesn't want a video too" },
+		),
+	];
 };
 
 /**

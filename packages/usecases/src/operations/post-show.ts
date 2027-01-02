@@ -32,6 +32,7 @@ import {
 	isScriptApproved,
 	Mode,
 	modeOf,
+	needsLabel,
 	noteLine,
 	type Post,
 	p,
@@ -42,12 +43,13 @@ import {
 	readPosts,
 	SoundWarningField,
 	Stage,
+	slidesByAi,
 	soundWarningLines,
 	stageOf,
 	unknownKeysOf,
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
-import { carouselInputHash } from "../carousel-checks.ts";
+import { renderMatches } from "../carousel-checks.ts";
 import { CoverStates, coverStates } from "../covers.ts";
 import { worldStates } from "../images/world-states.ts";
 import { LengthWarningsField, lengthWarningLines, postLengthWarnings } from "../length-warnings.ts";
@@ -111,6 +113,30 @@ export const publishedLines = (post: Post): ReadonlyArray<string> => {
 	});
 };
 
+/** Each platform the carousel went up on, with the user's AI label decision, for `post show`'s text. */
+export const publishedCarouselLines = (post: Post): ReadonlyArray<string> =>
+	(post.publishedCarousels ?? []).map((entry) => {
+		const { carousel } = post;
+		const slidesAsPosted =
+			carousel?.[entry.platform]?.render?.id === entry.render &&
+			renderMatches(carousel, entry.platform);
+		// Slides changed since say nothing of the pictures that went up.
+		const labelMissing = slidesAsPosted && needsLabel(slidesByAi(post));
+		const label =
+			entry.aiLabel !== undefined
+				? `, AI label ${entry.aiLabel}`
+				: labelMissing
+					? ", AI label not recorded"
+					: "";
+		const changed =
+			carousel === undefined
+				? " (the slides were removed since)"
+				: slidesAsPosted
+					? ""
+					: " (the slides changed since)";
+		return `  carousel published on ${entry.platform}: ${entry.url}${label}${changed}`;
+	});
+
 /** Where a decision came from, as `post show`'s text says it; nothing for one made before it was recorded. */
 export const whereFrom = (via: Via | undefined): string =>
 	via === undefined ? "" : via === "page" ? " (on the review page)" : " (in the terminal)";
@@ -165,13 +191,7 @@ export const summary = (post: Post): typeof PostSummary.Type => {
 		...(carousel === undefined
 			? {}
 			: {
-					carousel: carouselStatusesOf(carousel, (platform) => {
-						const render = carousel[platform]?.render;
-						return (
-							render !== undefined &&
-							render.inputHash === carouselInputHash(carousel.slides, render)
-						);
-					}),
+					carousel: carouselStatusesOf(carousel, (platform) => renderMatches(carousel, platform)),
 				}),
 	};
 };
@@ -439,6 +459,7 @@ export const postShow = defineOperation({
 			...reviewLines(post),
 			...waitingLines(post),
 			...publishedLines(post),
+			...publishedCarouselLines(post),
 			...copyLines(post),
 			...(o.copyWarnings ?? []).map((warning) => `  warning: ${warning}`),
 			...lengthWarningLines(o.lengthWarnings, "  warning: "),

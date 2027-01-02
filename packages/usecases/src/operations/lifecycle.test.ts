@@ -563,7 +563,13 @@ describe("post finalize", () => {
 		await run(review(ctx, "approve"));
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://instagram.com/p/x", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://instagram.com/p/x",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -809,7 +815,11 @@ describe("post publish", () => {
 
 			// WHEN it is published with that address
 			const error = await runFailure(
-				postPublish.run({ post: SLUG, platform: "instagram", url, aiLabel: "on" }, ctx, MODE),
+				postPublish.run(
+					{ what: undefined, post: SLUG, platform: "instagram", url, aiLabel: "on" },
+					ctx,
+					MODE,
+				),
 			);
 
 			// THEN it is a usage error, and no platform is recorded
@@ -826,7 +836,13 @@ describe("post publish", () => {
 		// WHEN it is published
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -846,7 +862,13 @@ describe("post publish", () => {
 		// WHEN it is published
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -875,7 +897,13 @@ describe("post publish", () => {
 		// WHEN it is published
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -896,7 +924,13 @@ describe("post publish", () => {
 		// WHEN it is published
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -913,7 +947,13 @@ describe("post publish", () => {
 		await run(review(ctx, "approve"));
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -927,7 +967,7 @@ describe("post publish", () => {
 		// WHEN it is published on tiktok
 		const result = await run(
 			postPublish.run(
-				{ post: SLUG, platform: "tiktok", url: "https://x.com/2", aiLabel: "on" },
+				{ what: undefined, post: SLUG, platform: "tiktok", url: "https://x.com/2", aiLabel: "on" },
 				ctx,
 				MODE,
 			),
@@ -943,7 +983,9 @@ describe("post publish", () => {
 		await seedPost(ctx, SLUG, withDraft());
 		await run(review(ctx, "approve"));
 		const publish = (platform: "instagram" | "tiktok", url: string) =>
-			run(postPublish.run({ post: SLUG, platform, url, aiLabel: "on" }, ctx, MODE));
+			run(
+				postPublish.run({ what: undefined, post: SLUG, platform, url, aiLabel: "on" }, ctx, MODE),
+			);
 		await publish("instagram", "https://instagram.com/p/old");
 
 		// WHEN the Instagram URL is recorded again, then a TikTok one
@@ -967,7 +1009,13 @@ describe("post publish", () => {
 		// WHEN it is published without --ai-label
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: undefined },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -994,7 +1042,13 @@ describe("post publish", () => {
 			// WHEN it is published with the user's label decision
 			await run(
 				postPublish.run(
-					{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: label },
+					{
+						what: undefined,
+						post: SLUG,
+						platform: "instagram",
+						url: "https://x.com/1",
+						aiLabel: label,
+					},
 					ctx,
 					MODE,
 				),
@@ -1025,7 +1079,13 @@ describe("post publish", () => {
 		// WHEN it is published without --ai-label
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "tiktok", url: "https://x.com/1", aiLabel: undefined },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "tiktok",
+					url: "https://x.com/1",
+					aiLabel: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -1045,7 +1105,13 @@ describe("post publish", () => {
 		// WHEN a publish is recorded without https://
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "instagram.com/p/x", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "instagram.com/p/x",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -1081,7 +1147,13 @@ describe("post archive", () => {
 		await run(review(ctx, "approve"));
 		await run(
 			postPublish.run(
-				{ post: SLUG, platform: "youtube", url: "https://youtu.be/x", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "youtube",
+					url: "https://youtu.be/x",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),
@@ -1233,7 +1305,13 @@ describe("a draft over someone else's sound", () => {
 	const publish = (ctx: Context, platform: "instagram" | "tiktok" | "youtube") =>
 		run(
 			postPublish.run(
-				{ post: SLUG, platform, url: `https://example.com/${platform}`, aiLabel: "off" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform,
+					url: `https://example.com/${platform}`,
+					aiLabel: "off",
+				},
 				ctx,
 				MODE,
 			),
@@ -1309,7 +1387,13 @@ describe("refusals on a draft, with the next steps", () => {
 		// WHEN it is published
 		const error = await runFailure(
 			postPublish.run(
-				{ post: SLUG, platform: "instagram", url: "https://x.com/1", aiLabel: "on" },
+				{
+					what: undefined,
+					post: SLUG,
+					platform: "instagram",
+					url: "https://x.com/1",
+					aiLabel: "on",
+				},
 				ctx,
 				MODE,
 			),

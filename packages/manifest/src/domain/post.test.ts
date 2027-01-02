@@ -1,6 +1,13 @@
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { approvalOf, changesSinceApproval, Mark, Post, stageOf } from "./post.ts";
+import {
+	approvalOf,
+	changesSinceApproval,
+	Mark,
+	Post,
+	type PublishedCarousel,
+	stageOf,
+} from "./post.ts";
 
 const post = (fields: Partial<Post> = {}): Post => ({
 	manifestVersion: 1,
@@ -229,5 +236,58 @@ describe("Mark", () => {
 			expect(backwards.failure.message).toContain("last frame can't come before its first");
 		}
 		expect(Result.isSuccess(forwards)).toBe(true);
+	});
+});
+
+describe("a posted carousel", () => {
+	const posted: PublishedCarousel = {
+		platform: "tiktok",
+		url: "https://tiktok.com/@a/photo/1",
+		at: "2026-11-04T18:00:00.000Z",
+		render: "r1",
+		slides: 5,
+		hook: "One",
+	};
+	const photo = {
+		file: "images/slide-a.jpg",
+		hash: "p",
+		width: 10,
+		height: 10,
+		source: "file" as const,
+		sourceHash: "s",
+	};
+	const withSlide = (ai?: boolean) => ({
+		platforms: ["tiktok" as const],
+		slides: [
+			{
+				role: "hook" as const,
+				title: "One",
+				layout: "photo-bottom",
+				photo: { ...photo, ...(ai === undefined ? {} : { ai }) },
+			},
+		],
+	});
+	const strictly = Schema.decodeUnknownSync(Post, { onExcessProperty: "error" });
+
+	it("should read back as written, and a post from before it as it was", () => {
+		// GIVEN a post with the record and a picture's ai, and one with neither
+		const now = post({ carousel: withSlide(false), publishedCarousels: [posted] });
+		const before = post({ carousel: withSlide() });
+
+		// WHEN each is read, refusing keys no field takes
+		// THEN nothing is lost or unknown
+		expect(strictly(now)).toEqual(now);
+		expect(strictly(before)).toEqual(before);
+	});
+
+	it("should make a carousel-only post posted, its slides removed or not, and leave a video's stage", () => {
+		// GIVEN the record on a carousel-only post, on one whose slides are gone, and beside a draft
+		const beside = post({ draft: draft("d1"), beats: { inputHash: "b", items: [] } });
+
+		// WHEN their stages are worked out
+		// THEN only the ones with no video side are posted
+		expect(stageOf(post({ carousel: withSlide(), publishedCarousels: [posted] }))).toBe("posted");
+		expect(stageOf(post({ publishedCarousels: [posted] }))).toBe("posted");
+		expect(stageOf({ ...beside, publishedCarousels: [posted] })).toBe("draft");
 	});
 });

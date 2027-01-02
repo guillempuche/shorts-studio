@@ -37,6 +37,8 @@ export const SlidePhoto = Schema.Struct({
 	frame: Schema.optionalKey(Schema.Int),
 	/** Whose footage a clip frame is: someone else's is the user's responsibility to publish. */
 	origin: Schema.optionalKey(Origin),
+	/** Whether AI made the picture. Absent when nobody said, which reads as unknown rather than no. */
+	ai: Schema.optionalKey(Schema.Boolean),
 });
 
 export type SlidePhoto = typeof SlidePhoto.Type;

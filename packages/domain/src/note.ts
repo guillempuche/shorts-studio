@@ -10,7 +10,7 @@ import { METRICS } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { parse as parseYaml } from "effect/encoding/Yaml";
 import { copyMarkdown } from "./copy.ts";
-import { type ReportRow, URL_PLATFORMS } from "./report.ts";
+import { type ReportRow, type ReportRows, URL_PLATFORMS } from "./report.ts";
 import { METRIC_COLUMN } from "./stats.ts";
 
 export const MARKER_KEY = "shorts-studio";
@@ -24,55 +24,81 @@ const FOOTER =
 
 /** The frontmatter's keys and values, in the order they're written. */
 const propertiesOf = (
-	row: ReportRow,
+	rows: ReportRows,
 	syncedAt: string,
-): ReadonlyArray<readonly [string, unknown]> => [
-	[MARKER_KEY, MARKER_VALUE],
-	["post", row.post],
-	...(row.title === undefined ? [] : [["title", row.title] as const]),
-	["stage", row.stage],
-	["created", row.created],
-	["experiments", row.experiments],
-	...(row.hook === undefined ? [] : [["hook", row.hook] as const]),
-	["attempts", row.attempts],
-	["spent-usd", row.spentUsd],
-	...URL_PLATFORMS.flatMap((platform) => {
-		const url = row.urls[platform];
-		return url === undefined ? [] : [[platform, url] as const];
-	}),
-	...URL_PLATFORMS.flatMap((platform) => {
-		const label = row.aiLabels[platform];
-		return label === undefined ? [] : [[`${platform}-ai-label`, label] as const];
-	}),
-	...(row.lengthSec === undefined ? [] : [["length-sec", row.lengthSec] as const]),
-	["beats", row.beats],
-	["models", row.models],
-	...URL_PLATFORMS.flatMap((platform) => readingProperties(row, platform)),
-	["synced", syncedAt],
-];
+): ReadonlyArray<readonly [string, unknown]> => {
+	// The post's own facts are in each of its rows.
+	const [row] = rows;
+	return [
+		[MARKER_KEY, MARKER_VALUE],
+		["post", row.post],
+		...(row.title === undefined ? [] : [["title", row.title] as const]),
+		["stage", row.stage],
+		["created", row.created],
+		["experiments", row.experiments],
+		...(row.hook === undefined ? [] : [["hook", row.hook] as const]),
+		["attempts", row.attempts],
+		["spent-usd", row.spentUsd],
+		...rows.flatMap((each) =>
+			eachPlatform(each, (platform, name) => {
+				const url = each.urls[platform];
+				return url === undefined ? [] : [[name, url] as const];
+			}),
+		),
+		...rows.flatMap((each) =>
+			eachPlatform(each, (platform, name) => {
+				const label = each.aiLabels[platform];
+				return label === undefined ? [] : [[`${name}-ai-label`, label] as const];
+			}),
+		),
+		...(row.lengthSec === undefined ? [] : [["length-sec", row.lengthSec] as const]),
+		["beats", row.beats ?? 0],
+		...rows.flatMap(({ slides }) => (slides === undefined ? [] : [["slides", slides] as const])),
+		["models", row.models],
+		...rows.flatMap((each) =>
+			eachPlatform(each, (platform, name) => readingProperties(each, platform, name)),
+		),
+		["synced", syncedAt],
+	];
+};
+
+/**
+ * `row`'s properties on each platform. Their names start with the platform, or for a carousel with
+ * `tiktok-carousel`, so they don't clash with the video's in the same note.
+ */
+const eachPlatform = (
+	row: ReportRow,
+	properties: (platform: Platform, name: string) => ReadonlyArray<readonly [string, unknown]>,
+): ReadonlyArray<readonly [string, unknown]> =>
+	URL_PLATFORMS.flatMap((platform) =>
+		properties(platform, row.what === "carousel" ? `${platform}-carousel` : platform),
+	);
 
 /** A platform's latest reading, when it has one: its day, its age, and the numbers it holds. */
 const readingProperties = (
 	row: ReportRow,
 	platform: Platform,
+	name: string,
 ): ReadonlyArray<readonly [string, unknown]> => {
 	const reading = row.stats[platform];
 	if (reading === undefined) return [];
 	return [
-		[`${platform}-read`, reading.day],
+		[`${name}-read`, reading.day],
 		...(reading.daysAfter === undefined
 			? []
-			: [[`${platform}-days-after`, reading.daysAfter] as const]),
+			: [[`${name}-days-after`, reading.daysAfter] as const]),
 		...METRICS.flatMap((metric) => {
 			const value = reading[metric];
-			const key = `${platform}-${METRIC_COLUMN[metric].replaceAll("_", "-")}`;
+			const key = `${name}-${METRIC_COLUMN[metric].replaceAll("_", "-")}`;
 			return value === undefined ? [] : [[key, value] as const];
 		}),
 	];
 };
 
-export const noteOf = (row: ReportRow, post: Post, syncedAt: string): string => {
-	const frontmatter = propertiesOf(row, syncedAt)
+/** One note per post: its video's facts and its posted carousel's together. */
+export const noteOf = (rows: ReportRows, post: Post, syncedAt: string): string => {
+	const [row] = rows;
+	const frontmatter = propertiesOf(rows, syncedAt)
 		.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
 		.join("\n");
 	const copy = post.copy === undefined ? [] : [copyMarkdown(post.copy).trimEnd(), ""];

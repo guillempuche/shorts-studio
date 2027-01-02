@@ -1,10 +1,11 @@
 import type { Post } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
 import {
+	countedOnce,
 	metricOf,
 	type PostFacts,
 	type ReportRow,
-	reportRowOf,
+	reportRowsOf,
 	sortRows,
 	toCsv,
 	toMarkdownTable,
@@ -24,9 +25,11 @@ const facts: PostFacts = {
 	attempts: 9,
 	spentUsd: 0.12345,
 	daysAfter: { tiktok: 6 },
+	carouselDaysAfter: {},
 };
 
 const row = (fields: Partial<ReportRow> = {}): ReportRow => ({
+	what: "video",
 	post: "2026-12-05-paris",
 	created: "2026-12-05T09:00:00.000Z",
 	stage: "posted",
@@ -41,7 +44,7 @@ const row = (fields: Partial<ReportRow> = {}): ReportRow => ({
 	...fields,
 });
 
-describe("reportRowOf", () => {
+describe("reportRowsOf", () => {
 	it("should take the title, hook, URLs and AI labels from the post, and the rest from its facts", () => {
 		// GIVEN a post with a title, a hook and two published platforms, TikTok's AI label on and
 		// Instagram's recorded before labels were
@@ -61,21 +64,24 @@ describe("reportRowOf", () => {
 
 		// WHEN its row is made
 		// THEN it holds each fact, the spend rounded to a hundredth of a cent
-		expect(reportRowOf(given, facts)).toEqual({
-			post: "2026-12-05-paris",
-			title: "Paris on a budget",
-			created: "2026-12-05T09:00:00.000Z",
-			stage: "posted",
-			experiments: ["question-hook"],
-			hook: "Paris for 40 euros?",
-			attempts: 9,
-			spentUsd: 0.1235,
-			urls: { tiktok: "https://tiktok.com/@a/video/1", instagram: "https://instagram.com/p/x" },
-			aiLabels: { tiktok: "on" },
-			beats: 0,
-			models: [],
-			stats: {},
-		});
+		expect(reportRowsOf(given, facts)).toEqual([
+			{
+				what: "video",
+				post: "2026-12-05-paris",
+				title: "Paris on a budget",
+				created: "2026-12-05T09:00:00.000Z",
+				stage: "posted",
+				experiments: ["question-hook"],
+				hook: "Paris for 40 euros?",
+				attempts: 9,
+				spentUsd: 0.1235,
+				urls: { tiktok: "https://tiktok.com/@a/video/1", instagram: "https://instagram.com/p/x" },
+				aiLabels: { tiktok: "on" },
+				beats: 0,
+				models: [],
+				stats: {},
+			},
+		]);
 	});
 
 	it("should take the published length, the beats, their models and each platform's latest reading", () => {
@@ -137,7 +143,7 @@ describe("reportRowOf", () => {
 		});
 
 		// WHEN its row is made
-		const made = reportRowOf(given, facts);
+		const [made] = reportRowsOf(given, facts);
 
 		// THEN the final's length counts, the imported image has no model, the clip's model shows,
 		// and TikTok's latest reading carries its age
@@ -150,7 +156,7 @@ describe("reportRowOf", () => {
 	it("should give a carousel-only post no length, no beats and no models", () => {
 		// GIVEN a post with neither beats nor a draft
 		// WHEN its row is made
-		const made = reportRowOf(post(), facts);
+		const [made] = reportRowsOf(post(), facts);
 
 		// THEN it has none of them
 		expect(made.lengthSec).toBeUndefined();
@@ -246,8 +252,9 @@ describe("toCsv", () => {
 			instagram_stayed_pct: "71.5",
 			tiktok_views: "",
 		});
-		// 19 columns on how it was made, then per platform its day, its age and the 9 numbers.
-		expect(header.split(",")).toHaveLength(19 + 4 * 11);
+		// 19 columns on how it was made, then per platform its day, its age and the 9 numbers,
+		// then whose row it is and its slides.
+		expect(header.split(",")).toHaveLength(19 + 4 * 11 + 2);
 	});
 
 	it("should keep a hook that starts like a formula as text", () => {
@@ -311,5 +318,77 @@ describe("toMarkdownTable", () => {
 		expect(cellUnder(summed, "views")).toBe("1200");
 		expect(headerOf(tiktok)).toContain("tiktok_completed_pct");
 		expect(cellUnder(tiktok, "tiktok_completed_pct")).toBe("30");
+	});
+});
+
+describe("a carousel's row", () => {
+	const posted = {
+		platform: "instagram",
+		url: "https://instagram.com/p/c",
+		at: "2026-12-05T18:00:00Z",
+		render: "r1",
+		slides: 7,
+		hook: "Three quiet mornings",
+		stats: [{ day: "2026-12-07", saves: 40 }],
+	} as const;
+
+	it("should stand beside the video's, with only its own facts", () => {
+		// GIVEN a video on TikTok and a carousel on Instagram in one post
+		const given = post({
+			script: { file: "script.md", hash: "s", hook: "The video's hook" },
+			published: [{ platform: "tiktok", url: "https://t/1", at: "2026-12-05T18:00:00Z" }],
+			publishedCarousels: [posted],
+		});
+
+		// WHEN its rows are made
+		const [video, carousel] = reportRowsOf(given, {
+			...facts,
+			carouselDaysAfter: { instagram: 2 },
+		});
+
+		// THEN neither holds the other's address, hook or numbers
+		expect(video).toMatchObject({ what: "video", hook: "The video's hook", stats: {} });
+		expect(video.urls).toEqual({ tiktok: "https://t/1" });
+		expect(carousel).toMatchObject({
+			what: "carousel",
+			hook: "Three quiet mornings",
+			slides: 7,
+			urls: { instagram: "https://instagram.com/p/c" },
+			stats: { instagram: { day: "2026-12-07", daysAfter: 2, saves: 40 } },
+		});
+		expect(carousel?.beats).toBeUndefined();
+	});
+
+	it("should be the only one for a post that's only a carousel, posted or not", () => {
+		// GIVEN a carousel not posted yet
+		const given = post({ carousel: { platforms: ["tiktok"], slides: [] } });
+
+		// WHEN its rows are made
+		// THEN there's one, the carousel's
+		expect(reportRowsOf(given, facts).map((made) => made.what)).toEqual(["carousel"]);
+	});
+
+	it("should count a post's spend once, on whichever of its rows is listed", () => {
+		// GIVEN a post's two rows
+		const rows = [
+			row({ attempts: 9, spentUsd: 2 }),
+			row({ what: "carousel", attempts: 9, spentUsd: 2 }),
+		];
+
+		// WHEN both are listed, then only the carousel's
+		// THEN the spend adds up to the post's each time
+		expect(countedOnce(rows).map((made) => made.spentUsd)).toEqual([2, undefined]);
+		expect(countedOnce(rows.slice(1)).map((made) => made.spentUsd)).toEqual([2]);
+	});
+
+	it("should add its CSV columns after the ones there were", () => {
+		// GIVEN a carousel's row
+		// WHEN it's written as CSV
+		const [header, cells] = toCsv([row({ what: "carousel", slides: 7 })]).split("\r\n");
+
+		// THEN the new columns come last, and the post's stays first
+		expect(header?.startsWith("post,title,created,stage")).toBe(true);
+		expect(header?.endsWith("other_stayed_pct,what,slides")).toBe(true);
+		expect(cells?.endsWith(",carousel,7")).toBe(true);
 	});
 });
