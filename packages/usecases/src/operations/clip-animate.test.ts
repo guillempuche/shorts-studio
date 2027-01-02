@@ -4,6 +4,7 @@ import type { Context, RunMode } from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
 	type Beat,
+	mapBeats,
 	markOf,
 	type Post,
 	postDir,
@@ -12,7 +13,7 @@ import {
 	updatePost,
 } from "@shorts-studio/manifest";
 import { NOW, testContext } from "@shorts-studio/manifest/test";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Struct } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { readLedger } from "../ledger.ts";
 import { fakeClipMaker } from "../test/clip-maker.ts";
@@ -574,5 +575,68 @@ describe("AI clips in the history", () => {
 		// THEN nothing is picked, and it says to animate the beat again
 		expect(error.code).toBe("conflict");
 		expect(error.fix).toContain("clip animate");
+	});
+});
+
+describe("an AI clip of a cropped photo", () => {
+	/** Beat 0's picture, cropped at `x`. */
+	const cropAt = (ctx: Context, x: number) =>
+		change(ctx, (post) =>
+			mapBeats(post, (beat) =>
+				beat.index === 0 && beat.image !== undefined
+					? { ...beat, image: { ...beat.image, focus: { x, y: 0.5 } } }
+					: beat,
+			),
+		);
+
+	it("should send only the part that shows, and be picked back only where the crop was", async () => {
+		// GIVEN beat 0's photo cropped to its left edge, and animated
+		const ctx = testContext();
+		const { ports, tools } = await ready(ctx);
+		await cropAt(ctx, 0);
+		await run(animate(ctx), ports);
+		const clip = (await beatOf(ctx, 0))?.clip?.ai?.attempt ?? "";
+
+		// WHEN the clip is taken off, the crop moves, and the user picks the clip, then again once
+		// the crop is back
+		await change(ctx, (post) =>
+			mapBeats(post, (beat) => (beat.index === 0 ? Struct.omit(beat, ["clip"]) : beat)),
+		);
+		await cropAt(ctx, 1);
+		const pick = attemptPick.run({ post: SLUG, attempt: clip }, ctx, REAL);
+		const moved = await runFailure(pick, ports);
+		await cropAt(ctx, 0);
+		await run(pick, ports);
+
+		// THEN the still sent was cropped at the left edge
+		expect(tools.stillFocuses).toEqual([{ x: 0, y: 0.5 }]);
+		// AND the clip came back only with the crop it was made from
+		expect(moved.code).toBe("conflict");
+		// AND the refusal's step is the call that moves the crop back to where it was
+		expect(moved.nextSteps).toMatchObject([
+			{ tool: "image_crop", args: { post: SLUG, beat: 0, focus: "0,0.5" } },
+		]);
+		expect((await beatOf(ctx, 0))?.clip?.ai?.attempt).toBe(clip);
+	});
+
+	it("should keep a clip from before crops on the picture's centre, which it was sent", async () => {
+		// GIVEN beat 0 animated before its photo had a crop
+		const ctx = testContext();
+		const { ports } = await ready(ctx);
+		await run(animate(ctx), ports);
+		const isOutOfDate = async () =>
+			(await run(postShow.run({ post: SLUG }, ctx, REAL), ports)).next.includes(
+				"made from an image the beat no longer shows",
+			);
+
+		// WHEN the photo is cropped at its centre, then at its edge
+		await cropAt(ctx, 0.5);
+		const centred = await isOutOfDate();
+		await cropAt(ctx, 1);
+		const moved = await isOutOfDate();
+
+		// THEN only the second puts the clip out of date
+		expect(centred).toBe(false);
+		expect(moved).toBe(true);
 	});
 });

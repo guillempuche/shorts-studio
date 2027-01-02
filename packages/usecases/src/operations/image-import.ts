@@ -4,12 +4,16 @@
 // download is found by the prompt written into it, else by its name, and recorded as made by AI
 // and billed by the user's own plan (see image-export.ts for the other half).
 //
-// Every copy loses its metadata (prompts, names, GPS) without being re-encoded. `image generate`
+// Every copy loses its metadata (prompts, names, GPS) without being re-encoded, except an iPhone's
+// HEIC, which becomes a JPEG. A photo that isn't 9:16 gets a focus, where the draft crops it, and
+// the answer says what that leaves out (image-crop.ts moves it). `image generate`
 // leaves imported images alone unless the beat is rerolled. A beat whose request is paid for and
 // not fetched is refused, and the import waits while `image generate` runs on the post.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { leftOutBy } from "@shorts-studio/domain/images/crop";
 import { EXTENSION, stripMetadata } from "@shorts-studio/domain/images/image-bytes";
 import {
 	closestBeat,
@@ -21,6 +25,7 @@ import {
 } from "@shorts-studio/domain/images/midjourney";
 import {
 	agentStep,
+	ClipTools,
 	ensureDir,
 	fail,
 	fileStep,
@@ -28,6 +33,7 @@ import {
 	hashBytes,
 	hashOf,
 	inputFile,
+	type NextStep,
 	RELATIVE_PATH,
 	type ShortsError,
 	typed,
@@ -39,9 +45,11 @@ import {
 	type AttemptToRecord,
 	attemptFile,
 	type Beat,
+	CENTRE,
 	clipRequestHeld,
 	currentReview,
 	defineOperation,
+	Focus,
 	isScriptApproved,
 	listSlugs,
 	newAttemptId,
@@ -58,7 +66,15 @@ import {
 	worldNameOf,
 } from "@shorts-studio/manifest";
 import { Array as Arr, Effect, Result, Schema } from "effect";
+import { headOf, imageFormatOf } from "../image-format.ts";
 import { lookRecordOf, sentWorldOf } from "../image-look.ts";
+import {
+	croppedNote,
+	FOCUS_WORDS,
+	focusOf,
+	LeftOutField,
+	moveCropStep,
+} from "../images/photo-crop.ts";
 import { canExport, readExportRecord } from "./image-export.ts";
 import {
 	beatsToMatchOf,
@@ -90,6 +106,8 @@ const Imported = Schema.Struct({
 	current: Schema.Boolean,
 	/** Midjourney made it. */
 	midjourney: Schema.Boolean,
+	/** For a picture that isn't 9:16: where the draft crops it, and what doesn't show, in percent. */
+	crop: Schema.optionalKey(Schema.Struct({ focus: Focus, leftOut: LeftOutField })),
 });
 
 const Skipped = Schema.Struct({
@@ -114,17 +132,24 @@ const fixFor = (inspected: Inspected): string =>
 		? "Make it again in Midjourney with --ar 9:16, then import it."
 		: NOT_STILL;
 
-const SHARP = "upscale it in Midjourney (4K) before downloading, so motion stays sharp";
-const NOT_STILL = "Use a still JPEG, PNG or WebP image.";
+const NOT_STILL = "Use a still JPEG, PNG, WebP or HEIC image.";
+
+/** The longest side of the JPEG made of a HEIC: even a panorama cropped to 9:16 stays sharp. */
+const HEIC_LONG_SIDE = 8192;
 
 export const imageImport = defineOperation({
 	name: "image_import",
 	description:
-		"Put images made elsewhere on their beats. With file and beat, that image on that beat. Without beat, finds this post's Midjourney downloads in a folder (from, by default the Downloads folder) by the prompt written into each, or its name, and puts each on its beat. Copies lose their metadata. An image should be 9:16 and at least 1344×2400 for the motion to stay sharp. image generate won't replace them unless a beat is rerolled. Never open, fetch or drive midjourney.com: the user makes and downloads the images.",
+		"Put images made elsewhere on their beats. With file and beat, that image on that beat. Without beat, finds this post's Midjourney downloads in a folder (from, by default the Downloads folder) by the prompt written into each, or its name, and puts each on its beat. Copies lose their metadata. A photo of any shape fills the 9:16 frame in its own shape: what doesn't fit is left out, around focus, and the answer says how much (image crop moves it). At least 1344×2400 of it should show for the motion to stay sharp. image generate won't replace them unless a beat is rerolled. Never open, fetch or drive midjourney.com: the user makes and downloads the images.",
 	params: {
 		post: p.string("Post slug"),
 		beat: p.optional(p.int("Beat index, for the one file given with file")),
-		file: p.optional(p.string(`One JPEG, PNG or WebP image; ${RELATIVE_PATH}`)),
+		file: p.optional(p.string(`One JPEG, PNG, WebP or iPhone HEIC image; ${RELATIVE_PATH}`)),
+		focus: p.optional(
+			p.string(
+				`With file and beat: where a photo that isn't 9:16 is cropped, as x,y fractions of it (default 0.5,0.5): ${FOCUS_WORDS}`,
+			),
+		),
 		from: p.optional(
 			p.string(
 				`A folder of downloads to find this post's in; ${RELATIVE_PATH}. Default: the Downloads folder`,
@@ -152,7 +177,7 @@ export const imageImport = defineOperation({
 	surface: "cli-and-mcp",
 	spends: false,
 	// Each one-file call keeps the image as a new attempt, so calling it twice records two.
-	perPost: ["beat", "file", "from"],
+	perPost: ["beat", "file", "from", "focus"],
 	hints: { readonly: false, destructive: false, idempotent: false, openWorld: false },
 	run: Effect.fn("image_import")(function* (input, ctx) {
 		if (input.beat !== undefined && input.file === undefined) {
@@ -169,8 +194,16 @@ export const imageImport = defineOperation({
 				`image import --post ${input.post} --from <folder>`,
 			);
 		}
+		if (input.focus !== undefined && input.beat === undefined) {
+			return yield* fail(
+				"usage",
+				"--focus crops one picture, so it needs the picture's file and beat.",
+				`Give them too: image import --post ${input.post} --file <path> --beat <n> --focus ${input.focus}`,
+			);
+		}
 		if (input.file !== undefined && input.beat !== undefined) {
-			return yield* importOne(ctx, input.post, input.file, input.beat);
+			const focus = input.focus === undefined ? undefined : yield* focusOf(input.focus);
+			return yield* importOne(ctx, input.post, input.file, input.beat, focus);
 		}
 		if (input.file !== undefined) {
 			const file = yield* inputFile(input.file, "Check the path and try again.");
@@ -220,15 +253,21 @@ const importOne = Effect.fn("image_import.one")(function* (
 	slug: string,
 	path: string,
 	index: number,
+	askedFocus: Focus | undefined,
 ) {
 	const source = yield* inputFile(path, "Check the path and try again.");
-	const inspected = inspectFile(source);
+	const inspected = yield* inspectPhoto(source);
 	const refused = inspected.problem ?? fitOf(inspected).refused;
 	if (refused !== undefined)
 		return yield* fail("usage", `${source} can't go on a beat: ${refused}.`, fixFor(inspected));
 	// Read first outside the lock: a post that isn't there has no folder to lock.
 	yield* refuseArchived(yield* readPost(ctx, slug), "image import");
 	const warnings: Array<string> = [];
+	const focus = focusFor(inspected, askedFocus);
+	if (askedFocus !== undefined && focus === undefined)
+		warnings.push(
+			`${basename(source)} is 9:16 already, so all of it shows and --focus changes nothing.`,
+		);
 	const record = readExportRecord(ctx, slug);
 	const done = yield* withImagesLock(
 		ctx,
@@ -260,25 +299,68 @@ const importOne = Effect.fn("image_import.one")(function* (
 			const copy = yield* keepCopy(ctx, slug, inspected, index, warnings);
 			const look = yield* lookOf(ctx, before, beat, inspected, record);
 			const written = yield* recordAttempts(ctx, slug, "image import", [
-				{ line: lineOf(ctx, copy, inspected, index, prompt, look, false), current: true },
+				{
+					line: lineOf(ctx, copy, inspected, index, prompt, look, { focus, tried: false }),
+					current: true,
+				},
 			]);
 			return { post: written, copy };
 		}),
 	);
-	warnings.push(...fitWarnings([inspected]));
+	const imported = importedOf(ctx, slug, inspected, index, done.copy, { focus, current: true });
+	warnings.push(...cropNotes(slug, [imported]), ...fitWarnings([inspected]));
 	return {
 		post: slug,
-		file: join(postDir(ctx, slug), done.copy.file),
-		imported: [importedOf(ctx, slug, inspected, index, done.copy, true)],
+		file: imported.file,
+		imported: [imported],
 		skipped: [],
 		nearMisses: [],
 		ignored: 0,
 		downloading: 0,
 		zips: 0,
 		warnings,
-		...(yield* nextAfterImport(ctx, done.post, record !== undefined)),
+		...withCropSteps(
+			slug,
+			[imported],
+			yield* nextAfterImport(ctx, done.post, record !== undefined),
+		),
 	};
 });
+
+/**
+ * What `path` is, ready to go on a beat: an iPhone photo is made an upright JPEG first, without its
+ * metadata, in a folder of its own that is gone again when this returns.
+ */
+const inspectPhoto = Effect.fn("image_import.inspect")(function* (path: string) {
+	const head = yield* fileStep(
+		() => headOf(path),
+		`Check that ${path} is readable, then run it again.`,
+	);
+	if (imageFormatOf(head) !== ".heic") return inspectFile(path);
+	const tools = yield* ClipTools;
+	return yield* Effect.acquireUseRelease(
+		fileStep(
+			() => mkdtempSync(join(tmpdir(), "shorts-photo-")),
+			`Check that ${tmpdir()} can be written.`,
+		),
+		(dir) =>
+			Effect.gen(function* () {
+				const made = join(dir, "photo.jpg");
+				yield* tools.photo(path, made, HEIC_LONG_SIDE);
+				const jpeg = yield* fileStep(
+					() => new Uint8Array(readFileSync(made)),
+					`Check that ${dir} can be read.`,
+				);
+				const inspected: Inspected = { ...inspectFile(made), path, jpeg };
+				return inspected;
+			}),
+		(dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+	);
+});
+
+/** Where the draft crops a picture, the centre unless asked; undefined when it's 9:16. */
+const focusFor = (inspected: Inspected, asked?: Focus): Focus | undefined =>
+	fitOf(inspected).cropped === true ? (asked ?? CENTRE) : undefined;
 
 /** A copy kept in the post's images folder, without its metadata. */
 interface Copy {
@@ -292,10 +374,12 @@ interface Copy {
 
 /** The file's bytes without their metadata, and their hash before and after. */
 const strippedBytes = Effect.fnUntraced(function* (inspected: Inspected) {
-	const raw = yield* fileStep(
-		() => new Uint8Array(readFileSync(inspected.path)),
-		`Check that ${inspected.path} is readable, then run it again.`,
-	);
+	const raw =
+		inspected.jpeg ??
+		(yield* fileStep(
+			() => new Uint8Array(readFileSync(inspected.path)),
+			`Check that ${inspected.path} is readable, then run it again.`,
+		));
 	const stripped = stripMetadata(raw);
 	if (stripped === undefined || inspected.facts === undefined) {
 		return yield* fail(
@@ -308,7 +392,8 @@ const strippedBytes = Effect.fnUntraced(function* (inspected: Inspected) {
 		hash: hashBytes(stripped.bytes),
 		rawHash: hashBytes(raw),
 		bytes: stripped.bytes,
-		removed: stripped.removed,
+		// A HEIC lost its metadata when it was made a JPEG.
+		removed: stripped.removed || inspected.jpeg !== undefined,
 		format: inspected.facts.format,
 	};
 });
@@ -371,7 +456,7 @@ const lineOf = (
 	beat: number,
 	prompt: string | undefined,
 	look: Partial<Pick<AttemptLine, "world" | "style" | "avoid">>,
-	tried: boolean,
+	{ focus, tried }: { readonly focus: Focus | undefined; readonly tried: boolean },
 ): AttemptLine => ({
 	type: "attempt",
 	id: copy.id,
@@ -386,6 +471,7 @@ const lineOf = (
 	...(inspected.jobId === undefined ? { usd: 0 } : {}),
 	...(prompt === undefined ? {} : { prompt }),
 	...look,
+	...(focus === undefined ? {} : { focus }),
 	file: copy.file,
 	hash: copy.hash,
 	inputHash: hashOf("imported", copy.hash),
@@ -424,33 +510,60 @@ const importedOf = (
 	inspected: Inspected,
 	beat: number,
 	copy: Copy,
-	current: boolean,
-) => ({
+	{ focus, current }: { readonly focus: Focus | undefined; readonly current: boolean },
+): typeof Imported.Type => ({
 	from: inspected.path,
 	beat,
 	attempt: copy.id,
 	file: join(postDir(ctx, slug), copy.file),
 	current,
 	midjourney: inspected.jobId !== undefined,
+	...(focus === undefined || inspected.facts === undefined
+		? {}
+		: { crop: { focus, leftOut: leftOutBy(inspected.facts, focus) } }),
 });
 
-/** One line each for stretched and small images, naming their files. */
+/** What to tell the user of each picture the draft crops. */
+const cropNotes = (
+	slug: string,
+	imported: ReadonlyArray<typeof Imported.Type>,
+): ReadonlyArray<string> =>
+	imported.flatMap(({ from, beat, crop }) =>
+		crop === undefined ? [] : [croppedNote(slug, beat, basename(from), crop.leftOut)],
+	);
+
+/** `next` with the calls that move the crops, after the steps that take the post on. */
+const withCropSteps = <N extends { readonly nextSteps: ReadonlyArray<NextStep> }>(
+	slug: string,
+	imported: ReadonlyArray<typeof Imported.Type>,
+	next: N,
+) => ({
+	...next,
+	nextSteps: [
+		...next.nextSteps,
+		...imported
+			.filter(({ crop, current }) => crop !== undefined && current)
+			.map(({ beat }) => moveCropStep(slug, beat)),
+	],
+});
+
+/** What makes a small picture sharper next time: one line for the user's own, one for Midjourney's. */
 const fitWarnings = (files: ReadonlyArray<Inspected>): ReadonlyArray<string> => {
-	const names = (keep: (inspected: Inspected) => boolean) =>
-		files.filter(keep).map((f) => basename(f.path));
-	const stretched = names((f) => fitOf(f).stretched === true);
-	const small = names((f) => fitOf(f).small === true);
+	const small = files.filter((file) => fitOf(file).small === true);
+	const line = (some: ReadonlyArray<Inspected>, fix: string) =>
+		some.length === 0
+			? []
+			: [
+					`Less than 1344×2400 of it shows, so motion will look soft: ${some.map((file) => basename(file.path)).join(", ")}. ${fix}`,
+				];
+	const own = small.filter((file) => file.jobId === undefined);
+	const midjourney = small.filter((file) => file.jobId !== undefined);
 	return [
-		...(stretched.length === 0
-			? []
-			: [
-					`Not 9:16, so the video will stretch it: ${stretched.join(", ")}. Crop it to 9:16 and import it again.`,
-				]),
-		...(small.length === 0
-			? []
-			: [
-					`Smaller than 1344×2400, so motion will look soft: ${small.join(", ")}. Next time, ${SHARP}.`,
-				]),
+		...line(own, "If the user has a larger copy, such as the original photo, import that instead."),
+		...line(
+			midjourney,
+			"Next time, upscale it in Midjourney (4K) before downloading, so motion stays sharp.",
+		),
 	];
 };
 
@@ -500,7 +613,14 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 		if (refused !== undefined) {
 			// A broken photo among the user's downloads isn't the import's business.
 			if (fileGiven || looksMidjourney)
-				skipped.push({ file: path, reason: refused, fix: fixFor(inspected) });
+				skipped.push({
+					file: path,
+					reason: refused,
+					// Only Midjourney's pictures are matched to beats, and none is a HEIC.
+					fix: inspected.heic
+						? `Name its beat: image import --post ${slug} --file "${path}" --beat <n>`
+						: fixFor(inspected),
+				});
 			else ignored += 1;
 			continue;
 		}
@@ -570,6 +690,16 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 					? `${miss?.file ?? "The file"} matches none of ${slug}'s beats by its prompt or name.`
 					: `${skip.file} wasn't put on a beat: ${skip.reason}.`,
 				skip === undefined ? `Name its beat: ${miss?.command ?? ""}` : (skip.fix ?? NOT_STILL),
+				// A picture that only lacks a beat goes in with the same call and one more argument.
+				skip === undefined || inspectFile(skip.file).heic === true
+					? [
+							agentStep("image_import", {
+								post: slug,
+								file: skip?.file ?? miss?.file ?? "",
+								beat: miss?.beat ?? "<n>",
+							}),
+						]
+					: undefined,
 			);
 		}
 		return {
@@ -593,12 +723,13 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 		"image import",
 		putOnBeats(ctx, slug, found, { record, otherPosts, skipped, warnings }),
 	);
+	const imported = done.imported.map(({ inspected, beat, copy, current, line }) =>
+		importedOf(ctx, slug, inspected, beat, copy, { focus: line.focus, current }),
+	);
 	warnings.push(
+		...cropNotes(slug, imported),
 		...fitWarnings(done.imported.map(({ inspected }) => inspected)),
 		...staleAfter(done.post, done.imported),
-	);
-	const imported = done.imported.map(({ inspected, beat, copy, current }) =>
-		importedOf(ctx, slug, inspected, beat, copy, current),
 	);
 	return {
 		post: slug,
@@ -611,7 +742,7 @@ const importMatched = Effect.fn("image_import.matched")(function* (
 		downloading: listed.downloading,
 		zips: listed.zips,
 		warnings,
-		...(yield* nextAfterImport(ctx, done.post, record !== undefined)),
+		...withCropSteps(slug, imported, yield* nextAfterImport(ctx, done.post, record !== undefined)),
 	};
 });
 
@@ -730,7 +861,10 @@ const putOnBeats = Effect.fnUntraced(function* (
 			// Only a Midjourney download was made from the beat's prompt.
 			const prompt = inspected.jobId === undefined ? undefined : beat.prompt;
 			const look = yield* lookOf(ctx, post, beat, inspected, record);
-			const line = lineOf(ctx, copy, inspected, index, prompt, look, !current);
+			const line = lineOf(ctx, copy, inspected, index, prompt, look, {
+				focus: focusFor(inspected),
+				tried: !current,
+			});
 			kept.push({ inspected, beat: index, copy, line, current });
 			current = false;
 		}

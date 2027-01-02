@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HEIC_HEADER } from "@shorts-studio/domain/test/image-files";
 import { ClipTools } from "@shorts-studio/kernel";
 import type { ProviderContext } from "@shorts-studio/manifest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
 	CLIP_CONVERT_VERSION,
 	convertArgs,
@@ -335,6 +339,118 @@ describe("ClipTools.photo's errors", () => {
 
 		// THEN it's the tool that's missing
 		expect(error.code).toBe("missing-tool");
+	});
+});
+
+describe("ClipTools.photo with an iPhone photo", () => {
+	/** A HEIC on disk, shown at 600×800 by its header. */
+	const heicFile = () => {
+		const dir = mkdtempSync(join(tmpdir(), "shorts-heic-"));
+		onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+		const file = join(dir, "IMG_0042.HEIC");
+		writeFileSync(file, HEIC_HEADER);
+		return { file, output: join(dir, "out.jpg") };
+	};
+
+	/**
+	 * A computer whose ffmpeg gives a HEIC `heicSize` (undefined: it refuses the file) and reads a
+	 * JPEG whole. What ran is listed in `ran`.
+	 */
+	const computer = async (platform: NodeJS.Platform, heicSize: string | undefined) => {
+		const ran: Array<string> = [];
+		let made = "";
+		const ctx = providerContext({
+			run: async (program, args) => {
+				ran.push(program);
+				if (program === "ffprobe") return { code: 0, stdout: `${made}\n`, stderr: "" };
+				if (program !== "ffmpeg") return { code: 0, stdout: "", stderr: "" };
+				const input = args[args.indexOf("-i") + 1] ?? "";
+				made = input.endsWith(".HEIC") ? (heicSize ?? "") : "600,800";
+				return { code: made === "" ? 1 : 0, stdout: "", stderr: "Invalid data" };
+			},
+		});
+		const tools = await providerOf(ClipTools, ffmpegClipLayer, {
+			...ctx,
+			host: { ...ctx.host, platform },
+		});
+		return { tools, ran };
+	};
+
+	it.each(["darwin", "linux", "win32"] as const)(
+		"should take ffmpeg's picture on %s when it's the whole photo",
+		async (platform) => {
+			// GIVEN an ffmpeg that joins the photo's tiles and turns it
+			const { file, output } = heicFile();
+			const { tools, ran } = await computer(platform, "600,800");
+
+			// WHEN it's read
+			const size = await Effect.runPromise(tools.photo(file, output));
+
+			// THEN that's the picture, and nothing else ran
+			expect(size).toEqual({ width: 600, height: 800 });
+			expect(ran).toEqual(["ffmpeg", "ffprobe"]);
+		},
+	);
+
+	it("should expect the size the photo was reduced to", async () => {
+		// GIVEN a photo kept with at most 400 px on its long side
+		const { file, output } = heicFile();
+		const { tools } = await computer("linux", "300,400");
+
+		// WHEN it's read
+		// THEN 300×400 is the whole photo
+		const size = await Effect.runPromise(tools.photo(file, output, 400));
+		expect(size).toEqual({ width: 300, height: 400 });
+	});
+
+	it.each([
+		["gives one tile of it", "512,512"],
+		["forgets to turn it", "800,600"],
+		["refuses it", undefined],
+	])("should use macOS's own tool when ffmpeg %s", async (_, heicSize) => {
+		// GIVEN a Mac with such an ffmpeg
+		const { file, output } = heicFile();
+		const { tools, ran } = await computer("darwin", heicSize);
+
+		// WHEN the photo is read
+		const size = await Effect.runPromise(tools.photo(file, output));
+
+		// THEN sips made the JPEG that became the picture
+		expect(size).toEqual({ width: 600, height: 800 });
+		expect(ran).toContain("/usr/bin/sips");
+	});
+
+	it.each(["linux", "win32"] as const)(
+		"should say on %s how to get a JPEG when ffmpeg gives one tile",
+		async (platform) => {
+			// GIVEN an ffmpeg that gives one 512×512 tile and calls it done
+			const { file, output } = heicFile();
+			const { tools, ran } = await computer(platform, "512,512");
+
+			// WHEN the photo is read
+			const error = await Effect.runPromise(Effect.flip(tools.photo(file, output)));
+
+			// THEN part of a photo never passes for the whole, and the fix is one the user can do
+			expect(error.code).toBe("missing-tool");
+			expect(error.fix).toContain("Most Compatible");
+			expect(error.nextSteps?.[0]?.by).toBe("user");
+			expect(ran).not.toContain("/usr/bin/sips");
+		},
+	);
+
+	it("should call a photo cut off damaged, without trying to read it", async () => {
+		// GIVEN a HEIC that stops in its header
+		const { file, output } = heicFile();
+		writeFileSync(file, HEIC_HEADER.subarray(0, 200));
+		const { tools, ran } = await computer("linux", "512,512");
+
+		// WHEN it's read
+		const error = await Effect.runPromise(Effect.flip(tools.photo(file, output)));
+
+		// THEN the photo is at fault, not the computer
+		expect(error.code).toBe("usage");
+		expect(error.message).toContain("cut off or damaged");
+		expect(ran).toEqual([]);
 	});
 });
 

@@ -189,3 +189,65 @@ describe.each(["ass", "takumi"] as const)("a %s preview", (textRenderer) => {
 		for (const result of results) expect(result.mean).toBeLessThan(3);
 	});
 });
+
+describe("a photo that isn't 9:16", () => {
+	it("should keep its shape and show the same part in the draft and in a preview", async () => {
+		// GIVEN a 1600×1200 photo with a 400×400 white square 200 px from its left, and a focus there
+		const dir = tempDir();
+		const square = "drawbox=x=200:y=400:w=400:h=400:c=white:t=fill";
+		ffmpeg(
+			["-f", "lavfi", "-i", "color=c=black:s=1600x1200", "-vf", square, "-frames:v", "1", "p.png"],
+			dir,
+		);
+		const focus = { x: 0.1, y: 0.5 };
+		const still: Motion = { type: "hold", ratePctPerSec: 0 };
+		const renderer = await rendererFor("ass");
+		await Effect.runPromise(
+			renderer.render({
+				cwd: dir,
+				beats: [{ start: 0, end: 1, image: "p.png", focus, motion: still }],
+				audio: undefined,
+				text: undefined,
+				output: "draft.mp4",
+			}),
+		);
+		const preview = join(dir, "preview.png");
+		await Effect.runPromise(
+			renderer.still({
+				picture: {
+					kind: "image",
+					file: join(dir, "p.png"),
+					focus,
+					view: motionAt(still, 0, FRAME.fps),
+				},
+				frame: 0,
+				text: undefined,
+				width: FRAME.width,
+				output: preview,
+			}),
+		);
+
+		// WHEN the white square is measured in the draft's first frame
+		const draft = frameOf(dir, "draft.mp4", 0, "draft-0.png");
+		const pixels = execFileSync(
+			"ffmpeg",
+			["-v", "error", "-i", draft, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+			{ maxBuffer: 1 << 24 },
+		);
+		const white = (at: number) => (pixels[at] ?? 0) > 128;
+		const middle = FRAME.height / 2;
+		const columns = Array.from({ length: FRAME.width }, (_, x) => x).filter((x) =>
+			white(middle * FRAME.width + x),
+		);
+		const rows = Array.from({ length: FRAME.height }, (_, y) => y).filter((y) =>
+			white(y * FRAME.width + (columns[10] ?? 0)),
+		);
+
+		// THEN it's still a square, 1.6 times larger, where the focus puts it
+		expect(Math.abs(columns.length - 640)).toBeLessThanOrEqual(4);
+		expect(Math.abs(rows.length - 640)).toBeLessThanOrEqual(4);
+		expect(Math.abs((columns[0] ?? 0) - 1.6 * (200 - 92))).toBeLessThanOrEqual(4);
+		// AND the preview is the same picture
+		expect(difference(preview, draft).mean).toBeLessThan(3);
+	}, 60_000);
+});

@@ -7,9 +7,10 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import type { InboxEntry } from "@shorts-studio/review-contract";
+import type { AttemptShown, InboxEntry } from "@shorts-studio/review-contract";
 import { useId, useState } from "react";
 import { saveSlideNote } from "./api.ts";
+import { cropStyle } from "./crop.ts";
 import { againWords, type Choice, clock, hasEdits, type Verdict } from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
@@ -250,10 +251,11 @@ export function LookDecision({ entry, choice, choose }: Props<"look">) {
 
 export function AttemptsDecision({ entry, choice, choose }: Props<"attempts">) {
 	const verdicts = choice.verdicts ?? {};
-	const picture = (id: string, label: string, prompt: string | undefined) => (
+	const picture = ({ id, prompt, focus }: AttemptShown, label: string) => (
 		<img
 			src={`files/${entry.post}/attempts/${id}`}
 			alt={`${label}: ${prompt ?? "no prompt recorded"}`}
+			style={cropStyle(focus)}
 			width={240}
 			height={427}
 			loading="lazy"
@@ -267,7 +269,7 @@ export function AttemptsDecision({ entry, choice, choose }: Props<"attempts">) {
 			<div className="attempts">
 				{entry.current !== undefined && (
 					<figure className="attempt">
-						{picture(entry.current.id, "Shown now", entry.current.prompt)}
+						{picture(entry.current, "Shown now")}
 						<figcaption>
 							Shown now <span className="muted">{entry.current.model}</span>
 						</figcaption>
@@ -275,7 +277,7 @@ export function AttemptsDecision({ entry, choice, choose }: Props<"attempts">) {
 				)}
 				{entry.candidates.map((attempt, i) => (
 					<figure key={attempt.id} className="attempt">
-						{picture(attempt.id, `Option ${i + 1}`, attempt.prompt)}
+						{picture(attempt, `Option ${i + 1}`)}
 						<figcaption>
 							Option {i + 1}{" "}
 							<span className="muted">

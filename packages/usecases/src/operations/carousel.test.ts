@@ -171,7 +171,7 @@ describe("carousel set", () => {
 			good.nextSteps.every((s) => s.tool === undefined || s.tool.startsWith("carousel_")),
 		).toBe(true);
 		expect(bad.code).toBe("usage");
-		expect(bad.message).toContain("isn't a JPEG, PNG or WebP picture");
+		expect(bad.message).toContain("isn't a JPEG, PNG, WebP or HEIC picture");
 	});
 
 	it("should keep only the platforms given", async () => {

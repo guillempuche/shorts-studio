@@ -201,6 +201,19 @@ export const FLOWS: ReadonlyArray<Flow> = [
 		walk: "Walk .agents/skills/verify/references/attempts.md: image generate, two rerolls and post history; image generate --try as a dry run, against the dead port, then with fake-services.sh started; attempt pick and attempt reject as the user's steps; attempt report; post archive; and two clones of a scratch data repository merging history.jsonl with merge=union.",
 	},
 	{
+		id: "photos",
+		paths: [
+			"packages/domain/src/images/crop.ts",
+			"packages/domain/src/images/image-bytes.ts",
+			"packages/providers/src/ffmpeg-clip.ts",
+			"packages/providers/src/ffmpeg-stills.ts",
+			"packages/usecases/src/images/photo-crop.ts",
+			"packages/usecases/src/operations/image-crop.ts",
+			"packages/usecases/src/operations/image-import.ts",
+		],
+		walk: "Walk .agents/skills/verify/references/photos.md: sample-media.sh photos, then over mcp serve image_import of a wide, tall, square, tiny, turned and HEIC photo, each with what it leaves out; image_crop to each edge and its refusals; draft render, then a frame of each beat beside its preview: circles round, the crop where the focus says; a HEIC with an ffmpeg that reads one tile; a HEIC as a slide and a character's picture.",
+	},
+	{
 		id: "copy",
 		paths: [
 			"packages/domain/src/copy.ts",

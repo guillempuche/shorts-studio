@@ -9,6 +9,7 @@
 // new keys and literals, so lines already written still read.
 
 import { Array as Arr, Order, Schema } from "effect";
+import { Focus } from "./beat-media.ts";
 import { ContinuityStepAside, Reference } from "./characters.ts";
 import { ViaFields } from "./decision.ts";
 import { Origin } from "./origin.ts";
@@ -41,7 +42,7 @@ export const AttemptLine = Schema.Struct({
 	seed: Schema.optionalKey(Schema.Int),
 	/** The beat's prompt, without the brand's style; for a clip, its motion prompt. */
 	prompt: Schema.optionalKey(Schema.String),
-	/** For a clip: the hash of the beat's image it was made from. */
+	/** For a clip: what the beat's image showed when it was made (`shownImageHash`). */
 	image: Schema.optionalKey(Schema.String),
 	/** For a clip or music: the length the model was asked for, in seconds. */
 	seconds: Schema.optionalKey(Schema.Int),
@@ -57,6 +58,11 @@ export const AttemptLine = Schema.Struct({
 	avoid: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** For an image: the reference pictures it was made from, if any. */
 	references: Schema.optionalKey(Schema.Array(Reference)),
+	/**
+	 * For an imported image that isn't 9:16: where it was first cropped. For a clip: where its image
+	 * was cropped when it was made. Either way, for picking it back.
+	 */
+	focus: Schema.optionalKey(Focus),
 	/** What it cost; unknown for an image made before history was kept. */
 	usd: Schema.optionalKey(Schema.Finite),
 	ledgerId: Schema.optionalKey(Schema.String),

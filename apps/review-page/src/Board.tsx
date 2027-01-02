@@ -6,6 +6,7 @@
 import type { BoardBeat, PostView } from "@shorts-studio/review-contract";
 import { Fragment, useState } from "react";
 import { saveDraftNote } from "./api.ts";
+import { cropStyle } from "./crop.ts";
 import { clock, noteMoment } from "./model.ts";
 import { TextField } from "./TextField.tsx";
 
@@ -126,6 +127,7 @@ function Made({ slug, beat }: { readonly slug: string; readonly beat: BoardBeat 
 					{beat.attempts.map((attempt, i) => (
 						<li key={attempt.id} aria-current={attempt.current ? "true" : undefined}>
 							<img
+								style={cropStyle(attempt.focus)}
 								src={`files/${slug}/attempts/${attempt.id}`}
 								alt={[
 									`Image ${i + 1}`,
@@ -202,6 +204,7 @@ function BeatTile({
 						alt={beat.prompt ?? ""}
 						width={135}
 						height={240}
+						style={cropStyle(beat.focus)}
 						loading="lazy"
 						decoding="async"
 					/>

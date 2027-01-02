@@ -232,7 +232,9 @@ export const worldAdd = defineOperation({
 			),
 		),
 		refs: p.optional(
-			p.string(`Reference pictures to add, comma-separated: JPEG, PNG or WebP; ${RELATIVE_PATH}`),
+			p.string(
+				`Reference pictures to add, comma-separated: JPEG, PNG, WebP or an iPhone's HEIC; ${RELATIVE_PATH}`,
+			),
 		),
 		fromExample: p.optional(
 			p.literals(WORLD_EXAMPLE_NAMES, "Start from an example world the CLI ships"),

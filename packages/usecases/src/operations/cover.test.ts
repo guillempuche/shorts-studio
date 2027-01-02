@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Layout } from "@shorts-studio/domain/layouts";
-import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { reportOf } from "@shorts-studio/kernel";
 import type { Beat, Context, Post } from "@shorts-studio/manifest";
-import { postDir, readPost, updatePost } from "@shorts-studio/manifest";
+import { CENTRE, postDir, readPost, updatePost } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";

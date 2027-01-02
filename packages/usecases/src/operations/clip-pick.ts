@@ -4,12 +4,14 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fail, type ShortsError } from "@shorts-studio/kernel";
+import { agentStep, fail, type ShortsError } from "@shorts-studio/kernel";
 import type { AttemptLine, Context, RunMode } from "@shorts-studio/manifest";
 import {
 	AttemptHistory,
 	type Beat,
+	CENTRE,
 	clipRequestHeld,
+	isMadeFrom,
 	mapBeats,
 	type Post,
 	postDir,
@@ -76,7 +78,29 @@ const checkClipPickable = (
 			),
 		);
 	}
-	if (attempt.image !== beat.image?.hash) {
+	const { image } = beat;
+	if (image === undefined || !isMadeFrom(image, attempt.image)) {
+		// The same picture, cropped elsewhere: say where, since nothing else shows it.
+		const clipFocus = attempt.focus ?? CENTRE;
+		if (
+			image !== undefined &&
+			image.focus !== undefined &&
+			isMadeFrom({ hash: image.hash, focus: clipFocus }, attempt.image)
+		) {
+			const back = agentStep("image_crop", {
+				post: slug,
+				beat: beat.index,
+				focus: `${clipFocus.x},${clipFocus.y}`,
+			});
+			return Effect.fail(
+				fail(
+					"conflict",
+					`Clip ${attempt.id} was made from another part of beat ${beat.index}'s picture than the one that shows now, so nothing was picked.`,
+					`Move the crop back first: ${back.cli}. Then pick this clip.`,
+					[back],
+				),
+			);
+		}
 		return Effect.fail(
 			fail(
 				"conflict",

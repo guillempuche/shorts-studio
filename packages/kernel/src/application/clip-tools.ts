@@ -47,13 +47,21 @@ export class ClipTools extends Context.Service<
 		convert(job: ClipConversion): Effect.Effect<{ readonly frames: number }, ShortsError>;
 		/** How many frames a working copy has. */
 		frames(file: string): Effect.Effect<number, ShortsError>;
-		/** A 1080×1920 JPEG of an image, small enough to send inline to a clip model. */
-		still(input: string, output: string): Effect.Effect<void, ShortsError>;
 		/**
-		 * A picture as shorts-studio keeps it: a carousel slide's or a character's reference. Turned
+		 * A 1080×1920 JPEG of an image, cropped at `focus` (fractions of the room left; the centre
+		 * unless given), small enough to send inline to a clip model.
+		 */
+		still(
+			input: string,
+			output: string,
+			focus?: { readonly x: number; readonly y: number },
+		): Effect.Effect<void, ShortsError>;
+		/**
+		 * A picture as shorts-studio keeps it: a slide's, a character's reference, a HEIC photo's. Turned
 		 * upright by its orientation, at most `longSide` on its long side (`SLIDE_PHOTO_MAX` unless
-		 * given), PNG or JPEG by `output`'s extension, without metadata. Fails with `usage` when
-		 * `input` isn't a whole picture. Takes absolute paths.
+		 * given), PNG or JPEG by `output`'s extension, without metadata. Takes an iPhone's HEIC too.
+		 * Fails with `usage` when `input` isn't a whole picture, and with `missing-tool` for a HEIC
+		 * this computer can't read whole. Takes absolute paths.
 		 */
 		photo(
 			input: string,

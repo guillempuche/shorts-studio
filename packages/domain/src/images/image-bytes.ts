@@ -28,6 +28,7 @@ export const EXTENSION: Readonly<Record<ImageFormat, ".png" | ".jpg" | ".webp">>
 
 export interface ImageFacts {
 	readonly format: ImageFormat;
+	/** As it's shown: a JPEG its camera turned a quarter has its stored sides swapped. */
 	readonly width: number;
 	readonly height: number;
 	/** An animated PNG or WebP: only its first frame would show on a beat. */
@@ -79,15 +80,16 @@ export const imageFactsOf = (source: ByteSource): Result.Result<ImageFacts, Unre
 	if (startsWith(head, JPEG_SIGNATURE)) return jpegFacts(source);
 	if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 12) === "WEBP") return webpFacts(source);
 	if (ascii(head, 0, 4) === "GIF8") return Result.fail("gif");
-	if (ascii(head, 4, 8) === "ftyp") {
-		// HEIC and AVIF are stills in a video-like box; anything else with `ftyp` is a video.
-		const brand = ascii(head, 8, 12);
-		return Result.fail(
-			["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"].includes(brand) ? "heic" : "video",
-		);
-	}
+	if (ascii(head, 4, 8) === "ftyp") return Result.fail(isHeic(head) ? "heic" : "video");
 	return Result.fail("unknown");
 };
+
+/** HEIC and AVIF are stills in a video-like box; anything else with `ftyp` is a video. */
+const HEIC_BRANDS = ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"];
+
+/** Whether a file's first 12 bytes, `head`, are an iPhone photo's: HEIC, or its relative AVIF. */
+export const isHeic = (head: Uint8Array): boolean =>
+	ascii(head, 4, 8) === "ftyp" && HEIC_BRANDS.includes(ascii(head, 8, 12));
 
 // --- PNG -----------------------------------------------------------------------------------
 
@@ -243,19 +245,24 @@ const jpegFacts = (source: ByteSource): Result.Result<ImageFacts, Unreadable> =>
 	const size = source.read(frame.dataAt, 5);
 	if (size.length < 5) return Result.fail("cut-off");
 	const text = new Map<string, string>();
-	// APP1 segments hold EXIF or XMP; only XMP has text matching needs.
+	let orientation: number | undefined;
+	// APP1 segments hold EXIF, with the camera's turn, or XMP, with the text matching needs.
 	for (const segment of segments) {
 		if (segment.marker !== 0xe1 || segment.dataLength > MAX_TEXT) continue;
 		const data = source.read(segment.dataAt, segment.dataLength);
+		orientation ??= exifOrientation(data);
 		if (latin1.decode(data.subarray(0, XMP_HEADER.length)) === XMP_HEADER) {
 			addXmp(text, utf8.decode(data.subarray(XMP_HEADER.length)));
 		}
 	}
 	// A frame header's data: sample precision (1 byte), then height and width (2 bytes each).
+	const stored = { width: uint16BE(size, 3), height: uint16BE(size, 1) };
+	// Orientations 5 to 8 turn the picture a quarter.
+	const turned = orientation !== undefined && orientation >= 5;
 	return Result.succeed({
 		format: "jpeg",
-		width: uint16BE(size, 3),
-		height: uint16BE(size, 1),
+		width: turned ? stored.height : stored.width,
+		height: turned ? stored.width : stored.height,
 		animated: false,
 		text,
 	});
@@ -403,6 +410,114 @@ const webpSize = (
 		return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) };
 	}
 	return undefined;
+};
+
+// --- HEIC ----------------------------------------------------------------------------------
+
+/** A `meta` box larger than this is no photo's: it holds only the list of its tiles. */
+const MAX_META = 1 << 22;
+
+/** The box at `at`: its name and where its content is; undefined past the end or when cut off. */
+const boxAt = (source: ByteSource, at: number): Part | undefined => {
+	const header = source.read(at, 16);
+	if (header.length < 8) return undefined;
+	const type = ascii(header, 4, 8);
+	const short = uint32BE(header, 0);
+	// A size of 1 says the real one follows, in 8 bytes.
+	const long = short === 1 && header.length === 16;
+	const length = long ? uint32BE(header, 8) * 2 ** 32 + uint32BE(header, 12) : short;
+	const headerLength = long ? 16 : 8;
+	if (length < headerLength) return undefined;
+	return { type, at, length, dataAt: at + headerLength, dataLength: length - headerLength };
+};
+
+/** The boxes from `from` up to `end`, in order. */
+const boxesIn = (source: ByteSource, from: number, end: number): ReadonlyArray<Part> => {
+	const boxes: Array<Part> = [];
+	for (let at = from; at < end && boxes.length < MAX_PARTS; ) {
+		const box = boxAt(source, at);
+		if (box === undefined) break;
+		boxes.push(box);
+		at += box.length;
+	}
+	return boxes;
+};
+
+/**
+ * The numbers (from 1) of the properties `ipma` gives item `item`. After 4 bytes of version and
+ * flags and 4 of item count, each item has its id, how many properties it has, and their numbers.
+ */
+const propertiesOf = (ipma: Uint8Array, item: number): ReadonlyArray<number> => {
+	const wideItems = (ipma[0] as number) >= 1;
+	const wideNumbers = ((ipma[3] as number) & 1) === 1;
+	const numberLength = wideNumbers ? 2 : 1;
+
+	let at = 8;
+	for (let left = uint32BE(ipma, 4); left > 0 && at < ipma.length; left--) {
+		const id = wideItems ? uint32BE(ipma, at) : uint16BE(ipma, at);
+		at += wideItems ? 4 : 2;
+		const count = ipma[at] as number;
+		at += 1;
+		if (id === item) {
+			// The top bit only marks a property a reader must know.
+			return Array.from({ length: count }, (_, i) =>
+				wideNumbers ? uint16BE(ipma, at + i * 2) & 0x7fff : (ipma[at + i] as number) & 0x7f,
+			);
+		}
+		at += count * numberLength;
+	}
+	return [];
+};
+
+/**
+ * The size of the photo a HEIC holds, as it's shown, from its header: what a decoder that joined
+ * all its tiles must give. Undefined when the header is cut off or names no main picture.
+ */
+export const heicSizeOf = (
+	source: ByteSource,
+): { readonly width: number; readonly height: number } | undefined => {
+	let meta: Part | undefined;
+	for (let at = 0, i = 0; meta === undefined && i < MAX_PARTS; i++) {
+		const box = boxAt(source, at);
+		if (box === undefined) return undefined;
+		if (box.type === "meta") meta = box;
+		at += box.length;
+	}
+	if (meta === undefined || meta.dataLength > MAX_META) return undefined;
+	const bytes = source.read(meta.dataAt, meta.dataLength);
+	if (bytes.length < meta.dataLength) return undefined;
+
+	const inside = sourceOf(bytes);
+	// `meta` and `pitm` start with a version and flags, in 4 bytes.
+	const boxes = boxesIn(inside, 4, bytes.length);
+	const dataOf = (box: Part) => inside.read(box.dataAt, box.dataLength);
+
+	// `pitm` names the main picture; `iprp` holds every picture's properties, such as its size.
+	const pitm = boxes.find((box) => box.type === "pitm");
+	const iprp = boxes.find((box) => box.type === "iprp");
+	if (pitm === undefined || iprp === undefined) return undefined;
+	const pitmData = dataOf(pitm);
+	const mainItem = pitmData[0] === 0 ? uint16BE(pitmData, 4) : uint32BE(pitmData, 4);
+
+	// `ipco` lists the properties once, and `ipma` says by number which ones each picture has.
+	const described = boxesIn(inside, iprp.dataAt, iprp.dataAt + iprp.dataLength);
+	const ipco = described.find((box) => box.type === "ipco");
+	if (ipco === undefined) return undefined;
+	const properties = boxesIn(inside, ipco.dataAt, ipco.dataAt + ipco.dataLength);
+	const mainProperties = described
+		.filter((box) => box.type === "ipma")
+		.flatMap((box) => propertiesOf(dataOf(box), mainItem))
+		.flatMap((number) => properties[number - 1] ?? []);
+
+	const size = mainProperties.find((box) => box.type === "ispe");
+	if (size === undefined || size.dataLength < 12) return undefined;
+	const width = uint32BE(dataOf(size), 4);
+	const height = uint32BE(dataOf(size), 8);
+
+	const turn = mainProperties.find((box) => box.type === "irot");
+	// `irot` counts quarter turns.
+	const quarters = turn === undefined ? 0 : (dataOf(turn)[0] as number) & 3;
+	return quarters % 2 === 1 ? { width: height, height: width } : { width, height };
 };
 
 // --- Stripping -----------------------------------------------------------------------------

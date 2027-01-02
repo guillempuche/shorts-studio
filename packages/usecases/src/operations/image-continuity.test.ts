@@ -122,7 +122,9 @@ describe("continuity between beats", () => {
 		const { ctx, maker, ports } = await ready();
 		const file = join(postDir(ctx, SLUG), "mine.png");
 		writeFileSync(file, fakePng("mine"));
-		await run(imageImport.run({ post: SLUG, beat: 1, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 1, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 
 		// WHEN beat 0 is made
 		const result = await generate(ctx, ports, { beat: "0" });
@@ -142,7 +144,9 @@ describe("continuity between beats", () => {
 		await generate(ctx, ports, { beat: "0" });
 		const file = join(postDir(ctx, SLUG), "mine.png");
 		writeFileSync(file, fakePng("mine"));
-		await run(imageImport.run({ post: SLUG, beat: 1, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 1, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 		await editBeats(ctx, (beat) => (beat.index === 0 ? { ...beat, prompt: "a green door" } : beat));
 		await approveAsIs(ctx, SLUG);
 
@@ -314,7 +318,7 @@ describe("continuity between beats", () => {
 		const { ctx, maker, ports } = await ready();
 		await run(
 			imageImport.run(
-				{ post: SLUG, beat: 0, file: await writtenPng(ctx), from: undefined },
+				{ post: SLUG, beat: 0, file: await writtenPng(ctx), from: undefined, focus: undefined },
 				ctx,
 				MODE,
 			),

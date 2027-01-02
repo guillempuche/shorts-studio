@@ -74,7 +74,7 @@ export const picturesAsked = (files: string) =>
 				if (imageFormatOf(head) === undefined) {
 					return yield* fail(
 						"usage",
-						`${file} isn't a JPEG, PNG or WebP picture, whatever its name says, so nothing was added.`,
+						`${file} isn't a JPEG, PNG, WebP or HEIC picture, whatever its name says, so nothing was added.`,
 						"Export it as JPEG, PNG or WebP, then add it again.",
 					);
 				}
@@ -134,7 +134,9 @@ export const characterAdd = defineOperation({
 	description: `Add reference pictures of a person, mascot or product, so the beats that name it (beat set characters) show the same one, and set its traits: what never changes about it (age, hair, build, usual clothes), which every prompt that names it repeats, as image models' makers advise. Each picture is kept upright as a JPEG of at most ${REFERENCE_LONG_SIDE} px, without metadata, in the data folder's characters/<name>/; at most ${MAX_PICTURES_PER_CHARACTER} per character. Pass pictures, traits or both. A post sends only the pictures the user approved for it; new traits keep the approval and the images already made.`,
 	params: {
 		name: p.string("The character's name: lowercase letters, digits and dashes, e.g. maria"),
-		file: p.optional(p.string(`Pictures, comma-separated: JPEG, PNG or WebP; ${RELATIVE_PATH}`)),
+		file: p.optional(
+			p.string(`Pictures, comma-separated: JPEG, PNG, WebP or an iPhone's HEIC; ${RELATIVE_PATH}`),
+		),
 		traits: p.optional(
 			p.string(
 				`What never changes about it, in English, at most ${MAX_TRAITS_CHARS} characters, e.g. "woman in her 60s, short grey hair, green raincoat". Replaces the traits it had; "" removes them.`,

@@ -15,7 +15,6 @@ import {
 } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import { carouselStatusOf, currentCarouselReview } from "@shorts-studio/domain/carousel";
-import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
 	definedArgs,
@@ -35,6 +34,7 @@ import {
 	CarouselPlatform,
 	type CarouselRender,
 	CarouselStatus,
+	CENTRE,
 	defineOperation,
 	type InRenderSlot,
 	OutboxField,

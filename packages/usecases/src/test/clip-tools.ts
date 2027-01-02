@@ -3,6 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { framesAvailable } from "@shorts-studio/domain/clip";
+import { isHeic } from "@shorts-studio/domain/images/image-bytes";
 import type {
 	Check,
 	ClipConversion,
@@ -11,7 +12,7 @@ import type {
 	PictureSize,
 } from "@shorts-studio/kernel";
 import { fail } from "@shorts-studio/kernel";
-import type { BeatClip } from "@shorts-studio/manifest";
+import type { BeatClip, Focus } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { fakeVideoSeconds } from "./clip-maker.ts";
 
@@ -49,6 +50,8 @@ export const fakeFrame = (input: string, frame: number): string =>
 export type FakeClipTools = ClipTools["Service"] & {
 	/** Every slide picture made, by its output's name. */
 	readonly photos: Array<string>;
+	/** Where each still sent to a clip model was cropped, in order; undefined when it wasn't said. */
+	readonly stillFocuses: Array<Focus | undefined>;
 	/** Every conversion, in order. */
 	readonly conversions: Array<ClipConversion>;
 	/** Conversions running now, and the most at any one time. */
@@ -71,6 +74,8 @@ export const fakeClipTools = (
 		readonly until?: Promise<void>;
 		/** A slide picture's size by its input's name; `GENERATED_IMAGE` otherwise. */
 		readonly photoSizes?: Readonly<Record<string, PictureSize>>;
+		/** The JPEG an iPhone's HEIC becomes; without one, this computer can't read any. */
+		readonly heicJpeg?: Uint8Array;
 	} = {},
 ): FakeClipTools => {
 	/** A picture is a copy of its input; a file holding "broken" isn't a whole picture. */
@@ -80,7 +85,12 @@ export const fakeClipTools = (
 				return yield* fail("usage", `${input} isn't a whole picture.`, "Export it again.");
 			}
 			mkdirSync(dirname(output), { recursive: true });
-			copyFileSync(input, output);
+			if (isHeic(readFileSync(input))) {
+				if (options.heicJpeg === undefined) {
+					return yield* fail("missing-tool", `${input} can't be read here.`, "Share it as JPEG.");
+				}
+				writeFileSync(output, options.heicJpeg);
+			} else copyFileSync(input, output);
 			tools.photos.push(basename(output));
 			return options.photoSizes?.[basename(input)] ?? GENERATED_IMAGE;
 		});
@@ -101,6 +111,7 @@ export const fakeClipTools = (
 		checks: Effect.succeed(options.checks ?? []),
 		convertVersion: 1,
 		photos: [],
+		stillFocuses: [],
 		conversions: [],
 		inFlight: 0,
 		maxInFlight: 0,
@@ -129,8 +140,9 @@ export const fakeClipTools = (
 				return { frames };
 			}),
 		frames: (file) => Effect.sync(() => made.get(readFileSync(file, "utf8")) ?? 0),
-		still: (input, output) =>
+		still: (input, output, focus) =>
 			Effect.sync(() => {
+				tools.stillFocuses.push(focus);
 				mkdirSync(dirname(output), { recursive: true });
 				copyFileSync(input, output);
 			}),

@@ -114,7 +114,11 @@ const midjourneyDownload = (ctx: Context, prompt: string, job: string, index = 0
 	download(ctx, nameOf(prompt, job, index), midjourneyPng(`${prompt}.`, job, { ...size, index }));
 
 const importFolder = (ctx: Context, from?: string) =>
-	imageImport.run({ post: SLUG, beat: undefined, file: undefined, from }, ctx, MODE);
+	imageImport.run(
+		{ post: SLUG, beat: undefined, file: undefined, from, focus: undefined },
+		ctx,
+		MODE,
+	);
 
 const exportLines = (ctx: Context) =>
 	imageExport.run({ post: SLUG, for: undefined, beat: undefined, missing: false }, ctx, MODE);
@@ -244,7 +248,11 @@ describe("image import from a folder", () => {
 
 		// WHEN it is imported with no beat named
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: undefined, file: path, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: undefined, file: path, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is a usage error that says to name its beat
@@ -261,7 +269,7 @@ describe("image import from a folder", () => {
 		midjourneyDownload(ctx, LIGHTHOUSE, JOB_A);
 		await run(
 			imageImport.run(
-				{ post: other, beat: undefined, file: undefined, from: undefined },
+				{ post: other, beat: undefined, file: undefined, from: undefined, focus: undefined },
 				ctx,
 				MODE,
 			),
@@ -413,7 +421,7 @@ describe("image import from a folder", () => {
 		expect(result.skipped[0]?.reason).toContain("make it in Midjourney with --ar 9:16");
 		expect(result.imported.map(({ beat }) => beat)).toEqual([1]);
 		// AND the small image gets one combined warning
-		expect(result.warnings.filter((w) => w.startsWith("Smaller than 1344×2400"))).toHaveLength(1);
+		expect(result.warnings.filter((w) => w.startsWith("Less than 1344×2400"))).toHaveLength(1);
 	});
 
 	it("should skip a beat with a paid request not fetched, and import the others", async () => {
@@ -543,7 +551,11 @@ describe("image import from a folder", () => {
 
 		// WHEN it is imported with no beat named
 		const result = await run(
-			imageImport.run({ post: SLUG, beat: undefined, file: path, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: undefined, file: path, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it goes on beat 1, and the result names its copy
@@ -711,7 +723,11 @@ describe("image import of what it already knows", () => {
 		await seedPost(ctx, SLUG, harbourPost());
 		const file = midjourneyDownload(ctx, KITCHEN, JOB_A);
 		const importInto = (post: string) =>
-			imageImport.run({ post, beat: undefined, file, from: undefined }, ctx, MODE);
+			imageImport.run(
+				{ post, beat: undefined, file, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			);
 		await run(importInto(other));
 
 		// WHEN the user names it for this post
@@ -729,7 +745,11 @@ describe("image import of what it already knows", () => {
 		await seedPost(ctx, SLUG, harbourPost());
 		const file = midjourneyDownload(ctx, LIGHTHOUSE, JOB_A);
 		const importInto = (post: string) =>
-			imageImport.run({ post, beat: undefined, file, from: undefined }, ctx, MODE);
+			imageImport.run(
+				{ post, beat: undefined, file, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			);
 		await run(importInto(other));
 
 		// WHEN the user names it for the second
@@ -767,7 +787,7 @@ describe("image import of what it already knows", () => {
 		download(ctx, "one.png", midjourneyPng(`${LIGHTHOUSE}.`, JOB_A));
 		await run(
 			imageImport.run(
-				{ post: other, beat: undefined, file: undefined, from: undefined },
+				{ post: other, beat: undefined, file: undefined, from: undefined, focus: undefined },
 				ctx,
 				MODE,
 			),
@@ -795,7 +815,11 @@ describe("image import of what it already knows", () => {
 		// WHEN the folder is imported again, and then the file alone
 		const folder = await run(importFolder(ctx));
 		const alone = await run(
-			imageImport.run({ post: SLUG, beat: undefined, file, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: undefined, file, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN both say it is imported, not that it was made from an earlier prompt
@@ -838,7 +862,9 @@ describe("image import of what it already knows", () => {
 		await seedPost(ctx, SLUG, harbourPost());
 		await run(exportLines(ctx));
 		const file = midjourneyDownload(ctx, "A lighthouse at dusk, seen from a boat", JOB_A);
-		await run(imageImport.run({ post: SLUG, beat: 0, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 0, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 
 		// WHEN the folder is imported
 		const result = await run(importFolder(ctx));
@@ -857,7 +883,7 @@ describe("image import of what it already knows", () => {
 		const file = midjourneyDownload(ctx, KITCHEN, JOB_A);
 		await run(
 			imageImport.run(
-				{ post: other, beat: undefined, file: undefined, from: undefined },
+				{ post: other, beat: undefined, file: undefined, from: undefined, focus: undefined },
 				ctx,
 				MODE,
 			),
@@ -878,11 +904,17 @@ describe("image import of what it already knows", () => {
 		const ctx = testContext();
 		await seedPost(ctx, SLUG, harbourPost());
 		const file = download(ctx, "IMG_0042.png", pngFile({ pixels: false }));
-		await run(imageImport.run({ post: SLUG, beat: 0, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 0, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 
 		// WHEN it is imported with no beat named
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: undefined, file, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: undefined, file, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN the fix names its beat, since they may want it on another one too
@@ -937,7 +969,9 @@ describe("image import's matching after an export", () => {
 		await run(exportLines(ctx));
 		const line = `${LIGHTHOUSE}. Style: soft film grain`;
 		const file = midjourneyDownload(ctx, line, JOB_A, 0);
-		await run(imageImport.run({ post: SLUG, beat: 1, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 1, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 		handEdit(ctx, SLUG, (post) => ({
 			...post,
 			beats: {
@@ -961,7 +995,9 @@ describe("image import's matching after an export", () => {
 		await run(exportLines(ctx));
 		const line = `${HARBOUR}. More fog over the water`;
 		const file = midjourneyDownload(ctx, line, JOB_A, 0);
-		await run(imageImport.run({ post: SLUG, beat: 0, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 0, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 
 		// WHEN another image of that job is imported
 		const other = midjourneyDownload(ctx, line, JOB_A, 1);
@@ -1223,7 +1259,7 @@ describe("image import's next step", () => {
 
 		// WHEN the user puts a download on beat 0, and then the folder is imported again
 		const placed = await run(
-			imageImport.run({ post: SLUG, beat: 0, file, from: undefined }, ctx, MODE),
+			imageImport.run({ post: SLUG, beat: 0, file, from: undefined, focus: undefined }, ctx, MODE),
 		);
 		const again = await run(importFolder(ctx));
 
@@ -1246,7 +1282,9 @@ describe("image import of one file onto a named beat", () => {
 		const file = download(ctx, "6F9619FF-8B86-4D01-B42D-00CF4FC964FF.png", pngFile());
 
 		// WHEN it is imported onto beat 0
-		await run(imageImport.run({ post: SLUG, beat: 0, file, from: undefined }, ctx, MODE));
+		await run(
+			imageImport.run({ post: SLUG, beat: 0, file, from: undefined, focus: undefined }, ctx, MODE),
+		);
 
 		// THEN beat 0 is the user's own
 		expect(aiPartsOf(await postOf(ctx)).images).toEqual([]);
@@ -1260,7 +1298,11 @@ describe("image import of one file onto a named beat", () => {
 
 		// WHEN it is imported onto beat 1
 		const result = await run(
-			imageImport.run({ post: SLUG, beat: 1, file: path, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 1, file: path, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is on beat 1, recorded as Midjourney's with the prompt it was made from
@@ -1287,34 +1329,16 @@ describe("image import of one file onto a named beat", () => {
 
 		// WHEN it is imported onto beat 0 by hand
 		const result = await run(
-			imageImport.run({ post: SLUG, beat: 0, file: path, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: path, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is recorded as made from beat 0's prompt, with no warning that it isn't
 		expect(historyOf(postDir(ctx, SLUG))[0]).toMatchObject({ beat: 0, prompt: "Rain on a window" });
 		expect(result.warnings.some((w) => w.includes("another prompt"))).toBe(false);
-	});
-
-	it("should warn that a photo not 9:16 will be stretched", async () => {
-		// GIVEN a 4:3 photo
-		const ctx = testContext();
-		await seedPost(ctx, SLUG, harbourPost());
-		const path = download(
-			ctx,
-			"holiday.png",
-			pngFile({ width: 1600, height: 1200, pixels: false }),
-		);
-
-		// WHEN it is imported onto beat 0
-		const result = await run(
-			imageImport.run({ post: SLUG, beat: 0, file: path, from: undefined }, ctx, MODE),
-		);
-
-		// THEN it is imported, with the warning
-		expect(result.imported).toHaveLength(1);
-		expect(
-			result.warnings.some((w) => w.startsWith("Not 9:16, so the video will stretch it")),
-		).toBe(true);
 	});
 
 	it("should refuse an animated picture", async () => {
@@ -1325,7 +1349,11 @@ describe("image import of one file onto a named beat", () => {
 
 		// WHEN it is imported onto beat 0
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: 0, file: path, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: path, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is refused: only a still picture can show

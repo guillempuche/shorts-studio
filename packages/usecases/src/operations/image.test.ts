@@ -858,10 +858,14 @@ describe("image generate", () => {
 		mkdirSync(ctx.paths.data, { recursive: true });
 		writeFileSync(ownImage, fakePng("mj"));
 		await run(
-			imageImport.run({ post: SLUG, beat: 0, file: ownImage, from: undefined }, ctx, {
-				dryRun: false,
-				confirmed: true,
-			}),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: ownImage, from: undefined, focus: undefined },
+				ctx,
+				{
+					dryRun: false,
+					confirmed: true,
+				},
+			),
 		);
 
 		// WHEN images are generated

@@ -60,7 +60,11 @@ describe("image import", () => {
 
 		// WHEN it is imported for beat 1
 		const result = await run(
-			imageImport.run({ post: SLUG, beat: 1, file: png, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 1, file: png, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN a copy sits in the post's images folder, named for beat 1 and its attempt
@@ -84,7 +88,13 @@ describe("image import", () => {
 		await seedPost(ctx, SLUG, readyForImages());
 		const first = await run(
 			imageImport.run(
-				{ post: SLUG, beat: 1, file: ownImage(ctx, "first.png"), from: undefined },
+				{
+					post: SLUG,
+					beat: 1,
+					file: ownImage(ctx, "first.png"),
+					from: undefined,
+					focus: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -93,7 +103,13 @@ describe("image import", () => {
 		// WHEN another is imported for it
 		const second = await run(
 			imageImport.run(
-				{ post: SLUG, beat: 1, file: ownImage(ctx, "second.png"), from: undefined },
+				{
+					post: SLUG,
+					beat: 1,
+					file: ownImage(ctx, "second.png"),
+					from: undefined,
+					focus: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -113,7 +129,11 @@ describe("image import", () => {
 
 		// WHEN it is imported
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: 0, file: gif, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: gif, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is a usage error and nothing is copied
@@ -127,7 +147,13 @@ describe("image import", () => {
 		await seedPost(ctx, SLUG, readyForImages());
 		await run(
 			imageImport.run(
-				{ post: SLUG, beat: 0, file: ownImage(ctx, "first.png"), from: undefined },
+				{
+					post: SLUG,
+					beat: 0,
+					file: ownImage(ctx, "first.png"),
+					from: undefined,
+					focus: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -137,7 +163,11 @@ describe("image import", () => {
 
 		// WHEN the notes are imported for beat 0
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: 0, file: notes, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 0, file: notes, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is a usage error, and beat 0 keeps the image it had
@@ -154,7 +184,11 @@ describe("image import", () => {
 
 		// WHEN it is imported for beat 1
 		const result = await run(
-			imageImport.run({ post: SLUG, beat: 1, file: png, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 1, file: png, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN the copy is a .png
@@ -169,7 +203,11 @@ describe("image import", () => {
 
 		// WHEN an image is imported for beat 7
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: 7, file: png, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 7, file: png, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it is a usage error that says how to see the beats
@@ -185,7 +223,13 @@ describe("image import", () => {
 		// WHEN a missing file is imported
 		const error = await runFailure(
 			imageImport.run(
-				{ post: SLUG, beat: 0, file: join(ctx.paths.data, "gone.png"), from: undefined },
+				{
+					post: SLUG,
+					beat: 0,
+					file: join(ctx.paths.data, "gone.png"),
+					from: undefined,
+					focus: undefined,
+				},
 				ctx,
 				MODE,
 			),
@@ -203,7 +247,11 @@ describe("image import", () => {
 
 		// WHEN an image is imported for beat 1
 		const error = await runFailure(
-			imageImport.run({ post: SLUG, beat: 1, file: png, from: undefined }, ctx, MODE),
+			imageImport.run(
+				{ post: SLUG, beat: 1, file: png, from: undefined, focus: undefined },
+				ctx,
+				MODE,
+			),
 		);
 
 		// THEN it fails with conflict, and nothing is copied
@@ -239,7 +287,7 @@ describe("image import", () => {
 		// WHEN an image is imported, and the lock stays busy past the wait
 		const error = await failurePastLockWait(
 			imageImport
-				.run({ post: SLUG, beat: 0, file: png, from: undefined }, ctx, MODE)
+				.run({ post: SLUG, beat: 0, file: png, from: undefined, focus: undefined }, ctx, MODE)
 				.pipe(Effect.provide(fakePorts())),
 		);
 

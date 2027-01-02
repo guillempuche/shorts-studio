@@ -6,6 +6,7 @@
 
 import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
+import { needsCrop, shownPart } from "@shorts-studio/domain/images/crop";
 import {
 	type ByteSource,
 	type ImageFacts,
@@ -21,7 +22,6 @@ import {
 	downloadNameOf,
 	type EarlierPrompt,
 	type ExportRecord,
-	isNineBySixteen,
 	JobId,
 	madeFromBeatPrompt,
 	type WrittenPrompt,
@@ -42,6 +42,10 @@ export interface Inspected {
 	readonly path: string;
 	/** Why it can't show on a beat; then nothing else is known of it. */
 	readonly problem?: string;
+	/** An iPhone photo (HEIC), which goes on a beat only once it's made a JPEG. */
+	readonly heic?: true;
+	/** What a HEIC became: the JPEG to keep in its place, its metadata already gone. */
+	readonly jpeg?: Uint8Array;
 	readonly facts?: ImageFacts;
 	/** The prompt Midjourney wrote into it. */
 	readonly written?: WrittenPrompt;
@@ -58,7 +62,7 @@ export interface Inspected {
 }
 
 const WHY: Readonly<Record<Unreadable, string>> = {
-	heic: "it's a HEIC or AVIF picture: export it as JPEG or PNG",
+	heic: "it's a HEIC or AVIF photo, as iPhones take, which needs the beat it goes on",
 	gif: "it's a GIF: a beat shows a still JPEG, PNG or WebP",
 	video: "it's a video: a video goes on a beat with clip import",
 	"cut-off": "it's cut off or damaged: save it again",
@@ -133,6 +137,7 @@ export const inspectFile = (path: string): Inspected => {
 			return {
 				path,
 				problem: WHY[facts.failure],
+				...(facts.failure === "heic" ? { heic: true } : {}),
 				modified,
 				made: Option.none(),
 				...(name && { name }),
@@ -164,24 +169,25 @@ export const inspectFile = (path: string): Inspected => {
 export interface Fit {
 	/** Midjourney's, and not 9:16: it was made with another `--ar`. */
 	readonly refused?: string;
-	/** Not 9:16: the renderer will stretch it. */
-	readonly stretched?: boolean;
-	/** Smaller than images are made: motion will be soft. */
+	/** Not 9:16: the draft crops it. */
+	readonly cropped?: boolean;
+	/** The part that shows is smaller than images are made: motion will be soft. */
 	readonly small?: boolean;
 }
 
 export const fitOf = (inspected: Inspected): Fit => {
 	const facts = inspected.facts;
 	if (facts === undefined) return {};
-	const nineBySixteen = isNineBySixteen(facts.width, facts.height);
-	if (!nineBySixteen && inspected.jobId !== undefined) {
+	const cropped = needsCrop(facts);
+	if (cropped && inspected.jobId !== undefined) {
 		return {
 			refused: `it's ${facts.width}×${facts.height}, not 9:16: make it in Midjourney with --ar 9:16`,
 		};
 	}
+	const shown = cropped ? shownPart(facts) : facts;
 	return {
-		...(nineBySixteen ? {} : { stretched: true }),
-		...(facts.width < IMAGE_SIZE.width || facts.height < IMAGE_SIZE.height ? { small: true } : {}),
+		...(cropped ? { cropped: true } : {}),
+		...(shown.width < IMAGE_SIZE.width || shown.height < IMAGE_SIZE.height ? { small: true } : {}),
 	};
 };
 

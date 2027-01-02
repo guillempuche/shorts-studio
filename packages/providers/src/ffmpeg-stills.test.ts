@@ -8,7 +8,13 @@ import {
 import { DEFAULT_MOTION, type Motion } from "@shorts-studio/domain/story/numbers";
 import { FRAME, MotionType } from "@shorts-studio/manifest";
 import { describe, expect, it } from "vitest";
-import { byStill, motionExpressions, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
+import {
+	byStill,
+	cropToFrame,
+	motionExpressions,
+	movingStills,
+	pieceLabels,
+} from "./ffmpeg-stills.ts";
 
 /** Evaluates a zoompan expression for one frame, the way ffmpeg would. */
 const evaluate = (expression: string, vars: Record<string, number>): number => {
@@ -233,5 +239,58 @@ describe("motionExpressions", () => {
 		// THEN it has already arrived, and stays
 		expect(evaluate(z, { on: 15 })).toBeCloseTo(1 + PUNCH.zoom);
 		expect(evaluate(z, { on: 89 })).toBeCloseTo(1 + PUNCH.zoom);
+	});
+});
+
+describe("cropToFrame", () => {
+	/** What ffmpeg's crop takes of a `width`×`height` picture, as it works the filter out. */
+	const cropOf = (filter: string, width: number, height: number) => {
+		const value = (name: string, vars: Record<string, number>): number => {
+			const expression = new RegExp(`\\b${name}='([^']+)'`, "u").exec(filter)?.[1] ?? "";
+			const js = expression
+				.replace(/\b(max|min|floor)\(/gu, "Math.$1(")
+				.replace(/\b(iw|ih|ow|oh)\b/gu, (v) => `vars.${v}`);
+			return new Function("vars", `return ${js};`)(vars) as number;
+		};
+		const input = { iw: width, ih: height };
+		const size = { ow: value("w", input), oh: value("h", input) };
+		return { ...size, x: value("x", { ...input, ...size }), y: value("y", { ...input, ...size }) };
+	};
+
+	it.each([
+		["a 4:3 photo", 4032, 3024, { ow: 1700, oh: 3024 }],
+		["a square", 1000, 1000, { ow: 562, oh: 1000 }],
+		["a tall screenshot", 1170, 2532, { ow: 1170, oh: 2080 }],
+		["a picture 3 px wide", 3, 2, { ow: 2, oh: 2 }],
+	])("should keep 9:16 of %s, inside it wherever the focus is", (_, width, height, size) => {
+		for (const at of [0, 0.5, 1]) {
+			// GIVEN a picture and a focus
+			// WHEN ffmpeg works out the crop
+			const crop = cropOf(cropToFrame({ x: at, y: at }), width, height);
+
+			// THEN it's the part that fills the frame, on even pixels, never past an edge
+			expect(crop).toMatchObject(size);
+			expect(crop.x % 2).toBe(0);
+			expect(crop.y % 2).toBe(0);
+			expect(crop.x).toBeGreaterThanOrEqual(0);
+			expect(crop.x + crop.ow).toBeLessThanOrEqual(width);
+			expect(crop.y + crop.oh).toBeLessThanOrEqual(height);
+		}
+	});
+
+	it("should touch only the stills that have a focus", () => {
+		// GIVEN a 9:16 image, then a photo with a focus
+		const beats = [image(0, 1), { ...image(1, 2), focus: { x: 0.2, y: 0.5 } }];
+
+		// WHEN their filters are built, and built again without the focus
+		const [first, second, ...rest] = movingStills(beats);
+		const [plainFirst, plainSecond, ...plainRest] = movingStills([image(0, 1), image(1, 2)]);
+
+		// THEN the photo is cropped before it's scaled, and nothing else differs
+		expect(first).toBe(plainFirst);
+		expect(rest).toEqual(plainRest);
+		expect(second).toBe(
+			plainSecond?.replace("scale=", `${cropToFrame({ x: 0.2, y: 0.5 })},scale=`),
+		);
 	});
 });
