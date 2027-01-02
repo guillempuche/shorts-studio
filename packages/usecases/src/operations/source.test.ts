@@ -320,6 +320,144 @@ describe("source import, of someone else's sound", () => {
 	});
 });
 
+describe("source import, of speech too quiet to hear well", () => {
+	type Level = { readonly lufs: number; readonly backgroundLufs: number };
+	const QUIET: Level = { lufs: -43, backgroundLufs: -75 };
+	const NOISY: Level = { lufs: -43, backgroundLufs: -53 };
+
+	const importAt = (
+		ctx: Context,
+		level: Level,
+		{ origin = "mine", kind = "speech", peakDb = -20 }: Partial<Input> = {},
+	) =>
+		sourceImport
+			.run({ post: SLUG, file: userFile(ctx, "phone.m4a"), origin, kind }, ctx, MODE)
+			.pipe(
+				Effect.provide(
+					fakePorts({
+						mediaTools: fakeMediaTools({
+							voiceLevel: { "phone.m4a": level },
+							peakDb: { "phone.m4a": peakDb },
+						}),
+					}),
+				),
+			);
+	interface Input {
+		readonly origin: "mine" | "others" | "ai";
+		readonly kind: "speech" | "music";
+		readonly peakDb: number;
+	}
+
+	const newPost = async () => {
+		const ctx = testContext();
+		await seedPost(ctx, SLUG);
+		return ctx;
+	};
+
+	it("should make it as loud as a voice-over, and leave the user's file alone", async () => {
+		// GIVEN a clean recording at −43 LUFS
+		const ctx = await newPost();
+
+		// WHEN it is imported
+		const result = await Effect.runPromise(importAt(ctx, QUIET));
+
+		// THEN the post's audio is 29 dB louder, at −14 LUFS
+		expect(readFileSync(result.file, "utf8")).toBe("sound raised 29 dB");
+		// AND the user's file is as it was
+		expect(readFileSync(join(ctx.paths.data, "phone.m4a"), "utf8")).toBe("sound");
+		// AND there's nothing to tell them
+		expect(result.recordingWarning).toBeUndefined();
+		expect(result.nextSteps[0]?.tool).toBe("audio_transcribe");
+	});
+
+	it.each([
+		["speech that's loud enough", { lufs: -14.5, backgroundLufs: -60 }, {}],
+		["quiet music", QUIET, { kind: "music" }],
+	] as const)("should bring in %s as it is", async (_, level, input) => {
+		// GIVEN that sound
+		const ctx = await newPost();
+
+		// WHEN it is imported
+		const result = await Effect.runPromise(importAt(ctx, level, input));
+
+		// THEN it's only converted
+		expect(readFileSync(result.file, "utf8")).toBe("sound");
+		expect(result.recordingWarning).toBeUndefined();
+	});
+
+	it("should keep the same file when only the origin changes", async () => {
+		// GIVEN a quiet recording imported as someone else's
+		const ctx = await newPost();
+		const first = await Effect.runPromise(importAt(ctx, QUIET, { origin: "others" }));
+
+		// WHEN it's imported again as the user's own
+		const again = await Effect.runPromise(importAt(ctx, QUIET));
+
+		// THEN the draft made from it would still count
+		expect(again.file).toBe(first.file);
+		expect(audioFiles(ctx)).toEqual([basename(first.file)]);
+	});
+
+	it("should refuse silence, not raise its hiss", async () => {
+		// GIVEN a recording of nothing, whose loudest point counts as silent
+		const ctx = await newPost();
+
+		// WHEN it is imported
+		const importing = importAt(ctx, { lufs: -64, backgroundLufs: -64 }, { peakDb: -61 });
+		const error = await Effect.runPromise(Effect.flip(importing));
+
+		// THEN it's refused as silent, and no file is left
+		expect(error.message).toContain("is silent");
+		expect(audioFiles(ctx)).toEqual([]);
+	});
+
+	it.each([
+		["nearly as much noise as voice", NOISY, "hard to follow"],
+		[
+			"a voice too faint to measure",
+			{ lufs: Number.NEGATIVE_INFINITY, backgroundLufs: Number.NEGATIVE_INFINITY },
+			"can hardly be heard",
+		],
+	])(
+		"should ask about recording again, before anything is paid for, with %s",
+		async (_, level, says) => {
+			// GIVEN that recording of the user's
+			const ctx = await newPost();
+
+			// WHEN it is imported
+			const result = await Effect.runPromise(importAt(ctx, level));
+
+			// THEN it's there, and the warning says what's wrong and what to do
+			expect(result.recordingWarning).toContain(says);
+			expect(result.recordingWarning).toContain("Record again somewhere quiet");
+			expect(sourceImport.render?.(result)).toContain(`Warning: ${result.recordingWarning}`);
+			// AND the user chooses before the step that costs money
+			expect(result.nextSteps.map(({ by, tool }) => [by, tool]).slice(0, 2)).toEqual([
+				["user", undefined],
+				["agent", "audio_transcribe"],
+			]);
+			expect(result.next).toContain("record again, or use this one as it is?");
+			for (const step of result.nextSteps) expectValidStep(step, "a noisy recording");
+		},
+	);
+
+	it.each(["others", "ai"] as const)(
+		"should raise noisy speech with origin %s and not ask",
+		async (origin) => {
+			// GIVEN noisy speech the user can't record again
+			const ctx = await newPost();
+
+			// WHEN it is imported
+			const result = await Effect.runPromise(importAt(ctx, NOISY, { origin }));
+
+			// THEN it's raised until its noise is 15 LU under a voice-over, and nothing is asked
+			expect(readFileSync(result.file, "utf8")).toBe("sound raised 24 dB");
+			expect(result.recordingWarning).toBeUndefined();
+			expect(result.nextSteps[0]?.by).toBe("agent");
+		},
+	);
+});
+
 describe("source import, never replacing an audio file", () => {
 	const audioOf = (ctx: Context) => JSON.parse(manifestOf(ctx)).audio;
 	/** What the post's recorded audio file holds. */

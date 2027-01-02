@@ -5,6 +5,8 @@
 // Whatever comes in, audio or video, is converted to one format, in a file named from its content
 // (`audio/audio-<hash>.m4a`). New audio changes the audio's hash: the transcript records the hash
 // it was made from, so `freshnessOf` counts it out of date, and the beats and draft built from it.
+// Speech too quiet to hear well is made as loud as a voice-over in that file, so everything that
+// plays it agrees; the file the user gave stays as it was.
 
 import { join } from "node:path";
 import {
@@ -38,11 +40,18 @@ import {
 import { Effect, Schema } from "effect";
 import { keepAudio } from "../audio/audio-file.ts";
 import {
+	levelSpeech,
+	RecordingWarningField,
+	recordAgainStep,
+	recordingWarningLines,
+	recordingWarningOf,
+} from "../audio/recording.ts";
+import {
 	audioLengthWarnings,
 	LengthWarningsField,
 	lengthWarningLines,
 } from "../length-warnings.ts";
-import { NextFields, nextOf } from "./post.ts";
+import { NextFields, nextFields, nextOf } from "./post.ts";
 
 /**
  * Why new audio needs the post's full slug: on the wrong post, its transcript, beats and draft would
@@ -122,7 +131,7 @@ const linkSteps = (
 export const sourceImport = defineOperation({
 	name: "source_import",
 	description:
-		"Import an audio or video file as the post's audio (converted to an .m4a of its own in audio/; it returns the path). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns, without failing, when it runs past a platform's limit (lengthWarnings) and when it's someone else's sound (soundWarning): tell the user. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
+		"Import an audio or video file as the post's audio (converted to an .m4a of its own in audio/; it returns the path). origin: mine (your own), others (a saved reel: guide track only), ai (generated). kind: speech or music. Warns, without failing, when it runs past a platform's limit (lengthWarnings), when it's someone else's sound (soundWarning), and when the user's own recording would be better made again (recordingWarning): tell the user. Quiet speech is made as loud as an AI voice by itself. Takes a file on this computer, not a link: for a link to a reel or TikTok they like, first ask what they liked and make something new. For its very sound, they save the video in its app and give you the file's path.",
 	params: {
 		post: p.string("Post slug"),
 		file: p.string(`Path to an audio or video file; ${RELATIVE_PATH}`),
@@ -137,6 +146,7 @@ export const sourceImport = defineOperation({
 		durationSec: Schema.Finite,
 		...LengthWarningsField,
 		...SoundWarningField,
+		...RecordingWarningField,
 		...NextFields,
 	}),
 	surface: "cli-and-mcp",
@@ -180,12 +190,15 @@ export const sourceImport = defineOperation({
 		}
 		yield* refuseArchived(yield* readPost(ctx, input.post), "source import");
 		const dir = postDir(ctx, input.post);
+		// Music keeps its level: its quiet parts are meant.
+		const { raiseDb, problem } =
+			input.kind === "speech" ? yield* levelSpeech(source) : { raiseDb: 0, problem: undefined };
 		const audio = yield* keepAudio(dir, {
 			kind: "audio",
 			name: source,
 			make: (output) =>
 				media
-					.extractAudio(source, output)
+					.extractAudio(source, output, raiseDb)
 					.pipe(
 						Effect.mapError((error) =>
 							fail(
@@ -208,12 +221,18 @@ export const sourceImport = defineOperation({
 				audio: { ...audio, origin: input.origin, kind: input.kind, source },
 			}),
 		);
+		// Nobody here can record someone else's speech again, and an AI's may come with its own music.
+		const recordingWarning = recordingWarningOf(input.origin === "mine" ? problem : undefined);
+		const next = yield* nextOf(ctx, post);
 		return {
 			file: join(dir, audio.file),
 			durationSec: audio.durationSec,
 			...audioLengthWarnings(post),
 			...audioSoundWarning(post),
-			...(yield* nextOf(ctx, post)),
+			...recordingWarning,
+			...(recordingWarning.recordingWarning === undefined
+				? next
+				: nextFields([recordAgainStep, ...next.nextSteps])),
 		};
 	}),
 	render: (o) =>
@@ -221,6 +240,7 @@ export const sourceImport = defineOperation({
 			`Imported ${o.durationSec.toFixed(1)} s of audio to ${o.file}`,
 			...lengthWarningLines(o.lengthWarnings),
 			...soundWarningLines(o.soundWarning),
+			...recordingWarningLines(o.recordingWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });

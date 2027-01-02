@@ -47,6 +47,7 @@ import {
 } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
 import { Downloader, Transcriber } from "../audio/ports.ts";
+import { RecordingWarningField, recordingWarningLines } from "../audio/recording.ts";
 import { Budget, budgetFor, budgetLine, paidCall, settingsRefusal } from "../ledger.ts";
 import { LengthWarningsField, lengthWarningLines } from "../length-warnings.ts";
 import { chooseModel, costOf } from "../models.ts";
@@ -106,9 +107,10 @@ export const sourceDownload = defineOperation({
 		downloaded: Schema.Int,
 		failed: Schema.Boolean,
 		dir: Schema.String,
-		/** Both the import's, when a URL was downloaded into a post. */
+		/** All the import's, when a URL was downloaded into a post. */
 		...LengthWarningsField,
 		...SoundWarningField,
+		...RecordingWarningField,
 		next: Schema.String,
 		/** The imported post's steps, when a URL was downloaded into a post. */
 		nextSteps: Schema.optionalKey(Schema.Array(NextStep)),
@@ -195,22 +197,24 @@ export const sourceDownload = defineOperation({
 					`${downloadFix} Your own yt-dlp settings can cause it too, such as a filter or another output folder.`,
 				);
 			}
-			const { next, nextSteps, lengthWarnings, soundWarning } = yield* sourceImport.run(
-				{
-					post: input.post,
-					file: join(dir, file),
-					origin: input.origin ?? "others",
-					kind: input.kind ?? "speech",
-				},
-				ctx,
-				mode,
-			);
+			const { next, nextSteps, lengthWarnings, soundWarning, recordingWarning } =
+				yield* sourceImport.run(
+					{
+						post: input.post,
+						file: join(dir, file),
+						origin: input.origin ?? "others",
+						kind: input.kind ?? "speech",
+					},
+					ctx,
+					mode,
+				);
 			return {
 				downloaded: 1,
 				failed: false,
 				dir,
 				...(lengthWarnings === undefined ? {} : { lengthWarnings }),
 				...(soundWarning === undefined ? {} : { soundWarning }),
+				...(recordingWarning === undefined ? {} : { recordingWarning }),
 				next,
 				nextSteps,
 			};
@@ -227,6 +231,7 @@ export const sourceDownload = defineOperation({
 			`${o.failed ? "Some downloads failed. " : ""}Downloaded ${o.downloaded} new into ${o.dir}`,
 			...lengthWarningLines(o.lengthWarnings),
 			...soundWarningLines(o.soundWarning),
+			...recordingWarningLines(o.recordingWarning),
 			`Next: ${o.next}`,
 		].join("\n"),
 });
