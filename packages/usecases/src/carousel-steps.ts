@@ -1,6 +1,7 @@
 // What each platform's carousel needs next, for `post show`'s steps: check and render while the
 // slides are written, the user's review once they're rendered, the user's notes after a fix
-// request. Approving stays the user's: their step names the render they look at.
+// request, then posting them and recording where. Approving stays the user's: their step names the
+// render they look at.
 
 import {
 	carouselStatusOf,
@@ -12,17 +13,13 @@ import { agentNote, agentStep, userStep } from "@shorts-studio/kernel";
 import type { Carousel, CarouselFreshness, CarouselPlatform, Post } from "@shorts-studio/manifest";
 import {
 	AI_LABEL_REMINDER,
-	aiPartsOf,
 	type CarouselStatus,
 	decisionStep,
+	needsLabel,
+	publishedCarouselOn,
+	type SlidesByAi,
+	slidesByAi,
 } from "@shorts-studio/manifest";
-
-/** A post that's only a carousel: no script, audio or beats, so no video steps either. */
-export const isCarouselOnly = (post: Post): boolean =>
-	post.carousel !== undefined &&
-	post.script === undefined &&
-	post.audio === undefined &&
-	post.beats === undefined;
 
 /** The arguments every carousel step takes: Instagram's shape as last rendered, else to fill in. */
 const argsOf = (post: Post, carousel: Carousel, platform: CarouselPlatform) => ({
@@ -32,19 +29,6 @@ const argsOf = (post: Post, carousel: Carousel, platform: CarouselPlatform) => (
 		? { aspect: carousel.instagram?.render?.aspect ?? "<4:5 or 3:4>" }
 		: {}),
 });
-
-/**
- * Whether a slide may show a picture AI made: the post's video shows AI images or clips, and a
- * slide shows one of the post's own pictures, not a file the user brought. Slides have no sound,
- * so AI audio doesn't count. A reminder, so it errs toward reminding.
- */
-const mayShowAi = (post: Post, carousel: Carousel): boolean => {
-	const { images, clips } = aiPartsOf(post);
-	return (
-		images.length + clips.length > 0 &&
-		carousel.slides.some((slide) => slide.photo !== undefined && slide.photo.source !== "file")
-	);
-};
 
 /** The `slide_set` argument that changes each part of a slide a problem can be in. */
 const PART_FIXES = [
@@ -135,8 +119,8 @@ const fixNotes = (post: Post, carousel: Carousel, platform: CarouselPlatform) =>
 	];
 };
 
-/** One platform's steps, from its status. */
-const platformSteps = (
+/** One platform's steps until its carousel is recorded, from its status. */
+export const platformSteps = (
 	post: Post,
 	carousel: Carousel,
 	platform: CarouselPlatform,
@@ -175,38 +159,109 @@ const platformSteps = (
 				),
 			];
 		case "approved":
-			return [
-				userStep(
-					undefined,
-					mayShowAi(post, carousel)
-						? `the ${platform} slides are approved: post them from carousel/${platform}/; ${AI_LABEL_REMINDER}`
-						: `the ${platform} slides are approved: post them from carousel/${platform}/`,
-				),
-			];
+			return postSteps(post, platform);
 	}
 };
 
-/** Every platform's carousel steps, in the carousel's platform order. */
+/** What the user does about the AI label while uploading slides, when they may need it. */
+const labelReminder = (slides: SlidesByAi): string | undefined => {
+	if (slides.made.length > 0) return AI_LABEL_REMINDER;
+	return needsLabel(slides)
+		? "when uploading, the user turns on the platform's AI label if AI made any of the pictures and they look real"
+		: undefined;
+};
+
+/** Once the slides are approved: the user posts them, then the agent records where. */
+const postSteps = (post: Post, platform: CarouselPlatform): ReadonlyArray<NextStep> => {
+	const reminder = labelReminder(slidesByAi(post));
+	return [
+		userStep(
+			undefined,
+			`the ${platform} slides are approved: post them from carousel/${platform}/${reminder === undefined ? "" : `; ${reminder}`}`,
+		),
+		agentStep(
+			"post_publish",
+			{
+				post: post.slug,
+				platform,
+				what: "carousel",
+				url: "<url>",
+				...(reminder === undefined ? {} : { aiLabel: "<on|off>" }),
+			},
+			{
+				note:
+					reminder === undefined
+						? "once the user has posted them"
+						: "once the user has posted them; ask them whether they turned the AI label on, and pass their answer as --ai-label (off when AI made none of the pictures)",
+			},
+		),
+		dropStep(post, platform),
+	];
+};
+
+const dropStep = (post: Post, platform: CarouselPlatform): NextStep =>
+	agentStep(
+		"carousel_remove",
+		{ post: post.slug, platform },
+		{ or: true, note: `only if the user won't post the slides on ${platform}` },
+	);
+
+/** Once the carousel is up, whatever happens to its slides since. */
+const numbersStep = (post: Post, platform: CarouselPlatform, or: boolean): NextStep =>
+	agentStep(
+		"post_stats",
+		{ post: post.slug, platform, what: "carousel", views: "<views>" },
+		{
+			or,
+			note: "once the platform's insights show numbers; any of likes, comments, shares, saves, follows too",
+		},
+	);
+
+/** The platforms whose slides the user hasn't posted yet, in the carousel's order. */
+const platformsToPost = (post: Post): ReadonlyArray<CarouselPlatform> =>
+	(post.carousel?.platforms ?? []).filter(
+		(platform) => publishedCarouselOn(post, platform) === undefined,
+	);
+
+/**
+ * Every platform's carousel steps: those still to post, in the carousel's order, then the numbers
+ * of those that are up. Slides changed or removed after posting leave only the numbers.
+ */
 export const carouselStepsOf = (
 	post: Post,
 	fresh: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>,
 ): ReadonlyArray<NextStep> => {
 	const carousel = post.carousel;
-	if (carousel === undefined) return [];
-	return carousel.platforms.flatMap((platform) =>
-		platformSteps(post, carousel, platform, fresh[platform]),
-	);
+	const published = post.publishedCarousels ?? [];
+	const toPost =
+		carousel === undefined
+			? []
+			: platformsToPost(post).flatMap((platform) => {
+					const steps = platformSteps(post, carousel, platform, fresh[platform]);
+					// A carousel is for both platforms unless told otherwise, so with one up the other may
+					// never have been wanted. Approved and rejected slides already offer to drop it.
+					const offersDrop = steps.some((step) => step.tool === "carousel_remove");
+					return published.length === 0 || offersDrop
+						? steps
+						: [...steps, dropStep(post, platform)];
+				});
+	return [...toPost, ...published.map(({ platform }, i) => numbersStep(post, platform, i > 0))];
 };
 
-/** Whether a carousel still waits on the user's review or the agent's fixes: not a post to archive yet. */
+/**
+ * Whether a carousel still waits on someone: the agent's fixes, the user's review, or being posted
+ * and recorded. Not a post to archive yet, since an archived one records nothing.
+ */
 export const carouselInProgress = (
 	post: Post,
 	fresh: Readonly<Partial<Record<CarouselPlatform, CarouselFreshness>>>,
 ): boolean => {
 	const carousel = post.carousel;
-	if (carousel === undefined) return false;
-	return carousel.platforms.some((platform) => {
-		const status = carouselStatusOf(carousel, platform, fresh[platform]?.matches ?? false);
-		return status !== "approved" && status !== "rejected";
-	});
+	return (
+		carousel !== undefined &&
+		platformsToPost(post).some(
+			(platform) =>
+				carouselStatusOf(carousel, platform, fresh[platform]?.matches ?? false) !== "rejected",
+		)
+	);
 };

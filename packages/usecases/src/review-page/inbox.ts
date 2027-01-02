@@ -16,6 +16,7 @@ import {
 	offersOf,
 	openingPrompt,
 	type Post,
+	publishedCarouselOn,
 	readHistory,
 	readPost,
 	scriptTextOf,
@@ -225,7 +226,11 @@ export const decisionsOf = Effect.fn("inbox.decisionsOf")(function* (
 				]
 			: [];
 	const carousels: ReadonlyArray<CarouselEntry> = slidesOf(post)
-		.filter((slides) => slides.status === "rendered")
+		// Slides already posted there don't ask for a review again, however they changed since.
+		.filter(
+			({ status, platform }) =>
+				status === "rendered" && publishedCarouselOn(post, platform) === undefined,
+		)
 		.map((slides) => ({
 			kind: "carousel",
 			post: post.slug,

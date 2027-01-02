@@ -130,7 +130,7 @@ const withSlides = (
 
 export const carouselSet = defineOperation({
 	name: "carousel_set",
-	description: `Write a post's carousel: ${CAROUSEL_LENGTH.minimum}–${CAROUSEL_LENGTH.maximum} slides people swipe through, each a one-line title and an optional body over one of the post's own pictures. The first slide's role is hook and the last's cta. Pass them inline as slides, a list of ${SLIDE_ITEM}, or from a JSON file of the same list (from). An image is exactly one of a beat (its image, or its clip's frame; at picks the clip's moment), an attempt from post history, or a file of your own; the slide keeps its own upright copy. Every slide that breaks a rule is named, and nothing is saved until all pass. Replaces the slides, so each platform renders and is reviewed again.`,
+	description: `Write a post's carousel: ${CAROUSEL_LENGTH.minimum}–${CAROUSEL_LENGTH.maximum} slides people swipe through, each a one-line title and an optional body over one of the post's own pictures. The first slide's role is hook and the last's cta. Pass them inline as slides, a list of ${SLIDE_ITEM}, or from a JSON file of the same list (from). An image is exactly one of a beat (its image, or its clip's frame; at picks the clip's moment), an attempt from post history, or a file of your own; the slide keeps its own upright copy. With files, ask the user once whether AI made any, and give each its ai; leave it out rather than guess. Every slide that breaks a rule is named, and nothing is saved until all pass. Replaces the slides, so each platform renders and is reviewed again.`,
 	params: {
 		post: p.string("Post slug"),
 		slides: p.optional(p.json(SlideInputs, `A list of the slides, in order: [${SLIDE_ITEM}, …]`)),
@@ -254,7 +254,7 @@ const slideAt = (carousel: Carousel, number: number): Effect.Effect<Slide, Short
 export const slideSet = defineOperation({
 	name: "slide_set",
 	description:
-		"Change one slide of a post's carousel: its title, body (empty removes it), role, layout, image or crop focus. The whole carousel is checked again under the same rules as carousel set, and nothing is saved unless it passes. Slides are numbered from 1.",
+		"Change one slide of a post's carousel: its title, body (empty removes it), role, layout, image or crop focus. The whole carousel is checked again under the same rules as carousel set, and nothing is saved unless it passes. With a file, ask the user whether AI made it and give ai; leave it out rather than guess. Slides are numbered from 1.",
 	params: {
 		post: p.string("Post slug"),
 		slide: p.int("The slide, numbered from 1"),
@@ -271,7 +271,7 @@ export const slideSet = defineOperation({
 		image: p.optional(
 			p.json(
 				SlideImage,
-				'Its picture: {"beat": 3}, {"beat": 3, "at": 12.4}, {"attempt": "<id>"} or {"file": "<path>"}',
+				'Its picture: {"beat": 3}, {"beat": 3, "at": 12.4}, {"attempt": "<id>"} or {"file": "<path>", "ai": false}',
 			),
 		),
 	},

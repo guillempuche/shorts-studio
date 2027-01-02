@@ -76,7 +76,7 @@ describe("post report", () => {
 		// THEN the two posts not archived are rows, and the text is a Markdown table
 		expect(result.rows.map((row) => row.post)).toEqual(["2026-12-05-paris", "2026-12-04-older"]);
 		expect(result.format).toBe("md");
-		expect(result.text).toContain("| post | title | created | stage |");
+		expect(result.text).toContain("| post | what | title | created | stage |");
 	});
 
 	it("should filter by day, by a first day, by stage and by experiment", async () => {

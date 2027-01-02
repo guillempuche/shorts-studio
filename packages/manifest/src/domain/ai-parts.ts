@@ -2,6 +2,7 @@
 // creators to label realistic AI content; whether these parts look real is the user's call.
 
 import { Schema } from "effect";
+import type { SlidePhoto } from "./carousel.ts";
 import { isAiImage, Kind, type Post } from "./post.ts";
 
 /** What AI made in a post's video. */
@@ -38,6 +39,38 @@ export const aiPartsOf = (post: Post): AiParts => {
 
 export const hasAiParts = (parts: AiParts): boolean =>
 	parts.images.length > 0 || parts.clips.length > 0 || parts.audio !== undefined || parts.music;
+
+/** The slides AI made the picture of, and those nobody said, by number from 1. */
+export interface SlidesByAi {
+	readonly made: ReadonlyArray<number>;
+	readonly unknown: ReadonlyArray<number>;
+}
+
+/** Whether AI made a slide's picture; slides set before that was recorded say it by their source. */
+const isAiPhoto = (post: Post, photo: SlidePhoto): boolean | undefined => {
+	if (photo.ai !== undefined) return photo.ai;
+	if (photo.source === "clip") {
+		return photo.origin === undefined ? undefined : photo.origin === "ai";
+	}
+	if (photo.source !== "beat") return undefined;
+	const image = post.beats?.items.find((beat) => beat.index === photo.beat)?.image;
+	// The beat may show another image since.
+	return image?.hash === photo.sourceHash ? isAiImage(image) : undefined;
+};
+
+export const slidesByAi = (post: Post): SlidesByAi => {
+	const shown = (post.carousel?.slides ?? []).flatMap(({ photo }, i) =>
+		photo === undefined ? [] : [{ slide: i + 1, ai: isAiPhoto(post, photo) }],
+	);
+	return {
+		made: shown.filter(({ ai }) => ai === true).map(({ slide }) => slide),
+		unknown: shown.filter(({ ai }) => ai === undefined).map(({ slide }) => slide),
+	};
+};
+
+/** Whether posting the slides needs the user's AI label decision. */
+export const needsLabel = ({ made, unknown }: SlidesByAi): boolean =>
+	made.length + unknown.length > 0;
 
 /** `[0, 1, 2, 5]` → `"0–2, 5"`. */
 const beatRanges = (beats: ReadonlyArray<number>): string => {

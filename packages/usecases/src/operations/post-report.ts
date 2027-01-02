@@ -1,12 +1,13 @@
-// `post report`: one row per post (how it was made, where it was published and how it did there)
+// `post report`: one row per video or carousel (how it was made, where it went and how it did there)
 // as a Markdown table, CSV or JSON, so the user can compare posts in a spreadsheet or a database.
 // It changes nothing.
 
 import { existsSync } from "node:fs";
 import {
+	countedOnce,
 	type PostFacts,
 	ReportRow,
-	reportRowOf,
+	reportRowsOf,
 	sortRows,
 	toCsv,
 	toMarkdownTable,
@@ -28,6 +29,7 @@ import {
 	Metric,
 	Platform,
 	type Post,
+	type PublishedEntry,
 	p,
 	readHistory,
 	readPosts,
@@ -61,15 +63,23 @@ export const factsOf = Effect.fn("factsOf")(function* (
 		experiments: experimentsOf(attempts),
 		attempts: attempts.length,
 		spentUsd: spent(ledger, { post: post.slug }),
-		daysAfter: daysAfterOf(ctx, post),
+		daysAfter: daysAfterOf(ctx, post.published),
+		carouselDaysAfter: daysAfterOf(ctx, post.publishedCarousels),
 	};
 	return facts;
 });
 
+/** Whether its video or its carousel is up anywhere. */
+const isPublished = (post: Post): boolean =>
+	[...(post.published ?? []), ...(post.publishedCarousels ?? [])].length > 0;
+
 /** Days from each platform's publish day to its latest reading, in the machine's time zone. */
-const daysAfterOf = (ctx: Context, post: Post): PostFacts["daysAfter"] =>
+const daysAfterOf = (
+	ctx: Context,
+	entries: ReadonlyArray<PublishedEntry> | undefined,
+): PostFacts["daysAfter"] =>
 	Object.fromEntries(
-		(post.published ?? []).flatMap((entry) => {
+		(entries ?? []).flatMap((entry) => {
 			const latest = latestReading(entry.stats ?? []);
 			const publishedOn = localDayOf(ctx, entry.at);
 			return latest === undefined || publishedOn === undefined
@@ -115,7 +125,7 @@ const writeReport = (file: string, text: string, force: boolean) =>
 export const postReport = defineOperation({
 	name: "post_report",
 	description:
-		"One row per post: stage, experiments, the draft's hook, attempts, spend, each platform's URL and AI label, length, beats, models, and each platform's latest numbers (post stats) with how many days after publishing they were read, as a Markdown table (counts summed over platforms, or one platform's numbers with platform), CSV or JSON (every number). Filter by stage, day, a first day (since), experiment, world (a beat in it), platform (published there) or published. sort orders by a number, highest first, those without it last: counts are summed over platforms; a rate (avgWatchSec, completedPct, stayedPct) needs platform. Archived posts are listed only by stage archived, as in post list, or when sorting or with published. Written to out when given (a file already there only with force), else printed. Changes no post.",
+		"One row per post, and one more for a carousel posted beside a video (what says which): stage, experiments, the hook, attempts, spend, each platform's URL and AI label, length, beats, slides, models, and each platform's latest numbers (post stats) with how many days after publishing they were read, as a Markdown table (counts summed over platforms, or one platform's numbers with platform), CSV or JSON (every number). Filter by stage, day, a first day (since), experiment, world (a beat in it), platform (published there) or published. sort orders by a number, highest first, those without it last: counts are summed over platforms; a rate (avgWatchSec, completedPct, stayedPct) needs platform. Archived posts are listed only by stage archived, as in post list, or when sorting or with published. Written to out when given (a file already there only with force), else printed. Changes no post.",
 	params: {
 		stage: p.optional(p.literals(Stage.literals, "Only posts at this stage")),
 		day: p.optional(p.string("Only posts of this day: today or YYYY-MM-DD")),
@@ -168,20 +178,23 @@ export const postReport = defineOperation({
 			input.stage === undefined
 				? withArchived || stageOf(post) !== "archived"
 				: stageOf(post) === input.stage;
-		const platforms = (post: Post) => (post.published ?? []).map((entry) => entry.platform);
-		const publishedAsAsked = (post: Post) =>
+		const publishedAsAsked = ({ urls }: ReportRow) =>
 			input.platform === undefined
-				? !input.published || platforms(post).length > 0
-				: platforms(post).includes(input.platform);
+				? !input.published || Object.keys(urls).length > 0
+				: urls[input.platform] !== undefined;
 		const rows: Array<ReportRow> = [];
 		for (const { slug, post } of posts) {
-			if (!inRange(slug) || !atStage(post) || !publishedAsAsked(post)) continue;
+			if (!inRange(slug) || !atStage(post)) continue;
 			if (input.world !== undefined && !worldsInUse(post).includes(input.world)) continue;
+			// Before its history is read, which a long list of posts would make slow.
+			if ((input.published || input.platform !== undefined) && !isPublished(post)) continue;
 			const facts = yield* factsOf(ctx, post, ledger);
 			if (input.experiment !== undefined && !facts.experiments.includes(input.experiment)) continue;
-			rows.push(reportRowOf(post, facts));
+			rows.push(...reportRowsOf(post, facts).filter(publishedAsAsked));
 		}
-		const sorted = input.sort === undefined ? rows : sortRows(rows, input.sort, input.platform);
+		const counted = countedOnce(rows);
+		const sorted =
+			input.sort === undefined ? counted : sortRows(counted, input.sort, input.platform);
 		const text = textOf(format, sorted, input.platform);
 		const file = input.out === undefined ? undefined : fullPath(input.out);
 		if (file !== undefined) yield* writeReport(file, text, input.force);
@@ -197,7 +210,9 @@ export const postReport = defineOperation({
 	}),
 	render: (o) =>
 		[
-			o.file === undefined ? (o.text ?? "").trimEnd() : `Wrote ${o.rows.length} posts to ${o.file}`,
+			o.file === undefined
+				? (o.text ?? "").trimEnd()
+				: `Wrote ${o.rows.length} ${o.rows.length === 1 ? "row" : "rows"} to ${o.file}`,
 			...o.unreadable.map(({ slug, fix }) => `! ${slug} left out, since it can't be read: ${fix}`),
 		].join("\n"),
 });

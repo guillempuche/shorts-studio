@@ -13,7 +13,7 @@ import {
 	noteOf,
 	withoutSyncTime,
 } from "@shorts-studio/domain/note";
-import { reportRowOf } from "@shorts-studio/domain/report";
+import { reportRowsOf } from "@shorts-studio/domain/report";
 import { fail } from "@shorts-studio/kernel";
 import { defineOperation, p, readPost } from "@shorts-studio/manifest";
 import { Effect, Schema } from "effect";
@@ -49,8 +49,8 @@ export const noteExport = defineOperation({
 				`It may be your own note: rename or move it, or set notes.dir to a folder of shorts-studio's own. A note shorts-studio wrote has ${MARKER_KEY}: ${MARKER_VALUE} in its properties.`,
 			);
 		}
-		const row = reportRowOf(post, yield* factsOf(ctx, post, yield* readLedger(ctx)));
-		const text = noteOf(row, post, ctx.now().toISOString());
+		const rows = reportRowsOf(post, yield* factsOf(ctx, post, yield* readLedger(ctx)));
+		const text = noteOf(rows, post, ctx.now().toISOString());
 		const unchanged = existing !== undefined && withoutSyncTime(existing) === withoutSyncTime(text);
 		if (!unchanged) yield* notes.write(dir, post.slug, text);
 		return { file, unchanged, ...(yield* nextOf(ctx, post, { noted: true })) };

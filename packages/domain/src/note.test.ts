@@ -14,6 +14,7 @@ const post: Post = {
 };
 
 const row: ReportRow = {
+	what: "video",
 	post: "2026-12-05-paris",
 	title: "Paris on a budget",
 	created: "2026-12-05T09:00:00.000Z",
@@ -39,7 +40,7 @@ describe("noteOf", () => {
 	it("should write the row as frontmatter a notes app reads, then the copy", () => {
 		// GIVEN a posted post's row, its TikTok AI label on and a TikTok reading, and its TikTok copy
 		// WHEN its note is written
-		const note = noteOf(row, post, SYNCED);
+		const note = noteOf([row], post, SYNCED);
 
 		// THEN the frontmatter reads back as the row's facts, with the marker first
 		expect(propertiesOf(note)).toEqual({
@@ -70,12 +71,38 @@ describe("noteOf", () => {
 		expect(note).toContain("Edits here are replaced");
 	});
 
+	it("should name a posted carousel's properties apart from the video's", () => {
+		// GIVEN a video and a carousel, both on TikTok
+		const carousel: ReportRow = {
+			...row,
+			what: "carousel",
+			slides: 7,
+			urls: { tiktok: "https://tiktok.com/@a/photo/2" },
+			aiLabels: { tiktok: "off" },
+			stats: { tiktok: { day: "2026-12-08", saves: 40 } },
+		};
+
+		// WHEN the note is written
+		const properties = propertiesOf(noteOf([row, carousel], post, SYNCED));
+
+		// THEN each has its own address, label and numbers
+		expect(properties).toMatchObject({
+			tiktok: "https://tiktok.com/@a/video/1",
+			"tiktok-ai-label": "on",
+			"tiktok-views": 1200,
+			"tiktok-carousel": "https://tiktok.com/@a/photo/2",
+			"tiktok-carousel-ai-label": "off",
+			"tiktok-carousel-saves": 40,
+			slides: 7,
+		});
+	});
+
 	it("should keep a URL with a line break and a # inside its own value", () => {
 		// GIVEN a URL that tries to add a key and start a comment
 		const tricky: ReportRow = { ...row, urls: { tiktok: "https://a.com/x\npost: other #frag" } };
 
 		// WHEN the note is written
-		const properties = propertiesOf(noteOf(tricky, post, SYNCED));
+		const properties = propertiesOf(noteOf([tricky], post, SYNCED));
 
 		// THEN the URL is one value, and the post is still this one
 		expect(properties).toMatchObject({
@@ -88,7 +115,7 @@ describe("noteOf", () => {
 describe("isGenerated", () => {
 	it("should know its own notes, even after a notes app rewrote their properties", () => {
 		// GIVEN a note as written, and one a notes app rewrote without quotes and with CRLF
-		const written = noteOf(row, post, SYNCED);
+		const written = noteOf([row], post, SYNCED);
 		const rewritten =
 			"﻿---\r\npost: 2026-12-05-paris\r\nshorts-studio: generated\r\n---\r\n# Paris\r\n";
 
@@ -123,9 +150,9 @@ describe("isGenerated", () => {
 describe("withoutSyncTime", () => {
 	it("should tell notes apart only by what changed besides the sync time", () => {
 		// GIVEN the same note written at two times, and one with a new stage
-		const first = noteOf(row, post, SYNCED);
-		const later = noteOf(row, post, "2026-12-06T08:00:00.000Z");
-		const archived = noteOf({ ...row, stage: "archived" }, post, SYNCED);
+		const first = noteOf([row], post, SYNCED);
+		const later = noteOf([row], post, "2026-12-06T08:00:00.000Z");
+		const archived = noteOf([{ ...row, stage: "archived" }], post, SYNCED);
 
 		// WHEN they're compared without the sync time
 		// THEN only the stage counts as a change

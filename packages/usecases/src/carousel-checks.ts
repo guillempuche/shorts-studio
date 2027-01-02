@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
 	carouselProblems,
+	carouselStatusOf,
 	safeAreaProblems,
 	slideName,
 	slideSize,
@@ -17,12 +18,13 @@ import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts"
 import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import type { Problem } from "@shorts-studio/kernel";
-import { fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
+import { agentStep, fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
 import type {
 	Aspect,
 	Carousel,
 	CarouselFreshness,
 	CarouselPlatform,
+	CarouselStatus,
 	Context,
 	Post,
 	Slide,
@@ -52,6 +54,19 @@ export const carouselInputHash = (
 ): string =>
 	// Only the size: a render record passed as `size` mustn't bring its other fields in.
 	hashOf({ slides: slides.map(ownInputsOf), size: { width: size.width, height: size.height } });
+
+/** Whether `platform`'s render is of the slides as they are, from post.json alone. */
+export const renderMatches = (carousel: Carousel, platform: CarouselPlatform): boolean => {
+	const render = carousel[platform]?.render;
+	return render !== undefined && render.inputHash === carouselInputHash(carousel.slides, render);
+};
+
+/**
+ * Where `platform`'s slides are, from post.json alone: what the user approved stands even where
+ * the rendered files aren't, such as on another machine.
+ */
+export const recordedStatusOf = (carousel: Carousel, platform: CarouselPlatform): CarouselStatus =>
+	carouselStatusOf(carousel, platform, renderMatches(carousel, platform));
 
 /** A slide's text, as the drawer takes it. */
 export const textOf = (slide: Slide): PictureJob["text"] => ({
@@ -167,6 +182,7 @@ export const carouselOf = (post: Post): Effect.Effect<Carousel, ShortsError> =>
 					"not-found",
 					`${post.slug} has no carousel yet.`,
 					`Write its slides first: carousel set --post ${post.slug} --slides <slides>`,
+					[agentStep("carousel_set", { post: post.slug, slides: "<slides>" })],
 				),
 			)
 		: Effect.succeed(post.carousel);
@@ -184,6 +200,13 @@ export const carouselFor = (
 						"usage",
 						`${post.slug}'s carousel isn't for ${platform}: it's for ${carousel.platforms.join(" and ")}.`,
 						`Add it with: carousel set --post ${post.slug} --from <slides.json> --platforms ${[...carousel.platforms, platform].join(",")}`,
+						[
+							agentStep("carousel_set", {
+								post: post.slug,
+								slides: "<slides>",
+								platforms: [...carousel.platforms, platform].join(","),
+							}),
+						],
 					),
 				),
 	);

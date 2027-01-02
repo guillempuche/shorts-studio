@@ -8,7 +8,7 @@
 import { Schema, Struct } from "effect";
 import { BrandName } from "./brand-name.ts";
 import { CaptionEdits } from "./caption-edits.ts";
-import { Carousel } from "./carousel.ts";
+import { Carousel, CarouselPlatform } from "./carousel.ts";
 import {
 	ApprovedPictures,
 	CharacterName,
@@ -57,6 +57,26 @@ export const PublishedEntry = Schema.Struct({
 	stats: Schema.optionalKey(Schema.Array(Reading)),
 });
 export type PublishedEntry = typeof PublishedEntry.Type;
+
+/** What a post puts on a platform. One post may put both on the same one. */
+export const Publishable = Schema.Literals(["video", "carousel"]);
+export type Publishable = typeof Publishable.Type;
+
+/**
+ * Where the post's carousel went up. What was posted is kept here, not looked up in `carousel`,
+ * whose slides may change or go afterwards.
+ */
+export const PublishedCarousel = Schema.Struct({
+	...PublishedEntry.fields,
+	platform: CarouselPlatform,
+	/** The render that went up (`CarouselRender.id`). */
+	render: Schema.String,
+	/** How many slides it had. */
+	slides: Schema.Int,
+	/** Its first slide's title. */
+	hook: Schema.String,
+});
+export type PublishedCarousel = typeof PublishedCarousel.Type;
 
 const Generated = {
 	file: Schema.String,
@@ -213,7 +233,7 @@ export const BeatImage = Schema.Struct({
 });
 
 /** Whether AI made a beat's image: generated here, or imported from an AI made elsewhere. */
-export const isAiImage = (image: typeof BeatImage.Type): boolean =>
+export const isAiImage = (image: Pick<typeof BeatImage.Type, "source" | "origin">): boolean =>
 	image.source === "generated" || image.origin === "ai";
 
 export const Beat = Schema.Struct({
@@ -478,7 +498,10 @@ export const Post = Schema.Struct({
 			sound: Schema.optionalKey(PlayedSound),
 		}),
 	),
+	/** Where the video went up, one entry per platform: it means the video is out. */
 	published: Schema.optionalKey(Schema.Array(PublishedEntry)),
+	/** Where the carousel went up, one entry per platform. It says nothing about the video. */
+	publishedCarousels: Schema.optionalKey(Schema.Array(PublishedCarousel)),
 	/** Each platform's caption, hashtags and cover hook (`copy set`). */
 	copy: Schema.optionalKey(PostCopy),
 	/** Slides people swipe through, from the post's own pictures, reviewed per platform. */
@@ -488,6 +511,24 @@ export const Post = Schema.Struct({
 	archivedAt: Schema.optionalKey(Schema.String),
 });
 export type Post = typeof Post.Type;
+
+/** The record of `post`'s carousel on `platform`, if it went up there. */
+export const publishedCarouselOn = (
+	post: Post,
+	platform: Platform,
+): PublishedCarousel | undefined =>
+	post.publishedCarousels?.find((entry) => entry.platform === platform);
+
+/** Whether the post has a carousel, or had one that went up. */
+export const hasCarousel = (post: Post): boolean =>
+	post.carousel !== undefined || (post.publishedCarousels ?? []).length > 0;
+
+/** A post that's only a carousel: no script, audio or beats, so no video steps either. */
+export const isCarouselOnly = (post: Post): boolean =>
+	hasCarousel(post) &&
+	post.script === undefined &&
+	post.audio === undefined &&
+	post.beats === undefined;
 
 /** `post` with `change` applied to each of its beats; a post without beats comes back as is. */
 export const mapBeats = (post: Post, change: (beat: Beat) => Beat): Post =>
@@ -735,6 +776,8 @@ export const isFinished = (post: Post): boolean =>
 export const stageOf = (post: Post): Stage => {
 	if (post.archivedAt !== undefined) return "archived";
 	if ((post.published?.length ?? 0) > 0) return "posted";
+	// With a video side, the stage is the video's.
+	if (isCarouselOnly(post) && (post.publishedCarousels ?? []).length > 0) return "posted";
 	if (post.final !== undefined) return "final";
 	const review = currentReview(post);
 	if (review?.decision === "approve") return "approved";

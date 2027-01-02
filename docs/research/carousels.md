@@ -14,8 +14,18 @@ Slide sizes and the parts of a slide each app covers with its own buttons and te
 | TikTok publishes its 9:16 safe zone only as ad templates to download. Read from them at 1080×1920: about 240 px at the top, 660 at the bottom and 120 at each side, more at the bottom with a long caption. | Weak (a third party's reading of the official template) | [TikTok In-Feed ads](https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads); [reading of the template](https://manypixels.co/blog/social-media-design/tiktok-ad-specs)                 |
 | Nothing official covers text on TikTok photo carousels.                                                                                                                                                     | —                                                       | —                                                                                                                                                                                               |
 
+## Numbers a platform shows
+
+Checked on 2027-01-01, from other sites' reading of the apps, not from the platforms' own pages.
+
+| Finding                                                                                                                                                                                | Evidence                       | Source                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Instagram shows views, likes, comments, shares and saves for the carousel as a whole, and since August 2025 which slide was on screen at each like. No count of slides seen was found. | Weak (a third party's reading) | [Likes per slide](https://studioselene.app/en/articles/likes-per-slide-how-to-find-out-which-part-of-your-carousel-worked) |
+| TikTok shows a photo post's views, "number of photos viewed", total play time and new followers. Whether photos viewed is an average or a total isn't said.                            | Weak (a third party's reading) | [Socialinsider](https://www.socialinsider.io/blog/tiktok-carousel/)                                                        |
+
 ## What shorts-studio does with it
 
 - Slides are drawn at 1080×1920 for TikTok, and at 1080×1350 (`--aspect 4:5`) or 1080×1440 (`--aspect 3:4`) for Instagram (`SLIDE_SIZES`, `slideSize`).
 - `SAFE_AREAS` in [`render/numbers.ts`](../../packages/domain/src/render/numbers.ts) holds TikTok's template numbers and nothing for Instagram. `carousel check` warns about text that can reach those edges and never refuses it: where the text goes is the brand's choice.
 - The TikTok numbers are the weakest here. Reading the template files ourselves would make them first-hand; they change when the app does.
+- `post stats` takes views, likes, comments, shares, saves and follows for a carousel. Photos viewed waits until someone reads it off a real post and can say what it counts.
