@@ -579,3 +579,12 @@ The page SHALL read a post again when a picture or a world file its script was a
 
 - **WHEN** an agent calls `review_serve` with a link as `post`
 - **THEN** it fails with `not-found`, and its step is the tool `post_list`
+
+### Requirement: The inbox SHALL leave out slides already posted
+
+A platform whose carousel is recorded SHALL NOT wait for a review in the inbox, even when its slides changed and were rendered again. The post's card SHALL still show them.
+
+#### Scenario: A slide changed for the other platform
+
+- **WHEN** the carousel is recorded on instagram, a slide changed for TikTok, and both platforms were rendered again
+- **THEN** the inbox lists the TikTok slides and not the Instagram ones

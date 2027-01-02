@@ -190,8 +190,8 @@ The CLI SHALL exit with 0 on success (including `--dry-run`), 1 on failure, 2 wh
 
 #### Scenario: A published post
 
-- **WHEN** `post show` runs on a post that's published
-- **THEN** its steps are `post_publish` for another platform, or `post_archive`
+- **WHEN** `post show` runs on a post with no carousel whose video is published
+- **THEN** its steps are `post_publish` for another platform, or `post_stats`, or `post_archive`
 - **AND** no step from before the draft appears, even when an image no longer matches its prompt
 
 #### Scenario: An archived post
@@ -636,7 +636,7 @@ When a post's or the ledger's lock stays busy, the error SHALL name the holding 
 
 ### Requirement: Steps after the draft SHALL go to who acts next
 
-`capcut export`, `post finalize` and `post publish` SHALL refuse a draft whose current review doesn't approve it, by who acts next. While it waits for the user's review: `needs-approval`, asking for it on the review page or with `post review --decision <decision>`. When the user rejected it: `needs-approval`, asking them to rework or archive the post. When the user asked for fixes: `conflict`, naming each note and `draft render`.
+`capcut export`, `post finalize` and `post publish` of a video SHALL refuse a draft whose current review doesn't approve it, by who acts next. While it waits for the user's review: `needs-approval`, asking for it on the review page or with `post review --decision <decision>`. When the user rejected it: `needs-approval`, asking them to rework or archive the post. When the user asked for fixes: `conflict`, naming each note and `draft render`.
 
 #### Scenario: Exporting before the review
 
@@ -1317,7 +1317,7 @@ Every `copy set` SHALL write `copy.md` in the post's folder: one section per pla
 
 ### Requirement: Posts SHALL be reported as rows
 
-`post report` SHALL list one row per post (slug, created, stage, experiments, hook, attempts, spend, one URL column per platform), filtered by `--stage`, `--day`, `--since` and `--experiment`, as `--format md`, `csv` or `json`, printed or written to `--out`, replacing a file already there only with `--force`. CSV SHALL quote cells as RFC 4180 does. It SHALL change no post.
+`post report` SHALL list one row per post, and one more for a carousel recorded beside a video (slug, created, stage, experiments, hook, attempts, spend, one URL column per platform), filtered by `--stage`, `--day`, `--since` and `--experiment`, as `--format md`, `csv` or `json`, printed or written to `--out`, replacing a file already there only with `--force`. CSV SHALL quote cells as RFC 4180 does. It SHALL change no post.
 
 #### Scenario: A hook with a comma
 
@@ -1365,7 +1365,7 @@ Unless `render.slots` sets them, there SHALL be one render slot per share of the
 
 ### Requirement: The step to post an approved carousel SHALL name the AI label
 
-When a post's video shows AI-made images or clips and a slide shows one of the post's own pictures (a beat, an attempt or a clip frame), the user's step to post an approved carousel SHALL say to turn on the platform's AI label when the pictures look real. Nothing SHALL be recorded for a carousel.
+When AI made a picture on the slides, the user's step to post an approved carousel SHALL say to turn on the platform's AI label when the pictures look real. When that isn't known for a picture, it SHALL say to do so if AI made any of them. In both cases the step that records the carousel SHALL ask for `aiLabel`. When every picture is known not to be made by AI, no step SHALL mention the label.
 
 #### Scenario: Slides over generated images
 
@@ -1374,8 +1374,13 @@ When a post's video shows AI-made images or clips and a slide shows one of the p
 
 #### Scenario: The user's own pictures
 
-- **WHEN** the post's images are all imported and its audio is the user's own
+- **WHEN** the slides show beats' images, all imported as the user's own
 - **THEN** no step mentions the AI label
+
+#### Scenario: Files nobody spoke for
+
+- **WHEN** the approved slides of a carousel-only post show files whose origin isn't known
+- **THEN** the step to post them says to turn the label on if AI made any of the pictures and they look real
 
 ### Requirement: Reports and notes SHALL show each platform's AI label
 
@@ -1419,7 +1424,7 @@ When a post's video shows AI-made images or clips and a slide shows one of the p
 
 ### Requirement: Report rows SHALL say how each post was made and how it did
 
-Each `post report` row SHALL carry the post's length (its final video's, else its draft's), its number of beats, the models of its generated images and AI clips, and per platform the latest reading with its day and the days since that platform's publish day. CSV and JSON SHALL carry every platform's every number, after the AI label columns. The Markdown table SHALL sum the counts over platforms, or show one platform's reading with `--platform`.
+Each video's `post report` row SHALL carry the post's length (its final video's, else its draft's), its number of beats, the models of its generated images and AI clips, and every row, per platform, the latest reading with its day and the days since that platform's publish day. CSV and JSON SHALL carry every platform's every number, after the AI label columns. The Markdown table SHALL sum the counts over platforms, or show one platform's reading with `--platform`.
 
 #### Scenario: CSV
 
@@ -2754,3 +2759,181 @@ On OpenCode 2.x, an agent's everyday calls SHALL run without asking, also when t
 
 - **WHEN** an agent runs `shorts-studio script approve` in T3 Code's Auto
 - **THEN** OpenCode refuses the call, and nobody is asked
+
+### Requirement: `post publish` SHALL know which one was posted
+
+`post publish` SHALL take `--what video|carousel`, and say in its result which it recorded. Without it, a post that is only a carousel SHALL mean the carousel. When a post with a video side has that platform's carousel recorded, or its last review there approved it, it SHALL fail with `usage`, recording nothing, and ask the user which one they posted. Otherwise it SHALL mean the video. What can't be posted there, or isn't in the post, SHALL fail with `usage`.
+
+#### Scenario: Only a carousel
+
+- **WHEN** `post publish --platform instagram --url <url>` runs on a carousel-only post whose Instagram slides are approved
+- **THEN** the carousel is recorded on instagram, and the result says so
+
+#### Scenario: Both could be meant
+
+- **WHEN** it runs on a post with a final video and approved Instagram slides
+- **THEN** it fails with `usage`, and its steps are the user's question, then `post_publish` with `what: "carousel"`, or with `what: "video"`
+
+#### Scenario: The video isn't ready
+
+- **WHEN** it runs on a post whose draft waits for review and whose Instagram slides are approved
+- **THEN** it fails with `usage`, and the only call it gives is the one with `what: "carousel"`
+
+#### Scenario: A slide changed since the upload
+
+- **WHEN** it runs on a post with an approved draft whose Instagram slides were approved and then changed
+- **THEN** it asks which one, and the address isn't recorded as the video's
+
+#### Scenario: Another platform
+
+- **WHEN** `post publish --platform youtube --url <url>` runs on a post with a final video and approved Instagram slides
+- **THEN** the video is recorded on youtube, as before
+
+#### Scenario: A carousel on YouTube
+
+- **WHEN** `post publish --what carousel --platform youtube` runs
+- **THEN** it fails with `usage`, naming instagram and tiktok
+
+#### Scenario: A video that isn't there
+
+- **WHEN** `post publish --what video` runs on a carousel-only post
+- **THEN** it fails with `usage`, and its step is the call for the carousel
+
+### Requirement: Recording slides that aren't approved SHALL go to who acts next
+
+`post publish` of a carousel whose slides aren't approved SHALL give that platform's own steps. It SHALL fail with `needs-approval` while the slides wait for the user's review or after they rejected them, and with `conflict` while the slides have to be rendered or fixed first. A post with no carousel for that platform SHALL be told how to make one.
+
+#### Scenario: Waiting for the review
+
+- **WHEN** the TikTok slides are rendered and not reviewed
+- **THEN** it fails with `needs-approval`, and its first step leads to the review, on the page first where that can confirm
+
+#### Scenario: Fixes asked
+
+- **WHEN** the user's review asks for fixes, with a note on slide 3
+- **THEN** it fails with `conflict`, and its steps hold the note
+
+### Requirement: `post stats` SHALL know which one the numbers are for
+
+`post stats` SHALL take `--what video|carousel`. Without it, the numbers SHALL go to the one recorded on that platform. When both are recorded there, it SHALL fail with `usage`, recording nothing, and ask which one the numbers are for.
+
+#### Scenario: Both on instagram
+
+- **WHEN** a post's video and carousel are both on instagram and `post stats --platform instagram --views 900` runs
+- **THEN** it fails with `usage`, and its steps are the same call with each `what`
+
+#### Scenario: Only the video is there
+
+- **WHEN** only the video is recorded on tiktok and `post stats --platform tiktok --views 900` runs
+- **THEN** the reading is the video's, as before
+
+#### Scenario: A reel's numbers before the reel is recorded
+
+- **WHEN** a post with a video has only its carousel recorded on tiktok, and `post stats --platform tiktok --views 900 --avg-watch-sec 4` runs
+- **THEN** it fails with `conflict`, saves no views as the carousel's, and its step records the video there
+
+### Requirement: The steps SHALL lead a carousel to its end
+
+Once a platform's slides are approved, its steps SHALL be the user posting them, then `post_publish` with `what: "carousel"`. Once recorded, its step SHALL be `post_stats`, whatever happens to the slides. While slides are in progress, or approved and not recorded, no step SHALL offer archiving unless the user rejected the draft. Otherwise a posted carousel-only post's steps SHALL end with `post_archive`.
+
+#### Scenario: Just approved
+
+- **WHEN** `post show` runs on a carousel-only post whose TikTok slides were just approved
+- **THEN** its steps are the user's, to post them from `carousel/tiktok/`, then `post_publish` with `platform: "tiktok"` and `what: "carousel"`
+
+#### Scenario: One platform to go
+
+- **WHEN** the carousel is recorded on instagram and the TikTok slides are approved
+- **THEN** the steps hold `post_stats` for instagram and `post_publish` for tiktok, and no `post_archive`
+
+#### Scenario: All recorded
+
+- **WHEN** a carousel-only post is recorded on every platform its carousel is for
+- **THEN** its steps are `post_stats` for each, then `post_archive`
+
+#### Scenario: One posted, the other rejected
+
+- **WHEN** the carousel is recorded on instagram and the user rejected the TikTok slides
+- **THEN** the steps ask the user whether to rework or drop the TikTok slides, and end with `post_archive`
+
+#### Scenario: A finished video beside approved slides
+
+- **WHEN** the video is published and the approved Instagram slides aren't recorded
+- **THEN** no step offers `post_archive`
+
+### Requirement: A posted carousel SHALL NOT lead to a video nobody asked for
+
+Once a carousel is recorded on every platform it's for, in a post with a script, audio or beats and no draft, the first step SHALL ask the user whether they want a video too, and the last SHALL be `post_archive`, only if they don't.
+
+#### Scenario: A carousel of pictures made here
+
+- **WHEN** the carousel is recorded on its only platform, in a post with an approved script, beats and no draft
+- **THEN** the first step is the user's question, before any step towards a video
+- **AND** the steps hold `post_stats` for the carousel, and end with `post_archive`
+
+#### Scenario: The video has a draft
+
+- **WHEN** the same post has a draft
+- **THEN** its steps are the video's and the carousel's, and nobody is asked
+
+### Requirement: The video's steps SHALL say they're the video's beside a carousel
+
+In a post with a carousel, or a record of one, the video's `post_publish` and `post_stats` steps SHALL carry `what: "video"`. In any other post they SHALL stay as they are.
+
+#### Scenario: A final video beside approved slides
+
+- **WHEN** `post show` runs on a post with a final video and approved Instagram slides
+- **THEN** its steps hold `post_publish` with `what: "video"`, and `post_publish` with `platform: "instagram"` and `what: "carousel"`
+
+### Requirement: A platform the user won't post on SHALL be easy to drop
+
+While a platform's slides are approved and not recorded, or still in progress once the carousel is recorded elsewhere, its steps SHALL include `carousel_remove` for that platform, only if the user won't post there.
+
+#### Scenario: Only TikTok was wanted
+
+- **WHEN** the carousel is for both platforms, is recorded on tiktok, and its Instagram slides were never rendered
+- **THEN** the steps offer `carousel_remove` with `platform: "instagram"`
+- **AND** after it, they end with `post_archive`
+
+### Requirement: `post show` SHALL show where a carousel was posted
+
+The text of `post show` SHALL print each platform a carousel was posted on, apart from the video's, with its address and its AI label: as recorded, or as not recorded when the decision may be needed. It SHALL say when the slides changed since they were posted.
+
+#### Scenario: Changed since
+
+- **WHEN** a carousel was recorded on instagram and slide 2's title changed since
+- **THEN** `post show` prints its address, and says the slides changed since
+
+### Requirement: A carousel SHALL have its own row in the report
+
+A recorded carousel, and a post that is only a carousel, SHALL have a row with `what` as `carousel`, its number of slides, and only the carousel's addresses, labels and numbers. Every other row SHALL have `what` as `video`. When the report lists a post's two rows, only the video's SHALL have attempts and spend. Filters and sorting SHALL go by row. The Markdown table SHALL have `what` after the post, and CSV `what` and `slides` as its last columns.
+
+#### Scenario: A reel and a carousel in one post
+
+- **WHEN** `post report --published` lists a post whose video has 900 instagram views and whose carousel has 300
+- **THEN** it has a `video` row with 900 and a `carousel` row with 300
+- **AND** only the `video` row has the post's spend
+
+#### Scenario: Only the carousel was posted
+
+- **WHEN** `post report --published` lists a post whose carousel is recorded and whose video isn't
+- **THEN** it has one row, the carousel's, with the post's spend
+
+#### Scenario: Sorted by saves
+
+- **WHEN** `post report --sort saves` runs over two videos and a carousel with the most saves
+- **THEN** the carousel's row comes first
+
+#### Scenario: A video's row
+
+- **WHEN** a post has no carousel recorded
+- **THEN** its row holds what it held before, and `what` is `video`
+
+### Requirement: Notes SHALL carry a posted carousel
+
+`note export` SHALL write, for each platform a carousel was posted on, its address as `<platform>-carousel`, and its AI label and latest numbers under names that start the same way. The video's properties SHALL keep their names.
+
+#### Scenario: Both on instagram
+
+- **WHEN** `note export` runs on a post whose video and carousel are both on instagram
+- **THEN** the note has `instagram` and `instagram-carousel`, each with its own address
