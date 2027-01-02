@@ -2,6 +2,7 @@ import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import {
 	exifSegment,
+	HEIC_HEADER,
 	jpegFile,
 	midjourneyPng,
 	pngChunk,
@@ -14,7 +15,14 @@ import {
 	xmpOf,
 	xmpSegment,
 } from "../test/image-files.ts";
-import { imageFactsOf, sourceOf, stripMetadata, XMP_DESCRIPTION, XMP_GUID } from "./image-bytes.ts";
+import {
+	heicSizeOf,
+	imageFactsOf,
+	sourceOf,
+	stripMetadata,
+	XMP_DESCRIPTION,
+	XMP_GUID,
+} from "./image-bytes.ts";
 
 const JOB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
@@ -90,8 +98,8 @@ describe("imageFactsOf", () => {
 		// WHEN its facts are read
 		const facts = readable(jpeg);
 
-		// THEN its size and description come out
-		expect(facts).toMatchObject({ format: "jpeg", width: 1080, height: 1920 });
+		// THEN its description comes out, and its size as it's shown: the camera turned it a quarter
+		expect(facts).toMatchObject({ format: "jpeg", width: 1920, height: 1080 });
 		expect(facts.text.get(XMP_DESCRIPTION)).toBe("a quiet street");
 	});
 
@@ -241,7 +249,7 @@ describe("stripMetadata", () => {
 		expect([...stripped.subarray(orientation, orientation + 2)]).toEqual([0x01, 0x12]);
 		expect(stripped[orientation + 9]).toBe(6);
 		// AND the frame still reads after the APP0
-		expect(readable(stripped)).toMatchObject({ width: 90, height: 160 });
+		expect(readable(stripped)).toMatchObject({ width: 160, height: 90 });
 		expect([...stripped.subarray(2, 4)]).toEqual([0xff, 0xe0]);
 	});
 
@@ -282,5 +290,23 @@ describe("stripMetadata", () => {
 			stripped.length - 8,
 		);
 		expect(readable(stripped)).toMatchObject({ width: 90, height: 160 });
+	});
+});
+
+describe("heicSizeOf", () => {
+	it("should give a photo's size as it's shown, turned as its header says", () => {
+		// GIVEN the header of a HEIC stored at 800×600 and turned a quarter
+		// WHEN its size is read
+		// THEN it's 600×800
+		expect(heicSizeOf(sourceOf(HEIC_HEADER))).toEqual({ width: 600, height: 800 });
+	});
+
+	it("should give no size for a header cut off anywhere", () => {
+		// GIVEN the same header cut off at every length
+		for (let length = 0; length < HEIC_HEADER.length; length++) {
+			// WHEN its size is read
+			// THEN there's none, rather than a wrong one or a crash
+			expect(heicSizeOf(sourceOf(HEIC_HEADER.subarray(0, length))), `${length}`).toBeUndefined();
+		}
 	});
 });

@@ -4,8 +4,10 @@
 //
 // HDR needs ffmpeg's `zscale` (libzimg), which Nix's ffmpeg-full has and many builds don't.
 
+import { closeSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
 import { extname } from "node:path";
 import { workingSize } from "@shorts-studio/domain/clip";
+import { type ByteSource, heicSizeOf, isHeic } from "@shorts-studio/domain/images/image-bytes";
 import { CLIP } from "@shorts-studio/domain/render/numbers";
 import type { Check, PictureSize } from "@shorts-studio/kernel";
 import {
@@ -14,13 +16,16 @@ import {
 	ClipTools,
 	fail,
 	noZscaleFix,
+	type ShortsError,
 	tryRun,
+	userStep,
 } from "@shorts-studio/kernel";
 import type { ProviderContext } from "@shorts-studio/manifest";
-import { FRAME, ProviderEnv } from "@shorts-studio/manifest";
+import { type Focus, FRAME, ProviderEnv } from "@shorts-studio/manifest";
 import { SLIDE_PHOTO_MAX } from "@shorts-studio/usecases/render/ports";
 import { Effect, Layer, Result, Schema } from "effect";
 import { runFfmpeg, runTool } from "./ffmpeg.ts";
+import { cropToFrame } from "./ffmpeg-stills.ts";
 
 /** Bump when working copies come out differently: it's in their names, so old ones aren't reused. */
 export const CLIP_CONVERT_VERSION = 1;
@@ -293,6 +298,57 @@ export const frameArgs = (input: string, frame: number, output: string): Readonl
 	output,
 ];
 
+const damagedPhoto = (file: string) =>
+	fail(
+		"usage",
+		`${file} isn't a whole photo: it's cut off or damaged`,
+		"Send the photo again, or pick another.",
+	);
+
+/** macOS's own picture converter, which reads any photo an iPhone takes. */
+const SIPS = "/usr/bin/sips";
+
+/** sips's arguments for a JPEG of `input`, nearly lossless since ffmpeg encodes it once more. */
+export const sipsArgs = (input: string, output: string): ReadonlyArray<string> => [
+	...["-s", "format", "jpeg", "-s", "formatOptions", "95"],
+	...[input, "--out", output],
+];
+
+/** `size` with its long side at most `longSide`, as `scaleWithin` makes it. */
+const sizeWithin = ({ width, height }: PictureSize, longSide: number): PictureSize => {
+	const scale = Math.min(1, longSide / Math.max(width, height));
+	return { width: width * scale, height: height * scale };
+};
+
+/** Whether two sizes are one, give or take the pixel a scale rounds. */
+const sameSize = (a: PictureSize, b: PictureSize): boolean =>
+	Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
+
+/**
+ * What `file` is when it's an iPhone photo: the size its header gives, undefined when that's cut
+ * off. A file that can't be opened isn't one: ffmpeg then says what's wrong with it.
+ */
+const heicOf = (file: string): { readonly size: PictureSize | undefined } | undefined => {
+	let fd: number;
+	try {
+		fd = openSync(file, "r");
+	} catch {
+		return undefined;
+	}
+	try {
+		const { size } = fstatSync(fd);
+		const source: ByteSource = {
+			read: (offset, length) => {
+				const bytes = new Uint8Array(Math.max(0, Math.min(length, size - offset)));
+				return bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, offset));
+			},
+		};
+		return isHeic(source.read(0, 12)) ? { size: heicSizeOf(source) } : undefined;
+	} finally {
+		closeSync(fd);
+	}
+};
+
 const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 	const probe = Effect.fn("ffmpeg.probeClip")(function* (file: string) {
 		const result = yield* runTool(ctx, "ffprobe", [
@@ -384,10 +440,10 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 	});
 
 	/**
-	 * A 1080×1920 JPEG of an image, cropped to fill the frame: a beat's image is 9:16 already, and
-	 * a smaller file goes inline to a clip model.
+	 * A 1080×1920 JPEG of an image, cropped at its focus as the draft crops it: a smaller file goes
+	 * inline to a clip model.
 	 */
-	const still = (input: string, output: string) =>
+	const still = (input: string, output: string, focus?: Focus) =>
 		runFfmpeg(
 			ctx,
 			undefined,
@@ -395,7 +451,9 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 				...["-hide_banner", "-loglevel", "error", "-y", "-i", input],
 				...[
 					"-vf",
-					`scale=${FRAME.width}:${FRAME.height}:force_original_aspect_ratio=increase,crop=${FRAME.width}:${FRAME.height}`,
+					focus === undefined
+						? `scale=${FRAME.width}:${FRAME.height}:force_original_aspect_ratio=increase,crop=${FRAME.width}:${FRAME.height}`
+						: `${cropToFrame(focus)},scale=${FRAME.width}:${FRAME.height},setsar=1`,
 				],
 				...["-frames:v", "1", "-q:v", "3", output],
 			],
@@ -420,7 +478,7 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 		return size;
 	});
 
-	const photo = (input: string, output: string, longSide?: number) =>
+	const plainPhoto = (input: string, output: string, longSide?: number) =>
 		runFfmpeg(ctx, undefined, photoArgs(input, output, longSide), "").pipe(
 			// ffmpeg refusing the file means it isn't a whole picture: the agent picks another. A
 			// missing ffmpeg stays `missing-tool`, so doctor's fix is the one given.
@@ -436,6 +494,82 @@ const clipTools = (ctx: ProviderContext): ClipTools["Service"] => {
 			),
 			Effect.andThen(pictureSize(output)),
 		);
+
+	/** `plainPhoto` of a JPEG that macOS makes of `input`, which is removed again. */
+	const photoBySips = (input: string, output: string, longSide?: number) => {
+		const jpeg = `${output}.sips.jpg`;
+		return Effect.tryPromise({
+			try: (signal) => ctx.run(SIPS, sipsArgs(input, jpeg), { signal }),
+			catch: () =>
+				fail(
+					"failed",
+					`${SIPS}, which reads iPhone photos, didn't run.`,
+					"Run it again, or ask the user for the photo as a JPEG.",
+				),
+		}).pipe(
+			Effect.andThen(Effect.suspend(() => plainPhoto(jpeg, output, longSide))),
+			Effect.ensuring(Effect.sync(() => rmSync(jpeg, { force: true }))),
+		);
+	};
+
+	/**
+	 * An iPhone photo. Its tiles are joined only by a recent ffmpeg, and an older one may give a
+	 * single tile and call it done, so a result counts only at the size the photo's header gives.
+	 */
+	const heicPhoto = Effect.fn("ffmpeg.heicPhoto")(function* (
+		input: string,
+		output: string,
+		size: PictureSize | undefined,
+		longSide: number = SLIDE_PHOTO_MAX,
+	) {
+		if (size === undefined) {
+			return yield* damagedPhoto(input);
+		}
+		const expected = sizeWithin(size, longSide);
+		const onlyWhole = (made: Effect.Effect<PictureSize, ShortsError>) =>
+			Effect.filterOrFail(
+				made,
+				(picture) => sameSize(picture, expected),
+				// Nobody reads these words: `mapError` below replaces every `usage` error.
+				() => fail("usage", "Only a part of the photo was read.", ""),
+			);
+		const onMac = ctx.host.platform === "darwin";
+		const byFfmpeg = onlyWhole(plainPhoto(input, output, longSide));
+		return yield* byFfmpeg.pipe(
+			Effect.catch((error) =>
+				// Without ffmpeg nothing else here can work, so its own error, and fix, is the one given.
+				onMac && error.code !== "missing-tool"
+					? onlyWhole(photoBySips(input, output, longSide))
+					: Effect.fail(error),
+			),
+			Effect.mapError((error) => {
+				// Only `usage` is about the photo: a tool that is missing or didn't start says so itself.
+				if (error.code !== "usage") return error;
+				// macOS reads every photo an iPhone takes, so one it can't read is the photo's fault.
+				return onMac
+					? damagedPhoto(input)
+					: fail(
+							"missing-tool",
+							`${input} is a HEIC or AVIF photo, and the ffmpeg on this computer can't read all of it`,
+							"Ask the user for it as a JPEG. From an iPhone: in Photos, Share, then Options, then Most Compatible, and send it again. Or a newer ffmpeg may read it (doctor names the one in use).",
+							[
+								userStep(
+									undefined,
+									"the user saves the photo as a JPEG (from an iPhone: Share, Options, Most Compatible) and sends it again",
+								),
+							],
+						);
+			}),
+		);
+	});
+
+	const photo = (input: string, output: string, longSide?: number) =>
+		Effect.suspend(() => {
+			const heic = heicOf(input);
+			return heic === undefined
+				? plainPhoto(input, output, longSide)
+				: heicPhoto(input, output, heic.size, longSide);
+		});
 
 	const frame = (input: string, index: number, output: string) =>
 		runFfmpeg(

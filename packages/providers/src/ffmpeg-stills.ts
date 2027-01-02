@@ -12,7 +12,7 @@ import {
 	type Travel,
 } from "@shorts-studio/domain/render/numbers";
 import type { Motion } from "@shorts-studio/domain/story/numbers";
-import { FRAME, framesOf } from "@shorts-studio/manifest";
+import { type Focus, FRAME, framesOf } from "@shorts-studio/manifest";
 
 /** Each image is upscaled before the zoom: zoompan on a full-size frame visibly jitters. */
 const UPSCALE = { width: 2496, height: 4448 } as const;
@@ -87,9 +87,25 @@ export const byStill = (leaves: ReadonlyArray<string>, first = 0): string => {
  */
 export const imageInput = (beat: ImageBeat): ReadonlyArray<string> => ["-i", beat.image];
 
-/** Input `i`'s first frame upscaled on its own, as `[s{i}]`: the same pixels as before joining. */
-const upscaledStill = (i: number): string =>
-	`[${i}:v]trim=end_frame=1,scale=${UPSCALE.width}:${UPSCALE.height},setsar=1[s${i}]`;
+/**
+ * The filter that cuts a picture to 9:16 around `focus`, before it's scaled: what stays is the
+ * same shape as the frame, so nothing is stretched. Whole even numbers, so a 4:2:0 draft and an
+ * RGB preview cut the same pixels; at least 2, for a picture a few pixels wide.
+ */
+export const cropToFrame = ({ x, y }: Focus): string => {
+	const { width, height } = FRAME;
+	return (
+		`crop=w='max(2,2*floor(min(iw,ih*${width}/${height})/2))':h='max(2,2*floor(min(ih,iw*${height}/${width})/2))':` +
+		`x='2*floor((iw-ow)*${fixed(x)}/2)':y='2*floor((ih-oh)*${fixed(y)}/2)'`
+	);
+};
+
+/**
+ * Input `i`'s first frame upscaled on its own, as `[s{i}]`: the same pixels as before joining,
+ * cropped first when it has a focus.
+ */
+const upscaledStill = (i: number, focus: Focus | undefined): string =>
+	`[${i}:v]trim=end_frame=1,${focus === undefined ? "" : `${cropToFrame(focus)},`}scale=${UPSCALE.width}:${UPSCALE.height},setsar=1[s${i}]`;
 
 /** A run of image beats with no clip between them, and where it sits in the moving stills. */
 interface Stretch {
@@ -176,7 +192,7 @@ export const movingStills = (
 							`[m${beat}]trim=start_frame=${from}:end_frame=${from + frames},setpts=PTS-STARTPTS[v${beat}]`,
 					),
 				];
-	return [...stills.map(({ i }) => upscaledStill(i)), ...moved];
+	return [...stills.map(({ beat, i }) => upscaledStill(i, beat.focus)), ...moved];
 };
 
 /** The labels a draft's beats are joined from, in order: each stretch of images, each clip. */

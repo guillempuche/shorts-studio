@@ -18,12 +18,31 @@
 # (1080x1920), small.jpg (720x1280), turned.jpg (stored 1920x1080 with EXIF orientation 6, as a
 # phone saves a portrait photo) and cut.jpg (a JPEG cut off after its first third).
 #
+# With `photos`, also a person's own photos in $SANDBOX/media/photos, each with a circle in the
+# middle and a red, a green, a blue and a yellow edge (left, right, top, bottom): wide.jpg (4032x3024),
+# tall.jpg (1170x2532), square.jpg (2000x2000), tiny.jpg (120x90), turned.jpg (stored 4032x3024 with
+# EXIF orientation 6) and, on macOS, phone.heic (the same, made by sips); and one-tile/ffmpeg, an
+# ffmpeg that gives a HEIC's first 512x512 tile, to put first on PATH.
+#
 # A change that needs another kind of file adds it here, so every flow uses the same files.
 
 set -eu
 out="${SANDBOX:?source sandbox.sh first}/media"
 mkdir -p "$out"
 quiet="-hide_banner -loglevel error -y"
+
+# turn_quarter <stored> <turned>: a copy of a JPEG with EXIF orientation 6, as a phone saves one.
+turn_quarter() {
+	node -e '
+		const fs = require("node:fs");
+		const [stored, turned] = process.argv.slice(1);
+		const jpeg = fs.readFileSync(stored);
+		const tiff = Buffer.from([0x4d,0x4d,0,0x2a,0,0,0,8,0,1,0x01,0x12,0,3,0,0,0,1,0,6,0,0,0,0,0,0]);
+		const body = Buffer.concat([Buffer.from("Exif\0\0", "binary"), tiff]);
+		const app1 = Buffer.concat([Buffer.from([0xff,0xe1,(body.length+2)>>8,(body.length+2)&255]), body]);
+		fs.writeFileSync(turned, Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]));
+	' "$1" "$2"
+}
 
 ffmpeg $quiet -f lavfi -i "sine=frequency=440:duration=8" "$out/tone.wav"
 # Long enough for over 24 beats: a preview's sheets of beats.
@@ -89,21 +108,42 @@ clips | clips-4k)
 	hdr pq smpte2084
 	no_zscale
 	;;
+photos)
+	mkdir -p "$out/photos/one-tile"
+	# A grey picture with a white circle and an edge of its own colour on each side.
+	photo() {
+		ffmpeg $quiet -f lavfi -i "color=c=gray:s=$2x$3" -frames:v 1 -q:v 2 -vf "\
+drawbox=x=0:y=0:w=iw:h=ih/12:c=blue:t=fill,drawbox=x=0:y=ih-ih/12:w=iw:h=ih/12:c=yellow:t=fill,\
+drawbox=x=0:y=0:w=iw/12:h=ih:c=red:t=fill,drawbox=x=iw-iw/12:y=0:w=iw/12:h=ih:c=green:t=fill,\
+format=gbrp,geq=r='if(lt(hypot(X-W/2,Y-H/2),min(W,H)/5),255,r(X,Y))':g='if(lt(hypot(X-W/2,Y-H/2),min(W,H)/5),255,g(X,Y))':b='if(lt(hypot(X-W/2,Y-H/2),min(W,H)/5),255,b(X,Y))'" "$1"
+	}
+	photo "$out/photos/wide.jpg" 4032 3024
+	photo "$out/photos/tall.jpg" 1170 2532
+	photo "$out/photos/square.jpg" 2000 2000
+	photo "$out/photos/tiny.jpg" 120 90
+	turn_quarter "$out/photos/wide.jpg" "$out/photos/turned.jpg"
+	if command -v sips >/dev/null; then
+		sips -s format heic "$out/photos/turned.jpg" --out "$out/photos/phone.heic" >/dev/null
+	fi
+	real=$(command -v ffmpeg)
+	ln -sf "$(command -v ffprobe)" "$out/photos/one-tile/ffprobe"
+	# Each HEIC on the command line becomes a 512x512 picture, as an ffmpeg that joins no tiles gives.
+	cat >"$out/photos/one-tile/ffmpeg" <<-EOF
+		#!/bin/sh
+		case "\$*" in
+		*.heic*) for last; do :; done; exec "$real" $quiet -f lavfi -i color=c=gray:s=512x512 -frames:v 1 "\$last" ;;
+		*) exec "$real" "\$@" ;;
+		esac
+	EOF
+	chmod +x "$out/photos/one-tile/ffmpeg"
+	;;
 slides)
 	mkdir -p "$out/slides"
 	ffmpeg $quiet -f lavfi -i "testsrc2=size=1080x1920" -frames:v 1 -q:v 2 "$out/slides/portrait.jpg"
 	ffmpeg $quiet -f lavfi -i "testsrc2=size=720x1280" -frames:v 1 -q:v 2 "$out/slides/small.jpg"
 	# A phone photo stored landscape with EXIF orientation 6: shown portrait, 1080x1920.
 	ffmpeg $quiet -f lavfi -i "testsrc2=size=1920x1080" -frames:v 1 -q:v 2 "$out/slides/stored.jpg"
-	node -e '
-		const fs = require("node:fs");
-		const [stored, turned] = process.argv.slice(1);
-		const jpeg = fs.readFileSync(stored);
-		const tiff = Buffer.from([0x4d,0x4d,0,0x2a,0,0,0,8,0,1,0x01,0x12,0,3,0,0,0,1,0,6,0,0,0,0,0,0]);
-		const body = Buffer.concat([Buffer.from("Exif\0\0", "binary"), tiff]);
-		const app1 = Buffer.concat([Buffer.from([0xff,0xe1,(body.length+2)>>8,(body.length+2)&255]), body]);
-		fs.writeFileSync(turned, Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]));
-	' "$out/slides/stored.jpg" "$out/slides/turned.jpg"
+	turn_quarter "$out/slides/stored.jpg" "$out/slides/turned.jpg"
 	rm "$out/slides/stored.jpg"
 	# The first third of a JPEG: a download cut short.
 	head -c "$(($(wc -c <"$out/slides/portrait.jpg") / 3))" "$out/slides/portrait.jpg" >"$out/slides/cut.jpg"

@@ -60,6 +60,7 @@ const shownOf = (line: ReturnType<typeof attemptsOf>[number]): AttemptShown => (
 	model: line.model,
 	...(line.prompt === undefined ? {} : { prompt: line.prompt }),
 	...(line.world === undefined ? {} : { world: line.world }),
+	...(line.focus === undefined ? {} : { focus: line.focus }),
 });
 
 /** Each beat with image attempts nobody judged, beside the image it shows now. */
@@ -79,7 +80,15 @@ export const attemptEntriesOf = (
 				post: post.slug,
 				beat: beat.index,
 				version: beatImageVersionOf(beat),
-				...(current === undefined ? {} : { current: shownOf(current) }),
+				...(current === undefined
+					? {}
+					: {
+							// Its crop may have moved since it came in.
+							current: {
+								...shownOf(current),
+								...(beat.image?.focus === undefined ? {} : { focus: beat.image.focus }),
+							},
+						}),
 				candidates: candidates.map(shownOf),
 			},
 		];

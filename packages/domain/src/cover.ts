@@ -5,7 +5,7 @@
 
 import type { Problem } from "@shorts-studio/kernel";
 import type { Cover, CoverPicture, Finish, HookSource, Post } from "@shorts-studio/manifest";
-import { CopyPlatform, PLATFORM_NAMES } from "@shorts-studio/manifest";
+import { CopyPlatform, PLATFORM_NAMES, shownImageHash } from "@shorts-studio/manifest";
 import { Result, Schema } from "effect";
 import { type ClearEdges, type DrawnBox, drawnRows, type Layout, reachInto } from "./layouts.ts";
 import { beatAtFrame } from "./preview.ts";
@@ -89,10 +89,10 @@ export const gridProblems = (
 export const CoverStale = Schema.Literals(["hook", "picture", "look", "file"]);
 export type CoverStale = typeof CoverStale.Type;
 
-/** The hash of what the cover's beat shows now: its image or its clip, as the cover took it. */
+/** The hash of what the cover's beat shows now: its image, as cropped, or its clip, as the cover took it. */
 const currentSourceOf = (post: Post, picture: CoverPicture): string | undefined => {
 	const beat = post.beats?.items.find((b) => b.index === picture.beat);
-	return picture.kind === "clip" ? beat?.clip?.hash : beat?.image?.hash;
+	return picture.kind === "clip" ? beat?.clip?.hash : beat?.image && shownImageHash(beat.image);
 };
 
 /** Whether two finishes draw the same: the same grade, grain and glow, none counting as none. */

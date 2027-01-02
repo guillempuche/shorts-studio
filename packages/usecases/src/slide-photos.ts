@@ -52,7 +52,7 @@ export const SlideImage = closedStruct(
 		),
 		file: Schema.optionalKey(
 			Schema.String.annotate({
-				description: `A JPEG, PNG or WebP of your own, copied into the post; ${RELATIVE_PATH}.`,
+				description: `A JPEG, PNG, WebP or iPhone's HEIC of your own, copied into the post; ${RELATIVE_PATH}.`,
 			}),
 		),
 		ai: Schema.optionalKey(
@@ -66,7 +66,7 @@ export const SlideImage = closedStruct(
 );
 export type SlideImage = typeof SlideImage.Type;
 
-/** A slide's picture, and where its crop sits unless the slide says: a clip's own focus. */
+/** A slide's picture, and where its crop sits unless the slide says: its beat's focus. */
 export interface ResolvedPhoto {
 	readonly photo: SlidePhoto;
 	readonly focus: Focus | undefined;
@@ -165,6 +165,7 @@ const beatSource = (ctx: Context, post: Post, index: number, at: number | undefi
 			hash: beat.image.hash,
 			fields: { source: "beat", beat: index, ai: isAiImage(beat.image) },
 			extension: extensionOf(beat.image.file),
+			...(beat.image.focus === undefined ? {} : { focus: beat.image.focus }),
 		};
 		return source;
 	});
@@ -196,6 +197,7 @@ const attemptSource = (
 			ai: isAiImage(line),
 		},
 		extension: extensionOf(line.file),
+		...(line.focus === undefined ? {} : { focus: line.focus }),
 	});
 };
 
@@ -209,8 +211,8 @@ const fileSource = (path: string, saidAi: boolean | undefined) =>
 		if (format === undefined) {
 			return yield* fail(
 				"usage",
-				`${file} isn't a JPEG, PNG or WebP picture, whatever its name says`,
-				"Export it as JPEG, PNG or WebP (an iPhone's HEIC photo: share it as JPEG).",
+				`${file} isn't a JPEG, PNG, WebP or HEIC picture, whatever its name says`,
+				"Export it as JPEG, PNG or WebP.",
 			);
 		}
 		// A Midjourney download's own marks win over what the agent was told.

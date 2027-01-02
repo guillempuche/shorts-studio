@@ -68,6 +68,8 @@ export const ImageBeat = Schema.Struct({
 	start: Schema.Finite,
 	end: Schema.Finite,
 	image: Schema.String,
+	/** Where a picture that isn't 9:16 is cropped. Without one it's scaled whole, as all once were. */
+	focus: Schema.optionalKey(Focus),
 	motion: Motion,
 	...WorldLook,
 });
@@ -301,8 +303,6 @@ export const hookDuration = (title: string): number => {
 		maximum: HOOK_LAYOUT.maxSec,
 	});
 };
-
-export const CENTRE: Focus = { x: 0.5, y: 0.5 };
 
 export const CLIP = {
 	/** A working copy keeps at most this much after its start: far longer than any beat. */

@@ -11,7 +11,7 @@ export const AiClip = Schema.Struct({
 	model: Schema.String,
 	/** The motion prompt it was asked with. */
 	prompt: Schema.String,
-	/** The hash of the beat's image it was made from. */
+	/** What the beat's image showed when it was made (`shownImageHash`). */
 	image: Schema.String,
 	/** Its line in the post's history.jsonl. */
 	attempt: Schema.String,

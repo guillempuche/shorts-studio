@@ -207,3 +207,14 @@ export const vp8lChunk = (width: number, height: number): Uint8Array => {
 	const bits = (width - 1) | ((height - 1) << 14);
 	return webpChunk("VP8L", concat(Uint8Array.of(0x2f), u32LE(bits >>> 0), Uint8Array.of(0, 0, 0)));
 };
+
+/**
+ * The header of a real HEIC, made by macOS's sips from an 800×600 test picture whose EXIF turned it
+ * a quarter: it's shown at 600×800. The pixels after it are left out.
+ */
+export const HEIC_HEADER: Uint8Array = Uint8Array.from(
+	Buffer.from(
+		"AAAAJGZ0eXBoZWljAAAAAG1pZjFNaVBybWlhZk1pSEJoZWljAAABw21ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAQACAABFeGlmAAAAABppcmVmAAAAAAAAAA5jZHNjAAIAAQABAAAA5mlwcnAAAADFaXBjbwAAABNjb2xybmNseAACAAIABoAAAAAMY2xsaQDLAEAAAAAUaXNwZQAAAAAAAAMgAAACWAAAAAlpcm90AwAAABBwaXhpAAAAAAMICAgAAABxaHZjQwEDcAAAALAAAAAAAFrwAPz9+PgAAAsDoAABABdAAQwB//8DcAAAAwCwAAADAAADAFpwJKEAAQAjQgEBA3AAAAMAsAAAAwAAAwBaoAZCAJh8uIe5FlU3AgIGAICiAAEACUQBwGFyyEBTJAAAABlpcG1hAAAAAAAAAAEAAQaBAgMFhoQAAAAsaWxvYwAAAABEAAACAAEAAAABAAACGwAAZJcAAgAAAAEAAAH3AAAAJA==",
+		"base64",
+	),
+);

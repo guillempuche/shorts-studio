@@ -6,7 +6,7 @@
 import { continuityOf, GAP_SHORT_WORDS, referencesFor } from "@shorts-studio/domain/continuity";
 import { CoverPlatform } from "@shorts-studio/domain/cover";
 import { motionOf } from "@shorts-studio/domain/story/numbers";
-import type { Context, DraftBeat } from "@shorts-studio/manifest";
+import type { Context, DraftBeat, Focus } from "@shorts-studio/manifest";
 import {
 	type AttemptLine,
 	attemptsOf,
@@ -67,6 +67,9 @@ const continuesWords = (post: Post, beat: Beat, plain: boolean): string | undefi
 	return plain ? FRESH_START_WORDS : `continues, but not sent: ${GAP_SHORT_WORDS[continuity.gap]}`;
 };
 
+/** A picture's crop, left out when it has none. */
+const focusField = (focus: Focus | undefined) => (focus === undefined ? {} : { focus });
+
 /**
  * How the beat is made, in the post's words, and every image made for it. `beat` is undefined for
  * a beat the draft showed that the post no longer has.
@@ -84,6 +87,7 @@ const madeOf = (
 	return {
 		...(beat?.prompt === undefined ? {} : { prompt: beat.prompt }),
 		...(beat?.image === undefined ? {} : { picture: beat.image.hash }),
+		...focusField(beat?.image?.focus),
 		...(beat?.moment === undefined
 			? {}
 			: { moment: plain ? MOMENT_WORDS[beat.moment] : beat.moment }),
@@ -111,6 +115,7 @@ const madeOf = (
 			.map((attempt) => ({
 				id: attempt.id,
 				current: attempt.id === beat?.image?.attempt,
+				...focusField(attempt.id === beat?.image?.attempt ? beat?.image?.focus : attempt.focus),
 				...(attempt.world === undefined ? {} : { world: attempt.world }),
 				...(plain
 					? {}

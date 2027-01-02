@@ -60,6 +60,7 @@ const argumentsFor = (files: { script: string; audio: string; image: string; vid
 		image_generate: { post: SLUG, reroll: false },
 		image_export: { post: SLUG, missing: false },
 		image_import: { post: SLUG, beat: 0, file: files.image },
+		image_crop: { post: SLUG, beat: 0, focus: "0,0.5" },
 		attempt_pick: { post: SLUG, attempt: "0123456789ab" },
 		attempt_reject: { post: SLUG, attempt: "0123456789ab" },
 		clip_import: { post: SLUG, beat: 0, file: files.video, origin: "mine", hold: false },

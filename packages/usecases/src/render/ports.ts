@@ -118,6 +118,8 @@ export type StillPicture =
 	| {
 			readonly kind: "image";
 			readonly file: string;
+			/** Where a picture that isn't 9:16 is cropped first, as the draft crops it. */
+			readonly focus?: Focus;
 			readonly view: { readonly zoom: number; readonly x: number; readonly y: number };
 			readonly finish?: Finish;
 	  }

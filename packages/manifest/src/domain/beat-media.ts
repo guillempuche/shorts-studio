@@ -26,9 +26,11 @@ export type ClipSound = typeof ClipSound.Type;
 export const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
 /**
- * Where a clip's 1080×1920 crop sits, like a motion's view: 0 at the left or top edge, 0.5
- * centred, 1 at the right or bottom.
+ * Where a clip's, a photo's or a slide's crop sits, like a motion's view: 0 at the left or top
+ * edge, 0.5 centred, 1 at the right or bottom.
  */
 export const Focus = Schema.Struct({ x: unit, y: unit });
 
 export type Focus = typeof Focus.Type;
+
+export const CENTRE: Focus = { x: 0.5, y: 0.5 };

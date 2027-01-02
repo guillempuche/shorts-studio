@@ -11,7 +11,6 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { aiClipFit, lengthFor } from "@shorts-studio/domain/clip";
-import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	agentStep,
 	ClipTools,
@@ -34,6 +33,7 @@ import type { AiClip, BeatClip, Context } from "@shorts-studio/manifest";
 import {
 	attemptIdOf,
 	type Beat,
+	CENTRE,
 	type ClipRequest,
 	clipAttemptFile,
 	defineOperation,
@@ -51,6 +51,7 @@ import {
 	recordAttempt,
 	refuseArchived,
 	savedMediaOf,
+	shownImageHash,
 	updatePost,
 	withImagesLock,
 	withRender,
@@ -215,7 +216,7 @@ const planFor = Effect.fnUntraced(function* (
 		);
 	}
 	const length = yield* lengthOf(model, beat);
-	const inputHash = clipInputHash(image.hash, model.name, prompt, length);
+	const inputHash = clipInputHash(shownImageHash(image), model.name, prompt, length);
 	const alreadyMade =
 		beat.clip?.ai?.inputHash === inputHash &&
 		existsSync(join(postDir(ctx, post.slug), beat.clip.file));
@@ -273,7 +274,7 @@ const sendClipRequest = Effect.fnUntraced(function* (
 	const dir = postDir(ctx, slug);
 	const still = join(dir, CLIPS_DIR, `still-beat-${beat.index}.jpg`);
 	yield* ensureDir(join(dir, CLIPS_DIR));
-	yield* (yield* ClipTools).still(join(dir, image.file), still);
+	yield* (yield* ClipTools).still(join(dir, image.file), still, image.focus);
 	const cost = costOf(model, plan.seconds);
 	const sent = sendUninterrupted(
 		ctx,
@@ -295,7 +296,8 @@ const sendClipRequest = Effect.fnUntraced(function* (
 				ledgerId,
 				usd: cost.usd,
 				prompt: plan.prompt,
-				image: image.hash,
+				image: shownImageHash(image),
+				...(image.focus === undefined ? {} : { focus: image.focus }),
 				askedSec: plan.seconds,
 				inputHash: plan.inputHash,
 			};
@@ -413,6 +415,7 @@ const fetchClip = Effect.fnUntraced(function* (
 			model: request.model,
 			prompt: request.prompt,
 			image: request.image,
+			...(request.focus === undefined ? {} : { focus: request.focus }),
 			seconds: request.askedSec,
 			usd: request.usd,
 			ledgerId: request.ledgerId,

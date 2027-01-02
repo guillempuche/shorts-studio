@@ -329,3 +329,50 @@ describe("slide pictures on real files", () => {
 		expect(readFileSync(out).equals(readFileSync(reference))).toBe(true);
 	}, 60_000);
 });
+
+// Only macOS has a tool that makes a HEIC, which ffmpeg can't write.
+describe.runIf(process.platform === "darwin")("an iPhone photo on real files", () => {
+	let dir: string;
+	beforeAll(() => {
+		dir = realpathSync(mkdtempSync(join(tmpdir(), "shorts-studio-heic-")));
+	});
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	it("should read all of it, upright, and keep none of its metadata", async () => {
+		// GIVEN a 4032×3024 HEIC in many tiles, its left half red, turned a quarter clockwise
+		const jpeg = join(dir, "photo.jpg");
+		ffmpeg([
+			...["-f", "lavfi", "-i", "color=c=blue:s=4032x3024", "-frames:v", "1"],
+			...["-vf", "drawbox=w=iw/2:h=ih:c=red:t=fill", "-q:v", "2", jpeg],
+		]);
+		const bytes = readFileSync(jpeg);
+		const exif = Buffer.from(
+			"ffe10022457869660000" +
+				"4d4d002a00000008" +
+				"0001" +
+				"011200030000000100060000" +
+				"00000000",
+			"hex",
+		);
+		writeFileSync(jpeg, Buffer.concat([bytes.subarray(0, 2), exif, bytes.subarray(2)]));
+		const heic = join(dir, "photo.heic");
+		execFileSync("/usr/bin/sips", ["-s", "format", "heic", jpeg, "--out", heic], {
+			stdio: "ignore",
+		});
+
+		// WHEN it's made a picture
+		const output = join(dir, "kept.jpg");
+		const tools = await clipTools();
+		const size = await Effect.runPromise(tools.photo(heic, output));
+
+		// THEN it's 3024×4032 with what was at the left now on top, and holds no EXIF
+		expect(size).toEqual({ width: 3024, height: 4032 });
+		const column = execFileSync("ffmpeg", [
+			...["-v", "error", "-i", output, "-vf", "scale=1:2:flags=area", "-f", "rawvideo"],
+			...["-pix_fmt", "rgb24", "-"],
+		]);
+		expect(column[0]).toBeGreaterThan(200);
+		expect(column[5]).toBeGreaterThan(200);
+		expect(readFileSync(output).includes(Buffer.from("Exif\0\0", "binary"))).toBe(false);
+	}, 60_000);
+});

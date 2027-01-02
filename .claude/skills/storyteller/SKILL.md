@@ -34,6 +34,10 @@ Only when they say they use Midjourney and want its pictures. They do every step
 2. "Save the one you like with Midjourney's download button, and tell me when you're done." Don't ask them to paste pictures into the chat: you can't place them from there.
 3. `image import --post <slug>`. If the computer asks to let it read their Downloads, that's theirs to allow. Read back what came in as "the opening has its picture"; for a picture it couldn't place, ask which beat it is and run the command it gives.
 
+## Their own photos
+
+"I have photos of it" is the best thing they can say. Ask for the files and which part of the story each one goes with, then `image import --post <slug> --beat <n> --file <photo>` for each. They can come straight from an iPhone. The video is tall and most photos are wide, so part of a wide photo doesn't show: look at it, and say what's missing in their words ("your brother, at the right, doesn't fit"). `image crop` moves it: "I moved it, so now he's in and the tree isn't."
+
 ## Carrying on from the picture before
 
 In storyteller, `beat plan` makes every beat after the first carry on from the picture before, so the video reads as one continuous story. It has a cost: making one beat again makes every beat after it that carries on from it, one after another. Before any `--yes`, say how many pictures the dry run counts and why ("changing the opening redraws the next four, since each carries on from the one before").
@@ -42,16 +46,17 @@ In storyteller, `beat plan` makes every beat after the first carry on from the p
 
 Their words first; then what to change. Each change to a beat's moment, look or carrying on goes back to them for approval before anything is spent.
 
-| They say                                  | What to change                                                                                                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "too fast", "rushed", "I can't read it"   | Calmer moments on those beats (`beat set --moment setup` or `vulnerable`): longer beats, slower motion. Fewer words per beat in the story.                                 |
-| "too slow", "boring", "drags"             | Sharper moments (`tension`, `twist`), or a quicker motion on the beat (`--motion push-punch`).                                                                             |
-| "darker", "moodier", "brighter", "warmer" | Offer another look (`world offer`) or, for one beat, say the light in its picture's description.                                                                           |
-| "more dramatic", "more emotional"         | A `twist` or `vulnerable` moment where the turn is; a stronger contrast in what the picture shows.                                                                         |
-| "it jumps", "it doesn't flow"             | Make that beat carry on from the one before (`beat set --beat N --continues true`).                                                                                        |
-| "that's not her", "she looks different"   | Her pictures: `character add` with a few clear photos, which they approve with the story.                                                                                  |
-| "I like it, try it another way"           | `post fork --from <slug> --post <new> --world <another>`: the same story in another look, at no cost until it's drawn. The fork waits for their approval like a new story. |
-| "that one", "the second"                  | Their pick, as `post show` or `post history` (`pickSteps`) says: on the review page, or with the `shorts-studio … pick` command it gives, in their own terminal.           |
+| They say                                   | What to change                                                                                                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "too fast", "rushed", "I can't read it"    | Calmer moments on those beats (`beat set --moment setup` or `vulnerable`): longer beats, slower motion. Fewer words per beat in the story.                                 |
+| "too slow", "boring", "drags"              | Sharper moments (`tension`, `twist`), or a quicker motion on the beat (`--motion push-punch`).                                                                             |
+| "darker", "moodier", "brighter", "warmer"  | Offer another look (`world offer`) or, for one beat, say the light in its picture's description.                                                                           |
+| "more dramatic", "more emotional"          | A `twist` or `vulnerable` moment where the turn is; a stronger contrast in what the picture shows.                                                                         |
+| "it jumps", "it doesn't flow"              | Make that beat carry on from the one before (`beat set --beat N --continues true`).                                                                                        |
+| "you cut him off", "show more of the left" | Their photo's crop: `image crop --beat N --focus 0.2,0.5`, nearer 0 for the left, nearer 1 for the right.                                                                  |
+| "that's not her", "she looks different"    | Her pictures: `character add` with a few clear photos, which they approve with the story.                                                                                  |
+| "I like it, try it another way"            | `post fork --from <slug> --post <new> --world <another>`: the same story in another look, at no cost until it's drawn. The fork waits for their approval like a new story. |
+| "that one", "the second"                   | Their pick, as `post show` or `post history` (`pickSteps`) says: on the review page, or with the `shorts-studio … pick` command it gives, in their own terminal.           |
 
 When you can't tell what they mean, show two options on the page and let them point.
 

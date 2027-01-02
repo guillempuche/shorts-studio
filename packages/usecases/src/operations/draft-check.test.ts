@@ -467,6 +467,37 @@ describe("a draft from before the look", () => {
 	});
 });
 
+describe("a cropped photo on a draft from before the look", () => {
+	it("should put the draft out of date, since its hash can't see crops", async () => {
+		// GIVEN a pre-look draft whose own inputs match
+		const ctx = testContext();
+		await seeded(ctx);
+		await Effect.runPromise(
+			updatePost(ctx, SLUG, "test", (post) =>
+				Effect.succeed({
+					...post,
+					draft: {
+						...Struct.omit(post.draft as NonNullable<typeof post.draft>, ["look"]),
+						inputHash: legacyDraftInputHash(ctx, post),
+					},
+				}),
+			),
+		);
+		const before = await Effect.runPromise(readPost(ctx, SLUG));
+
+		// WHEN one of its pictures gets a crop
+		const after = mapBeats(before, (beat) =>
+			beat.index === 1 && beat.image !== undefined
+				? { ...beat, image: { ...beat.image, focus: { x: 0, y: 0.5 } } }
+				: beat,
+		);
+
+		// THEN the draft matched before and no longer does
+		expect(ownInputsMatch(ctx, before, 1, NO_HINTS)).toBe(true);
+		expect(ownInputsMatch(ctx, after, 1, NO_HINTS)).toBe(false);
+	});
+});
+
 describe("draft check, against the platforms' limits", () => {
 	it("should pass a 200-second draft, with its length as a warning, never a problem", async () => {
 		// GIVEN a draft with nothing wrong, over 200 s of audio

@@ -167,6 +167,7 @@ const lineOfImage = (index: number, image: NonNullable<Beat["image"]>): AttemptL
 	...(image.world === undefined ? {} : { world: image.world }),
 	...(image.references === undefined ? {} : { references: image.references }),
 	...(image.continuity === undefined ? {} : { continuity: image.continuity }),
+	...(image.focus === undefined ? {} : { focus: image.focus }),
 	file: image.file,
 	hash: image.hash,
 	inputHash: image.inputHash,

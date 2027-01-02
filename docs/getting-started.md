@@ -12,7 +12,7 @@ The installed binary checks for a new release once a day, in the background, so 
 
 ### FFmpeg
 
-shorts-studio renders with FFmpeg. Captions drawn with ASS (`render.text: "ass"`, the default) need an FFmpeg built with libass (`ffmpeg -filters` lists `subtitles`), and importing HDR video (most iPhone footage) needs `zscale`. Many builds lack both, Homebrew's plain `ffmpeg` included.
+shorts-studio renders with FFmpeg. Captions drawn with ASS (`render.text: "ass"`, the default) need an FFmpeg built with libass (`ffmpeg -filters` lists `subtitles`), and importing HDR video (most iPhone footage) needs `zscale`. Many builds lack both, Homebrew's plain `ffmpeg` included. iPhone photos (HEIC) need a recent FFmpeg, except on macOS, which reads them itself; an older one says so, and how to save the photo as a JPEG.
 
 - **macOS:** `brew install ffmpeg-full`. Homebrew keeps that formula off PATH, so name it in `config.json`: `{ "tools": { "ffmpeg": "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg" } }`. `doctor` prints the exact path once it's installed.
 - **Debian and Ubuntu:** `sudo apt install ffmpeg` has both.

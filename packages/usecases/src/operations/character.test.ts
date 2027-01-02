@@ -1,11 +1,13 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { HEIC_HEADER } from "@shorts-studio/domain/test/image-files";
 import type { Context } from "@shorts-studio/manifest";
 import { characterFile, characterFolder } from "@shorts-studio/manifest";
 import { testContext } from "@shorts-studio/manifest/test";
 import { describe, expect, it } from "vitest";
 import { fakeJpeg, seedCharacter } from "../test/characters.ts";
-import { run, runFailure } from "../test/fakes.ts";
+import { fakeClipTools } from "../test/clip-tools.ts";
+import { fakePorts, run, runFailure } from "../test/fakes.ts";
 import { characterAdd, characterList } from "./character.ts";
 
 const MODE = { dryRun: false, confirmed: true } as const;
@@ -49,6 +51,20 @@ describe("character add", () => {
 		expect(filesOf(ctx, "maria")).toEqual(
 			result.pictures.map((p) => `${p.hash.slice(0, 16)}.jpg`).sort(),
 		);
+	});
+
+	it("should take an iPhone's HEIC, kept as a JPEG", async () => {
+		// GIVEN a HEIC photo of Maria, and a computer that can read one
+		const ctx = testContext();
+		const files = ownPictures(ctx, { "IMG_0042.HEIC": HEIC_HEADER });
+		const ports = fakePorts({ clipTools: fakeClipTools({ heicJpeg: fakeJpeg("front") }) });
+
+		// WHEN it's added
+		const result = await run(add(ctx, "maria", files), ports);
+
+		// THEN maria has it as a JPEG
+		expect(result.total).toBe(1);
+		expect(filesOf(ctx, "maria")[0]).toMatch(/\.jpg$/u);
 	});
 
 	it("should keep a picture added twice once", async () => {

@@ -43,6 +43,7 @@ export const pictureAt = (
 	return {
 		kind: "image",
 		file: join(dir, beat.image.file),
+		...(beat.image.focus === undefined ? {} : { focus: beat.image.focus }),
 		view: motionAt(motionOf(beat.moment, beat.motion, hints?.motionSpeed), intoBeat, beatFrames),
 		...finished,
 	};

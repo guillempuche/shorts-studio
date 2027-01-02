@@ -10,7 +10,7 @@ import { textProblems } from "@shorts-studio/domain/carousel";
 import { CoverPlatform, GRID_AREA, gridProblems, hookOf } from "@shorts-studio/domain/cover";
 import { boxOf, type Layout } from "@shorts-studio/domain/layouts";
 import { beatAtFrame, middleFrame } from "@shorts-studio/domain/preview";
-import { CENTRE, COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
+import { COVER, TEXT_LIMITS } from "@shorts-studio/domain/render/numbers";
 import { HOOK_LAYOUT } from "@shorts-studio/domain/story/numbers";
 import {
 	agentStep,
@@ -28,6 +28,7 @@ import {
 } from "@shorts-studio/kernel";
 import type { Beat, Context, Post } from "@shorts-studio/manifest";
 import {
+	CENTRE,
 	type Cover,
 	CoverPicture,
 	clipsFromOthers,
@@ -43,6 +44,7 @@ import {
 	type ResolvedLook,
 	readPost,
 	resolveLook,
+	shownImageHash,
 	syncOutbox,
 	updatePost,
 } from "@shorts-studio/manifest";
@@ -108,7 +110,8 @@ const shotOf = (
 			),
 		);
 	}
-	const source = picture.kind === "clip" ? beat.clip : beat.image;
+	const sourceHash =
+		picture.kind === "clip" ? beat.clip?.hash : beat.image && shownImageHash(beat.image);
 	return Effect.succeed({
 		beat,
 		frame,
@@ -117,7 +120,7 @@ const shotOf = (
 			beat: beat.index,
 			...(atFrame ? { frame } : {}),
 			kind: picture.kind,
-			sourceHash: source?.hash ?? "",
+			sourceHash: sourceHash ?? "",
 			...(picture.finish === undefined ? {} : { finish: picture.finish }),
 		},
 	});
@@ -165,6 +168,7 @@ const shotOfBeat = Effect.fnUntraced(function* (
 	const picture: StillPicture = {
 		kind: "image",
 		file: join(dir, beat.image.file),
+		...(beat.image.focus === undefined ? {} : { focus: beat.image.focus }),
 		view: AS_IT_IS,
 		...(finish === undefined ? {} : { finish }),
 	};

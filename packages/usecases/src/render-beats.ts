@@ -41,6 +41,7 @@ export const renderBeatOf = (
 				start: beat.start,
 				end: beat.end,
 				image: beat.image?.file ?? "",
+				...(beat.image?.focus === undefined ? {} : { focus: beat.image.focus }),
 				motion: motionOf(beat.moment, beat.motion, hints?.motionSpeed),
 				...worldLookOf(hints),
 			}

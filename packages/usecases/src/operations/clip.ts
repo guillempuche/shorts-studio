@@ -13,7 +13,6 @@ import {
 	onFrame,
 	workingSize,
 } from "@shorts-studio/domain/clip";
-import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import {
 	type ClipProbe,
 	ClipTools,
@@ -30,7 +29,6 @@ import {
 	type Beat,
 	ClipSound,
 	defineOperation,
-	type Focus,
 	FRAME,
 	frameOf,
 	framesOf,
@@ -47,28 +45,12 @@ import {
 	withRender,
 } from "@shorts-studio/manifest";
 import { Effect, Schema, Struct } from "effect";
+import { focusOf } from "../images/photo-crop.ts";
 import { NextFields, nextOf } from "./post.ts";
 
 export const CLIPS_DIR = "clips";
 
 const secondsText = (s: number): string => `${Number(s.toFixed(2))} s`;
-
-/** `--focus x,y`: fractions of the clip's width and height, 0.5,0.5 at the centre. */
-export const focusOf = (text: string | undefined): Effect.Effect<Focus, ShortsError> => {
-	if (text === undefined) return Effect.succeed(CENTRE);
-	const [x, y, ...rest] = text.split(",").map((part) => Number(part.trim()));
-	const isFraction = (n: number | undefined): n is number =>
-		n !== undefined && Number.isFinite(n) && n >= 0 && n <= 1;
-	return isFraction(x) && isFraction(y) && rest.length === 0
-		? Effect.succeed({ x, y })
-		: Effect.fail(
-				fail(
-					"usage",
-					`--focus ${text} isn't two fractions of the clip, like 0.5,0.5.`,
-					"Give x,y between 0 and 1: 0 is the left or top edge, 0.5 the centre, 1 the right or bottom.",
-				),
-			);
-};
 
 /** The beat `index` of `post`, or a usage error naming the beats there are. */
 export const beatOf = (post: Post, index: number): Effect.Effect<Beat, ShortsError> => {

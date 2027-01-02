@@ -5,7 +5,9 @@
 // inputs (a new prompt, a re-cut beat) then marks it stale. The stage is worked out from this
 // file, never stored: see `stageOf`.
 
+import { hashOf } from "@shorts-studio/kernel";
 import { Schema, Struct } from "effect";
+import { CENTRE, Focus } from "./beat-media.ts";
 import { BrandName } from "./brand-name.ts";
 import { CaptionEdits } from "./caption-edits.ts";
 import { Carousel, CarouselPlatform } from "./carousel.ts";
@@ -177,8 +179,10 @@ export const ClipRequest = Schema.Struct({
 	usd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
 	/** The motion prompt it was sent with. */
 	prompt: Schema.String,
-	/** The hash of the beat's image it was sent with. */
+	/** What the beat's image showed when it was sent (`shownImageHash`). */
 	image: Schema.String,
+	/** Where that image was cropped, for its attempt's record. */
+	focus: Schema.optionalKey(Focus),
 	/** The length asked for, in seconds: what's reserved and paid for. */
 	askedSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
 	/** As `AiClip.inputHash`: what the clip on the beat will be matched by. */
@@ -230,7 +234,30 @@ export const BeatImage = Schema.Struct({
 	references: Schema.optionalKey(Schema.Array(Reference)),
 	/** Why the previous beat's image wasn't sent with it for the model's sake, though it continues. */
 	continuity: Schema.optionalKey(ContinuityStepAside),
+	/**
+	 * Where a picture that isn't 9:16 is cropped. None for a 9:16 one, nor for one imported before
+	 * crops existed, which the draft still stretches.
+	 */
+	focus: Schema.optionalKey(Focus),
 });
+
+/**
+ * What a beat's image shows, as one hash: its file's, with its crop when it has one. What was made
+ * from it (a cover, an AI clip) records this, so moving the crop puts that out of date too.
+ */
+export const shownImageHash = (image: Pick<typeof BeatImage.Type, "hash" | "focus">): string =>
+	image.focus === undefined ? image.hash : hashOf(image.hash, image.focus);
+
+/**
+ * Whether an AI clip that recorded `made` shows what `image` shows now. One from before crops
+ * recorded the file's hash alone, and was sent the picture's centre.
+ */
+export const isMadeFrom = (
+	image: Pick<typeof BeatImage.Type, "hash" | "focus">,
+	made: string,
+): boolean =>
+	made === shownImageHash(image) ||
+	(made === image.hash && image.focus?.x === CENTRE.x && image.focus.y === CENTRE.y);
 
 /** Whether AI made a beat's image: generated here, or imported from an AI made elsewhere. */
 export const isAiImage = (image: Pick<typeof BeatImage.Type, "source" | "origin">): boolean =>

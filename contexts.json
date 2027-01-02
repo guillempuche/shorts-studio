@@ -138,6 +138,7 @@
     "packages/usecases/src/operations/draft-preview.ts": "render",
     "packages/usecases/src/operations/draft.ts": "render",
     "packages/usecases/src/operations/font.ts": "render",
+    "packages/usecases/src/operations/image-crop.ts": "images",
     "packages/usecases/src/operations/image-export.ts": "images",
     "packages/usecases/src/operations/image-import-folder.ts": "images",
     "packages/usecases/src/operations/image-import.ts": "images",

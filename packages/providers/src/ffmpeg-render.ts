@@ -14,7 +14,7 @@ import { FRAME, frameOf, framesOf } from "@shorts-studio/manifest";
 import type { StillPicture } from "@shorts-studio/usecases/render/ports";
 import { filterPath } from "./ass-fonts.ts";
 import { extensionsOf, stillFinishStatements, worldLookStatements } from "./ffmpeg-looks.ts";
-import { fixed, imageInput, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
+import { cropToFrame, fixed, imageInput, movingStills, pieceLabels } from "./ffmpeg-stills.ts";
 
 /** Bump when beats move, cut or encode differently: it blocks exporting older approvals. */
 export const RENDERER_VERSION = 2;
@@ -282,7 +282,7 @@ const stillPicture = (
 		return {
 			input: ["-i", source.file],
 			filter:
-				`[0:v]format=rgb24,crop=w=iw/${fixed(zoom)}:h=ih/${fixed(zoom)}:` +
+				`[0:v]format=rgb24,${source.focus === undefined ? "" : `${cropToFrame(source.focus)},`}crop=w=iw/${fixed(zoom)}:h=ih/${fixed(zoom)}:` +
 				`x=(iw-ow)*${fixed(x)}:y=(ih-oh)*${fixed(y)},scale=${width}:${height},setsar=1[pic]`,
 		};
 	}

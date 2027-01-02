@@ -24,10 +24,12 @@ import {
 	type Beat,
 	currentReview,
 	FRAME,
+	isMadeFrom,
 	type Post,
 	postDir,
 	type ResolvedLook,
 	resolveLook,
+	shownImageHash,
 } from "@shorts-studio/manifest";
 import { Effect, Result } from "effect";
 import { carouselFreshness } from "../carousel-checks.ts";
@@ -67,7 +69,7 @@ export const draftInputHash = (post: Post, videoVersion: number, hints: BeatHint
 		beats: (post.beats?.items ?? []).map((b, i) => ({
 			start: b.start,
 			end: b.end,
-			image: b.image?.hash,
+			image: b.image && shownImageHash(b.image),
 			moment: b.moment,
 			motion: b.motion,
 			clip: b.clip && {
@@ -113,7 +115,7 @@ export const legacyDraftInputHash = (ctx: Context, post: Post): string =>
 
 /**
  * Whether the draft was rendered from the post's own inputs as they are now. A draft from before
- * the look split was rendered before clips, music beds and hints existed, so any means it's out of
+ * the look split was rendered before clips, crops, music beds and hints existed, so any means it's out of
  * date: its older hash can't see them.
  */
 export const ownInputsMatch = (
@@ -126,10 +128,14 @@ export const ownInputsMatch = (
 	if (draft === undefined) return false;
 	if (draft.look !== undefined)
 		return draft.inputHash === draftInputHash(post, videoVersion, hints);
-	// Its older hash can see neither clips, music beds, caption edits nor hints, all of which came later.
-	const hasClips = (post.beats?.items ?? []).some((b) => b.clip !== undefined);
+	// Its older hash can see neither clips, crops, music beds, caption edits nor hints, all of which
+	// came later.
+	const beats = post.beats?.items ?? [];
+	const hasClips = beats.some((b) => b.clip !== undefined);
+	const hasCrops = beats.some((b) => b.image?.focus !== undefined);
 	return (
 		!hasClips &&
+		!hasCrops &&
 		!hasHints(hints) &&
 		post.music === undefined &&
 		appliedEdits(post) === undefined &&
@@ -257,8 +263,8 @@ export const clipWhy = (ctx: Context, post: Post, beat: Beat): ClipWhy | undefin
 	if (!existsSync(join(postDir(ctx, post.slug), clip.file))) return "file-gone";
 	if (!coversBeat(clip, beat)) return "too-short";
 	// A beat re-cut with no image yet keeps its clip: it still shows the image it was made from.
-	const image = beat.image?.hash;
-	return clip.ai !== undefined && image !== undefined && image !== clip.ai.image
+	const image = beat.image;
+	return clip.ai !== undefined && image !== undefined && !isMadeFrom(image, clip.ai.image)
 		? "image-changed"
 		: undefined;
 };

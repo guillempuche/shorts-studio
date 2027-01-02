@@ -15,7 +15,6 @@ import {
 	upscaleOf,
 } from "@shorts-studio/domain/carousel";
 import { type Layout, layoutShapeProblems } from "@shorts-studio/domain/layouts";
-import { CENTRE } from "@shorts-studio/domain/render/numbers";
 import { textOrderOf } from "@shorts-studio/domain/text-direction";
 import type { Problem } from "@shorts-studio/kernel";
 import { agentStep, fail, fileHash, hashOf, type ShortsError } from "@shorts-studio/kernel";
@@ -29,7 +28,7 @@ import type {
 	Post,
 	Slide,
 } from "@shorts-studio/manifest";
-import { postDir, type ResolvedLook, resolveLook } from "@shorts-studio/manifest";
+import { CENTRE, postDir, type ResolvedLook, resolveLook } from "@shorts-studio/manifest";
 import { Effect } from "effect";
 import { draftsOfSlides } from "./carousel-slides.ts";
 import { loadTextFonts } from "./fonts.ts";

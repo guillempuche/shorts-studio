@@ -1711,6 +1711,7 @@ const SHARED_PARAMS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	image_generate: ["beat", "reroll", "model", "try", "world", "experiment"],
 	image_export: ["for"],
 	image_import: [],
+	image_crop: [],
 	clip_import: ["origin", "sound"],
 	clip_animate: ["model", "reroll"],
 	clip_remove: [],

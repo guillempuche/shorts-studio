@@ -7,6 +7,7 @@ import type {
 	CopyPlatform,
 	DraftBeat,
 	DraftNote,
+	Focus,
 	Mode,
 	SlideWaitingNote,
 	Stage,
@@ -70,6 +71,8 @@ export interface AttemptShown {
 	readonly model: string;
 	readonly prompt?: string;
 	readonly world?: string;
+	/** Where it's cropped, when it isn't 9:16. */
+	readonly focus?: Focus;
 }
 
 export interface AttemptsEntry {
@@ -129,6 +132,8 @@ export interface BoardAttempt {
 	readonly id: string;
 	/** The image the beat shows now. */
 	readonly current: boolean;
+	/** Where it's cropped, when it isn't 9:16. */
+	readonly focus?: Focus;
 	readonly world?: string;
 	/** Shown outside storyteller only, like the seed and the cost. */
 	readonly model?: string;
@@ -157,6 +162,8 @@ export interface BoardBeat {
 	readonly prompt?: string;
 	/** Its current picture's hash, which the page sends with `files/:slug/beats/:n`. */
 	readonly picture?: string;
+	/** Where the draft crops that picture, when it isn't 9:16. */
+	readonly focus?: Focus;
 	readonly moment?: string;
 	readonly motion: string;
 	readonly world?: string;
